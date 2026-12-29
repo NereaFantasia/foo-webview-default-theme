@@ -2,13 +2,13 @@
 
 # Default Theme 使用教程
 
-Default Theme 是 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2) 的默认主题，为 foobar2000 提供独立窗口界面。本教程适用于主题 0.5.0。
+Default Theme 是 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2) 的默认主题，为 foobar2000 提供独立窗口界面。本教程适用于主题 0.5.1。
 
 ## 安装
 
 ### 使用安装器安装
 
-从 [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) 或 [CNB 镜像](https://cnb.cool/foo-ui-webview2/default-theme/-/releases)下载 `foo-webview-default-theme-setup-0.5.0.exe` 并运行，选择 foobar2000 所在的目录。安装器将 foo_ui_webview2 组件与主题装入该目录，不改动 foobar2000 的配置。已安装同版本或更高版本的组件时保留现有组件，已安装主题时保留现有文件。
+从 [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) 或 [CNB 镜像](https://cnb.cool/foo-ui-webview2/default-theme/-/releases)下载 `foo-webview-default-theme-setup-0.5.1.exe` 并运行，选择 foobar2000 所在的目录。安装器将 foo_ui_webview2 组件与主题装入该目录，不改动 foobar2000 的配置。已安装同版本或更高版本的组件时保留现有组件，已安装主题时保留现有文件。
 
 启动 foobar2000，出现询问用户界面模块的对话框时，选择 `Webview2 UI`。若未出现该对话框且界面没有变化，请在 `File > Preferences > Display` 中将用户界面改为 `Webview2 UI`。
 
@@ -24,14 +24,14 @@ Default Theme 是 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webv
 
 ### 安装主题
 
-1. 从 [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) 或 [CNB 镜像](https://cnb.cool/foo-ui-webview2/default-theme/-/releases)下载 `foo-webview-default-theme-0.5.0.zip`。
+1. 从 [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) 或 [CNB 镜像](https://cnb.cool/foo-ui-webview2/default-theme/-/releases)下载 `foo-webview-default-theme-0.5.1.zip`。
 2. 打开 `File > Preferences > Display > WebView2 UI`，在模板管理中为主题新建一个模板，再打开它的文件夹。
 3. 将安装包内容解压到该文件夹，覆盖新建模板的占位页。`index.html` 必须直接位于模板文件夹内，避免产生多余的嵌套层级。
 4. 在首选项中选择该模板并应用设置。
 
 模板目录位于 `<profile>\webview-ui\<模板名>\`。从组件首选项打开文件夹，可避免将文件放入其他 foobar2000 的配置目录。
 
-`fe-0.5.0.zip` 是前端更新包，`be-0.5.0.zip` 是本地服务包，运行时分块用于准备运行环境；这些文件均由更新器处理，不用于首次安装。GitHub 的 `Source code` 归档也不是可直接安装的主题。
+`fe-0.5.1.zip` 是前端更新包，`be-0.5.1.zip` 是本地服务包，运行时分块用于准备运行环境；这些文件均由更新器处理，不用于首次安装。GitHub 的 `Source code` 归档也不是可直接安装的主题。
 
 ### 从旧版本升级
 

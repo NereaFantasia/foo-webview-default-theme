@@ -195,6 +195,38 @@ describe('本地后端连接', () => {
     await expect(env.service.request('/plugin/status')).rejects.toThrow('已释放');
   });
 
+  it('Apple Music 双重认证能将会话标识和带前导零的验证码发给后端', async () => {
+    const env = setup();
+    await env.service.connect(env.target);
+    const path = '/music/apple-login-2fa';
+    const input = { loginId: 'login-1', code: '012345' };
+    const reply = {
+      protocol: 1,
+      success: true,
+      data: { status: 'signed-in', profile: { storefront: 'us' } },
+    };
+    env.fetcher.mockResolvedValueOnce(Response.json(reply));
+    await expect(env.service.request(path, input)).resolves.toEqual(reply);
+    expect(env.fetcher).toHaveBeenCalledWith(
+      `http://127.0.0.1:${env.descriptor().port}${path}`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    );
+  });
+
+  it.each([
+    '/music/2fa',
+    `/music/${'a'.repeat(40)}2`,
+    '/music/apple-login-2fa?extra=1',
+    '/music/apple-login-2fa#extra',
+    '/music/../apple-login-2fa',
+    '/music/apple-login-2fa/extra',
+    '/plugin/login-2fa',
+  ])('路径含数字且不符合音乐来源包的路由规则时拒绝发送请求 %s', async (path) => {
+    const env = setup();
+    await env.service.connect(env.target);
+    await expect(env.service.request(path)).rejects.toThrow('请求路径');
+  });
+
   it.each(['释放', '重连'])('读取应答期间%s后不交回旧连接结果', async (action) => {
     const env = setup();
     await env.service.connect(env.target);

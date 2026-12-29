@@ -13,8 +13,8 @@ import {
   type BackendIdentity,
 } from './backendProtocol.ts';
 
-/** 页面向后端发请求的路径：只许小写字母与连字符，各个服务的动作名要照这个取 */
-export const BACKEND_REQUEST_PATH = /^\/[a-z]+(?:\/[a-z-]+)*$/;
+/** 只有音乐来源包的动作名可以含数字，格式与后端 musicService.ts 的 packageAction 一致 */
+export const BACKEND_REQUEST_PATH = /^\/(?:[a-z]+(?:\/[a-z-]+)*|music\/[a-z][a-z0-9-]{0,39})$/;
 
 export interface BackendLaunch extends BackendIdentity {
   readonly directory: string;

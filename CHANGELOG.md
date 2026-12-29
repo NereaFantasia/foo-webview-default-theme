@@ -2,6 +2,20 @@
 
 foo-webview-default-theme 每个版本的变化。主题里显示的更新日志和发行页正文都由这份文件生成，写法见 `src/update/changelogSource.ts` 开头的说明。
 
+## 0.5.1 - 2026-12-28
+
+### zh-CN
+
+#### Apple Music 双重认证
+
+修复了主题 0.5.0 中输入六位验证码后无法登录 Apple Music 的问题。更新主题即可，无需重新安装 Apple Music 模块。
+
+### en
+
+#### Apple Music two-factor authentication
+
+Fixed an issue in theme version 0.5.0 that prevented you from signing in to Apple Music after entering the six-digit verification code. You only need to update the theme. There's no need to reinstall the Apple Music module.
+
 ## 0.5.0 - 2026-12-28
 
 ### zh-CN
