@@ -1,4 +1,3 @@
-import { Record48Regular } from '@fluentui/react-icons';
 import {
   memo,
   type CSSProperties,
@@ -10,8 +9,9 @@ import styles from './AlbumTile.module.css';
 import type { AlbumCover } from '../albumCovers.ts';
 import type { GridPosition } from './albumGridKeys.ts';
 import type { MenuPoint } from '../albumMenu.ts';
-import { albumArtistOf, type Album } from '../../host/libraryContract.ts';
+import { albumArtistOf, albumYearOf, type Album } from '../../host/libraryContract.ts';
 import type { CoverOutcome } from '../../covers/coverGate.ts';
+import { AlbumIcon48 } from '../../kit/albumIcons.ts';
 import type { Modifiers } from '../../kit/keyedSelection.ts';
 import { useCoverLoad } from '../../covers/useCoverLoad.ts';
 import { CheckBadge, OpeningBadge, PlayingBadge } from '../cover-tile/TileBadges.tsx';
@@ -57,6 +57,8 @@ export interface AlbumTileProps {
   readonly audible: boolean;
   /** 从该图块菜单进入详情页加载较慢时展示封面中央旋转动画 */
   readonly opening: boolean;
+  /** 正展开着它的下拉：别的图块压暗时它不压 */
+  readonly unfolded: boolean;
   /** 指针悬停指示；此时隐藏右下角正在播放标记以让位于悬停操作按钮 */
   readonly hovered: boolean;
   readonly showText: boolean;
@@ -104,6 +106,9 @@ export const AlbumTile = memo(function AlbumTile(props: AlbumTileProps) {
       data-focused={props.focused || undefined}
       data-playing={props.playing || undefined}
       data-fold={props.fold || undefined}
+      data-unfolded={props.unfolded || undefined}
+      data-press="art"
+      data-press-menu
       draggable
       style={placeOf(props.column, props.y)}
       onClick={(event) => {
@@ -123,18 +128,21 @@ export const AlbumTile = memo(function AlbumTile(props: AlbumTileProps) {
     >
       <TileArt
         src={image.src}
-        placeholder={Record48Regular}
+        placeholder={AlbumIcon48}
         seen={() => handlers.shown(album)}
         onLoad={image.onLoad}
         onError={image.onError}
-        selected={props.selected}
+        // 描边只给多选：单击时选中先于下拉画出，单选描边会在展开前后闪现
+        selected={props.checked}
         focused={props.focused}
       >
         {props.playing && <PlayingBadge audible={props.audible} covered={props.hovered} />}
         {props.checked && <CheckBadge />}
         {props.opening && <OpeningBadge />}
       </TileArt>
-      {props.showText && <TileLabels title={album.name} subtitle={artist} />}
+      {props.showText && (
+        <TileLabels title={album.name} subtitle={artist} aside={albumYearOf(album) || undefined} />
+      )}
     </div>
   );
 });

@@ -3,7 +3,7 @@ import { VOLUME_MEMORY_MS } from '../../src/playback/volume/volumeControl.ts';
 import { positionOf } from '../../src/playback/volumeScale.ts';
 import { boxOf, openPlayer, PLAYING_TRACK } from '../fixtures/playerPage.ts';
 
-// 底部通栏（播放栏的缺省形态）：标题栏只剩 ⋯ 与三键；通栏横在窗口最下面，上一行时间与进度线，下一行
+// 底部通栏（播放栏的缺省形态）：标题栏里没有播放的件；通栏横在窗口最下面，上一行时间与进度线，下一行
 // 封面与曲名、居中的控制组、右边的几个键；按宽度收键；停止时整条收掉。观感只能实机看
 
 const bar = (page: Page) => page.locator('[data-player-bar]');
@@ -14,32 +14,27 @@ const keysIn = (page: Page, scope: string) =>
     .evaluateAll((keys) => keys.map((key) => key.getAttribute('data-player-key')));
 const slider = (page: Page) => bar(page).getByRole('slider', { name: '播放进度' });
 
-test('缺省是底部通栏：标题栏 48 高、没有播放的件，通栏 88 高、贴着窗口底边铺满整宽', async ({
-  page,
-}) => {
+test('缺省是底部通栏：标题栏没有播放的件，通栏贴着窗口底边铺满整宽', async ({ page }) => {
   const { errors } = await openPlayer(page);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 48 });
   expect(await keysIn(page, 'header')).toEqual([]);
   await expect(page.locator('[data-now-playing]')).toHaveCount(0);
   await expect(page.locator('[data-player-capsule]')).toHaveCount(0);
-  expect(await boxOf(page, '[data-player-bar]')).toEqual({
-    x: 0,
-    y: 800 - 88,
-    width: 1280,
-    height: 88,
-  });
+  const box = await boxOf(page, '[data-player-bar]');
+  expect(box).toMatchObject({ x: 0, width: 1280 });
+  expect(box.y + box.height).toBe(800);
   // 侧边栏与内容区都止于通栏的上沿
   const main = await boxOf(page, 'main');
-  expect(main.y + main.height).toBe(800 - 88);
+  expect(main.y + main.height).toBe(box.y);
   const aside = await boxOf(page, 'aside');
-  expect(aside.y + aside.height).toBe(800 - 88);
+  expect(aside.y + aside.height).toBe(box.y);
   expect(await keysIn(page, '[data-player-bar]')).toEqual([
     'seek',
     'cover',
-    'order',
+    'shuffle',
     'previous',
     'play',
     'next',
+    'repeat',
     'output',
     'mute',
     'volume-slider',
@@ -50,19 +45,10 @@ test('缺省是底部通栏：标题栏 48 高、没有播放的件，通栏 88 
   expect(errors).toEqual([]);
 });
 
-test('控制组在窗口正中，播放键 40 见方；封面 48、曲名与艺人在左边', async ({ page }) => {
+test('播放键在窗口正中，曲名与艺人写在通栏里', async ({ page }) => {
   const { errors } = await openPlayer(page);
-  const group = await boxOf(page, '[data-player-bar] [role="group"][aria-label="播放控制"]');
-  expect(Math.abs(group.x + group.width / 2 - 640)).toBeLessThanOrEqual(1);
-  expect(await boxOf(page, '[data-player-bar] [data-player-key="play"]')).toMatchObject({
-    width: 40,
-    height: 40,
-  });
-  expect(await boxOf(page, '[data-player-bar] img')).toMatchObject({
-    x: 16,
-    width: 48,
-    height: 48,
-  });
+  const play = await boxOf(page, '[data-player-bar] [data-player-key="play"]');
+  expect(Math.abs(play.x + play.width / 2 - 640)).toBeLessThanOrEqual(1);
   await expect(bar(page)).toContainText(PLAYING_TRACK.title);
   await expect(bar(page)).toContainText(PLAYING_TRACK.artist);
   expect(errors).toEqual([]);
@@ -108,6 +94,51 @@ test('进度线两头写播到的时间与总长；点哪跳哪，时间先写�
   expect(errors).toEqual([]);
 });
 
+test('键盘寻轨的预览只随按键出现：停手约 1.5 秒或按 Esc 收起，焦点留在进度线上；Tab 进来不出', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { errors } = await openPlayer(page);
+  // 气泡或占用控制区的歌词预览，都写着目标处的时间
+  const preview = page
+    .locator('.fui-Tooltip__content, [data-seek-takeover][data-visible]')
+    .filter({ hasText: /\d:\d\d/ });
+  const box = await slider(page).boundingBox();
+  if (!box) throw new Error('进度线没画出来');
+  // 点过进度线后指针仍停在上面
+  await page.mouse.click(box.x + box.width / 4, box.y + box.height / 2);
+  await page.keyboard.press('ArrowRight');
+  await expect(preview).toBeVisible();
+  await page.clock.fastForward(1600);
+  await expect(preview).toHaveCount(0);
+  await expect(slider(page)).toBeFocused();
+
+  await page.keyboard.press('ArrowRight');
+  await expect(preview).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0);
+  await expect(slider(page)).toBeFocused();
+
+  await page.mouse.move(box.x + box.width / 4, box.y - 300);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(slider(page)).toBeFocused();
+  // 断言预览不会出现：先把可能的展开等待推过去
+  await page.clock.fastForward(500);
+  await expect(preview).toHaveCount(0);
+
+  // 窄窗里预览是气泡（Fluent Tooltip），显示着的气泡先在文档上接走 Esc，照样收起、焦点不动。
+  // 等待上限短于停手收起的 1.5 秒，收起只能来自 Esc
+  await page.setViewportSize({ width: 600, height: 800 });
+  await slider(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(preview).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0, { timeout: 500 });
+  await expect(slider(page)).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test('没有时长的流：不写总长、不画滑块；左边的时间进位时线不挪位', async ({ page }) => {
   const { host, state, errors } = await openPlayer(page, {
     state: { track: { ...PLAYING_TRACK, duration: 0 }, canSeek: false },
@@ -127,19 +158,20 @@ test('没有时长的流：不写总长、不画滑块；左边的时间进位�
   expect(errors).toEqual([]);
 });
 
-test('通栏里的顺序键开同一份七选一菜单，选中按名字发命令', async ({ page }) => {
+test('通栏里的乱序键与循环键单击按名字发命令', async ({ page }) => {
   const { calls, errors } = await openPlayer(page);
-  await barKey(page, 'order').click();
-  const menu = page.getByRole('menu', { name: '播放顺序' });
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(7);
-  await menu.getByRole('menuitemradio', { name: '随机' }).click();
-  await expect.poll(() => calls('playback.setPlaybackOrder')).toEqual([{ name: 'random' }]);
+  await barKey(page, 'shuffle').click();
+  await expect.poll(() => calls('playback.setPlaybackOrder')).toEqual([{ name: 'shuffle-tracks' }]);
+  await barKey(page, 'repeat').click();
+  await expect
+    .poll(() => calls('playback.setPlaybackOrder'))
+    .toEqual([{ name: 'shuffle-tracks' }, { name: 'repeat-playlist' }]);
   expect(errors).toEqual([]);
 });
 
 for (const [width, keys] of [
-  [900, ['seek', 'cover', 'order', 'previous', 'play', 'next', 'volume']],
-  [390, ['seek', 'cover', 'previous', 'play', 'next', 'volume']],
+  [900, ['seek', 'cover', 'shuffle', 'previous', 'play', 'next', 'repeat', 'volume']],
+  [390, ['seek', 'cover', 'shuffle', 'previous', 'play', 'next', 'repeat', 'volume']],
 ] as const) {
   test(`${width} 宽：通栏照样在底部，按宽度收键，卡片不给胶囊让位`, async ({ page }) => {
     const { errors } = await openPlayer(page, { width });
@@ -203,8 +235,11 @@ test('曲名与艺人放得下时不渐隐，只有真截断了才在右缘渐�
     bar(page)
       .locator('span')
       .filter({ hasText: text })
-      .first()
-      .evaluate((element) => getComputedStyle(element).maskImage);
+      .evaluateAll((spans) => {
+        // 渐隐在裁切层上，它外面还有排布整行的层
+        const clip = spans.find((span) => getComputedStyle(span).overflow === 'hidden');
+        return clip ? getComputedStyle(clip).maskImage : 'missing';
+      });
   // 通栏左边一列有 500 多宽，这两行都放得下：字盒与字一样宽，末尾不该被淡掉
   expect(await maskOf(PLAYING_TRACK.title)).toBe('none');
   expect(await maskOf(PLAYING_TRACK.artist)).toBe('none');
@@ -213,7 +248,7 @@ test('曲名与艺人放得下时不渐隐，只有真截断了才在右缘渐�
   state.track = long;
   await host.emit('playback:edited', long);
   await expect(bar(page)).toContainText('RAVE LAUNCHER MK.II');
-  expect(await maskOf('RAVE LAUNCHER MK.II')).toContain('linear-gradient');
+  await expect.poll(() => maskOf('RAVE LAUNCHER MK.II')).toContain('linear-gradient');
   expect(await maskOf(PLAYING_TRACK.artist)).toBe('none');
   expect(errors).toEqual([]);
 });
@@ -233,16 +268,16 @@ test('停止时整条收掉，侧边栏与内容区伸到窗口底边；再起�
   state.track = PLAYING_TRACK;
   await host.emit('playback:trackChanged', PLAYING_TRACK);
   await expect(bar(page)).toContainText(PLAYING_TRACK.title);
-  expect(await boxOf(page, '[data-player-bar]')).toMatchObject({ y: 800 - 88, height: 88 });
+  const box = await boxOf(page, '[data-player-bar]');
+  expect(box.y + box.height).toBe(800);
   expect(errors).toEqual([]);
 });
 
-test('没有当前曲目时启动：不出通栏，标题栏照旧只有 ⋯ 与导航键', async ({ page }) => {
+test('没有当前曲目时启动：不出通栏，导航键照旧在', async ({ page }) => {
   const { errors } = await openPlayer(page, { state: { state: 'stopped', track: null } });
   await expect(page.locator('[data-nav="back"]')).toBeVisible();
   await expect(bar(page)).toHaveCount(0);
   expect(await keysIn(page, 'header')).toEqual([]);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 48 });
   expect(errors).toEqual([]);
 });
 
@@ -265,10 +300,10 @@ test('跨档时焦点跟到功能相同的件上：音量滑条与音量键互�
   await barKey(page, 'mini').focus();
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(barKey(page, 'play')).toBeFocused();
-  await page.setViewportSize({ width: 900, height: 800 });
-  await barKey(page, 'order').focus();
+  // 循环键各档都在，窗口收到最窄时焦点原地不动
+  await barKey(page, 'repeat').focus();
   await page.setViewportSize({ width: 600, height: 800 });
-  await expect(barKey(page, 'play')).toBeFocused();
+  await expect(barKey(page, 'repeat')).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -282,14 +317,15 @@ test('浮层开着时跨档：焦点从浮层跟到宽窗的同名件上', async
   await expect(barKey(page, 'mute')).toBeFocused();
 
   await page.setViewportSize({ width: 900, height: 800 });
-  await barKey(page, 'order').click();
+  await barKey(page, 'shuffle').click({ button: 'right' });
   await expect(page.getByRole('menuitemradio').first()).toBeFocused();
+  // 乱序键各档都在：窗口收到最窄，它的菜单照样开着，焦点还在菜单里
   await page.setViewportSize({ width: 600, height: 800 });
-  await expect(barKey(page, 'play')).toBeFocused();
+  await expect(page.getByRole('menuitemradio').first()).toBeFocused();
   expect(errors).toEqual([]);
 });
 
-test('焦点在通栏里时播放停止，通栏收掉、焦点落在标题栏的 ⋯', async ({ page }) => {
+test('焦点在通栏里时播放停止，通栏收掉、焦点落在 ⋯', async ({ page }) => {
   const { host, state, errors } = await openPlayer(page);
   for (const name of ['seek', 'cover']) {
     state.state = 'playing';
@@ -300,7 +336,7 @@ test('焦点在通栏里时播放停止，通栏收掉、焦点落在标题栏�
     state.track = null;
     await host.emit('playback:stopped', { reason: 'user' });
     await expect(bar(page)).toHaveCount(0);
-    await expect(page.locator('header [data-menu="main"]')).toBeFocused();
+    await expect(page.locator('[data-menu="main"]')).toBeFocused();
   }
   expect(errors).toEqual([]);
 });

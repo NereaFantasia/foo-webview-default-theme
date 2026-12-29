@@ -30,16 +30,16 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--spacingHorizontalS);
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL) var(--spacingVerticalXXS)
-    calc(var(--spacingHorizontalL) * 2 + var(--settings-icon-size));
+  padding: var(--spacingVerticalS) var(--settings-row-end) var(--spacingVerticalXXS)
+    var(--settings-row-start);
   color: var(--text-muted);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
 
 .group {
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL) var(--spacingVerticalXXS)
-    calc(var(--spacingHorizontalL) * 2 + var(--settings-icon-size));
+  padding: var(--spacingVerticalS) var(--settings-row-end) var(--spacingVerticalXXS)
+    var(--settings-row-start);
   color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   font-weight: var(--fontWeightSemibold);

@@ -6,7 +6,7 @@ import { translateAtom } from '../../i18n/locale.ts';
 import { COMMAND_BAR_TIERS, CommandBar, type CommandBarTier } from '../../kit/CommandBar.tsx';
 import { useService } from '../../kit/useService.ts';
 import { useWidthTier } from '../../kit/useWidthTier.ts';
-import { ViewGrouping, ViewPanel } from '../../kit/ViewPanel.tsx';
+import { ViewGrouping, ViewPanel, ViewPanelActions } from '../../kit/ViewPanel.tsx';
 import { ConditionEditor } from '../../track/ConditionEditor.tsx';
 import { FilterConditions } from '../../track/FilterConditions.tsx';
 import { FilterButton, FilterSurface, useFilterSurface } from '../../track/FilterSurface.tsx';
@@ -20,6 +20,7 @@ import { pathHandlers, trackActionsKey } from '../../track/trackActions.ts';
 import type { TrackMenuHandlers } from '../../track/trackMenuEntries.ts';
 import { trackPathOf } from '../../host/libraryContract.ts';
 import { LIBRARY_SOURCE } from '../../playback/playbackSource.ts';
+import { ColumnsPicker } from '../../table/columns/ColumnsPicker.tsx';
 import { countRows, rowsOf } from '../../table/rangeSelection.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
 import { batchNameOf } from '../TrackMenu.tsx';
@@ -37,6 +38,8 @@ interface GenresToolsProps {
   readonly setClosed: (closed: ReadonlySet<string>) => void;
   /** 选区操作的 ⋯：在键下方打开这批曲目的曲目菜单 */
   readonly onSelectionMenu: (tracks: readonly LibraryTrack[], point: TablePoint) => void;
+  /** 选中的行多时页面给出的播放与发送，见 `tableRowHandlers` */
+  readonly batchOf: (tracks: readonly LibraryTrack[]) => Partial<TrackMenuHandlers> | null;
 }
 
 /** 浮层只有弹出一种形态：流派右栏没有嵌入面板的位置，固定与展开不落盘 */
@@ -46,7 +49,13 @@ const NO_DOCK = { docked: false, expanded: false, onDock() {}, onExpand() {} };
  * 流派曲目表上方的命令栏：搜索框与筛选在左，排序与视图在右；条件行只在有条件时出。流派没有分面栏，
  * 筛选浮层里是常用条件与添加条件。名称查不了的流派不套条件与排序，只留视图
  */
-export function GenresTools({ model, supported, setClosed, onSelectionMenu }: GenresToolsProps) {
+export function GenresTools({
+  model,
+  supported,
+  setClosed,
+  onSelectionMenu,
+  batchOf,
+}: GenresToolsProps) {
   const t = useAtomValueRawSync(translateAtom);
   const genres = useService(genresKey);
   const filter = useAtomValueRawSync(genresFilterAtom);
@@ -66,9 +75,15 @@ export function GenresTools({ model, supported, setClosed, onSelectionMenu }: Ge
   const onSelected = (act: (handlers: TrackMenuHandlers) => void) => {
     const tracks = picked();
     if (tracks.length === 0) return;
-    act(
-      pathHandlers(trackActions, tracks.map(trackPathOf), batchNameOf(tracks, t), LIBRARY_SOURCE),
-    );
+    act({
+      ...pathHandlers(
+        trackActions,
+        tracks.map(trackPathOf),
+        batchNameOf(tracks, t),
+        LIBRARY_SOURCE,
+      ),
+      ...batchOf(tracks),
+    });
   };
   const selection = selected > 1 && (
     <SelectionBar
@@ -154,6 +169,9 @@ export function GenresTools({ model, supported, setClosed, onSelectionMenu }: Ge
                   collapse: () => setClosed(new Set(model.groups.map((entry) => entry.key))),
                 }}
               />
+              <ViewPanelActions>
+                <ColumnsPicker columns={model.columns} />
+              </ViewPanelActions>
             </ViewPanel>
           </>
         }

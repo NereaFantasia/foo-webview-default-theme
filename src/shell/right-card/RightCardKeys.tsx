@@ -1,41 +1,63 @@
 import {
+  makeStyles,
   MenuItemRadio,
   MenuList,
   MenuTrigger,
   ToggleButton,
-  Tooltip,
   mergeClasses,
+  tokens,
   type ButtonProps,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
+  CommentText16Filled,
   CommentText16Regular,
+  DocumentBulletList20Filled,
   DocumentBulletList20Regular,
-  MoreVertical20Regular,
+  MoreHorizontal20Filled,
+  MoreHorizontal20Regular,
+  MusicNote2Play20Filled,
   MusicNote2Play20Regular,
+  Person20Filled,
   Person20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import type { MessageKey } from '../../i18n/en.ts';
-import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { Menu } from '../../motion/Surfaces.tsx';
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import { useMediaQuery } from '../../kit/useMediaQuery.ts';
 import { RIGHT_CARD_KEY_ATTR } from './rightCardContext.ts';
 import { useService } from '../../kit/useService.ts';
-import { RIGHT_CARD_PAGES, type RightCardPage } from './rightCard.ts';
+import { RIGHT_CARD_PAGES, shownPageOf, type RightCardPage } from './rightCard.ts';
 import { rightCardKey } from './rightCardServices.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DROP_TARGET_ATTR, QUEUE_DROP } from '../../track/drop/dropTarget.ts';
+import { useSuppressibleTip } from '../../kit/useSuppressibleTip.ts';
 
 interface RightCardKeyProps {
   readonly className?: string;
-  /** 队列只有 20 的线框图标，放进 16 的键组时缩到 16 */
-  readonly glyphClassName?: string;
   readonly shape?: ButtonProps['shape'];
   /** 键上另挂的标识，如导航行的 `data-nav` */
   readonly marks?: Readonly<Record<`data-${string}`, string>>;
 }
+
+/** 能进到队列页的键是拖放的落点，直接落在它上面加到队列末尾 */
+const QUEUE_DROP_MARK = { [DROP_TARGET_ATTR]: QUEUE_DROP };
+
+const useStyles = makeStyles({
+  // 正拖在这个键上，与侧边栏的落点同一种高亮
+  drop: {
+    '&[data-drop-over]': {
+      outline: `${tokens.strokeWidthThick} solid ${tokens.colorCompoundBrandStroke}`,
+      outlineOffset: `calc(-1 * ${tokens.strokeWidthThick})`,
+      '@media (forced-colors: none)': {
+        backgroundColor: `color-mix(in oklab, ${tokens.colorBrandStroke1} 18%, transparent)`,
+      },
+    },
+  },
+});
 
 /**
  * 右侧卡一页的开合键：点了开到这一页，卡开着又停在这一页时收起；这时键亮着。按在它上面不算右侧卡浮层的
@@ -45,6 +67,7 @@ function PageKey({
   page,
   label,
   icon,
+  openIcon,
   className,
   shape,
   marks,
@@ -52,54 +75,84 @@ function PageKey({
   readonly page: RightCardPage;
   readonly label: MessageKey;
   readonly icon: ReactElement;
+  /** 键亮着时换上的实心图标 */
+  readonly openIcon: ReactElement;
 }) {
   const t = useAtomValueRawSync(translateAtom);
   const rightCard = useService(rightCardKey);
-  const { form, prefs } = useAtomValueRawSync(rightCard.card.view);
-  const [tip, setTip] = useState(false);
+  const view = useAtomValueRawSync(rightCard.card.view);
+  const tip = useSuppressibleTip(view.form === 'overlay');
   const controls = useViewControlStyles();
+  const classes = useStyles();
+  const open = shownPageOf(view) === page;
   return (
     <Tooltip
       content={t(label)}
       relationship="label"
-      visible={tip && form !== 'overlay'}
-      onVisibleChange={(_, data) => setTip(data.visible)}
+      visible={tip.visible}
+      onVisibleChange={tip.onVisibleChange}
     >
       <ToggleButton
         appearance="subtle"
         shape={shape}
-        className={mergeClasses(controls.icon, className)}
-        icon={icon}
-        checked={form !== 'none' && prefs.page === page}
+        className={mergeClasses(controls.icon, classes.drop, className)}
+        icon={open ? openIcon : icon}
+        checked={open}
         onClick={() => rightCard.card.toggle(page)}
         {...{ [RIGHT_CARD_KEY_ATTR]: page }}
+        {...(page === 'queue' ? QUEUE_DROP_MARK : {})}
         {...marks}
       />
     </Tooltip>
   );
 }
 
-function QueueKey({ glyphClassName, ...props }: RightCardKeyProps) {
+function QueueKey(props: RightCardKeyProps) {
   return (
     <PageKey
       page="queue"
       label="nav.queue"
-      icon={<MusicNote2Play20Regular className={glyphClassName} />}
+      icon={<MusicNote2Play20Regular />}
+      openIcon={<MusicNote2Play20Filled />}
       {...props}
     />
   );
 }
 
 function LyricsKey(props: RightCardKeyProps) {
-  return <PageKey page="lyrics" label="nav.lyrics" icon={<CommentText16Regular />} {...props} />;
+  return (
+    <PageKey
+      page="lyrics"
+      label="nav.lyrics"
+      icon={<CommentText16Regular />}
+      openIcon={<CommentText16Filled />}
+      {...props}
+    />
+  );
 }
 
 function InfoKey(props: RightCardKeyProps) {
-  return <PageKey page="info" label="nav.info" icon={<DocumentBulletList20Regular />} {...props} />;
+  return (
+    <PageKey
+      page="info"
+      label="nav.info"
+      icon={<DocumentBulletList20Regular />}
+      openIcon={<DocumentBulletList20Filled />}
+      {...props}
+    />
+  );
 }
 
 function BioKey(props: RightCardKeyProps) {
-  return <PageKey page="bio" label="nav.bio" icon={<Person20Regular />} {...props} />;
+  return (
+    <PageKey
+      page="bio"
+      label="nav.bio"
+      icon={<Person20Regular />}
+      openIcon={<Person20Filled />}
+      {...props}
+    />
+  );
 }
 
 /** 收进菜单的三页，队列键单独显示 */
@@ -160,13 +213,13 @@ function RightCardPagesKey({
 }: RightCardKeyProps & { readonly pages: readonly RightCardPage[] }) {
   const t = useAtomValueRawSync(translateAtom);
   const rightCard = useService(rightCardKey);
-  const { form, prefs } = useAtomValueRawSync(rightCard.card.view);
+  const shown = shownPageOf(useAtomValueRawSync(rightCard.card.view));
   const controls = useViewControlStyles();
-  const shown = form !== 'none';
-  const current = shown && pages.includes(prefs.page) ? prefs.page : null;
+  const classes = useStyles();
+  const current = shown && pages.includes(shown) ? shown : null;
   return (
     <Menu
-      surfaceMotion={MENU_SURFACE_MOTION}
+      origin="trigger"
       checkedValues={{ page: current ? [current] : [] }}
       onCheckedValueChange={(_, data) => {
         const next = pages.find((page) => page === data.checkedItems[0]);
@@ -174,17 +227,19 @@ function RightCardPagesKey({
       }}
     >
       <MenuTrigger disableButtonEnhancement>
-        <ToggleButton
-          appearance="subtle"
-          shape={shape}
-          className={mergeClasses(controls.icon, className)}
-          icon={<MoreVertical20Regular />}
-          checked={current !== null}
-          aria-label={t('rightCard.pages')}
-          {...{ [RIGHT_CARD_KEY_ATTR]: 'pages' }}
-        />
+        <Tooltip content={t('rightCard.pages')} relationship="label">
+          <ToggleButton
+            appearance="subtle"
+            shape={shape}
+            className={mergeClasses(controls.icon, classes.drop, className)}
+            icon={current ? <MoreHorizontal20Filled /> : <MoreHorizontal20Regular />}
+            checked={current !== null}
+            {...{ [RIGHT_CARD_KEY_ATTR]: 'pages' }}
+            {...(pages.includes('queue') ? QUEUE_DROP_MARK : {})}
+          />
+        </Tooltip>
       </MenuTrigger>
-      <MenuPopover data-right-card-surface>
+      <MenuSurface data-right-card-surface>
         <MenuList>
           {pages.map((page) => (
             <MenuItemRadio key={page} name="page" value={page}>
@@ -192,7 +247,7 @@ function RightCardPagesKey({
             </MenuItemRadio>
           ))}
         </MenuList>
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }

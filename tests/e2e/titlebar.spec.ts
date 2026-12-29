@@ -49,7 +49,7 @@ const TREE: MenuTreeNode[] = ROOTS.map(([label, display]) =>
   ),
 );
 
-/** ⋯ 的浮层先是本主题自己的两项，宿主的根在后一组里；按有「文件」这一项认出宿主那一组 */
+/** ⋯ 的浮层先是本主题自己的几项，宿主的根在后一组里；按有「文件」这一项认出宿主那一组 */
 const hostRoots = (page: Page) =>
   page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: '文件', exact: true }) });
 
@@ -157,43 +157,57 @@ function boxOf(page: Page, selector: string) {
 
 test('标题栏把实测高度交给宿主；整条是拖动区，键退出拖动', async ({ page }) => {
   await open(page);
-  await expect.poll(() => host.callsTo('window.setTitlebarHeight')).toEqual([{ height: 48 }]);
+  await expect.poll(() => host.callsTo('window.setTitlebarHeight')).toEqual([{ height: 60 }]);
   const region = (selector: string) =>
     page
       .locator(selector)
       .first()
       .evaluate((element) => getComputedStyle(element).getPropertyValue('-webkit-app-region'));
   expect(await region('header')).toBe('drag');
-  expect(await region('[role="toolbar"]')).toBe('no-drag');
+  // 导航行落在标题栏的拖动区里，组与组之间照样能拖动窗口
+  expect(await region('[data-nav-row] [data-nav="back"]')).toBe('no-drag');
   expect(await region('header button[data-caption="maximize"]')).toBe('no-drag');
   expect(errors).toEqual([]);
 });
 
-test('播放栏在底部时标题栏各档都是 48 高，跨档不重报高度；窗口三键铺满整条高', async ({ page }) => {
-  await open(page);
-  await expect.poll(() => host.callsTo('window.setTitlebarHeight')).toEqual([{ height: 48 }]);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 48 });
-  expect(await boxOf(page, '[data-menu="main"]')).toMatchObject({ x: 8, width: 40, height: 32 });
-  expect(await boxOf(page, '[data-caption="maximize"]')).toEqual({
-    x: 1280 - 92,
-    y: 0,
-    width: 46,
-    height: 48,
-  });
-  await page.setViewportSize({ width: 900, height: 800 });
-  // 最大化键的新矩形与高度出自同一次布局；等宿主收到新矩形，再看高度有没有多报
-  await expect
-    .poll(() => host.callsTo('window.setMaximizeButtonRegion').at(-1))
-    .toEqual({ region: { x: 900 - 92, y: 0, width: 46, height: 48 } });
-  await page.waitForTimeout(200);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 48 });
-  expect(host.callsTo('window.setTitlebarHeight')).toEqual([{ height: 48 }]);
-  expect(errors).toEqual([]);
-});
+// 键区是宿主认标题栏与贴靠布局的依据，须与画出来的一致，因此断言位置与尺寸
+for (const [style, wide, narrow] of [
+  ['bottom', 60, 900],
+  ['capsule', 68, 460],
+  ['overhead', 68, 460],
+] as const) {
+  test(`播放栏为 ${style}：窗口三键贴着窗口右上角、铺满第一行，宽窗 ${wide} 高、窄到 ${narrow} 时 48 高`, async ({
+    page,
+  }) => {
+    await choosePlayerBar(page, style);
+    await open(page);
+    const maximize = (width: number, height: number) => ({
+      x: width - 92,
+      y: 0,
+      width: 46,
+      height,
+    });
+    const region = () => host.callsTo('window.setMaximizeButtonRegion').at(-1);
+    await expect.poll(region).toEqual({ region: maximize(1280, wide) });
+    expect(await boxOf(page, '[data-caption="maximize"]')).toEqual(maximize(1280, wide));
+    // 右侧卡开合时主视图的右边跟着变，窗口三键不动
+    await page.locator('[data-right-card-key="queue"]').click();
+    await expect(page.locator('[data-form="docked"]')).toBeVisible();
+    expect(await boxOf(page, '[data-caption="maximize"]')).toEqual(maximize(1280, wide));
 
-test('播放栏在底部时导航键在标题栏：内容卡里没有导航行，后退置灰，侧边栏键开合侧边栏', async ({
+    await page.setViewportSize({ width: narrow, height: 800 });
+    await expect.poll(region).toEqual({ region: maximize(narrow, 48) });
+    await expect
+      .poll(() => host.callsTo('window.setTitlebarHeight'))
+      .toEqual([{ height: wide }, { height: 48 }]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('播放栏在底部的窄窗里导航键在标题栏：内容卡里没有导航行，后退置灰，侧边栏键开合侧边栏', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
   await open(page);
   await expect(page.locator('[data-nav-row]')).toHaveCount(0);
   const tools = page.getByRole('toolbar', { name: '窗口工具' });
@@ -205,10 +219,10 @@ test('播放栏在底部时导航键在标题栏：内容卡里没有导航行�
   expect(errors).toEqual([]);
 });
 
-test('播放栏在标题栏时宽窗 64 高、窄窗 48 高，高度都交给宿主', async ({ page }) => {
+test('播放栏在标题栏时宽窗 68 高、窄窗 48 高，高度都交给宿主', async ({ page }) => {
   await choosePlayerBar(page, 'titlebar');
   await open(page);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 64 });
+  expect(await boxOf(page, 'header')).toMatchObject({ height: 68 });
 
   await page.setViewportSize({ width: 900, height: 800 });
   await expect.poll(() => boxOf(page, 'header')).toMatchObject({ height: 48 });
@@ -218,7 +232,7 @@ test('播放栏在标题栏时宽窗 64 高、窄窗 48 高，高度都交给宿
   }
   await expect
     .poll(() => host.callsTo('window.setTitlebarHeight'))
-    .toEqual([{ height: 64 }, { height: 48 }]);
+    .toEqual([{ height: 68 }, { height: 48 }]);
   expect(errors).toEqual([]);
 });
 
@@ -226,13 +240,13 @@ test('最大化键的矩形报给宿主，标题栏换档、窗口缩放时重�
   await choosePlayerBar(page, 'titlebar');
   await open(page);
   const regions = () => host.callsTo('window.setMaximizeButtonRegion');
-  await expect.poll(regions).toEqual([{ region: { x: 1188, y: 0, width: 46, height: 64 } }]);
+  await expect.poll(regions).toEqual([{ region: { x: 1188, y: 0, width: 46, height: 68 } }]);
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect
     .poll(regions)
     .toEqual([
-      { region: { x: 1188, y: 0, width: 46, height: 64 } },
-      { region: { x: 1008, y: 0, width: 46, height: 64 } },
+      { region: { x: 1188, y: 0, width: 46, height: 68 } },
+      { region: { x: 1008, y: 0, width: 46, height: 68 } },
     ]);
   await page.setViewportSize({ width: 1100, height: 600 });
   await page.setViewportSize({ width: 900, height: 600 });
@@ -327,6 +341,14 @@ test('主菜单开着时再按它：收起菜单，不被「点外面只关闭�
   await pressOn(page, page.getByRole('button', { name: '最小化' }));
   await expect(page.getByRole('menu')).toHaveCount(0);
   expect(host.callsTo('window.minimize')).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test('⋯ 的上段总有「重新加载界面」，点它请宿主重载', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: '主菜单' }).click();
+  await page.getByRole('menuitem', { name: '重新加载界面' }).click();
+  await expect.poll(() => host.callsTo('window.reload')).toEqual([{}]);
   expect(errors).toEqual([]);
 });
 

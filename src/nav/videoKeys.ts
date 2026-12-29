@@ -23,5 +23,12 @@ export const VIDEO_KEYS = {
   digits: DIGITS,
   previous: [{ key: 'p', shift: true }],
   next: [{ key: 'n', shift: true }],
+  previousChapter: [{ key: 'PageUp' }],
+  nextChapter: [{ key: 'PageDown' }],
+  frameBack: [{ key: ',' }],
+  frameForward: [{ key: '.' }],
+  jumpTo: [{ key: 'g', ctrl: true }],
   window: [{ key: 'f' }],
+  subtitles: [{ key: 'c' }],
+  menu: [{ key: 'ContextMenu' }, { key: 'F10', shift: true }],
 } as const satisfies Record<string, readonly KeyChord[]>;

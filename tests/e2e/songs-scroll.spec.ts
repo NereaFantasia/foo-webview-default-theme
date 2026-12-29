@@ -59,10 +59,16 @@ for (const scenario of [
       await page.setViewportSize({ width, height: 700 });
       const hasCapsule =
         scenario.style === 'capsule' || (scenario.style === 'titlebar' && width < 1008);
-      // 滚动尾部 = 页面底边距 16 + 胶囊占的 80
-      const inset = hasCapsule ? 80 : 0;
-      const tail = 16 + inset;
       await expect(capsule).toHaveCount(hasCapsule ? 1 : 0);
+      // 滚动尾部 = 页面底边距 16 + 胶囊占的高度：胶囊自身（高度随版式档位）加它与卡底的间距 16。
+      // 取布局高度，不受入场动画的变换影响
+      const height = hasCapsule
+        ? await capsule.evaluate((element) =>
+            element instanceof HTMLElement ? element.offsetHeight : 0,
+          )
+        : 0;
+      const inset = hasCapsule ? height + 16 : 0;
+      const tail = 16 + inset;
       await expect
         .poll(() =>
           scroller.evaluate((element) =>
@@ -74,10 +80,11 @@ for (const scenario of [
       await expect(songs.row('Track 0001')).toHaveAttribute('data-row-focus', 'true');
       await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(0);
 
-      // 滚动区一直伸到页面底边（差的 1 是卡的边线），页面底边距在它的内边距里，末尾预留不从可见高度扣掉
+      // 滚动区连同它下面的横向滚动条一直伸到页面底边，页面底边距在滚动区的内边距里，末尾预留不从可见高度扣掉
+      const horizontal = songs.grid.locator('[data-table-horizontal]');
       await expect
-        .poll(async () => Math.round((await bottom(songs.view)) - (await bottom(scroller))))
-        .toBe(1);
+        .poll(async () => Math.round((await bottom(songs.view)) - (await bottom(horizontal))))
+        .toBe(0);
       await expect
         .poll(async () => Math.round((await bottom(viewport)) - (await bottom(scroller))))
         .toBe(0);
@@ -118,3 +125,45 @@ for (const scenario of [
     expect(songs.errors).toEqual([]);
   });
 }
+
+test('定位键：正在播放的那一首滚出视口时出现，点击与 F2 都把焦点落回那一行', async ({ page }) => {
+  const playing = TRACKS[150];
+  if (!playing) throw new Error('缺第 151 首');
+  const songs = await openSongs(page, {
+    configure(host) {
+      host.answer('playback.getState', {
+        success: true,
+        state: 'playing',
+        canSeek: true,
+        canPause: true,
+      });
+      host.answer('playback.getCurrentTrack', {
+        success: true,
+        found: true,
+        track: makeTrack({ path: playing.path, title: playing.title }),
+      });
+      host.answer('library.search', wholeLibrary(TRACKS));
+      host.answer('library.query', {
+        success: true,
+        tracks: TRACKS.map(({ handle, index }) => ({ handle, index })),
+        total: TRACKS.length,
+      });
+    },
+  });
+  const key = songs.view.locator('[data-table-locate]');
+  const target = songs.row('Track 0151');
+  await expect(key).toHaveAttribute('data-table-locate', 'shown');
+
+  await key.locator('button').click();
+  await expect(target).toHaveAttribute('data-row-focus', 'true');
+  await expect(target).toBeInViewport();
+  await expect(songs.grid).toBeFocused();
+  await expect(key).toHaveAttribute('data-table-locate', 'hidden');
+
+  await songs.grid.press('Home');
+  await expect(key).toHaveAttribute('data-table-locate', 'shown');
+  await songs.grid.press('F2');
+  await expect(target).toHaveAttribute('data-row-focus', 'true');
+  await expect(key).toHaveAttribute('data-table-locate', 'hidden');
+  expect(songs.errors).toEqual([]);
+});

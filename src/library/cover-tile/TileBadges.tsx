@@ -1,5 +1,7 @@
 import { Spinner } from '@fluentui/react-components';
 import { Checkmark12Filled } from '@fluentui/react-icons';
+import { useAtomValueRawSync } from 'jotai/react';
+import { translateAtom } from '../../i18n/locale.ts';
 import { PlayingMark } from '../../track/PlayingMark.tsx';
 import styles from './TileBadges.module.css';
 
@@ -30,9 +32,10 @@ export function CheckBadge() {
 
 /** 详情页加载中动画，居中覆盖于封面之上 */
 export function OpeningBadge() {
+  const t = useAtomValueRawSync(translateAtom);
   return (
     <span className={styles.opening} data-tile-opening>
-      <Spinner size="small" />
+      <Spinner size="small" aria-label={t('album.opening')} />
     </span>
   );
 }

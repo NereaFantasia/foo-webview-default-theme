@@ -170,6 +170,20 @@ describe('当前版本后端补装', () => {
     expect(env.store.get(env.service.status).phase).toBe('ready');
   });
 
+  it('后端巡检恢复后，「连接已中断」换回中断前的就绪状态', async () => {
+    const env = await setup();
+    env.store.set(confirmedStartupAtom, env.startup);
+    await env.service.retry();
+    env.store.set(env.failed, true);
+    expect(env.store.get(env.service.status)).toMatchObject({ phase: 'failed', reason: 'stopped' });
+    env.store.set(env.failed, false);
+    expect(env.store.get(env.service.status)).toEqual({
+      phase: 'ready',
+      version: '0.1.5',
+      runtime: '24.16.0',
+    });
+  });
+
   it('准备期间换版本，旧任务不盖掉新任务，也不连接旧后端', async () => {
     const env = await setup();
     const held = env.host.hold('http.get');

@@ -4,32 +4,73 @@
 
 .heading {
   margin: 0 0 var(--spacingVerticalXS);
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
   font-weight: var(--fontWeightSemibold);
-  color: var(--colorNeutralForeground2);
 }
 
+/* 文字与上下各行对齐，悬停的底向两侧多出 8 */
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacingVerticalXXS);
-  margin: 0;
+  margin: 0 calc(-1 * var(--spacingHorizontalS));
   padding: 0;
   list-style: none;
 }
 
-.candidate {
+.row {
   display: flex;
   flex-direction: column;
+  width: 100%;
   min-width: 0;
+  padding: var(--spacingVerticalSNudge) var(--spacingHorizontalS);
+  border: none;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--state-hover);
+}
+
+.row:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.row:disabled {
+  background: none;
+  color: var(--colorNeutralForegroundDisabled);
+  cursor: default;
 }
 
 .name {
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
   font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase300);
 }
 
-.meta,
+.row:disabled .name {
+  color: inherit;
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--spacingHorizontalM);
+}
+
+.failed {
+  padding-inline: var(--spacingHorizontalS);
+}
+
+.failed,
 .note {
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);

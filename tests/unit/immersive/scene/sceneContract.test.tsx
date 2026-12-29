@@ -43,7 +43,7 @@ describe('结构契约的框架', () => {
       'transport',
       'volume',
       'more',
-      'tabs',
+      'sidebar-keys',
       'queue',
     ]);
   });
@@ -73,17 +73,19 @@ describe('结构契约的框架', () => {
     expect(checkPreset({ ...good, order: ['cover', 'info', 'progress', 'transport'] })).toEqual([]);
   });
 
-  it('播放顺序键可有可无，所有版式都一样', () => {
+  it('乱序键与循环键可有可无，所有版式都一样', () => {
     function WithOrder({ scene }: { scene: SceneView }) {
       return (
         <section>
           <Good scene={scene} />
-          <Mark name="order" />
+          <Mark name="shuffle" />
+          <Mark name="repeat" />
         </section>
       );
     }
     expect(checkPreset({ id: 'order', Template: WithOrder })).toEqual([]);
-    expect(requiredElements(allSceneViews()[0]!)).not.toContain('order');
+    expect(requiredElements(allSceneViews()[0]!)).not.toContain('shuffle');
+    expect(requiredElements(allSceneViews()[0]!)).not.toContain('repeat');
   });
 
   it('模板里画了 coverflow 就报：舞台归宿主', () => {
@@ -135,7 +137,7 @@ describe('结构契约的框架', () => {
       return (
         <section>
           <Good scene={scene} />
-          <Mark name="tabs" />
+          <Mark name="sidebar-keys" />
         </section>
       );
     }
@@ -157,7 +159,9 @@ describe('结构契约的框架', () => {
       );
     }
     expect(checkPreset({ id: 'a', Template: NoTransport }).join('\n')).toContain('缺 transport');
-    expect(checkPreset({ id: 'b', Template: TabsAlways }).join('\n')).toContain('不该有 tabs');
+    expect(checkPreset({ id: 'b', Template: TabsAlways }).join('\n')).toContain(
+      '不该有 sidebar-keys',
+    );
     expect(checkPreset({ id: 'c', Template: TwoCovers }).join('\n')).toContain('当前封面出现多次');
     expect(
       checkPreset({ id: 'd', Template: Reversed, order: ['cover', 'info'] }).join('\n'),

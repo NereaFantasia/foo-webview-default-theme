@@ -9,3 +9,22 @@
   min-height: 0;
   overflow: auto;
 }
+
+/* 内容超出时滚动，各行保持自身高度：导航项的行高写在 `height` 上，默认会被压到图标的高度 */
+.scroller > * {
+  flex-shrink: 0;
+}
+
+/* 按视口渲染时的行容器：高度是全部行的总高，各行按位置绝对定位 */
+.window {
+  position: relative;
+}
+
+/* 一行外那一层，行距由它补上：容器里的行不在滚动区的 flex 排布里，`gap` 管不到 */
+.slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding-bottom: var(--spacingVerticalXXS);
+}

@@ -20,7 +20,7 @@ export interface LyricsEmpty {
   readonly retry: 'playback' | 'lyrics';
   /** 是否允许触发重试操作 */
   readonly canRetry: boolean;
-  /** 是否允许触发在线歌词检索入口 */
+  /** 是否给出开启在线歌词的入口：只在说明是没找到歌词时给，读取失败与宿主、曲目有问题时只给重试 */
   readonly canSearchOnline: boolean;
 }
 
@@ -35,6 +35,7 @@ function stateMessage(state: LyricsState): MessageKey {
     case 'failed':
       return state.stage === 'local' ? 'lyrics.localFailed' : 'lyrics.onlineFailed';
     case 'missing':
+      if (state.reason === 'instrumental') return 'song.instrumental';
       return state.reason === 'metadata'
         ? 'lyrics.metadataMissing'
         : state.reason === 'local'
@@ -60,6 +61,10 @@ export function lyricsEmpty(state: LyricsState, facts: LyricsEmptyFacts): Lyrics
     loading,
     retry: hostProblem ? 'playback' : 'lyrics',
     canRetry: !loading && (state.status === 'failed' || hostProblem),
-    canSearchOnline: connected && (state.status === 'missing' || state.status === 'failed'),
+    canSearchOnline:
+      connected &&
+      trackStatus === 'ready' &&
+      state.status === 'missing' &&
+      state.reason !== 'instrumental',
   };
 }

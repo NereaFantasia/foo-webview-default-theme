@@ -127,3 +127,8 @@ export function isTrackSortColumn(value: unknown): value is ColumnId {
 export function trackSortPattern(column: ColumnId): string {
   return TRACK_SORT[column] ?? '';
 }
+
+/** 用户写的排序串，接上与各列相同的稳定化尾缀 */
+export function customTrackSortPattern(pattern: string): string {
+  return `${pattern} | ${TAIL}`;
+}

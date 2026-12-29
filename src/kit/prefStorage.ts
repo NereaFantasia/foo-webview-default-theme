@@ -29,6 +29,8 @@ export interface PagePrefStorage extends PrefStorage {
   /** 指示底层可信存储是否成功就绪且支持异步刷盘 */
   readonly available: boolean;
   removeItem(key: string): void;
+  /** 当前有值的全部键，含只存在于兼容存储里的 */
+  entries(): ReadonlyMap<string, string>;
   /** 查询指定键自本次启动以来的最新写入状态；未触发过写入时返回 undefined */
   saveState(key: string): PrefSaveState | undefined;
   /** 获取所有键保存状态的只读快照；状态变化前保持引用稳定 */
@@ -41,9 +43,12 @@ export interface PagePrefStorage extends PrefStorage {
   dispose(): void;
 }
 
+/** 页面的 localStorage；不给 `key` 与 `length` 时列不出只存在于其中的键 */
+type LegacyStorage = Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'key' | 'length'>>;
+
 export async function openPrefStorage(
   source: PrefStorageSource,
-  legacy: Pick<Storage, 'getItem'> | null,
+  legacy: LegacyStorage | null,
   timeoutMs = PREF_STORAGE_TIMEOUT_MS,
 ): Promise<PagePrefStorage> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,15 +116,34 @@ export async function openPrefStorage(
     await Promise.all([...tasks]);
   }
 
+  function getItem(key: string): string | null {
+    if (values.has(key)) return values.get(key) ?? null;
+    try {
+      return legacy?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     available,
-    getItem(key) {
-      if (values.has(key)) return values.get(key) ?? null;
+    getItem,
+    entries() {
+      const keys = new Set(values.keys());
       try {
-        return legacy?.getItem(key) ?? null;
+        for (let at = 0; at < (legacy?.length ?? 0); at += 1) {
+          const key = legacy?.key?.(at);
+          if (key) keys.add(key);
+        }
       } catch {
-        return null;
+        // 兼容存储被禁时只列可信副本里的
       }
+      const found = new Map<string, string>();
+      for (const key of keys) {
+        const value = getItem(key);
+        if (value !== null) found.set(key, value);
+      }
+      return found;
     },
     setItem: save,
     removeItem: (key) => save(key, null),
@@ -151,7 +175,7 @@ export const prefStorageKey = serviceKey<Pick<PagePrefStorage, 'retry'>>('prefSt
 
 /** 页面用的一份：兼容值读页面的 localStorage，被禁时不读 */
 export function openBrowserPrefStorage(source: PrefStorageSource): Promise<PagePrefStorage> {
-  let legacy: Pick<Storage, 'getItem'> | null = null;
+  let legacy: LegacyStorage | null = null;
   try {
     legacy = typeof localStorage === 'undefined' ? null : localStorage;
   } catch {

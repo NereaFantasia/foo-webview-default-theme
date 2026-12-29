@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { openFolders } from '../fixtures/foldersPage.ts';
 import { openSearchBox } from '../fixtures/searchBox.ts';
-import { openSongs } from '../fixtures/songsPage.ts';
 
 test.use({ screenshot: 'off' });
 
@@ -30,11 +30,12 @@ test('搜索框的右键编辑菜单：开着时、点了菜单项后、按 Esc 
 });
 
 test('筛选浮层里的分面搜索框：右键编辑菜单点了菜单项，浮层还在、字还在', async ({ page }) => {
-  const songs = await openSongs(page);
-  await songs.view.locator('[data-filter-toggle]').click();
-  const surface = songs.view.locator('[data-filter-surface]');
+  const env = await openFolders(page);
+  await env.folder('Alpha').click();
+  await env.view.locator('[data-filter-toggle]').click();
+  const surface = env.view.locator('[data-filter-surface]');
   await expect(surface).toBeVisible();
-  const box = surface.locator('[data-facet-column="artist"]').getByRole('textbox', {
+  const box = surface.locator('[data-facet-column="artist"]').getByRole('searchbox', {
     name: '筛选艺人',
   });
   await box.fill('mass');
@@ -48,5 +49,5 @@ test('筛选浮层里的分面搜索框：右键编辑菜单点了菜单项，�
   await expect(surface).toBeVisible();
   await expect(box).toHaveValue('mass');
   await expect(box).toBeFocused();
-  expect(songs.errors).toEqual([]);
+  expect(env.errors).toEqual([]);
 });

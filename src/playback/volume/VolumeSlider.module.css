@@ -1,10 +1,24 @@
-/* 面板与浮层里根的排法由外面给（那一行的网格：图标列、滑条列、数值列），这里只定各件落在哪一列；
-   底部通栏里自成一排：36 的静音键、隔 6、96 宽的轨道。 */
+/* 面板与浮层里根的排法由外面给（那一行的网格：图标列、滑条列、数值列），这里只定各件落在哪一列。
+   播放栏里静音键与轨道是一件，悬停与按下的底铺满整件 */
 .root[data-variant='bar'] {
   display: flex;
+  box-sizing: border-box;
   align-items: center;
-  gap: var(--spacingHorizontalSNudge);
   min-width: 0;
+  height: 36px;
+  padding: 0 var(--spacingHorizontalS) 0 var(--spacingHorizontalXS);
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-faster) var(--curveLinear);
+}
+
+@media (forced-colors: none) {
+  .root[data-variant='bar']:not(:has(:disabled)):hover {
+    background: var(--state-hover);
+  }
+
+  .root[data-variant='bar']:has(> button:enabled:active) {
+    background: var(--state-pressed);
+  }
 }
 
 /* 命中区比轨道高，好按；轨道 4，滑块中心落在音量的位置上。面板里没有数值列，滑条一直伸到行尾，右缘与
@@ -28,7 +42,7 @@
 .root[data-variant='bar'] .hit {
   flex: none;
   width: 96px;
-  height: 12px;
+  height: 100%;
 }
 
 .hit[aria-disabled] {

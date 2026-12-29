@@ -7,6 +7,8 @@ import { useHomeServices } from './homeContext.ts';
 export interface HomeTrackMenuState {
   readonly at: TablePoint;
   readonly tracks: readonly MusicTrack[];
+  /** 曲目画成卡片时为真，见 `OnlineTrackMenu` */
+  readonly modal?: boolean;
   /** 从这一首起播它所在的那一串 */
   readonly play: () => void;
 }

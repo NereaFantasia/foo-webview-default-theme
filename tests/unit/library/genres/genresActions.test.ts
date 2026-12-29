@@ -6,6 +6,7 @@ import {
 import { LIBRARY_VIEW_PLAYLIST, exclusive } from '../../../../src/playback/libraryView.ts';
 import { genresRowsAtom, startGenresRows } from '../../../../src/library/genres/genresRows.ts';
 import { GENRE_TRACKS, genresLibrary } from '../../../fixtures/genresLibrary.ts';
+import { libraryLists } from '../../../fixtures/hostAnswers.ts';
 import { playlistRow } from '../../../fixtures/libraryRows.ts';
 
 const VIEW = playlistRow(2, LIBRARY_VIEW_PLAYLIST);
@@ -28,10 +29,7 @@ async function setup() {
       },
     ],
   });
-  env.host.answer('library.addToPlaylist', (params) => ({
-    success: true,
-    added: (params['paths'] as unknown[] | undefined)?.length ?? 0,
-  }));
+  env.host.answerAll({ library: libraryLists(() => [GENRE_TRACKS[1]!.handle]).answers });
   env.host.answer('playlist.getTracks', {
     success: true,
     playlist: 2,
@@ -73,9 +71,9 @@ it('专用列表忙时不交错清空；多选歌曲入口把整批流派交出�
   env.actions.openSongs(['Gone']);
   expect(env.notice()).toBe('gone');
 });
-it('向宿主要曲目途中释放：不清空专用列表、不起播，也不记录来源', async () => {
+it('宿主建表途中释放：不清空专用列表、不起播，也不记录来源', async () => {
   const env = await setup();
-  const held = env.host.hold('library.query');
+  const held = env.host.hold('library.createList');
   const pending = env.actions.play(['Rock'], 'Rock', 'shuffle');
   await vi.waitFor(() => expect(held.pending).toHaveLength(1));
   env.actions.dispose();
@@ -113,13 +111,12 @@ it('按显示中的降序结果起播：从表格第一行开始；结果换过�
       subsong,
     })),
   });
+  env.host.answerAll({ library: libraryLists(() => [one.handle, two.handle]).answers });
   rows.select('Rock', 'album', 'ALL', { column: 'title', descending: true });
   await vi.waitFor(() => expect(env.store.get(genresRowsAtom).status).toBe('ready'));
   const shown = env.store.get(genresRowsAtom).fill!;
   expect(await env.actions.play(['Rock'], 'Rock', undefined, shown)).toBe(true);
-  expect(env.host.callsTo('library.addToPlaylist')[0]).toMatchObject({
-    paths: [two.path, one.path],
-  });
+  expect(env.host.callsTo('library.addListToPlaylist')[0]).toMatchObject({ indices: [1, 0] });
   expect(env.host.callsTo('playlist.playTrack')).toEqual([{ playlistGuid: VIEW.guid, index: 0 }]);
   expect(await env.actions.send(['Jazz'], 'Jazz', false, shown)).toBe(false);
   expect(env.notice()).toBe('gone');

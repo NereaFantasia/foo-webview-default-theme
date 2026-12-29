@@ -11,6 +11,8 @@ export interface SettingsCardIds {
 export interface SettingsCardProps {
   readonly icon: ReactElement;
   readonly title: string;
+  /** 查找设置时定位用的名称，缺省是标题。标题会换成别的文字（如昵称）时给出 */
+  readonly name?: string;
   /** 说明行，只写状态、禁用的原因或出错的原因，不写用法介绍 */
   readonly description?: string;
   /** 说明行写的是出错的原因：换成错误色，读屏播报一次 */
@@ -23,6 +25,13 @@ export interface SettingsCardProps {
   readonly block?: boolean;
   /** 控件下面隔一条细线的一行，文字缩进到标题的左缘；放从属的开关一类，通常是一个 `SettingsRow` */
   readonly footer?: ReactNode;
+  /**
+   * 整张卡是一个按钮，点卡即执行。控件位放表示去向的图标（外链、向右箭头），前面可以再放一个开关，
+   * 开关照常操作；按钮的名称是标题，说明行是它的描述
+   */
+  readonly onClick?: () => void;
+  /** 有 `onClick` 时卡暂时点不了 */
+  readonly disabled?: boolean;
   /** 控件。卡片不知道放进来的是开关、下拉框还是按钮，无障碍名由控件自己按这两个 id 挂 */
   readonly children: (ids: SettingsCardIds) => ReactNode;
 }
@@ -44,12 +53,15 @@ export function ErrorAnnouncer({ text }: { readonly text: string | undefined }) 
 export function SettingsCard({
   icon,
   title,
+  name = title,
   description,
   error = false,
   feedback,
   field = false,
   block = false,
   footer,
+  onClick,
+  disabled = false,
   children,
 }: SettingsCardProps) {
   const { compact } = useSettingsLayout();
@@ -63,6 +75,7 @@ export function SettingsCard({
         .filter(Boolean)
         .join(' ')}
       data-settings-card
+      data-settings-item={name}
     >
       <span className={styles.icon} aria-hidden>
         {icon}
@@ -88,6 +101,17 @@ export function SettingsCard({
       <ErrorAnnouncer text={error ? description : undefined} />
       <div className={styles.control}>{children({ labelId, descriptionId })}</div>
       {footer && <div className={styles.footer}>{footer}</div>}
+      {onClick && (
+        <button
+          type="button"
+          className={styles.cover}
+          data-press="parent"
+          disabled={disabled}
+          aria-labelledby={labelId}
+          aria-describedby={descriptionId}
+          onClick={onClick}
+        />
+      )}
     </div>
   );
 }

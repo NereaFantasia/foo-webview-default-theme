@@ -111,6 +111,7 @@
 }
 
 .thumb {
+  position: relative;
   display: flex;
   width: 32px;
   height: 32px;
@@ -125,7 +126,8 @@
   border-radius: var(--borderRadiusCircular);
 }
 
-/* 播放标记压在封面上：封面什么颜色都有，用固定的暗罩与白色图标 */
+/* 播放标记压在封面上：封面什么颜色都有，用固定的暗罩与白色图标。
+   悬停认 data-hovered，不用 :hover：滚动中从指针下经过的不出标记 */
 .play {
   position: absolute;
   inset: 0;
@@ -138,9 +140,21 @@
   transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
-.lead:hover .play,
-.cover:focus-visible .play {
+.lead[data-hovered] .play,
+.cover:focus-visible .play,
+.entry:hover .play,
+.entry:focus-visible .play,
+.play[data-opening] {
   opacity: 1;
+}
+
+:is(.leadTitle, .entryTitle)[data-playing] {
+  color: var(--colorBrandForeground1);
+}
+
+/* 没露出时不占图层，见 `global.css` */
+.lead:not([data-hovered]) .cover {
+  --press-layer: auto;
 }
 
 .text {

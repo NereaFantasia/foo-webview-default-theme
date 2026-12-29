@@ -1,17 +1,16 @@
 import {
   Button,
   Checkbox,
-  Input,
   Tab,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useState } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { TabList } from '../motion/Surfaces.tsx';
+import { FindBox } from './FindBox.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import styles from './FacetPanel.module.css';
 
@@ -61,7 +60,6 @@ const useStyles = makeStyles({
     ':hover': { color: tokens.colorBrandForegroundLinkHover },
     ':active': { color: tokens.colorBrandForegroundLinkPressed },
   },
-  search: { minHeight: '28px' },
 });
 
 /** 只持有栏内搜索与当前标签；选项、数量和选择结果由调用方计算 */
@@ -149,14 +147,12 @@ function FacetChoices<T extends string>({
       </div>
       <div className={styles.list} role="group" aria-labelledby={labelId}>
         {searchable && (
-          <Input
+          <FindBox
             size="small"
-            className={mergeClasses(styles.search, classes.search, controls.field)}
-            contentBefore={<Search16Regular />}
-            placeholder={searchLabel}
-            aria-label={searchLabel}
+            className={styles.search}
+            label={searchLabel}
             value={needle}
-            onChange={(_, data) => setNeedle(data.value)}
+            onText={setNeedle}
           />
         )}
         {shown.length === 0 && <div className={styles.empty}>{t('query.facetEmpty')}</div>}

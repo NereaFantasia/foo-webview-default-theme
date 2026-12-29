@@ -1,3 +1,4 @@
+import type { InsertedRowOptions } from 'foo-webview-sdk';
 import { atom, type Atom } from 'jotai/vanilla';
 import type { PageTransitionKind } from '../motion/pageTransition.ts';
 import type { Store } from '../kit/store.ts';
@@ -7,19 +8,27 @@ import {
   startHistory,
   type HistoryArrival,
   type HistoryEntry,
+  type HistoryStack,
   type HistoryState,
   type HistoryService,
 } from './historyStack.ts';
 
-export { createSnapshotSlot } from './historyStack.ts';
-export type { HistoryEntry, SnapshotSlot, SnapshotHooks, SubjectHooks } from './historyStack.ts';
+export { createSnapshotSlot, readSnapshot } from './historyStack.ts';
+export type {
+  HistoryEntry,
+  HistoryStack,
+  SnapshotCodec,
+  SnapshotSlot,
+  SnapshotHooks,
+  SubjectHooks,
+} from './historyStack.ts';
 export type Arrival = HistoryArrival<PageTransitionKind>;
 export type NavHistoryState = HistoryState<Place, PageTransitionKind>;
 /** 一个栈的完整服务，含把记录交给另一个栈用的几个方法；绑给组件与服务的 `NavHistoryService` 不含它们 */
 export type StackHistoryService = HistoryService<Place, PageTransitionKind>;
 export type NavHistoryService = Omit<
   StackHistoryService,
-  'replace' | 'peek' | 'captureCurrent' | 'reenter'
+  'replace' | 'peek' | 'captureCurrent' | 'reenter' | 'exportStack'
 >;
 
 export const NAV_HISTORY_LIMIT = 50;
@@ -35,6 +44,9 @@ const INITIAL: NavHistoryState = {
 const mainStateAtom = atom<NavHistoryState>(INITIAL);
 const panelStateAtom = atom<NavHistoryState>(INITIAL);
 const panelActiveAtom = atom(false);
+
+/** 浏览面板开着，导航走面板栈 */
+export const panelOpenAtom: Atom<boolean> = atom((get) => get(panelActiveAtom));
 
 /**
  * 主栈：沉浸视图的生命周期、全屏记账、主窗的中央区域与右侧卡认的是它。浏览面板开着时它一直停在 `nowPlaying`，
@@ -53,16 +65,36 @@ export const historyAtom: Atom<NavHistoryState> = atom((get) =>
   get(panelActiveAtom) ? get(panelStateAtom) : get(mainStateAtom),
 );
 
-/** 启动主视图路由历史服务（状态仅在内存中维护不持久化落盘，生命周期绑定当前窗口实例） */
+const SELECT_INSERTED: InsertedRowOptions = {
+  clearSelection: true,
+  selectInserted: true,
+  focusInserted: true,
+};
+
+/**
+ * 往 `guid` 这张列表加曲目时交给宿主的选中处理。它正是此刻打开着的播放列表页时，新加的行换成选中，焦点落到
+ * 其中第一行；加到别的列表时为 undefined，选中与焦点不动
+ */
+export function insertedRowsIn(store: Store, guid: string): InsertedRowOptions | undefined {
+  const { place } = store.get(historyAtom);
+  return place.id === 'playlist' && place.subject === guid ? SELECT_INSERTED : undefined;
+}
+
+/**
+ * 起主栈。历史只在内存里，刷新时由装配处导出、交给 `initial` 重建；冷启动从 `start` 起，
+ * 刷新后当前记录的主体不在、又没有可退的记录时也落在 `start`
+ */
 export function startNavHistory(
   store: Store,
   start: Place = START_PLACE,
   limit: number = NAV_HISTORY_LIMIT,
+  initial?: HistoryStack<Place, PageTransitionKind>,
 ): StackHistoryService {
   return startHistory(store, mainStateAtom, start, {
     same: samePlace,
     transition: (place) => defaultTransition(place.id),
     limit,
+    initial,
   });
 }
 

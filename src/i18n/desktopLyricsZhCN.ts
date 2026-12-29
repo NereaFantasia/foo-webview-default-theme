@@ -45,7 +45,6 @@ export const desktopLyricsZhCN = {
   'desktopLyrics.shortcuts': '桌面歌词（系统范围）',
   'desktopLyrics.shortcutToggle': '开关桌面歌词',
   'desktopLyrics.shortcutLock': '锁定或解锁桌面歌词',
-  'desktopLyrics.hotkeyUnset': '未设置',
   'desktopLyrics.hotkeySet': '设置按键',
   'desktopLyrics.hotkeyChange': '更改',
   'desktopLyrics.hotkeyClear': '清除按键',

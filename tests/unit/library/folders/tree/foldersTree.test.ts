@@ -8,10 +8,12 @@ import {
   foldersSubject,
   foldersVisible,
 } from '../../../../../src/library/folders/tree/foldersModel.ts';
+import { startLibraryRoots } from '../../../../../src/library/albums/libraryRoots.ts';
 import { UnitHost } from '../../../../fixtures/unitHost.ts';
 import {
   foldersAnswers,
   foldersBrowseAnswer,
+  foldersRootsAnswer,
   FOLDER_ROOT,
 } from '../../../../fixtures/foldersLibrary.ts';
 import { hostFailure } from '../../../../fixtures/hostAnswers.ts';
@@ -20,9 +22,11 @@ const key = (pathId = '') => foldersSubject({ rootId: FOLDER_ROOT.id, pathId });
 async function setup(available = true) {
   const host = new UnitHost({ answers: foldersAnswers(), available });
   const store = createStore();
-  const service = startFoldersTree(store, host.fb);
+  const roots = startLibraryRoots(store, host.fb);
+  const service = startFoldersTree(store, roots, host.fb);
   onTestFinished(() => {
     service.dispose();
+    roots.dispose();
     host.dispose();
   });
   return { host, store, service, state: () => store.get(foldersTreeAtom) };
@@ -60,7 +64,8 @@ it('首次进页才读取；宿主迟到时先订阅再初读，展开按需加�
   expect(env.host.callsTo('library.getRoots')).toEqual([]);
   env.service.want();
   env.host.answer('library.browseTree', (params) => {
-    expect(env.host.listenerCount('library:itemsAdded')).toBe(1);
+    // 库根服务与目录树各订阅一个
+    expect(env.host.listenerCount('library:itemsAdded')).toBe(2);
     return foldersBrowseAnswer(String(params.pathId ?? ''));
   });
   env.host.connect();
@@ -114,6 +119,24 @@ it('离页后的旧目录应答不改树；再次进页读取新代次', async (
   await vi.waitFor(() => expect(env.state().status).toBe('ready'));
   expect(env.state().children.get(key())).toHaveLength(3);
 });
+it('读不出库根时显示失败；重试读回后建树', async () => {
+  const host = new UnitHost({ answers: foldersAnswers() });
+  host.answer('library.getRoots', hostFailure('OPERATION_FAILED'));
+  const store = createStore();
+  const roots = startLibraryRoots(store, host.fb);
+  const service = startFoldersTree(store, roots, host.fb);
+  onTestFinished(() => {
+    service.dispose();
+    roots.dispose();
+    host.dispose();
+  });
+  service.want();
+  await vi.waitFor(() => expect(store.get(foldersTreeAtom).status).toBe('failed'));
+  host.answer('library.getRoots', foldersRootsAnswer());
+  await service.retry();
+  expect(store.get(foldersTreeAtom).status).toBe('ready');
+  expect(store.get(foldersTreeAtom).roots).toEqual([key()]);
+});
 it('一秒内库事件合并重读，释放摘掉订阅', async () => {
   vi.useFakeTimers();
   onTestFinished(() => {
@@ -134,6 +157,9 @@ it('一秒内库事件合并重读，释放摘掉订阅', async () => {
   expect(env.state().generation).toBe(before);
   await vi.advanceTimersByTimeAsync(1);
   expect(env.state().generation).toBe(before + 1);
+  // 库根只由库根服务读：启动时一次、这次变更一次，宿主的目录索引不为目录树另建
+  expect(env.host.callsTo('library.getRoots')).toHaveLength(2);
+  const listening = env.host.listenerCount('library:itemsAdded');
   env.service.dispose();
-  expect(env.host.listenerCount('library:itemsAdded')).toBe(0);
+  expect(env.host.listenerCount('library:itemsAdded')).toBe(listening - 1);
 });

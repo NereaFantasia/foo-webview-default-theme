@@ -1,12 +1,12 @@
 import {
   Button,
   Input,
-  Tooltip,
   makeStyles,
   mergeClasses,
   shorthands,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import {
   Checkmark16Regular,
   Copy16Regular,
@@ -56,11 +56,7 @@ const useStyles = makeStyles({
     flex: 1,
   },
   clear: { display: 'none' },
-  invalid: {
-    '&:focus-within, &:hover:focus-within': shorthands.borderColor(tokens.colorPaletteRedBorder2),
-    '&::after, &:focus-within:active::after': { borderBottomColor: tokens.colorPaletteRedBorder2 },
-  },
-  // 高级查询自画的外壳：版式与 Fluent 的输入框一致，底色与边框色由 `controls.field` 给，焦点下划线照它的做法
+  // 高级查询自画的外壳：版式与 Fluent 的输入框一致，底、描边与焦点由 `controls.search` 给；在表单里再加 `formChrome`
   chrome: {
     position: 'relative',
     boxSizing: 'border-box',
@@ -71,7 +67,6 @@ const useStyles = makeStyles({
     height: '32px',
     minWidth: 0,
     flex: 1,
-    paddingLeft: tokens.spacingHorizontalMNudge,
     paddingRight: tokens.spacingHorizontalMNudge,
     borderTopStyle: 'solid',
     borderRightStyle: 'solid',
@@ -81,33 +76,32 @@ const useStyles = makeStyles({
     borderRightWidth: tokens.strokeWidthThin,
     borderBottomWidth: tokens.strokeWidthThin,
     borderLeftWidth: tokens.strokeWidthThin,
-    borderRadius: tokens.borderRadiusMedium,
     fontFamily: tokens.fontFamilyBase,
     fontSize: tokens.fontSizeBase300,
     lineHeight: tokens.lineHeightBase300,
+    ':focus-within': { outline: '2px solid transparent' },
+  },
+  // 焦点下划线照 Fluent 的输入框：从中间展开，跟着下方两角的圆角
+  formChrome: {
+    paddingLeft: tokens.spacingHorizontalMNudge,
+    borderRadius: tokens.borderRadiusMedium,
     '::after': {
-      boxSizing: 'border-box',
       content: '""',
       position: 'absolute',
-      left: '-1px',
-      right: '-1px',
-      bottom: '-1px',
-      height: 'max(2px, var(--borderRadiusMedium))',
-      borderBottomLeftRadius: tokens.borderRadiusMedium,
-      borderBottomRightRadius: tokens.borderRadiusMedium,
+      inset: '-1px',
+      borderRadius: 'inherit',
       borderBottom: `2px solid ${tokens.colorCompoundBrandStroke}`,
       clipPath: 'inset(calc(100% - 2px) 0 0 0)',
       transform: 'scaleX(0)',
       transitionProperty: 'transform',
-      transitionDuration: tokens.durationUltraFast,
-      transitionDelay: tokens.curveAccelerateMid,
-    },
-    ':focus-within::after': {
-      transform: 'scaleX(1)',
       transitionDuration: tokens.durationNormal,
-      transitionDelay: tokens.curveDecelerateMid,
+      pointerEvents: 'none',
     },
-    ':focus-within': { outline: '2px solid transparent' },
+    ':focus-within::after': { transform: 'scaleX(1)' },
+  },
+  formInvalid: {
+    '&:focus-within, &:hover:focus-within': shorthands.borderColor(tokens.colorPaletteRedBorder2),
+    '&::after, &:focus-within:active::after': { borderBottomColor: tokens.colorPaletteRedBorder2 },
   },
 });
 
@@ -142,6 +136,8 @@ export interface QueryBoxProps {
   readonly playcountMissing?: boolean;
   /** 普通搜索分不分字段，默认分；不分时（专辑页）末尾的菜单只剩高级查询与语法参考 */
   readonly scopes?: boolean;
+  /** 是表单里要保存的一栏，与同表单的输入框一样画成方框；缺省是页面上查找用的胶囊 */
+  readonly form?: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
   /** 页面要从外面打开语法参考（查询出错的提示条上的键）时用 */
   readonly handle?: Ref<QueryBoxHandle>;
@@ -161,6 +157,9 @@ export function QueryBox(props: QueryBoxProps) {
   const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
   const classes = useStyles();
+  const skin = props.form
+    ? mergeClasses(props.invalid && classes.formInvalid, controls.field)
+    : mergeClasses(controls.search, props.invalid && controls.searchInvalid);
   const value = queryInputText(props.input);
   const id = useId();
   const own = useRef<HTMLInputElement>(null);
@@ -380,7 +379,7 @@ export function QueryBox(props: QueryBoxProps) {
       {advanced ? (
         <span
           ref={field}
-          className={mergeClasses(classes.chrome, props.invalid && classes.invalid, controls.field)}
+          className={mergeClasses(classes.chrome, props.form && classes.formChrome, skin)}
           data-query-field
         >
           <Search16Regular className={styles.icon} />
@@ -409,11 +408,7 @@ export function QueryBox(props: QueryBoxProps) {
       ) : (
         <Input
           {...common}
-          className={mergeClasses(
-            classes.surface,
-            props.invalid && classes.invalid,
-            controls.field,
-          )}
+          className={mergeClasses(classes.surface, skin)}
           placeholder={props.placeholder}
           onChange={(event, data) => typedText(data.value, event.target.selectionStart)}
           contentBefore={<Search16Regular />}

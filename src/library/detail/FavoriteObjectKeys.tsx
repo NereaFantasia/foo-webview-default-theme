@@ -1,19 +1,33 @@
-import { Button, Tooltip, mergeClasses } from '@fluentui/react-components';
+import { Button, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   Add16Regular,
   Add20Regular,
+  Add24Regular,
   Checkmark16Regular,
   Checkmark20Regular,
-  Heart20Filled,
-  Heart20Regular,
+  Checkmark24Regular,
+  Star24Filled,
+  Star24Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../i18n/locale.ts';
-import type { MusicAlbum, MusicArtist, MusicPlaylist } from '../../server/musicObjects.ts';
-import { useFavorite, type FavoriteControl } from '../../track/useFavorite.ts';
+import type { FavoriteKind } from '../../server/musicFavorites.ts';
+import type {
+  MusicAlbum,
+  MusicArtist,
+  MusicPlaylist,
+  MusicRef,
+  MusicTrack,
+} from '../../server/musicObjects.ts';
+import { FavoriteGlyph, STAR_GOLD } from '../../track/FavoriteGlyph.tsx';
+import { appleLibraryKindOf } from '../../playback/appleLibrary.ts';
+import { useAppleLibrary, type AppleLibraryItem } from '../../track/useAppleLibrary.ts';
+import { favoriteLabelKey, useFavorite, type FavoriteControl } from '../../track/useFavorite.ts';
+import { useDetailHeaderStyles } from './DetailHeader.tsx';
 import styles from './FavoriteObjectKeys.module.css';
 
-/** 专辑、歌单页头的收藏键：与加入队列、更多同一排的圆形图标键，心形 20，收藏了是红色实心 */
+/** 专辑、歌单、单曲页头的收藏键：心形 24，收藏了是红色实心；写到 Apple 账号时是星 */
 function HeaderHeart({
   favorite,
   className,
@@ -24,7 +38,7 @@ function HeaderHeart({
 }) {
   const t = useAtomValueRawSync(translateAtom);
   if (!favorite.available) return null;
-  const label = t(favorite.on ? 'favorite.remove' : 'favorite.add');
+  const label = t(favoriteLabelKey(favorite));
   return (
     <Tooltip content={label} relationship="label">
       <Button
@@ -32,8 +46,8 @@ function HeaderHeart({
         shape="circular"
         className={className}
         icon={{
-          className: favorite.on ? styles.heart : undefined,
-          children: favorite.on ? <Heart20Filled /> : <Heart20Regular />,
+          className: favorite.on && !favorite.star ? styles.heart : undefined,
+          children: <FavoriteGlyph favorite={favorite} size={24} />,
         }}
         aria-label={label}
         disabled={!favorite.enabled}
@@ -45,6 +59,61 @@ function HeaderHeart({
   );
 }
 
+/** 页头收藏键左边的 Apple 媒体库键：没加时是加号，加过的画勾、点了没有动作；还没问到时不出 */
+function HeaderLibraryKey({
+  target,
+  className,
+}: {
+  readonly target: AppleLibraryItem;
+  readonly className: string;
+}) {
+  const t = useAtomValueRawSync(translateAtom);
+  const { on, add } = useAppleLibrary(target);
+  if (on === null) return null;
+  const label = t(on ? 'appleLibrary.added' : 'appleLibrary.add');
+  return (
+    <Tooltip content={label} relationship="label">
+      <Button
+        appearance="subtle"
+        shape="circular"
+        className={className}
+        icon={on ? <Checkmark24Regular /> : <Add24Regular />}
+        aria-label={label}
+        aria-disabled={on || undefined}
+        onClick={on ? undefined : add}
+      />
+    </Tooltip>
+  );
+}
+
+/**
+ * 页头的收藏键组：能进 Apple 资料库的对象多一个资料库键。Apple 的专辑与歌单页头没有喜爱键，与 Apple 一致：
+ * 喜爱在「更多」菜单里，喜爱了的在标题后跟一颗星
+ */
+function HeaderKeys({
+  kind,
+  target,
+  favorite,
+  className,
+}: {
+  readonly kind: FavoriteKind;
+  readonly target: MusicRef;
+  readonly favorite: FavoriteControl;
+  readonly className: string;
+}) {
+  const libraryKind = appleLibraryKindOf(kind, target);
+  return (
+    <>
+      {libraryKind && (
+        <HeaderLibraryKey target={{ kind: libraryKind, id: target.id }} className={className} />
+      )}
+      {(kind === 'track' || !favorite.star) && (
+        <HeaderHeart favorite={favorite} className={className} />
+      )}
+    </>
+  );
+}
+
 export function FavoriteAlbumKey({
   album,
   className,
@@ -52,7 +121,19 @@ export function FavoriteAlbumKey({
   readonly album: MusicAlbum;
   readonly className: string;
 }) {
-  return <HeaderHeart favorite={useFavorite('album', album.ref, album)} className={className} />;
+  const favorite = useFavorite('album', album.ref, album);
+  return <HeaderKeys kind="album" target={album.ref} favorite={favorite} className={className} />;
+}
+
+export function FavoriteTrackKey({
+  track,
+  className,
+}: {
+  readonly track: MusicTrack;
+  readonly className: string;
+}) {
+  const favorite = useFavorite('track', track.ref, track);
+  return <HeaderKeys kind="track" target={track.ref} favorite={favorite} className={className} />;
 }
 
 export function FavoritePlaylistKey({
@@ -62,8 +143,9 @@ export function FavoritePlaylistKey({
   readonly playlist: MusicPlaylist;
   readonly className: string;
 }) {
+  const favorite = useFavorite('playlist', playlist.ref, playlist);
   return (
-    <HeaderHeart favorite={useFavorite('playlist', playlist.ref, playlist)} className={className} />
+    <HeaderKeys kind="playlist" target={playlist.ref} favorite={favorite} className={className} />
   );
 }
 
@@ -72,7 +154,14 @@ export function FollowKey({ artist }: { readonly artist: MusicArtist }) {
   const t = useAtomValueRawSync(translateAtom);
   const favorite = useFavorite('artist', artist.ref, artist);
   if (!favorite.available) return null;
-  const label = t(favorite.on ? 'favorite.unfollow' : 'favorite.follow');
+  // Apple 账号上没有关注，艺人也是「喜爱」
+  const label = t(
+    favorite.star
+      ? favoriteLabelKey(favorite)
+      : favorite.on
+        ? 'favorite.unfollow'
+        : 'favorite.follow',
+  );
   return (
     <Tooltip content={label} relationship="label">
       <button
@@ -87,35 +176,59 @@ export function FollowKey({ artist }: { readonly artist: MusicArtist }) {
           favorite.toggle();
         }}
       >
-        {favorite.on ? <Checkmark16Regular /> : <Add16Regular />}
+        {favorite.star ? (
+          <FavoriteGlyph favorite={favorite} size={16} />
+        ) : favorite.on ? (
+          <Checkmark16Regular />
+        ) : (
+          <Add16Regular />
+        )}
       </button>
     </Tooltip>
   );
 }
 
-/** 艺人页头玻璃组最前的关注键：宽档带字，窄档只留图标；没有持续底，已关注靠勾与字分辨 */
+/**
+ * 艺人页头的关注键：宽档带字，窄档只留图标；已关注靠勾与字分辨。写到 Apple 账号时是「喜爱」，
+ * 与 Apple 一致只画一颗星
+ */
 export function FollowHeroKey({
   artist,
   labelled,
-  className,
 }: {
   readonly artist: MusicArtist;
   readonly labelled: boolean;
-  readonly className: string;
 }) {
   const t = useAtomValueRawSync(translateAtom);
+  const classes = useDetailHeaderStyles();
   const favorite = useFavorite('artist', artist.ref, artist);
   if (!favorite.available) return null;
-  const action = t(favorite.on ? 'favorite.unfollow' : 'favorite.follow');
+  const action = t(
+    favorite.star
+      ? favoriteLabelKey(favorite)
+      : favorite.on
+        ? 'favorite.unfollow'
+        : 'favorite.follow',
+  );
+  const wide = labelled && !favorite.star;
+  const [On, Off] = favorite.star
+    ? [Star24Filled, Star24Regular]
+    : wide
+      ? [Checkmark20Regular, Add20Regular]
+      : [Checkmark24Regular, Add24Regular];
   return (
     <Tooltip content={action} relationship="label">
       <Button
-        appearance="transparent"
+        appearance="subtle"
         shape="circular"
-        className={mergeClasses(className, labelled && styles.heroLabelled)}
+        className={mergeClasses(classes.key, wide && classes.labelledKey)}
         icon={{
           className: favorite.on ? styles.heroFollowed : undefined,
-          children: favorite.on ? <Checkmark20Regular /> : <Add20Regular />,
+          children: favorite.on ? (
+            <On primaryFill={favorite.star ? STAR_GOLD : 'currentColor'} />
+          ) : (
+            <Off />
+          ),
         }}
         aria-label={action}
         disabled={!favorite.enabled}
@@ -123,7 +236,7 @@ export function FollowHeroKey({
         data-artist-follow
         onClick={favorite.toggle}
       >
-        {labelled ? t(favorite.on ? 'favorite.following' : 'favorite.follow') : undefined}
+        {wide ? t(favorite.on ? 'favorite.following' : 'favorite.follow') : undefined}
       </Button>
     </Tooltip>
   );

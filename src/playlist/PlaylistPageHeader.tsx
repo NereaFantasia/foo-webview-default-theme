@@ -1,8 +1,9 @@
-import { Button, Title2, Tooltip, makeStyles } from '@fluentui/react-components';
+import { Title2, makeStyles } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import {
   Filter16Regular,
   LockClosed16Regular,
-  Play20Regular,
+  Play20Filled,
   Sparkle16Regular,
   Clock16Regular,
   TextNumberListLtr16Regular,
@@ -19,10 +20,12 @@ import { QueryInvalidNotice } from '../track/QueryInvalidNotice.tsx';
 import { queryInputText, type QueryInput } from '../track/queryInput.ts';
 import styles from './PlaylistPageHeader.module.css';
 import { CommandBar, type CommandBarTier } from '../kit/CommandBar.tsx';
-import { FilterButton, type FilterSurfaceState } from '../track/FilterSurface.tsx';
+import { FilterToggle } from '../track/FilterSurface.tsx';
+import type { FilterSplitState } from '../nav/split-view/FilterSplit.tsx';
 import { useService } from '../kit/useService.ts';
 import { playlistPageKey } from './playlistPageServices.ts';
 import { Metadata, MetadataItem } from '../kit/Metadata.tsx';
+import { PrimaryPlayButton } from '../theme/PrimaryPlayButton.tsx';
 
 const useStyles = makeStyles({
   title: {
@@ -46,9 +49,9 @@ export interface PlaylistPageHeaderProps {
   readonly view: (labelled: boolean) => ReactNode;
   /** 选中两首以上时的选区操作，代替命令栏左半的过滤框；没有选区时返回 false */
   readonly selection: (labelled: boolean) => ReactNode;
-  /** 页面量出来的命令栏宽度档，筛选浮层与页头共用这一档 */
+  /** 页面量出来的命令栏宽度档 */
   readonly tier: CommandBarTier;
-  readonly surface: FilterSurfaceState;
+  readonly filterSplit: FilterSplitState;
   /** 生效的预设与条件个数，写在筛选键的角标上 */
   readonly conditions: number;
   /** 装没装 foo_playcount；null 是还没探出来 */
@@ -59,8 +62,8 @@ export interface PlaylistPageHeaderProps {
 
 /**
  * 播放列表页的页头。标题行左边是列表名、锁定与自动播放列表的记号，副题写首数、总时长与过滤命中数；右边是播放与 ⋯
- * 命令栏左边是页内过滤框与筛选键：框尾写着按哪个字段找，也能切到高级查询（fb2k 查询交宿主求值），筛选键打开
- * 常用预设与条件的浮层；右边是视图。清空键与 Esc 只清当前模式的文字，预设与条件留着；框是空的 Esc 就不认领
+ * 命令栏左边是页内过滤框与筛选键：框尾写着按哪个字段找，也能切到高级查询（fb2k 查询交宿主求值），筛选键开合
+ * 左侧的筛选栏；右边是视图。清空键与 Esc 只清当前模式的文字，预设与条件留着；框是空的 Esc 就不认领
  * 高级查询被宿主认不出时命令栏下面给一条提示，命中仍是上一次的
  */
 export function PlaylistPageHeader(props: PlaylistPageHeaderProps) {
@@ -73,7 +76,7 @@ export function PlaylistPageHeader(props: PlaylistPageHeaderProps) {
     view,
     selection,
     tier,
-    surface,
+    filterSplit,
     conditions,
     playcount,
     children,
@@ -115,7 +118,7 @@ export function PlaylistPageHeader(props: PlaylistPageHeaderProps) {
     <header className={styles.root} data-tier={tier}>
       <div className={styles.titleRow}>
         <div className={styles.titles}>
-          <Title2 as="h1" className={classes.title} title={entry?.name}>
+          <Title2 as="h1" className={classes.title} data-tip={entry?.name}>
             {entry?.name ?? ''}
           </Title2>
           {entry?.isLocked && (
@@ -150,15 +153,16 @@ export function PlaylistPageHeader(props: PlaylistPageHeaderProps) {
         </div>
         <div className={styles.actions}>
           <Tooltip content={t('playlistPage.play')} relationship="label">
-            <Button
-              appearance="primary"
-              icon={<Play20Regular />}
+            <PrimaryPlayButton
+              raised
+              shape="circular"
+              icon={<Play20Filled />}
               disabled={play === null}
               onClick={() => play?.()}
               data-playlist-play
             >
               {tier === 'narrow' ? undefined : t('playlistPage.play')}
-            </Button>
+            </PrimaryPlayButton>
           </Tooltip>
           {children}
         </div>
@@ -167,7 +171,15 @@ export function PlaylistPageHeader(props: PlaylistPageHeaderProps) {
         tier={tier}
         label={t('query.toolbar')}
         search={{ box, active: queryInputText(queryInput) !== '' }}
-        find={<FilterButton state={surface} count={conditions} labelled={tier === 'wide'} />}
+        find={
+          <FilterToggle
+            {...filterSplit.trigger}
+            open={filterSplit.open}
+            count={conditions}
+            labelled={tier === 'wide'}
+            onClick={() => filterSplit.setOpen(!filterSplit.open)}
+          />
+        }
         selection={selection(tier === 'wide') || undefined}
         view={view(tier === 'wide')}
       />

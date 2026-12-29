@@ -11,6 +11,7 @@ import {
   type QueryPlayStart,
 } from '../libraryQueryFill.ts';
 import { exclusive } from '../../playback/libraryView.ts';
+import { startTableList, type TableList } from '../tableList.ts';
 import { genresCatalogAtom } from './genresCatalog.ts';
 import { GENRES_SORT } from './genresGroups.ts';
 import { genresQuery } from './genresModel.ts';
@@ -44,6 +45,8 @@ export interface GenresActionsService {
   ): Promise<boolean>;
   openSongs(keys: readonly string[], fill?: QueryFill): void;
   copy(text: string): Promise<boolean>;
+  /** 表格这一份结果在宿主的列表，选中的行多时按位置播放与发送 */
+  readonly table: TableList;
   dismiss(): void;
   dispose(): void;
 }
@@ -57,6 +60,7 @@ export function startGenresActions(
   let disposed = false;
   let sending = false;
   const current = () => !disposed && host.isAvailable();
+  const table = startTableList(store, host, current);
   function prepare(keys: readonly string[], shown?: QueryFill): QueryFill | null {
     if (disposed || !host.isAvailable()) return null;
     const catalog = store.get(genresCatalogAtom);
@@ -143,11 +147,13 @@ export function startGenresActions(
     async copy(text) {
       return !disposed && finish(await hostCommand(() => host.clipboard.write(text)));
     },
+    table,
     dismiss() {
       if (!disposed) store.set(noticeAtom, null);
     },
     dispose() {
       disposed = true;
+      table.dispose();
     },
   };
 }

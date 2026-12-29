@@ -1,5 +1,6 @@
 import { atom, type Atom, type createStore } from 'jotai/vanilla';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
+import type { AppleGivenArtist } from './apple/appleIdentityRecord.ts';
 import type { LocalAlbum } from './apple/appleMatch.ts';
 import { startBiography } from './biographyService.ts';
 import { startBiographyInput } from './biographyInput.ts';
@@ -36,6 +37,8 @@ export interface BiographyStackDeps extends BiographyStackShared {
   readonly active: Atom<boolean>;
   /** 艺人名下专辑列表，用于在同名候选人中辅助身份消歧；未就绪时为 null */
   readonly albums: Atom<readonly LocalAlbum[] | null>;
+  /** 来源已经给出 Apple 艺人 ID 的那位，不必按名字认定 */
+  readonly appleGiven?: Atom<AppleGivenArtist | null>;
   /**
    * 只要艺术照：不拉宽幅头图与动态艺术照，不取 Last.fm 的相册页与相册里的图，也不为补正文去取
    * Last.fm。这几样只有整页简介才用，头像之类只要一张图的地方不该为它们下载
@@ -73,6 +76,7 @@ export function startBiographyStack(
     active: deps.active,
     lastfmManual: manual,
     appleManual,
+    ...(deps.appleGiven ? { appleGiven: deps.appleGiven } : {}),
     resources: deps.resources,
   });
   const identity = wiring.lastfmIdentity;

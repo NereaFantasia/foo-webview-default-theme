@@ -91,8 +91,19 @@ describe('readRootPayload', () => {
         revokedKeys: [],
         changelog: null,
         plugins: [],
+        modules: [],
       },
     });
+  });
+
+  it('模块目录原样交出，由后端逐项核对；不是数组或超过 64 项时整体忽略，不连累主题候选', () => {
+    const read = (value: unknown) => {
+      const reading = readRootPayload(root({ modules: value }));
+      return reading.kind === 'ok' ? reading.payload.modules : 'invalid';
+    };
+    expect(read([{ name: 'qq' }, null])).toEqual([{ name: 'qq' }, null]);
+    expect(read({ name: 'qq' })).toEqual([]);
+    expect(read(Array.from({ length: 65 }, () => ({})))).toEqual([]);
   });
 
   it('读出插件候选，读不懂的丢掉这一个', () => {

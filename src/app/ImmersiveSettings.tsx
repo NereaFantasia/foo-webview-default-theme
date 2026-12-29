@@ -1,7 +1,8 @@
-import { Button, Switch } from '@fluentui/react-components';
+import { Switch } from '@fluentui/react-components';
 import {
   ArrowDownload20Regular,
-  ArrowRight16Regular,
+  BrightnessHigh20Regular,
+  ChevronRight16Regular,
   CommentText20Regular,
   FullScreenMaximize20Regular,
   Gauge20Regular,
@@ -15,10 +16,11 @@ import {
   WindowApps20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
-import { useId, useLayoutEffect, useState, type ReactElement } from 'react';
+import { useLayoutEffect, useState, type ReactElement } from 'react';
 import type { MessageKey } from '../i18n/en.ts';
 import { translateAtom } from '../i18n/locale.ts';
 import { ONLINE_ANALYSIS_CHOICES, type OnlineAnalysis } from '../host/onlineAnalysis.ts';
+import { musicSourcesAtom } from '../playback/musicStatus.ts';
 import {
   BACKDROP_PREF_KEY,
   backdropChoiceAtom,
@@ -28,6 +30,7 @@ import type { BackdropChoice } from '../immersive/backdrop/backdropChoice.ts';
 import {
   chooseImmersiveFpsCap,
   chooseImmersiveHostFullscreen,
+  chooseImmersiveKeepAwake,
   chooseImmersiveScene,
   chooseImmersiveTerrain,
   chooseImmersiveWash,
@@ -37,6 +40,7 @@ import {
   IMMERSIVE_SCENES,
   immersiveFpsCapAtom,
   immersiveHostFullscreenAtom,
+  immersiveKeepAwakeAtom,
   immersiveSceneAtom,
   immersiveTerrainAtom,
   immersiveWashAtom,
@@ -72,7 +76,6 @@ import { SettingsSelect } from '../settings/SettingsSelect.tsx';
 import { SettingsSubheading } from '../settings/SettingsSubheading.tsx';
 import { LocalSaveNotice } from '../settings/SettingsSaveNotice.tsx';
 import { colorSchemeAtom } from '../theme/colorScheme.ts';
-import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { BackdropOptionsCard } from './BackdropOptionsCard.tsx';
 import { initializeImmersivePrefs } from './immersivePrefs.ts';
 
@@ -102,10 +105,18 @@ const BACKDROP_LABELS: Readonly<Record<BackdropChoice, MessageKey>> = {
   titanium: 'settings.immersiveBackdropTitanium',
   isolation: 'settings.immersiveBackdropIsolation',
   flow: 'settings.backgroundPalette',
+  glitter: 'settings.immersiveBackdropGlitter',
   off: 'settings.immersiveBackdropOff',
 };
 /** 下拉框里的先后：缺省的网格渐变排第一，纯色排最后 */
-const BACKDROP_ORDER: readonly BackdropChoice[] = ['mesh', 'flow', 'titanium', 'isolation', 'off'];
+const BACKDROP_ORDER: readonly BackdropChoice[] = [
+  'mesh',
+  'flow',
+  'glitter',
+  'titanium',
+  'isolation',
+  'off',
+];
 const START_PAGE_LABELS: Readonly<Record<SidebarPage, MessageKey>> = {
   lyrics: 'rightCard.page.lyrics',
   queue: 'rightCard.page.queue',
@@ -118,26 +129,17 @@ const START_PAGE_ICONS: Readonly<Record<SidebarPage, ReactElement>> = {
   history: <History20Regular />,
 };
 
-/** 去歌词设置的一张卡：沉浸视图里的歌词字号、字体、译文与动效都沿用那一组，这里不另存一份 */
+/** 去沉浸视图歌词子页的导航卡：沉浸视图里的歌词字号、字体、译文与动效都在那里，这里不另存一份 */
 function LyricsLookCard() {
   const t = useAtomValueRawSync(translateAtom);
-  const viewControls = useViewControlStyles();
   const settingsNav = useService(settingsNavKey);
-  const buttonId = useId();
   return (
-    <SettingsCard icon={<TextFontSize20Regular />} title={t('settings.immersiveLyricsLook')}>
-      {({ labelId }) => (
-        <Button
-          className={viewControls.field}
-          id={buttonId}
-          icon={<ArrowRight16Regular />}
-          iconPosition="after"
-          aria-labelledby={`${buttonId} ${labelId}`}
-          onClick={() => settingsNav.open('lyrics')}
-        >
-          {t('settings.immersiveLyricsLookGo')}
-        </Button>
-      )}
+    <SettingsCard
+      icon={<TextFontSize20Regular />}
+      title={t('settings.immersiveLyricsLook')}
+      onClick={() => settingsNav.open('lyricsImmersive')}
+    >
+      {() => <ChevronRight16Regular />}
     </SettingsCard>
   );
 }
@@ -147,13 +149,14 @@ function LyricsLookCard() {
  *
  * 仅负责用户偏好持久化配置，不持有沉浸视图运行时渲染资源；
  * 首部提供通用的场景切换与全屏行为控制，中部按所选场景动态呈现差异化配置项（背景渲染器、初始页签或图纸动效），
- * 尾部统一展示性能调节项
+ * 尾部统一展示在线曲目的整轨分析与性能调节项。整轨分析还供播放栏与单曲页使用，不随所选场景增减
  */
 export function ImmersiveSettings() {
   const store = useStore();
   const [ready, setReady] = useState(false);
   const t = useAtomValueRawSync(translateAtom);
   const fullscreen = useAtomValueRawSync(immersiveHostFullscreenAtom);
+  const keepAwake = useAtomValueRawSync(immersiveKeepAwakeAtom);
   const scene = useAtomValueRawSync(immersiveSceneAtom);
   const backdrop = useAtomValueRawSync(backdropChoiceAtom);
   const scheme = useAtomValueRawSync(colorSchemeAtom);
@@ -163,6 +166,7 @@ export function ImmersiveSettings() {
   const terrain = useAtomValueRawSync(immersiveTerrainAtom);
   const waveform = useAtomValueRawSync(waveformModeAtom);
   const onlineAnalysis = useAtomValueRawSync(onlineAnalysisAtom);
+  const sources = useAtomValueRawSync(musicSourcesAtom);
   const fps = useAtomValueRawSync(immersiveFpsCapAtom);
   const overlay = useAtomValueRawSync(perfOverlayEnabledAtom);
   useLayoutEffect(() => {
@@ -203,6 +207,20 @@ export function ImmersiveSettings() {
             aria-labelledby={labelId}
             aria-describedby={descriptionId}
             onChange={(_, data) => chooseImmersiveHostFullscreen(store, data.checked)}
+          />
+        )}
+      </SettingsCard>
+      <SettingsCard
+        icon={<BrightnessHigh20Regular />}
+        title={t('settings.immersiveKeepAwake')}
+        feedback={<LocalSaveNotice keys={[IMMERSIVE_PREF_KEYS.keepAwake]} />}
+      >
+        {({ labelId, descriptionId }) => (
+          <Switch
+            checked={keepAwake}
+            aria-labelledby={labelId}
+            aria-describedby={descriptionId}
+            onChange={(_, data) => chooseImmersiveKeepAwake(store, data.checked)}
           />
         )}
       </SettingsCard>
@@ -264,27 +282,6 @@ export function ImmersiveSettings() {
               />
             )}
           </SettingsCard>
-          <SettingsCard
-            icon={<ArrowDownload20Regular />}
-            title={t('settings.immersiveOnlineAnalysis')}
-            field
-            feedback={<LocalSaveNotice keys={[IMMERSIVE_PREF_KEYS.onlineAnalysis]} />}
-          >
-            {(ids) => (
-              <SettingsSelect
-                {...ids}
-                value={onlineAnalysis}
-                options={ONLINE_ANALYSIS_CHOICES.map((value) => ({
-                  value,
-                  label: t(ONLINE_ANALYSIS_LABELS[value]),
-                }))}
-                onChange={(value) => {
-                  const chosen = ONLINE_ANALYSIS_CHOICES.find((choice) => choice === value);
-                  if (chosen) chooseOnlineAnalysis(store, chosen);
-                }}
-              />
-            )}
-          </SettingsCard>
         </>
       )}
       <SettingsSubheading>{t('settings.subImmersiveBackdrop')}</SettingsSubheading>
@@ -299,6 +296,7 @@ export function ImmersiveSettings() {
             {(ids) => (
               <SettingsChoice
                 {...ids}
+                columns={3}
                 value={backdrop}
                 options={BACKDROP_ORDER.map((value) => ({
                   value,
@@ -316,7 +314,6 @@ export function ImmersiveSettings() {
           <SettingsExpander
             icon={<Image20Regular />}
             title={t('settings.immersiveBackground')}
-            defaultOpen={false}
             feedback={
               <LocalSaveNotice keys={[IMMERSIVE_PREF_KEYS.wash, IMMERSIVE_PREF_KEYS.terrain]} />
             }
@@ -344,10 +341,33 @@ export function ImmersiveSettings() {
           </SettingsExpander>
         </>
       )}
+      {sources && (
+        <SettingsCard
+          icon={<ArrowDownload20Regular />}
+          title={t('settings.immersiveOnlineAnalysis')}
+          description={t('settings.immersiveOnlineAnalysisDetail')}
+          field
+          feedback={<LocalSaveNotice keys={[IMMERSIVE_PREF_KEYS.onlineAnalysis]} />}
+        >
+          {(ids) => (
+            <SettingsSelect
+              {...ids}
+              value={onlineAnalysis}
+              options={ONLINE_ANALYSIS_CHOICES.map((value) => ({
+                value,
+                label: t(ONLINE_ANALYSIS_LABELS[value]),
+              }))}
+              onChange={(value) => {
+                const chosen = ONLINE_ANALYSIS_CHOICES.find((choice) => choice === value);
+                if (chosen) chooseOnlineAnalysis(store, chosen);
+              }}
+            />
+          )}
+        </SettingsCard>
+      )}
       <SettingsExpander
         icon={<Gauge20Regular />}
         title={t('settings.immersivePerformance')}
-        defaultOpen={false}
         feedback={<LocalSaveNotice keys={[IMMERSIVE_PREF_KEYS.fpsCap, PERF_OVERLAY_STORAGE_KEY]} />}
       >
         <SettingsRow title={t('settings.immersiveFps')} field>

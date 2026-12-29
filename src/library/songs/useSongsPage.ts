@@ -9,7 +9,7 @@ import { createRowSelection, type RowSelection } from '../../table/rowSelection.
 import type { TableRowItem, TableTrack } from '../../table/tableItems.ts';
 import type { TableSort } from '../../table/TrackTableHeader.tsx';
 import { albumsAtom } from '../albums.ts';
-import type { Album } from '../../host/libraryContract.ts';
+import { albumGroupsAtom, type Album } from '../../host/libraryContract.ts';
 import { libraryTracksAtom, type LibraryTracksState } from '../libraryTracks.ts';
 import { playStatsAtom } from '../playStats.ts';
 import type { SongsRun } from './songsActions.ts';
@@ -17,7 +17,7 @@ import { songsFilterAtom } from './songsFilter.ts';
 import { filterLabel } from '../../track/filterLabels.ts';
 import { songsRowsAtom, type SongsRowsState } from './songsRows.ts';
 import { songsFillAtom, songsQueryAtom, songsKey } from './songsServices.ts';
-import { songsPrefsAtom, type SongsDensity } from './songsPrefs.ts';
+import { songsPrefsAtom, tableSortOf, type SongsDensity } from './songsPrefs.ts';
 import { TRACK_SORT, TRACK_STATS_COLUMNS } from '../../track/trackSort.ts';
 import { albumLookupOf, buildSongsView, type SongsView } from './songsView.ts';
 import { useService } from '../../kit/useService.ts';
@@ -66,7 +66,8 @@ export interface SongsPageModel {
   readonly items: readonly TableRowItem[];
   readonly columns: ColumnsModel;
   readonly selection: RowSelection;
-  readonly sort: TableSort;
+  /** 表头上的排序记号；按「自定义字符串」排时是 null */
+  readonly sort: TableSort | null;
   onSort(column: ColumnId): void;
   /** 这一首折进的那张专辑；不属于哪张、或专辑清单里还没有它时是 undefined。专辑清单换一份才换一个函数 */
   readonly albumOf: (track: TableTrack) => Album | undefined;
@@ -103,6 +104,7 @@ export function useSongsPage(): SongsPageModel {
   const query = useAtomValueRawSync(songsQueryAtom);
   const fill = useAtomValueRawSync(songsFillAtom);
   const { albums } = useAtomValueRawSync(albumsAtom);
+  const albumGroups = useAtomValueRawSync(albumGroupsAtom);
 
   const [columns] = useState(() =>
     createColumnsModel(store, {
@@ -144,8 +146,8 @@ export function useSongsPage(): SongsPageModel {
   }, [selection, rows.generation, rows.handles.length]);
 
   const albumOf = useMemo(
-    () => albumLookupOf(albums, library.byHandle),
-    [albums, library.byHandle],
+    () => albumLookupOf(albums, library.byHandle, albumGroups),
+    [albums, library.byHandle, albumGroups],
   );
 
   return {
@@ -157,7 +159,7 @@ export function useSongsPage(): SongsPageModel {
     items: firstRead ? SKELETON : view.items,
     columns,
     selection,
-    sort,
+    sort: tableSortOf(sort),
     onSort: (column) => {
       if (TRACK_SORT[column] !== undefined) songs.prefs.sortBy(column);
     },

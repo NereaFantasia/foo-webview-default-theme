@@ -9,12 +9,13 @@ import {
 import { dbOf, positionOf } from '../../../../src/playback/volumeScale.ts';
 
 describe('volumeLevel', () => {
-  it('静音或到底是静音档，其余按三等分', () => {
+  it('静音或到底是静音档，有声音时至少一道声波，一半起两道', () => {
     expect(volumeLevel(80, true)).toBe('muted');
     expect(volumeLevel(0, false)).toBe('muted');
-    expect(volumeLevel(20, false)).toBe('low');
-    expect(volumeLevel(50, false)).toBe('mid');
-    expect(volumeLevel(90, false)).toBe('high');
+    expect(volumeLevel(1, false)).toBe('low');
+    expect(volumeLevel(49, false)).toBe('low');
+    expect(volumeLevel(50, false)).toBe('high');
+    expect(volumeLevel(100, false)).toBe('high');
   });
 });
 

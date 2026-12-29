@@ -269,7 +269,7 @@ test('专辑很多时概览只露两行；进专辑墙页只画视口里的图�
   const items = wallPage(page).getByRole('listitem');
   await expect(items.first()).toHaveAttribute('aria-setsize', '1000');
   expect(await items.count()).toBeLessThan(150);
-  await expect(wallPage(page).locator('[data-album-wall-count]')).toHaveText('已加载 1000 张');
+  await expect(wallPage(page).locator('[data-detail-chip]').last()).toHaveText('已加载 1000 张');
   const scroller = wallPage(page).locator('[data-detail-scroller]');
   await expect
     .poll(async () => {
@@ -279,7 +279,7 @@ test('专辑很多时概览只露两行；进专辑墙页只画视口里的图�
     .toBe('1500');
   expect(await items.count()).toBeLessThan(150);
   expect(await requests(page)).toEqual([null, '200', '400', '600', '800', '1000', '1200', '1400']);
-  await expect(wallPage(page).locator('[data-album-wall-count]')).toHaveText('共 1500 张');
+  await expect(wallPage(page).locator('[data-detail-chip]').last()).toHaveText('共 1500 张');
 
   // 后退回到概览
   await back(page);

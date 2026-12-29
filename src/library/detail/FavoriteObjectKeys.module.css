@@ -27,22 +27,17 @@
   background: var(--state-pressed);
 }
 
+.follow:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
 .follow:disabled {
   cursor: default;
-  opacity: 0.4;
+  color: var(--colorNeutralForegroundDisabled);
 }
 
 .follow[data-followed] {
   color: var(--accent);
-}
-
-/* 艺人页头玻璃组里带字的关注键：覆盖组里图标键的固定宽度 */
-.heroLabelled {
-  width: auto !important;
-  min-width: 0 !important;
-  padding: 0 var(--spacingHorizontalM) 0 var(--spacingHorizontalS) !important;
-  gap: var(--spacingHorizontalXS);
-  white-space: nowrap;
 }
 
 .heroFollowed {

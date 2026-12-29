@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import metadata from '../../package.json' with { type: 'json' };
+import { GLOBAL_HOTKEYS } from '../../src/host/globalHotkeys.ts';
 import type { MessageKey } from '../../src/i18n/en.ts';
 import { DESKTOP_LYRICS_HOTKEYS } from '../../src/lyrics/desktop/desktopLyricsPrefs.ts';
 import type { KeyChord } from '../../src/nav/commandRegistry.ts';
@@ -9,14 +10,16 @@ import { HOST_VERSION, hostFailure } from '../fixtures/hostAnswers.ts';
 import { openSettings } from '../fixtures/settingsPage.ts';
 import { openSidebar } from '../fixtures/sidebarPage.ts';
 
-// 「快捷键」与「关于」两组：一览的内容与开合，版本与复制，许可与致谢的外链；已关闭的提醒的条数与恢复也在这里测，
-// 它的卡在「常规」的「数据」下
+// 「快捷键」与「关于」两组：一览的内容，版本与复制，许可与致谢的外链；已关闭的提醒的条数与恢复也在这里测，
+// 它的卡在「常规」的「应用」下
 // 一览里的后退、前进取的就是登记处用的常量（单测对照过），在 nav-commands.spec.ts 里真按过；侧边栏播放列表
 // 的三条是手写的，在本文件末尾按一览写的键各按一次，那边改了按键这里就会变红
 
-/** 一览的行数：清单里的各条，加上桌面歌词可以录键的几项系统热键 */
+/** 一览的行数：清单里的各条，加上可以录键的系统热键 */
 const SHORTCUT_ROWS =
-  SHORTCUT_SECTIONS.flatMap((section) => section.entries).length + DESKTOP_LYRICS_HOTKEYS.length;
+  SHORTCUT_SECTIONS.flatMap((section) => section.entries).length +
+  GLOBAL_HOTKEYS.length +
+  DESKTOP_LYRICS_HOTKEYS.length;
 
 /** 一览里某一条的第一种键盘按法，写成 Playwright 认的按键串 */
 function pressOf(label: MessageKey): string {
@@ -38,10 +41,8 @@ function pressOf(label: MessageKey): string {
     .join('+');
 }
 
-test('快捷键一览：按所在的地方分小节，键帽写出按法；卡能收起再展开', async ({ page }) => {
+test('快捷键一览：按所在的地方分小节，键帽写出按法', async ({ page }) => {
   const settings = await openSettings(page, {}, '快捷键');
-  const head = page.getByRole('button', { name: '键盘与鼠标' });
-  await expect(head).toHaveAttribute('aria-expanded', 'true');
   const rows = page.locator('[data-settings-shortcut]');
   await expect(rows).toHaveCount(SHORTCUT_ROWS);
   // 视频页一节里也有「后退 5 秒」「前进 5 秒」，按全局一节取
@@ -67,16 +68,32 @@ test('快捷键一览：按所在的地方分小节，键帽写出按法；卡�
     await expect(sectionRows.filter({ hasText: '上移' }).locator('kbd')).toHaveText(['Alt', '↑']);
     await expect(sectionRows.filter({ hasText: '下移' }).locator('kbd')).toHaveText(['Alt', '↓']);
   }
-  await expect(page.getByRole('region', { name: '键盘与鼠标' })).toBeVisible();
+  expect(settings.errors).toEqual([]);
+});
 
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await head.focus();
-  await page.keyboard.press('Enter');
-  await expect(head).toHaveAttribute('aria-expanded', 'false');
-  await expect(rows).toHaveCount(0);
-  await page.keyboard.press('Enter');
-  await expect(head).toHaveAttribute('aria-expanded', 'true');
-  await expect(rows).toHaveCount(SHORTCUT_ROWS);
+test('系统热键：录下的组合交给宿主登记；录给另一项时原来的一项让出；没登记成写出原因', async ({
+  page,
+}) => {
+  const settings = await openSettings(page, {}, '快捷键');
+  const rowOf = (section: string, name: string) =>
+    page
+      .getByRole('region', { name: section, exact: true })
+      .locator('[data-settings-shortcut]')
+      .filter({ hasText: name });
+  const play = rowOf('播放与窗口（系统范围）', '播放 / 暂停');
+  const lyrics = rowOf('桌面歌词（系统范围）', '开关桌面歌词');
+  await play.getByRole('button', { name: '设置按键' }).click();
+  await page.keyboard.press('Control+Alt+p');
+  await expect(play.locator('kbd')).toHaveText(['Ctrl', 'Alt', 'P']);
+  await expect
+    .poll(() => settings.host.callsTo('keyboard.registerHotkey').at(-1))
+    .toEqual({ key: 'Ctrl+Alt+P', action: 'defaultTheme.global.playPause' });
+
+  settings.host.answer('keyboard.registerHotkey', hostFailure('OPERATION_FAILED'));
+  await lyrics.getByRole('button', { name: '设置按键' }).click();
+  await page.keyboard.press('Control+Alt+p');
+  await expect(lyrics.getByRole('alert')).toHaveText('Ctrl+Alt+P 未能注册，可能已被其他程序占用');
+  await expect(play.locator('kbd')).toHaveCount(0);
   expect(settings.errors).toEqual([]);
 });
 
@@ -289,9 +306,10 @@ test('开源许可与致谢的各行用系统浏览器打开对应的网址', as
   const settings = await openSettings(page, {}, '关于');
   const opened = () => settings.host.callsTo('shell.openExternal').map((params) => params['url']);
   await expect(settings.card('开源许可')).toContainText('AGPL-3.0-only');
-  await page.getByRole('button', { name: '查看全文 开源许可' }).click();
+  await page.getByRole('button', { name: '开源许可', exact: true }).click();
   await expect.poll(opened).toEqual(['https://www.gnu.org/licenses/agpl-3.0.html']);
 
+  await settings.expand('致谢');
   const credits = page.locator('[data-settings-credit]');
   await expect(credits).toHaveCount(CREDIT_SECTIONS.flatMap((section) => section.credits).length);
   await expect(credits.first()).toContainText('foobar2000');
@@ -321,7 +339,8 @@ test('查看全文与致谢的一行没打开时，各自的卡上写出错误�
   );
   const license = settings.card('开源许可').getByRole('status');
   const credits = page.locator('[data-settings-expander]').filter({ hasText: '致谢' });
-  await page.getByRole('button', { name: '查看全文 开源许可' }).click();
+  await settings.expand('致谢');
+  await page.getByRole('button', { name: '开源许可', exact: true }).click();
   await expect(license).toHaveText('打开失败');
   await page.locator('[data-settings-credit="react"]').click();
   await expect(credits.getByRole('status')).toHaveText('打开失败');
@@ -330,7 +349,7 @@ test('查看全文与致谢的一行没打开时，各自的卡上写出错误�
   await page.locator('[data-settings-credit="react"]').click();
   await expect(credits.getByRole('status')).toHaveText('');
   await expect(credits).toContainText('开源项目与贡献者');
-  await page.getByRole('button', { name: '查看全文 开源许可' }).click();
+  await page.getByRole('button', { name: '开源许可', exact: true }).click();
   await expect(license).toHaveText('');
   expect(settings.errors).toEqual([]);
 });

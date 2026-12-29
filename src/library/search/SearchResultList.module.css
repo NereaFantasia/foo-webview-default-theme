@@ -20,6 +20,20 @@
   width: 100%;
   height: 56px;
 }
+/* 并排几项的行：列间留空，上下两行之间一条细线，两端与行的内边距对齐 */
+.item[data-columns] {
+  column-gap: var(--spacingHorizontalXS);
+}
+.item[data-columns] > * {
+  position: relative;
+}
+.item[data-columns]:not([data-last]) > *::after {
+  content: '';
+  position: absolute;
+  inset: auto var(--spacingHorizontalS) 0;
+  border-bottom: var(--strokeWidthThin) solid var(--line-subtle);
+  pointer-events: none;
+}
 .viewport {
   position: sticky;
   top: 0;

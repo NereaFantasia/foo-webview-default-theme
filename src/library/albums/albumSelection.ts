@@ -31,6 +31,8 @@ export interface AlbumSelectionService {
   /** 选中全部看得见的专辑；分节还没排定时不动 */
   selectAll(): void;
   clear(): void;
+  /** 换成这几张，Shift 扩选的锚撤掉。看不见的在分节排定时剔掉 */
+  restore(keys: readonly AlbumKey[]): void;
   /**
    * 右键或「更多」落在这张封面上时菜单作用于哪几张：它在选择里就是整个选择（阅读顺序），不在就先
    * 改为只选它、只作用于它。它此刻不在看得见的专辑里时只作用于它，选中不动
@@ -41,7 +43,7 @@ export interface AlbumSelectionService {
   dispose(): void;
 }
 
-/** 启动封面墙的多选。选中不进历史，回到这一页时也不恢复 */
+/** 启动封面墙的多选。选中跨历史记录留在这里，由专辑页按记录清掉与交还 */
 export function startAlbumSelection(store: Store): AlbumSelectionService {
   store.set(selectionAtom, emptySelection<AlbumKey>());
   const orderOf = () => store.get(visibleAlbumsAtom).map(albumKeyOf);
@@ -68,6 +70,10 @@ export function startAlbumSelection(store: Store): AlbumSelectionService {
     },
     clear() {
       change(emptySelection<AlbumKey>());
+    },
+    restore(keys) {
+      const next = { selected: new Set(keys), anchor: null };
+      change(settled() ? pruneSelection(next, orderOf()) : next);
     },
     menuTargets(album, at) {
       const next = menuSelection(store.get(selectionAtom), orderOf(), albumKeyOf(album), at);

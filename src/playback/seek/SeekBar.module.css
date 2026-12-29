@@ -32,7 +32,7 @@
   white-space: nowrap;
 }
 
-.hit:focus-visible .track {
+.hit:focus-visible:not([data-pointer-focus]) .track {
   outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
   outline-offset: var(--strokeWidthThick);
 }
@@ -48,7 +48,7 @@
   background: var(--player-rail);
 }
 
-/* 已播的一段按比例横向缩放，不逐帧改宽 */
+/* 已播的一段按比例横向缩放，不改宽。播放中由 `seekGlide.ts` 的动画推进，变量只在缓动与停住时起作用 */
 .fill {
   position: absolute;
   inset: 0;
@@ -57,21 +57,38 @@
   transform: scaleX(var(--seek-progress, 0));
 }
 
-/* 滑块 12，中心落在播到的位置上；只是标记，指针照旧落在命中区上 */
+/* 断口取底色，盖住已播与未播两段 */
+.mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--strokeWidthThick);
+  transform: translateX(-50%);
+  background: var(--colorNeutralBackground1);
+}
+
 .rail {
   position: relative;
 }
 
+/* 与线等宽的一层，从线的左侧往右平移，右缘落在播到的位置。从线上起步会伸出右端，撑大页面的滚动宽度 */
+.follow {
+  position: absolute;
+  inset: 0 100% 0 -100%;
+  transform: translateX(calc(var(--seek-indicator, 0) * 100%));
+  pointer-events: none;
+}
+
+/* 滑块 12，中心落在播到的位置上；只是标记，指针照旧落在命中区上 */
 .thumb {
   position: absolute;
   top: 50%;
-  left: calc(var(--seek-indicator, 0) * 100%);
+  left: 100%;
   width: 12px;
   height: 12px;
   border-radius: var(--borderRadiusCircular);
   background: var(--accent);
   translate: -50% -50%;
-  pointer-events: none;
 }
 
 /* 时间、线、总长一行；线占满余下的宽度，时间用等宽数字 */
@@ -98,6 +115,51 @@
 }
 
 .clock:first-child {
+  text-align: end;
+}
+
+/* 右端的时间可点按，切换总长与剩余时间 */
+.clock[data-toggle] {
+  cursor: pointer;
+}
+
+/* 时间贴外沿（`clockEdge`）：12、次要色，与线隔 4 */
+.timed[data-clock-edge] {
+  gap: var(--spacingHorizontalXS);
+}
+
+.timed[data-clock-edge] > .clock {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+}
+
+/* `sides`：左边的左对齐、右边的右对齐，两端落在行的两个外沿上 */
+.timed[data-clock-edge='sides'] > .clock:first-child {
+  text-align: start;
+}
+
+.timed[data-clock-edge='sides'] > .clock:last-child {
+  text-align: end;
+}
+
+/* `end`：线在前，已播与总长并成「已播 / 总长」靠右，右缘落在行的外沿上。两个时间之间不留列间距，斜杠两侧
+   的空隙分别是一个空格和总长盒子里的留白，线与已播隔 12 */
+.timed[data-clock-edge='end'] {
+  gap: 0;
+}
+
+.timed[data-clock-edge='end'] > .clock:first-child {
+  order: 1;
+  margin-inline-start: var(--spacingHorizontalM);
+  text-align: end;
+}
+
+.timed[data-clock-edge='end'] > .clock:first-child::after {
+  content: ' /';
+}
+
+.timed[data-clock-edge='end'] > .clock:last-child {
+  order: 2;
   text-align: end;
 }
 

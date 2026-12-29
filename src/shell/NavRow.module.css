@@ -9,8 +9,15 @@
   gap: var(--spacingHorizontalS);
   height: 36px;
   min-width: 0;
-  padding: var(--spacingVerticalM) var(--spacingHorizontalXXL) 0;
+  /* 主窗按形态给出上边距；窗口三键落在主视图右上角时，右边让出它们的宽度 */
+  padding: var(--nav-top, var(--spacingVerticalM)) var(--nav-end-inset, var(--spacingHorizontalXXL))
+    0 var(--spacingHorizontalXXL);
   pointer-events: none;
+}
+
+/* 键浮在页面上，封面的光与滚过的图都可能很亮：深色模式下图标提亮一级，压在封面的光上对比度仍有 3 */
+.root[data-scheme='dark'] {
+  --key-glyph: var(--colorNeutralForeground2);
 }
 
 .group {
@@ -19,36 +26,30 @@
   gap: var(--spacingHorizontalS);
 }
 
-/* 高 36、圆角 18，描边画在盒子里面，键离描边内侧四周都是 2、彼此隔 2：右边四个 40 的键，整条 172 宽；
-   后退前进两个键之间多一道 1 宽的竖线，那一条 91 宽 */
-.capsule {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--spacingHorizontalXXS);
+/* 这一行在标题栏的拖动区里，键各自退出拖动，空处留给拖动窗口 */
+.root[data-full-height] [data-key-tray] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 两组键之间的一段，播放栏按它的宽度定尺寸并居中（`OverheadPlayer.module.css`） */
+.slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
   height: 36px;
-  padding: var(--spacingVerticalXXS) var(--spacingHorizontalXXS);
-  border: var(--strokeWidthThin) solid transparent;
-  border-radius: var(--borderRadiusCircular);
-  background: var(--bg-player-overlay);
-  backdrop-filter: var(--capsule-filter);
-  box-shadow: var(--shadow4);
+  container-type: inline-size;
+}
+
+/* 播放栏右边的空隙里放消息中心的圆键。空隙放得下时播放栏不动，放不下时让出 `--slot-reserve`
+   （`OverheadPlayer.module.css`）：圆键 36，离播放栏 8 */
+.notice {
+  position: absolute;
+  top: 0;
+  right: 0;
   pointer-events: auto;
 }
 
-/* 侧边栏键：36 × 36 的描边圆，键离描边内侧四周 2 */
-.ring {
-  box-sizing: border-box;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: var(--strokeWidthThin) solid transparent;
-  border-radius: var(--borderRadiusCircular);
-  background: var(--bg-player-overlay);
-  backdrop-filter: var(--capsule-filter);
-  box-shadow: var(--shadow4);
-  pointer-events: auto;
+.slot:has(> .notice) {
+  --slot-reserve: 44px;
 }

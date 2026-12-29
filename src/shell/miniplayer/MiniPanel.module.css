@@ -1,0 +1,77 @@
+/* 展开后上面多出来的部分，底边接着下面的三行。宽高都写定：宽度跟着窗口变的话，歌词播放器每一帧都要重新测量、排版 */
+.root {
+  position: absolute;
+  bottom: 124px;
+  left: 0;
+  width: 348px;
+  height: 356px;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.root[data-shown] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--motion-normal) var(--curveLinear) var(--motion-faster);
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  animation: arrive var(--motion-fast) var(--curveLinear);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 歌词自带 20 的左右留白，收回一截，文字左缘与封面对齐 */
+.page[data-mini-page='lyrics'] {
+  --amll-lp-width: 100%;
+
+  margin-inline: calc(-1 * var(--spacingHorizontalS));
+  mask-image: linear-gradient(
+    transparent,
+    var(--colorNeutralForeground1) 36px calc(100% - 64px),
+    transparent
+  );
+}
+
+.empty {
+  display: grid;
+  gap: var(--spacingVerticalM);
+  place-content: center;
+  place-items: center;
+  height: 100%;
+  padding-inline: var(--spacingHorizontalXXXL);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  text-align: center;
+}
+
+/* `will-change: scroll-position` 让容器走合成滚动，透明底的容器浏览器不会自动合成。节头下沿的渐隐按滚动位置算，
+   容器不合成时它落在主线程，快滚时跟不上，行会露进节头里 */
+.scroller {
+  /* 悬停与选中的行同样取光的采样色，不盖住底部的光 */
+  --queue-card-hover: color-mix(in srgb, var(--mini-tint) 50%, transparent);
+  --queue-card-selected: color-mix(in srgb, var(--mini-tint) 80%, transparent);
+  --queue-card-selected-hover: var(--mini-tint);
+
+  height: 100%;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+  will-change: scroll-position;
+  mask-image: linear-gradient(var(--colorNeutralForeground1) calc(100% - 40px), transparent);
+}
+
+/* 上面让开右上角的窗口键，日期也停在那里；下面让开换页键 */
+.page[data-mini-page='history'] .scroller {
+  --queue-pad-top: var(--spacingVerticalL);
+  --queue-day-top: var(--spacingVerticalL);
+  --queue-pad-bottom: calc(var(--spacingVerticalXXXL) + var(--spacingVerticalS));
+}

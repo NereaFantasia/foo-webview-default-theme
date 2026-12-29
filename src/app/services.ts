@@ -1,15 +1,20 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, createStore } from 'jotai/vanilla';
 import { startDragOut, dragOutKey } from '../host/dragOut.ts';
+import { dropsKey, startDrops, type DropsService } from '../track/drop/drops.ts';
 import { startLocale, localeKey } from '../i18n/locale.ts';
+import { dismissTooltips } from '../kit/Tooltip.tsx';
 import { startCommandRegistry, type CommandRegistry, commandsKey } from '../nav/commandRegistry.ts';
 import { registerFullscreenCommand } from '../nav/fullscreenCommand.ts';
+import { trackFocusOrigin } from '../nav/keyFocus.ts';
 import { registerNavCommands } from '../nav/navCommands.ts';
-import { startNavHistory, type NavHistoryService, historyKey } from '../nav/navHistory.ts';
+import { type NavHistoryService, historyKey } from '../nav/navHistory.ts';
 import { browserPanelKey } from '../nav/browserPanel.ts';
 import { startBrowserIntegration } from './browserIntegration.ts';
+import { albumShelfSource } from './albumShelfIntegration.ts';
+import { albumShelfKey } from '../immersive/jewel-case/albumShelf.ts';
 import { EMPTY_GENRE } from '../nav/places.ts';
-import { loadStartPlace } from '../nav/startPlace.ts';
+import { startPageResume, type PageResumeService } from './pageResume.ts';
 import { startSidebarPrefs, sidebarPrefsKey } from '../nav/sidebar/sidebarPrefs.ts';
 import { startSidebarView, sidebarViewKey } from '../nav/sidebar/sidebarView.ts';
 import type { AlbumDetailService } from '../library/album-detail/albumDetail.ts';
@@ -29,28 +34,40 @@ import {
   autoplaylistPreviewKey,
   startAutoplaylistPreview,
 } from '../track/autoplaylist/autoplaylistPreview.ts';
+import { startFavoritesPlace } from '../library/favorites/favoritesPlace.ts';
 import { startGenres, genresKey } from '../library/genres/genresServices.ts';
 import { startGenreValues, genreValuesKey } from '../library/genreValues.ts';
 import { startFolders, foldersKey } from '../library/folders/foldersServices.ts';
+import { startLibraryRoots } from '../library/albums/libraryRoots.ts';
 import { genresQuery } from '../library/genres/genresModel.ts';
 import { genresSubject } from '../library/genres/genresSubject.ts';
 import { startMainMenu, mainMenuKey } from '../shell/mainMenu.ts';
 import { libraryMirrorKey, startLibraryMirror } from '../library/mirror/libraryMirror.ts';
+import { coverThumbsKey, startCoverThumbs } from '../covers/coverThumbs.ts';
 import { loadMotionChoice, watchReducedMotion } from '../motion/reducedMotion.ts';
 import { startNowPlaying } from '../playback/now-playing/nowPlaying.ts';
 import { startNowPlayingMenu, nowPlayingMenuKey } from '../playback/now-playing/nowPlayingMenu.ts';
 import { audioSettingsKey, startAudioSettings } from '../playback/audioSettings.ts';
 import { startOutputDevices, outputDevicesKey } from '../playback/outputDevices.ts';
-import { startPlayback } from '../playback/playback.ts';
+import { playbackAtom, startPlayback } from '../playback/playback.ts';
+import { startResumePoint } from '../playback/resumePoint.ts';
 import type { PlaybackService } from '../playback/playbackContract.ts';
 import { registerPlayPauseCommand } from '../playback/playPauseCommand.ts';
+import { litBeatsKey, startLitBeats } from '../playback/litBeats.ts';
 import { positionClockKey, startPositionClock } from '../playback/positionClock.ts';
+import {
+  listenHistoryKey,
+  readRecentListens,
+  startListenHistory,
+} from '../playback/listenHistory.ts';
+import { LISTEN_RECENT_LIMIT } from '../server/listenHistoryProtocol.ts';
 import {
   startPlaybackSource,
   type PlaybackSourceService,
   playbackSourceKey,
 } from '../playback/playbackSource.ts';
 import { loadPlayerBarStyle } from '../theme/playerBarStyle.ts';
+import { loadPlayerBarDisplay } from '../theme/playerBarDisplay.ts';
 import { startQueueCount, queueCountKey } from '../playback/queueCount.ts';
 import { loadVolumeScale } from '../playback/volumeScale.ts';
 import { playingTrackKeyAtom } from '../playback/playingTrack.ts';
@@ -89,10 +106,16 @@ import { startWindowShell, windowShellKey } from '../host/windowShell.ts';
 import { startWindowZoom, windowZoomKey } from '../host/windowZoom.ts';
 import { startWindowActivity } from '../host/windowActivity.ts';
 import { startMiniWindow, miniWindowKey } from '../host/miniWindow.ts';
+import { globalHotkeysKey } from '../host/globalHotkeys.ts';
+import { startHotkeyIntegration } from './hotkeyIntegration.ts';
+import { createNetworkProxy, networkProxyKey } from '../server/networkProxy.ts';
+import { sleepTimerKey, startSleepTimer } from '../playback/sleepTimer.ts';
 import { startWindowTitle } from '../playback/windowTitle.ts';
+import { atmosComponentMissingAtom, startAtmosComponent } from '../playback/atmosComponent.ts';
 import type { RightCardServices } from '../shell/right-card/rightCardServices.ts';
+import { loadWaveStyle } from '../track/info/waveStyles.ts';
+import { startTagEdits, tagEditsKey } from '../track/tagEdits.ts';
 import { startSearchServices, searchKey } from '../library/search/searchServices.ts';
-import { onlineSourcesKey, startOnlineSources } from '../library/search/online/onlineSources.ts';
 import { playbackKey } from '../playback/playbackContract.ts';
 import { bindService, type ServiceBinding, type ServiceKey } from '../kit/serviceKey.ts';
 import {
@@ -112,26 +135,32 @@ import {
   type BackendConnection,
 } from '../server/backendConnection.ts';
 import { connectDevBackend } from '../server/devBackend.ts';
+import { analysisCacheKey, startAnalysisCache } from '../server/analysisCache.ts';
+import { downloadDetailsKey, startDownloadDetails } from '../server/downloadDetails.ts';
+import { settle } from '../host/hostCall.ts';
+import { trackAbilities } from '../host/trackOrigin.ts';
+import { parseSourceMark } from '../track/download/tags.ts';
+import { sharedAnalysisKey, startSharedAnalysis, windowLiveAtom } from './sharedAnalysis.ts';
+import type { AppleMusicService } from '../playback/appleMusic.ts';
 import { musicClientKey, startMusicClient } from '../playback/musicClient.ts';
-import { musicStatusKey, startMusicStatus } from '../playback/musicStatus.ts';
-import { ONLINE_QUALITY, onlineQualityKey, startOnlineQuality } from '../playback/onlineQuality.ts';
-import { searchOnlinePrefKey, startSearchOnlinePref } from '../playback/searchOnlinePref.ts';
 import { onlineTracksKey, startOnlineTracks } from '../playback/onlineTracks.ts';
 import { startAnimatedCover } from '../covers/animatedCover.ts';
 import { createTrackArtwork, trackArtworkKey, type TrackArtwork } from '../covers/trackArtwork.ts';
-import { onlinePlaybackKey, startOnlinePlayback } from '../playback/onlinePlayback.ts';
-import { onlineFailuresKey, startOnlineFailures } from '../playback/onlineFailures.ts';
-import { ncmSetupKey, startNcmSetup } from '../library/search/online/ncmSetup.ts';
-import { createOnlinePlay, onlinePlayKey } from '../library/search/online/onlinePlay.ts';
 import { startBackendBootstrap, backendBootstrapKey } from '../update/backendBootstrap.ts';
 import { startPluginUpdater, pluginUpdaterKey } from '../update/pluginUpdater.ts';
 import { startChangelogView, changelogViewKey } from '../update/changelogView.ts';
 import { startRuntimeLogIntegration } from './runtimeLogIntegration.ts';
-import { updateNotice } from './updateIntegration.ts';
+import { createRuntimeReport } from './runtimeReport.ts';
+import { runtimeReportKey } from '../settings/about.ts';
+import { sourcedNotices } from './noticeIntegration.ts';
+import { updateFailure, updateNotice } from './updateIntegration.ts';
 import { startObjectOpeners } from './objectOpeners.ts';
-import { startOnlineListServices } from './onlineListServices.ts';
+import { startMusicServices } from './musicServices.ts';
+import { startDownloadIntegration } from './downloadIntegration.ts';
+import { downloadsKey } from '../track/download/service.ts';
 import { startQueueAndCard } from './queueServices.ts';
 import { startOnboarding, onboardingKey } from '../settings/onboarding/onboarding.ts';
+import { createSettingsBackup, settingsBackupKey } from '../settings/settingsBackup.ts';
 import { settingsNavKey, startSettingsNav } from '../settings/settingsNav.ts';
 import { startupOverlay } from './startupOverlay.ts';
 import { immersiveIntegrationKey, startImmersiveIntegration } from './immersiveIntegration.ts';
@@ -148,9 +177,11 @@ import {
  */
 export interface AppServices {
   readonly startup: LoaderConfirmationService;
+  /** 界面因渲染出错被卸掉后，不再恢复出错的页面 */
+  readonly resume: Pick<PageResumeService, 'abandon'>;
   readonly store: Store;
   /** 各项宿主偏好共用的持久化入口，生命周期由页面管理 */
-  readonly configWriter: Pick<ConfigWriter, 'set'>;
+  readonly configWriter: Pick<ConfigWriter, 'set' | 'remove'>;
   readonly history: NavHistoryService;
   /** 按键与鼠标侧键的命令登记处，监听挂在 window 上 */
   readonly commands: CommandRegistry;
@@ -164,6 +195,8 @@ export interface AppServices {
   readonly ratings: TrackRatingsService;
   /** 表格里按标签现算的列（作曲、注释等）：各张表共用一份缓存 */
   readonly trackFields: TrackFieldsService;
+  /** 拖放：表格起拖时在这里登记曲目 */
+  readonly drops: DropsService;
   /** 专辑页的列表形态：整库曲目、排序、两层折叠、多选与曲目菜单 */
   readonly albumList: AlbumListServices;
   /** 正在播的从哪来：主题起播时记下，宿主那边换了表时跟着改，跨重启保留 */
@@ -176,6 +209,8 @@ export interface AppServices {
   readonly rightCard: RightCardServices;
   /** 取曲目封面，在线曲目也认得；页面外的取图服务（窗口取色）用 */
   readonly artwork: TrackArtwork;
+  /** Apple Music 模块：账号、歌词与艺人资料的请求 */
+  readonly appleMusic: AppleMusicService;
   /** 本地服务的请求入口，只给服务层（歌词缓存）用；组件经各自的服务键取，不碰它 */
   readonly backend: Pick<BackendConnection, 'request' | 'port'>;
   /** 全部服务与它们的键 */
@@ -232,6 +267,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   const startup = scope.own(startLoaderConfirmation(store));
   const connection = scope.own(startBackendConnection(store));
   scope.bind(backendStateKey, connection);
+  scope.bind(networkProxyKey, createNetworkProxy(connection));
   const backend = scope.add(
     backendBootstrapKey,
     startBackendBootstrap(store, connection, {
@@ -243,11 +279,21 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     void connectDevBackend(connection).catch(() => {});
   }
   const configWriter = createConfigWriter(fb, dataWriter);
+  const resume = scope.own(
+    startPageResume(store, undefined, undefined, { settled: () => prefs.settled() }),
+  );
   const updater = scope.add(
     updaterKey,
-    startUpdater(store, { writer: configWriter, storageAvailable: prefs.available }),
+    startUpdater(store, {
+      writer: configWriter,
+      storageAvailable: prefs.available,
+      leaving: resume.leaving,
+    }),
   );
-  scope.add(pluginUpdaterKey, startPluginUpdater(store, updater, backend, connection));
+  const pluginUpdater = scope.add(
+    pluginUpdaterKey,
+    startPluginUpdater(store, updater, backend, connection, { leaving: resume.leaving }),
+  );
   scope.stop(startRuntimeLogIntegration(store, { backend, updater }));
   const changelog = scope.add(changelogViewKey, startChangelogView(store, updater, configWriter));
   const media = browserMatchMedia();
@@ -257,33 +303,66 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   scope.add(localeKey, startLocale(store, fb, undefined, dataWriter));
   scope.add(backdropKey, startBackdrop(store));
   scope.add(windowZoomKey, startWindowZoom(store));
-  const mainHistory = startNavHistory(store, loadStartPlace(store));
-  const browser = scope.add(browserPanelKey, startBrowserIntegration(store, { main: mainHistory }));
+  const browser = scope.add(browserPanelKey, startBrowserIntegration(store, { main: resume.main }));
   const history = scope.bind(historyKey, browser.history);
-  scope.bind(settingsNavKey, startSettingsNav(store, { history }));
-  const commands = scope.add(commandsKey, startCommandRegistry(window));
+  const settingsNav = scope.add(settingsNavKey, startSettingsNav(store, { history }));
+  scope.stop(startFavoritesPlace(store, history));
+  const commands = scope.add(commandsKey, startCommandRegistry(window, dismissTooltips));
+  scope.stop(trackFocusOrigin(window));
   scope.stop(registerNavCommands(commands, history));
   scope.stop(registerFullscreenCommand(commands));
   const music = scope.add(musicClientKey, startMusicClient(connection));
+  scope.bind(settingsBackupKey, createSettingsBackup({ prefs, config: configWriter, music }));
+  const analysisCache = scope.bind(analysisCacheKey, startAnalysisCache(connection));
+  const downloadDetails = scope.bind(downloadDetailsKey, startDownloadDetails(connection));
+  const analysis = scope.add(
+    sharedAnalysisKey,
+    startSharedAnalysis(
+      store,
+      analysisCache,
+      undefined,
+      { about: music.about, savedTrackDetails: downloadDetails.get },
+      async (track) => {
+        if (!trackAbilities(track.path).opensLocally) return null;
+        const answer = await settle(() =>
+          fb.titleformat.evalFields(track.handle, { source: '%online_source%' }),
+        );
+        return answer?.success === true ? parseSourceMark(String(answer['source'] ?? '')) : null;
+      },
+    ),
+  );
   const onlineTracks = scope.add(onlineTracksKey, startOnlineTracks(store, music, connection.port));
   const artwork = scope.bind(trackArtworkKey, createTrackArtwork(store, onlineTracks));
   const playback = scope.add(playbackKey, startPlayback(store, fb, onlineTracks));
   scope.stop(registerPlayPauseCommand(commands, playback));
-  scope.add(positionClockKey, startPositionClock());
+  scope.add(sleepTimerKey, startSleepTimer(store));
+  const positionClock = scope.add(positionClockKey, startPositionClock());
+  scope.add(
+    litBeatsKey,
+    startLitBeats(store, {
+      times: analysis.beats,
+      visible: windowLiveAtom,
+      clock: positionClock,
+      analyse: analysis.request,
+    }),
+  );
   loadVolumeScale(store);
   scope.own(startNowPlaying(store, artwork));
+  scope.own(startAtmosComponent(store));
   scope.own(startAnimatedCover(store, { artwork }));
   const windowShell = scope.add(windowShellKey, startWindowShell(store));
   scope.own(startWindowActivity(store, windowShell));
-  scope.add(miniWindowKey, startMiniWindow(store, prefs, windowShell));
+  const mini = scope.add(miniWindowKey, startMiniWindow(store, prefs, windowShell));
+  scope.add(globalHotkeysKey, startHotkeyIntegration(store, { playback, mini }));
   scope.add(
     immersiveIntegrationKey,
     startImmersiveIntegration(store, {
-      history: { back: browser.leave, navigate: mainHistory.navigate },
+      history: { back: browser.leave, navigate: resume.main.navigate },
       browser,
       commands,
       playback,
       windowShell,
+      resumed: resume.immersive,
     }),
   );
   scope.own(startWindowTitle(store));
@@ -291,10 +370,11 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   scope.add(
     trayKey,
     startTray(store, {
-      playback,
       icon: createTrayIcons(),
       configWriter,
       desktopLyrics: desktopLyricsSwitchesAtom,
+      history,
+      mini,
     }),
   );
   const dragOut = scope.add(dragOutKey, startDragOut());
@@ -303,49 +383,70 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     startPlaybackSource(store, undefined, configWriter),
   );
   const trackActions = scope.add(trackActionsKey, startTrackActions(store, playbackSource));
-  const musicStatus = scope.add(
-    musicStatusKey,
-    startMusicStatus(store, music, async () => {
-      // 连着时不重走引导；判停或没连上时由引导重连：原进程还活着就接上，否则另起
-      if (store.get(connection.failed) || store.get(connection.port) === null)
-        await backend.retry();
-    }),
+  const drops = scope.add(dropsKey, startDrops(store));
+  const {
+    onlineSources,
+    onlinePlay,
+    addressed,
+    appleMusic,
+    components: musicModules,
+    onlineFailures,
+  } = startMusicServices(store, scope, {
+    music,
+    connection,
+    backend,
+    configWriter,
+    trackActions,
+    onlineTracks,
+    playback,
+    main: resume.main,
+    updater,
+  });
+  const listenHistory = scope.add(
+    listenHistoryKey,
+    startListenHistory(store, connection, fb, Date.now, onlineFailures),
   );
-  const onlineSources = scope.add(
-    onlineSourcesKey,
-    startOnlineSources(store, { status: musicStatus, client: music }),
-  );
-  scope.add(ncmSetupKey, startNcmSetup(store, music));
-  startOnlineListServices(store, scope, music, connection.port);
-  scope.add(onlineQualityKey, startOnlineQuality(store, configWriter));
-  scope.add(searchOnlinePrefKey, startSearchOnlinePref(store, configWriter));
-  scope.bind(
-    onlinePlayKey,
-    createOnlinePlay(store, {
-      port: connection.port,
-      failed: connection.failed,
-      quality: ONLINE_QUALITY.atom,
-      actions: trackActions,
-      tracks: onlineTracks,
-    }),
-  );
-  scope.add(onlinePlaybackKey, startOnlinePlayback(store, connection.port, playback));
-  scope.add(onlineFailuresKey, startOnlineFailures(store, music));
+  scope.own(startResumePoint(store, { state: playbackAtom, addressed }));
   const mirror = scope.add(
     libraryMirrorKey,
     startLibraryMirror(store, connection, fb, configWriter),
   );
+  const libraryRoots = scope.own(startLibraryRoots(store));
+  const downloads = scope.add(
+    downloadsKey,
+    startDownloadIntegration(
+      store,
+      libraryRoots.ready,
+      settingsNav,
+      music,
+      connection,
+      resume.main,
+      downloadDetails,
+    ),
+  );
+  scope.bind(runtimeReportKey, createRuntimeReport(store, connection));
   const albums = scope.add(
     albumsKey,
-    startAlbumServices(store, dragOut, trackActions, fb, configWriter, mirror),
+    startAlbumServices(
+      store,
+      dragOut,
+      trackActions,
+      fb,
+      configWriter,
+      mirror,
+      scope.add(coverThumbsKey, startCoverThumbs(store, connection)),
+    ),
   );
   scope.bind(sidebarPrefsKey, startSidebarPrefs(store));
   loadPlayerBarStyle(store);
+  loadPlayerBarDisplay(store);
+  loadWaveStyle(store);
   scope.add(sidebarViewKey, startSidebarView(store, media));
   scope.add(queueCountKey, startQueueCount(store));
   const playlists = scope.add(playlistsKey, startPlaylists(store));
   const ratings = scope.add(ratingsKey, startTrackRatings(store));
   const trackFields = scope.add(trackFieldsKey, startTrackFields(store));
+  scope.add(tagEditsKey, startTagEdits(store));
   const { albumDetail, objects } = startObjectOpeners(store, scope, {
     history,
     ratings,
@@ -369,11 +470,13 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
         updateCollapsed: (change) => albums.browse.updateCollapsed(change),
         play: trackActions,
         mirror,
+        statsBackend: { ...connection, enabled: mirror.enabled, ready: mirror.ready },
       },
       fb,
       configWriter,
     ),
   );
+  scope.bind(albumShelfKey, albumShelfSource(store, albums, albumList, trackActions));
   const playlistRows = scope.add(
     playlistRowsKey,
     startPlaylistRows(store, { stamp: () => ratings.stamp(), refetch: ratingsRefetchAtom }),
@@ -397,18 +500,34 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
       store,
       {
         playcountMissing: playcountMissingAtom,
+        atmosComponentMissing: atmosComponentMissingAtom,
         libraryNotConfigured: libraryNotConfiguredAtom,
+        listenHistoryUnsaved: listenHistory.unsaved,
+        notices: sourcedNotices({
+          plugin: pluginUpdater,
+          mode: updater.mode,
+          apple: appleMusic,
+          downloads,
+          modules: musicModules,
+        }),
       },
       fb,
       configWriter,
       prefs,
-      { failed: atom((get) => get(loaderConfirmationAtom) === 'failed'), retry: startup.confirm },
+      {
+        failed: atom((get) => get(loaderConfirmationAtom) === 'failed'),
+        retry: startup.confirm,
+        shown: startupOverlay.hidden(),
+      },
       {
         notice: updateNotice(updater),
+        failure: updateFailure(updater),
         restart: updater.restart,
         check: updater.check,
         install: updater.install,
+        reset: updater.reset,
         showChangelog: changelog.show,
+        showModules: () => settingsNav.open('about', 'online.components'),
         backend: {
           failed: atom((get) => get(backend.status).phase === 'failed'),
           retry: backend.retry,
@@ -460,12 +579,13 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     foldersKey,
     startFolders(store, {
       history,
+      libraryRoots,
       openPlaylist: (subject) => playlistPlaces.open(subject),
       stamp: () => ratings.stamp(),
       record: (subject, name) => playbackSource.record({ kind: 'folder', subject, name }),
     }),
   );
-  const search = scope.add(
+  scope.add(
     searchKey,
     startSearchServices(store, {
       catalog: albums.browse,
@@ -478,10 +598,22 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
       stamp: () => ratings.stamp(),
     }),
   );
-  const rightCard = startQueueAndCard(store, scope, { artwork, history, objects, search });
+  const rightCard = startQueueAndCard(store, scope, {
+    artwork,
+    history,
+    objects,
+    resume,
+    playlists,
+    listens: {
+      port: connection.port,
+      recent: () => readRecentListens(connection, { limit: LISTEN_RECENT_LIMIT }),
+      path: (ref) => onlinePlay.path({ ref }),
+    },
+  });
   return {
     store,
     startup,
+    resume,
     configWriter,
     history,
     commands,
@@ -491,12 +623,14 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     playlistPlaces,
     ratings,
     trackFields,
+    drops,
     albumList,
     playbackSource,
     albumDetail,
     songs,
     rightCard,
     artwork,
+    appleMusic,
     backend: connection,
     bindings: scope.bindings,
     dispose: () => scope.dispose(),

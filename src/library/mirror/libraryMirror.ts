@@ -9,13 +9,10 @@ import {
 import type { ConfigWriter } from '../../host/configWrite.ts';
 import { serviceKey } from '../../kit/serviceKey.ts';
 import type { Store } from '../../kit/store.ts';
-import type { BackendConnection } from '../../server/backendConnection.ts';
+import { connectedWithin, type BackendConnection } from '../../server/backendConnection.ts';
 import { createMirrorClient } from './mirrorClient.ts';
 import { createMirrorSource, type LibraryMirrorSource } from './mirrorSource.ts';
 import { startMirrorSync, type MirrorSyncState } from './mirrorSync.ts';
-
-/** 页面启动时等后端连上的上限，毫秒；各页的第一次读取早于后端连接，等不到就走宿主 */
-const CONNECT_WAIT_MS = 3000;
 
 const DEFAULT_PREF = { version: 1, enabled: true } as const;
 
@@ -32,6 +29,21 @@ const MIRROR_PREF = defineConfigPref<{ version: number; enabled: boolean }>(
   parsePref,
 );
 export const LIBRARY_MIRROR_PREF_KEY = MIRROR_PREF.key;
+
+/** 归并专辑用的 Title Formatting 串。空串是内置规则：按专辑名与首个专辑艺人归并 */
+const GROUPING_PREF = defineConfigPref<{ version: number; pattern: string }>(
+  'defaultTheme.library.albumGrouping',
+  { version: 1, pattern: '' },
+  (raw) => {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+    const pattern: unknown = Reflect.get(raw, 'pattern');
+    return Reflect.get(raw, 'version') === 1 && typeof pattern === 'string'
+      ? { version: 1, pattern }
+      : undefined;
+  },
+);
+
+export const ALBUM_GROUPING_PREF_KEY = GROUPING_PREF.key;
 
 /** 占用的读取状态，设置页的说明行据此显示；`built` 为假表示还没有完整的镜像（从没建过，或正在重建） */
 export type LibraryMirrorUsage =
@@ -57,41 +69,16 @@ export interface LibraryMirrorService extends LibraryMirrorSource {
   /** 丢掉镜像并重新同步；同步在后台跑，不等它做完 */
   rebuild(): Promise<boolean>;
   setEnabled(enabled: boolean): Promise<boolean>;
+  /** 归并专辑用的 Title Formatting 串；空串表示内置规则 */
+  readonly grouping: Atom<string>;
+  /**
+   * 改归并字符串，立即生效：同步服务随即按新串整库重建。写进 config 成功答 true；失败时新串仍生效，再调一次会重试写入
+   */
+  setGrouping(pattern: string): Promise<boolean>;
   dispose(): void;
 }
 
 export const libraryMirrorKey = serviceKey<LibraryMirrorService>('libraryMirror');
-
-/**
- * 启动时只等一次：连上了就一直为真；连接失败或等满上限就为假，之后不再等（后端装不上的用户每次读取都
- * 多等几秒不值得），等到后端连上再读时恢复为真
- */
-function connectedWithin(
-  store: Store,
-  backend: Pick<BackendConnection, 'port' | 'failed'>,
-): () => Promise<boolean> {
-  let startup: Promise<boolean> | null = null;
-  return () => {
-    if (store.get(backend.port) !== null) return Promise.resolve(true);
-    if (store.get(backend.failed)) return Promise.resolve(false);
-    startup ??= new Promise<boolean>((resolve) => {
-      const settle = (value: boolean) => {
-        clearTimeout(timer);
-        offPort();
-        offFailed();
-        resolve(value);
-      };
-      const timer = setTimeout(() => settle(false), CONNECT_WAIT_MS);
-      const offPort = store.sub(backend.port, () => {
-        if (store.get(backend.port) !== null) settle(true);
-      });
-      const offFailed = store.sub(backend.failed, () => {
-        if (store.get(backend.failed)) settle(false);
-      });
-    });
-    return startup;
-  };
-}
 
 /**
  * 媒体库镜像：同步服务把宿主的媒体库写进本地后端的 SQLite，读取源给歌曲、专辑等页面读，没建好、落后于宿主
@@ -103,13 +90,17 @@ export function startLibraryMirror(
   host: ConfigPrefFace = fb,
   writer?: Pick<ConfigWriter, 'set'>,
 ): LibraryMirrorService {
-  const prefs = startConfigPrefs(store, [MIRROR_PREF], host, writer);
+  const prefs = startConfigPrefs(store, [MIRROR_PREF, GROUPING_PREF], host, writer);
   const enabled = atom((get) => get(MIRROR_PREF.atom).enabled);
   const available = atom((get) => get(backend.port) !== null);
   const client = createMirrorClient(backend);
+  // 存档读回之前不同步。按缺省值先同步一次，设了归并字符串的用户每次启动都会多一次整库重建
+  const loaded = atom(false);
+  void prefs.ready.then(() => store.set(loaded, true));
   const sync = startMirrorSync(store, {
     client,
-    connected: atom((get) => get(available) && get(enabled)),
+    connected: atom((get) => get(loaded) && get(available) && get(enabled)),
+    grouping: atom((get) => get(GROUPING_PREF.atom).pattern),
   });
   const backendUp = connectedWithin(store, backend);
   const source = createMirrorSource({
@@ -120,6 +111,7 @@ export function startLibraryMirror(
       await prefs.ready;
       return store.get(enabled) && (await backendUp());
     },
+    failed: () => store.get(sync.state).phase === 'failed',
   });
   const usage = atom<LibraryMirrorUsage>({ status: 'loading' });
   let disposed = false;
@@ -160,6 +152,8 @@ export function startLibraryMirror(
       return true;
     },
     setEnabled: (value) => prefs.set(MIRROR_PREF, { version: 1, enabled: value }),
+    grouping: atom((get) => get(GROUPING_PREF.atom).pattern),
+    setGrouping: (pattern) => prefs.set(GROUPING_PREF, { version: 1, pattern }),
     dispose() {
       disposed = true;
       sync.dispose();

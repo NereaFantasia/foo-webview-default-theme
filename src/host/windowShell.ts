@@ -29,6 +29,8 @@ export interface WindowShellState {
   /** 宿主 Bridge 连接状态（仅记录当前初始化周期的连接结果） */
   readonly status: 'connecting' | 'connected' | 'disconnected';
   readonly maximized: boolean;
+  /** 窗口全屏，由谁进入的都算 */
+  readonly fullscreen: boolean;
   /** 最小化状态；若为 null 表示尚未取得快照或快照已失效，不可作为资源调度依据 */
   readonly minimized: boolean | null;
   /** 窗口是否处于前台激活状态；初次读得之前默认假定为前台活跃 */
@@ -51,6 +53,7 @@ export interface ButtonRect {
 const INITIAL: WindowShellState = {
   status: 'connecting',
   maximized: false,
+  fullscreen: false,
   minimized: null,
   active: true,
   snapLayouts: false,
@@ -137,7 +140,12 @@ export function startWindowShell(
       return;
     }
     if (!answer || answer.success === false) return;
-    update({ maximized: answer.maximized, active: answer.focused, minimized: answer.minimized });
+    update({
+      maximized: answer.maximized,
+      fullscreen: answer.fullscreen,
+      active: answer.focused,
+      minimized: answer.minimized,
+    });
   }
 
   function sendHeight(): void {

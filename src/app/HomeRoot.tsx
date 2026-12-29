@@ -4,8 +4,9 @@ import { musicClientKey } from '../playback/musicClient.ts';
 import { musicStatusKey } from '../playback/musicStatus.ts';
 import type { AppServices } from './services.ts';
 import { HomeContext, type HomeServices } from '../library/home/homeContext.ts';
+import { HomeLayoutPanel } from '../library/home/HomeLayoutPanel.tsx';
+import { RightCardLentContext } from '../shell/right-card/rightCardContext.ts';
 import { startHomeIntegration } from './homeIntegration.ts';
-import { libraryMirrorKey } from '../library/mirror/libraryMirror.ts';
 
 export function HomeRoot({
   services,
@@ -17,11 +18,14 @@ export function HomeRoot({
   const [home, setHome] = useState<HomeServices | null>(null);
   const client = useService(musicClientKey);
   const status = useService(musicStatusKey);
-  const mirror = useService(libraryMirrorKey);
   useEffect(() => {
-    const next = startHomeIntegration(services, { client, status }, mirror);
+    const next = startHomeIntegration(services, { client, status });
     setHome(next);
     return () => next.dispose();
-  }, [services, client, status, mirror]);
-  return <HomeContext value={home}>{children}</HomeContext>;
+  }, [services, client, status]);
+  return (
+    <HomeContext value={home}>
+      <RightCardLentContext value={home && <HomeLayoutPanel />}>{children}</RightCardLentContext>
+    </HomeContext>
+  );
 }

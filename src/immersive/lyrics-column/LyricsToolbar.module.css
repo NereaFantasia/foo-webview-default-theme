@@ -178,26 +178,6 @@
   gap: var(--spacingHorizontalXS);
 }
 
-.searchIcon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  color: var(--text-secondary);
-}
-
-.searchIcon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.query {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
 @keyframes toolbar-fade-in {
   from {
     opacity: 0;
@@ -229,7 +209,11 @@
 @keyframes results-in {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(-6px) scale(var(--steady-scale));
+  }
+
+  to {
+    transform: scale(var(--steady-scale));
   }
 }
 

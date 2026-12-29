@@ -103,7 +103,7 @@ it('晚到的旧排序不会覆盖用户已经选择的字段和方向', async (
 
 it('没有播放统计组件时评分仍可选，仅播放统计字段禁用', () => {
   const options = albumSortOptions((key) => key, false).flatMap((group) => group.options);
-  expect(options).toHaveLength(16);
+  expect(options).toHaveLength(17);
   expect(options.find((option) => option.value === 'rating')?.disabled).toBe(false);
   expect(options.filter((option) => option.disabled).map((option) => option.value)).toEqual([
     'added',

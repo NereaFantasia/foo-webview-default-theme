@@ -1,4 +1,5 @@
-import { Button, Slider, Tooltip, makeStyles, tokens } from '@fluentui/react-components';
+import { Button, Slider, makeStyles, tokens } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { ArrowReset20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../i18n/locale.ts';

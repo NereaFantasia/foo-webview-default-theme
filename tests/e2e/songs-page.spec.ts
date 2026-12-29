@@ -3,7 +3,7 @@ import { TRACK_SORT } from '../../src/track/trackSort.ts';
 import { hostFailure } from '../fixtures/hostAnswers.ts';
 import { openSongs, SONG_TRACKS } from '../fixtures/songsPage.ts';
 
-// 歌曲页：从侧边栏进、按宿主排好的顺序画整库，搜索框按词与按查询筛、筛选浮层的常用条件与分面、列头排序、双击按查询
+// 歌曲页：从侧边栏进、按宿主排好的顺序画整库，搜索框按词与按查询筛、左侧筛选栏、列头排序、双击按查询
 // 填表起播、专辑格进详情页
 
 const queries = (calls: readonly Record<string, unknown>[]) => calls.map((call) => call['query']);
@@ -14,7 +14,7 @@ test('侧边栏的歌曲能点，进来按艺术家排整库；页头写首数�
   page,
 }) => {
   const songs = await openSongs(page);
-  await expect(songs.subtitle).toHaveAttribute('title', /^8 首 · \d+ 分钟$/);
+  await expect(songs.subtitle).toHaveAttribute('data-tip', /^8 首 · \d+ 分钟$/);
   expect(await songs.titles()).toEqual([
     'Workinonit',
     'Time: The Donut of the Heart',
@@ -73,17 +73,19 @@ test('字段菜单末项切到高级查询：报错时保留上次结果，说�
   expect(songs.errors).toEqual([]);
 });
 
-test('筛选浮层的常用：勾「无损」叠加为条件、条件行出现，✕ 去掉；Esc 关浮层', async ({ page }) => {
+test('筛选栏的常用：勾「无损」叠加为条件；收起筛选栏后由条件行列出，✕ 去掉', async ({ page }) => {
   const songs = await openSongs(page);
-  await songs.view.locator('[data-filter-toggle]').click();
+  const toggle = songs.view.locator('[data-filter-toggle]');
+  await toggle.click();
   const lossless = page.locator('[data-preset-chips] [data-preset="lossless"]');
   await lossless.click();
   await expect(songs.subtitle).toContainText('7 首');
   expect(queries(songs.host.callsTo('library.query')).at(-1)).toBe('%__encoding% IS lossless');
   await expect(lossless).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-filter-surface]')).toHaveCount(0);
   const chip = songs.view.locator('[data-query-condition="preset:lossless"]');
+  await expect(chip).toHaveCount(0);
+  await toggle.click();
+  await expect(page.locator('[data-filter-pane]')).toHaveCount(0);
   await expect(chip).toBeVisible();
   await songs.view.getByRole('button', { name: '移除「无损」' }).click();
   await expect(chip).toHaveCount(0);
@@ -141,7 +143,21 @@ test('命令栏的排序：选字段按它向宿主要顺序，菜单里换方�
   expect(songs.errors).toEqual([]);
 });
 
-test('双击一行：按同一串查询与排序向宿主要路径，整份换进专用列表，核对那一行再起播 @smoke', async ({
+test('单击曲名去它的单曲页、不起播；按住 Ctrl 单击曲名是加选', async ({ page }) => {
+  const songs = await openSongs(page);
+  const name = (title: string) =>
+    songs.row(title).getByRole('button', { name: title, exact: true });
+  await name('Feather').click({ modifiers: ['Control'] });
+  await name('Luv (sic) Part 3').click({ modifiers: ['Control'] });
+  await expect(page.locator('[role="row"][aria-selected="true"]')).toHaveCount(2);
+  await name('Feather').click();
+  await expect(
+    page.locator('[data-page="song"]').getByRole('heading', { name: 'Feather' }),
+  ).toBeVisible();
+  expect(songs.host.callsTo('playlist.playTrack')).toEqual([]);
+});
+
+test('双击一行：按同一串查询与排序在宿主建表，整份换进专用列表，核对那一行再起播 @smoke', async ({
   page,
 }) => {
   const songs = await openSongs(page);
@@ -150,130 +166,147 @@ test('双击一行：按同一串查询与排序向宿主要路径，整份换�
   await expect(songs.subtitle).toHaveText(/^2 首/);
   await songs.row('Luv (sic) Part 3').dblclick();
   await expect.poll(() => songs.host.callsTo('playlist.playTrack').length).toBe(1);
-  const asked = songs.host
-    .callsTo('library.query')
-    .filter((call) => Array.isArray(call['fields']) && call['fields'].includes('path'));
-  expect(asked).toHaveLength(1);
-  expect(asked[0]).toMatchObject({ sort: TRACK_SORT.artist });
-  expect(String(asked[0]?.['query'])).toContain('HAS "nujabes"');
+  // 整库副本自己按 ALL 建表读行，不算起播的那一份
+  const made = songs.host.callsTo('library.createList').filter((call) => call['query'] !== 'ALL');
+  expect(made).toHaveLength(1);
+  expect(made[0]).toMatchObject({ sort: TRACK_SORT.artist });
+  expect(String(made[0]?.['query'])).toContain('HAS "nujabes"');
   const index = (await songs.titles()).indexOf('Luv (sic) Part 3');
   expect(index).toBe(1);
   expect(songs.host.callsTo('playlist.playTrack')[0]).toMatchObject({ index });
-  expect(songs.host.callsTo('library.addToPlaylist')).toHaveLength(1);
+  expect(songs.host.callsTo('library.addListToPlaylist')).toHaveLength(1);
+  expect(songs.host.callsTo('library.addToPlaylist')).toEqual([]);
+  // 建过的列表都释放了
+  await expect
+    .poll(() => songs.host.callsTo('library.releaseList').length)
+    .toBe(songs.host.callsTo('library.createList').length);
   expect(songs.host.callsTo('playlist.convertToAutoplaylist')).toEqual([]);
   expect(songs.errors).toEqual([]);
 });
 
-test('筛选浮层：勾一个流派按它筛，条件行列出它，角标计数；Esc 关闭回到筛选键', async ({ page }) => {
+test('筛选栏：选流派后艺人跟着收窄，换流派去掉对不上的艺人；查找与键盘都能选', async ({ page }) => {
   const songs = await openSongs(page);
   const toggle = songs.view.locator('[data-filter-toggle]');
   await toggle.click();
-  await expect(songs.view.locator('[data-filter-surface="popover"]')).toBeVisible();
   const genre = songs.view.locator('[data-facet-column="genre"]');
-  await genre.getByRole('checkbox', { name: 'Trip-Hop' }).check();
+  const artist = songs.view.locator('[data-facet-column="artist"]');
+  await expect(artist.getByRole('option')).toHaveCount(4);
+  await genre.getByRole('option', { name: /^Trip-Hop/ }).click();
   await expect(songs.subtitle).toContainText('4 首');
   expect(queries(songs.host.callsTo('library.query')).at(-1)).toBe('genre IS "Trip-Hop"');
-  await expect(songs.view.locator('[data-query-condition="genre:Trip-Hop"]')).toBeVisible();
   await expect(toggle).toContainText('1');
-  await genre.getByRole('button', { name: '已选 1 项', exact: true }).click();
-  await expect(genre.getByRole('checkbox', { name: 'Trip-Hop' })).not.toBeChecked();
+  await expect(artist.getByRole('option')).toHaveText([/^Massive Attack/, /^Portishead/]);
+  await artist.getByRole('option', { name: /^Portishead/ }).click();
+  await expect(songs.subtitle).toHaveText(/^2 首/);
+  // 流派在艺人上面，仍能直接换选
+  await genre.getByRole('option', { name: /^Hip-Hop/ }).click();
+  await expect(songs.subtitle).toHaveText(/^4 首/);
+  await expect(artist.locator('[aria-selected="true"]')).toHaveCount(0);
+  await genre.locator('[data-facet-clear]').click();
   await expect(songs.subtitle).toHaveText(/^8 首/);
-  const artist = songs.view.locator('[data-facet-column="artist"]');
-  await artist.getByRole('textbox', { name: '筛选艺人' }).fill('mass');
-  await expect(artist.getByRole('checkbox')).toHaveCount(1);
-  const massive = artist.getByRole('checkbox', { name: 'Massive Attack' });
-  await massive.focus();
+
+  await artist.locator('[data-facet-search]').click();
+  await artist.getByRole('searchbox', { name: '筛选艺人' }).fill('mass');
+  await expect(artist.getByRole('option')).toHaveCount(1);
+  await artist.getByRole('listbox').focus();
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Space');
-  await expect(massive).toBeChecked();
+  await expect(artist.getByRole('option', { name: /^Massive Attack/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(songs.subtitle).toContainText('2 首');
   expect(queries(songs.host.callsTo('library.query')).at(-1)).toBe('artist IS "Massive Attack"');
-  await page.keyboard.press('Escape');
-  await expect(songs.view.locator('[data-filter-surface]')).toHaveCount(0);
-  await expect(toggle).toBeFocused();
   expect(songs.errors).toEqual([]);
 });
 
-test('筛选嵌入页面与改回浮层：形态落盘，旧的歌曲偏好格式不变', async ({ page }) => {
+test('筛选栏的开合、各节的次序与折叠都记住，重新加载后不变', async ({ page }) => {
   const songs = await openSongs(page);
+  const pane = songs.view.locator('[data-filter-pane]');
+  const order = () =>
+    pane
+      .locator('[data-facet-column]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-facet-column')));
   await songs.view.locator('[data-filter-toggle]').click();
-  await songs.view.locator('[data-filter-dock]').click();
-  await expect(songs.view.locator('[data-filter-surface="docked"]')).toBeVisible();
-  const stored = () => page.evaluate(() => localStorage.getItem('default-theme.songs-filter.v1'));
-  expect(await stored()).toBe('docked');
-  const saved = await page.evaluate(() => localStorage.getItem('default-theme.songs.v1'));
-  expect(JSON.parse(saved ?? '{}')).toMatchObject({ facetsOpen: true });
+  expect(await order()).toEqual(['decade', 'genre', 'artist', 'album']);
+  const handle = pane.locator('[data-facet-column="artist"] [data-facet-handle]');
+  await handle.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(order).toEqual(['decade', 'artist', 'genre', 'album']);
+  await expect(handle).toBeFocused();
+  const fold = pane.locator('[data-facet-column="album"] [data-facet-fold]');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await page.reload();
   await page
     .getByRole('navigation', { name: '侧边栏' })
     .getByRole('button', { name: '歌曲', exact: true })
     .click();
-  await expect(songs.view.locator('[data-filter-surface="docked"]')).toBeVisible();
-  await songs.view.locator('[data-filter-collapse]').click();
-  await expect(songs.view.locator('[data-filter-surface]')).toHaveCount(0);
+  await expect(pane).toBeVisible();
+  expect(await order()).toEqual(['decade', 'artist', 'genre', 'album']);
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(pane.locator('[data-facet-column="album"]').getByRole('listbox')).toHaveCount(0);
   await songs.view.locator('[data-filter-toggle]').click();
-  await songs.view.locator('[data-filter-undock]').click();
-  await expect(songs.view.locator('[data-filter-surface="popover"]')).toBeVisible();
-  expect(await stored()).toBe('popover');
+  await expect(pane).toHaveCount(0);
   expect(songs.errors).toEqual([]);
 });
 
-test('筛选浮层拖开成浮动面板：在外按下不关，× 关闭，再开仍在拖到的位置，双击标题栏回到筛选键下方', async ({
-  page,
-}) => {
+test('拖动节名换次序，拖动途中按 Esc 取消；单击节名仍是折叠', async ({ page }) => {
+  // 筛选栏滑入途中量不准起点
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const songs = await openSongs(page);
-  const toggle = songs.view.locator('[data-filter-toggle]');
-  const surface = songs.view.locator('[data-filter-surface]');
-  const settleSurface = () =>
-    surface.evaluate(async (element) => {
-      await Promise.all(
-        element.getAnimations().map((animation) => animation.finished.catch(() => {})),
-      );
-    });
-  await toggle.click();
-  await songs.subtitle.click();
-  await expect(surface).toHaveCount(0);
-  await toggle.click();
-  await expect(surface).toHaveAttribute('data-filter-surface', 'popover');
-  await settleSurface();
-  const before = await surface.boundingBox();
-  const handle = await surface.locator('[data-filter-handle]').boundingBox();
-  if (!before || !handle) throw new Error('浮层没有画出来');
-  await page.mouse.move(handle.x + 40, handle.y + handle.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handle.x - 160, handle.y + 180, { steps: 6 });
+  await songs.view.locator('[data-filter-toggle]').click();
+  const pane = songs.view.locator('[data-filter-pane]');
+  const order = () =>
+    pane
+      .locator('[data-facet-column]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-facet-column')).join());
+  const title = pane.locator('[data-facet-column="genre"] [data-facet-fold]');
+  const drag = async () => {
+    const from = await title.boundingBox();
+    const to = await pane.locator('[data-facet-column="decade"]').boundingBox();
+    if (!from || !to) throw new Error('筛选栏没有画出来');
+    await page.mouse.move(from.x + 20, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 20, to.y + 8, { steps: 8 });
+    await expect(pane.locator('[data-facet-column="decade"]')).toHaveAttribute(
+      'data-drop',
+      'before',
+    );
+  };
+  await drag();
+  await page.keyboard.press('Escape');
   await page.mouse.up();
-  await expect(surface).toHaveAttribute('data-filter-surface', 'floating');
-  const floated = (await surface.boundingBox())?.y ?? 0;
-  expect(floated).toBeGreaterThan(before.y + 100);
-  await songs.subtitle.click();
-  await expect(surface).toBeVisible();
-  await surface.locator('[data-filter-close]').click();
-  await expect(surface).toHaveCount(0);
-  await expect(toggle).toBeFocused();
-  await toggle.click();
-  await expect(surface).toHaveAttribute('data-filter-surface', 'floating');
-  await settleSurface();
-  expect(Math.abs(((await surface.boundingBox())?.y ?? 0) - floated)).toBeLessThan(2);
-  await surface
-    .locator('[data-filter-handle]')
-    .dblclick({ position: { x: 40, y: handle.height / 2 } });
-  await expect(surface).toHaveAttribute('data-filter-surface', 'popover');
-  await settleSurface();
-  expect(Math.abs(((await surface.boundingBox())?.y ?? 0) - before.y)).toBeLessThan(2);
+  expect(await order()).toBe('decade,genre,artist,album');
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await drag();
+  await page.mouse.up();
+  await expect.poll(order).toBe('genre,decade,artist,album');
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await title.click();
+  await expect(title).toHaveAttribute('aria-expanded', 'false');
   expect(songs.errors).toEqual([]);
 });
 
-test('窄窗：搜索收成图标，筛选只弹出、铺满宽度，分面改成标签页', async ({ page }) => {
+test('窄窗：搜索收成图标，筛选栏收进抽屉，Esc 关闭回到筛选键', async ({ page }) => {
   const songs = await openSongs(page);
   await page.setViewportSize({ width: 600, height: 800 });
   await expect(songs.view.locator('[data-songs-header]')).toHaveAttribute('data-tier', 'narrow');
-  await songs.view.locator('[data-filter-toggle]').click();
-  const surface = songs.view.locator('[data-filter-surface="popover"]');
-  await expect(surface).toHaveAttribute('data-narrow', 'true');
-  await expect(surface.locator('[data-filter-dock]')).toHaveCount(0);
-  await surface.getByRole('tab', { name: '年代' }).click();
-  await expect(surface.locator('[data-facet-column="decade"]')).toBeVisible();
-  await expect(surface.locator('[data-facet-column="genre"]')).toHaveCount(0);
+  const toggle = songs.view.locator('[data-filter-toggle]');
+  await toggle.click();
+  const drawer = page.getByRole('dialog', { name: '筛选', exact: true });
+  await drawer
+    .locator('[data-facet-column="genre"]')
+    .getByRole('option', { name: /^Trip-Hop/ })
+    .click();
+  await expect(songs.subtitle).toContainText('4 首');
+  await expect(drawer).toBeVisible();
+  // 指针刚离开的星级还开着提示时，第一次 Esc 关的是提示
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0, { timeout: 500 });
+  }).toPass();
+  await expect(toggle).toBeFocused();
   expect(songs.errors).toEqual([]);
 });
 
@@ -391,5 +424,24 @@ test('勾上文件名、文件夹与作曲：前两列从路径取，作曲向�
     .callsTo('titleformat.evalBatch')
     .filter((call) => String(call['pattern']).includes('%composer%'));
   expect(asked.map((call) => call['pattern'])).toEqual(['[%composer%]']);
+  expect(songs.errors).toEqual([]);
+});
+
+test('「更多」键的菜单盖在键上；双击键不会选中第一项，关掉后焦点回到键上', async ({ page }) => {
+  const songs = await openSongs(page);
+  const key = songs.view.locator('[data-songs-more]');
+  await key.dblclick();
+  const menu = page.locator('.fui-MenuPopover');
+  await expect(menu.getByRole('menuitem').first()).toBeVisible();
+  await expect
+    .poll(() => menu.evaluate((node) => node.getAnimations({ subtree: true }).length))
+    .toBe(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // 几何本身就是被测行为：菜单与键重叠，而不是落在键的下方
+  const [at, box] = [await key.boundingBox(), await menu.boundingBox()];
+  expect(box!.y).toBeLessThan(at!.y + at!.height);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(key).toBeFocused();
   expect(songs.errors).toEqual([]);
 });

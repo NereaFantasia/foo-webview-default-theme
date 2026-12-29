@@ -1,7 +1,7 @@
 import type { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../../host/hostCall.ts';
 import type { FrameClock } from '../frame/frameScheduler.ts';
-import { binsFrameOf, type BinsFrame } from './spectrumBins.ts';
+import { binsFrameOf, type BinsFrame } from '../../playback/spectrum/spectrumBins.ts';
 import { startSpectrumPull, type SpectrumAnswer } from './spectrumPull.ts';
 
 /**

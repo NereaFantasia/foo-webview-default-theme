@@ -1,6 +1,7 @@
+import type { InsertedRowOptions } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../host/hostCall.ts';
-import { isHostPlaylist } from '../host/hostPlaylists.ts';
+import { createPlaylist, isHostPlaylist } from '../host/hostPlaylists.ts';
 import type { LibraryViewFace } from '../playback/libraryView.ts';
 
 // 一批不在任何播放列表里的曲目（整张专辑、树节点、详情页里选中的行）怎么变成宿主命令
@@ -38,28 +39,30 @@ async function addToPlaylist(
   host: Pick<TrackListFace, 'library'>,
   paths: readonly string[],
   guid: string,
+  inserted?: InsertedRowOptions,
 ): Promise<boolean> {
-  const answer = await settle(() => host.library.addToPlaylist([...paths], guid));
+  const answer = await settle(() => host.library.addToPlaylist([...paths], guid, inserted));
   return !!answer && answer.success !== false;
 }
 
-/** 复制到菜单打开时选的那张列表末尾 */
+/** 复制到菜单打开时选的那张列表末尾；`inserted` 见 `insertedRowsIn` */
 export async function sendToPlaylist(
   host: Pick<TrackListFace, 'library'>,
   paths: readonly string[],
   target: SendTarget,
+  inserted?: InsertedRowOptions,
 ): Promise<boolean> {
-  return paths.length > 0 && addToPlaylist(host, paths, target.guid);
+  return paths.length > 0 && addToPlaylist(host, paths, target.guid, inserted);
 }
 
-/** 新建一张列表再复制进去 */
+/** 新建一张列表再复制进去；名字重名时加序号 */
 export async function sendToNewPlaylist(
   host: Pick<TrackListFace, 'playlist' | 'library'>,
   paths: readonly string[],
   name: string,
 ): Promise<boolean> {
   if (paths.length === 0) return false;
-  const created = await settle(() => host.playlist.create(name));
+  const created = await createPlaylist(host, name);
   if (!created || created.success === false) return false;
   return addToPlaylist(host, paths, created.guid);
 }

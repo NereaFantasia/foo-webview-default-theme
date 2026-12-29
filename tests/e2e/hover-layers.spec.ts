@@ -15,12 +15,10 @@ async function expectSingleLayer(target: Locator): Promise<void> {
   expect(layers[0]?.alpha).toBeLessThanOrEqual(0.15);
 }
 
-test('歌曲页：列头、行与视图面板的分段按钮悬停只画一层', async ({ page }) => {
+test('歌曲页：列头与行悬停只画一层', async ({ page }) => {
   const songs = await openSongs(page);
   await expectSingleLayer(songs.view.locator('[role="columnheader"][data-column-id="title"]'));
   await expectSingleLayer(songs.view.locator('[role="row"]').nth(3));
-  await songs.view.locator('[data-songs-view]').click();
-  await expectSingleLayer(page.getByRole('tab', { name: '宽松', exact: true }));
 });
 
 test('文件夹页：列头与目录树条目悬停只画一层', async ({ page }) => {

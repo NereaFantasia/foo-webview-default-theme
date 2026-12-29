@@ -30,6 +30,7 @@ export interface VolumeControl {
    * （0–100），这一下没挪（没连上、不满一格）时答 null
    */
   wheel(event: WheelInput): number | null;
+  toggleMute(): void;
 }
 
 /**
@@ -59,5 +60,6 @@ export function useVolumeControl(): VolumeControl {
       sender.live(dbOf(next, scale));
       return next;
     },
+    toggleMute: () => void playback.toggleMute(),
   };
 }

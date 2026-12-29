@@ -1,9 +1,15 @@
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
-import { Button, MenuDivider, MenuList, type MenuProps } from '@fluentui/react-components';
+import { MenuFrame } from '../../theme/MenuSurface.tsx';
+import {
+  Button,
+  MenuDivider,
+  MenuList,
+  MenuSplitGroup,
+  type MenuProps,
+} from '@fluentui/react-components';
 import { ArrowLeft20Regular } from '@fluentui/react-icons';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { MenuCaption } from '../MenuCaption.tsx';
 import { ContextMenuEntryView } from './ContextMenuEntryView.tsx';
-import { ContextMenuHeader } from './ContextMenuHeader.tsx';
 import { ContextMenuSubmenu } from './ContextMenuSubmenu.tsx';
 import {
   CONTEXT_MENU_WIDTH,
@@ -12,6 +18,7 @@ import {
   type ContextMenuViewport,
 } from './contextMenuGeometry.ts';
 import {
+  contextMenuBranch,
   contextMenuItems,
   type ContextMenuBranch,
   type ContextMenuCommand,
@@ -41,6 +48,14 @@ interface MenuLevel {
   readonly scroll: number;
 }
 
+/**
+ * 替换 Fluent 菜单浮层上的 tabster 设置：不作焦点恢复源，Escape 仍交给菜单自己处理。关闭后由 `ContextMenu`
+ * 把焦点还给打开前的元素；作恢复源时，键盘操作下焦点会先被送到最近打开过的弹出面板的触发键上
+ */
+const SURFACE_TABSTER = {
+  'data-tabster': JSON.stringify({ focusable: { ignoreKeydown: { Escape: true } } }),
+};
+
 export function ContextMenuLayer(props: ContextMenuLayerProps) {
   const classes = useContextMenuStyles();
   const surface = useRef<HTMLDivElement>(null);
@@ -55,8 +70,8 @@ export function ContextMenuLayer(props: ContextMenuLayerProps) {
   let title = props.title;
   let validDepth = 0;
   for (const level of levels) {
-    const entry = items.find((item) => item.id === level.id);
-    if (entry?.kind !== 'submenu' || entry.disabled) break;
+    const entry = contextMenuBranch(items, level.id);
+    if (!entry || entry.disabled) break;
     items = entry.items;
     title = entry.label;
     validDepth += 1;
@@ -114,15 +129,40 @@ export function ContextMenuLayer(props: ContextMenuLayerProps) {
     target?.focus({ preventScroll: true });
   }, [levels]);
 
+  const submenu = (entry: ContextMenuBranch, split = false) => (
+    <ContextMenuSubmenu
+      key={entry.id}
+      {...props}
+      entry={entry}
+      split={split}
+      cascadeWidth={cascadeWidth}
+      scrollParent={list}
+      onDrill={drill}
+    >
+      <ContextMenuLayer
+        {...props}
+        title={entry.label}
+        subtitle={undefined}
+        items={entry.items}
+        widthLimit={cascadeWidth}
+        headless
+        onBack={undefined}
+        surfaceAttributes={undefined}
+      />
+    </ContextMenuSubmenu>
+  );
   const header = (
-    <ContextMenuHeader
-      title={title}
-      subtitle={levels.length ? undefined : props.subtitle}
-      compact={bounds.height < 220}
-    />
+    <>
+      <MenuCaption
+        title={title}
+        meta={levels.length || bounds.height < 220 ? undefined : props.subtitle}
+      />
+      <MenuDivider />
+    </>
   );
   return (
-    <MenuPopover
+    <MenuFrame
+      {...SURFACE_TABSTER}
       {...props.surfaceAttributes}
       ref={surface}
       className={classes.surface}
@@ -171,35 +211,23 @@ export function ContextMenuLayer(props: ContextMenuLayerProps) {
           if (entry.kind === 'status') {
             return (
               <div key={entry.id} role="status">
-                {entry.label}
+                {entry.view ?? entry.label}
               </div>
             );
           }
-          if (entry.kind === 'submenu') {
-            return (
-              <ContextMenuSubmenu
-                key={entry.id}
-                {...props}
-                entry={entry}
-                cascadeWidth={cascadeWidth}
-                scrollParent={list}
-                onDrill={drill}
-              >
-                <ContextMenuLayer
-                  {...props}
-                  title={entry.label}
-                  subtitle={undefined}
-                  items={entry.items}
-                  widthLimit={cascadeWidth}
-                  onBack={undefined}
-                  surfaceAttributes={undefined}
-                />
-              </ContextMenuSubmenu>
-            );
-          }
-          return <ContextMenuEntryView key={entry.id} entry={entry} onInvoke={props.onInvoke} />;
+          if (entry.kind === 'submenu') return submenu(entry);
+          const command = (
+            <ContextMenuEntryView key={entry.id} entry={entry} onInvoke={props.onInvoke} />
+          );
+          if (!entry.branch) return command;
+          return (
+            <MenuSplitGroup key={entry.id}>
+              {command}
+              {submenu(entry.branch, true)}
+            </MenuSplitGroup>
+          );
         })}
       </MenuList>
-    </MenuPopover>
+    </MenuFrame>
   );
 }

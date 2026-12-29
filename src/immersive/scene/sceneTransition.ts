@@ -1,8 +1,16 @@
 import { CURVE, DURATION_MS } from '../../motion/timing.ts';
 import './sceneTransition.css';
 
-/** 视图过渡调度包装契约：在过渡上下文中执行状态更新 */
-export type SceneTransition = (update: () => void) => void;
+/**
+ * 视图过渡调度包装契约：在过渡上下文中执行状态更新
+ *
+ * 给出 `fade` 时，整页的旧画面在新画面之上淡出，用于整块换掉内容的切换。
+ * 缺省时只有具名元素保留旧画面，其余内容直接换成新状态
+ */
+export type SceneTransition = (update: () => void, fade?: SceneFade) => void;
+
+/** `scene` 为图纸与预设互换；`layout` 为换预设与进入 Coverflow，两边可能都有歌词，旧画面淡出得更快，减少重影 */
+export type SceneFade = 'scene' | 'layout';
 
 /** 视图过渡所需的最小文档接口契约 */
 export interface TransitionDocument {
@@ -14,6 +22,7 @@ export interface TransitionDocument {
   startViewTransition?(update: () => void): {
     readonly ready: Promise<unknown>;
     readonly finished: Promise<unknown>;
+    skipTransition(): void;
   };
 }
 
@@ -23,6 +32,8 @@ export interface TransitionDeps {
   /** 在过渡更新回调中同步提交，确保新 DOM 状态在首帧前绘制完成 */
   readonly flush: (update: () => void) => void;
   readonly reduced: () => boolean;
+  /** 过渡进行时接住指针按下，见 `attachPressThrough`；返回的函数在过渡结束时调用 */
+  readonly catchPress?: (skip: () => void) => () => void;
 }
 
 /** 版式过渡速率缩放因子：位移、缩放与淡变时长按同比例缩放 */
@@ -31,8 +42,11 @@ const stretch = (ms: number): string => `${Math.round(ms / GLIDE_SPEED)}ms`;
 /** 侧栏进退场与封面列位移基准时长 */
 export const GLIDE_MS = Math.round(DURATION_MS.normal / GLIDE_SPEED);
 
-/** 过渡期间根元素标记属性，供样式表放行指针事件并配置根快照 */
+/** 过渡期间根元素标记属性，供样式表放行指针事件并配置根快照。取值为 `SceneFade`，不淡出整页时为空 */
 export const TRANSITION_ATTRIBUTE = 'sceneTransition';
+
+/** 各文档根元素上在途过渡的个数。场景与页面各有一份调度，根标记要等全部过渡结束才移除 */
+const running = new WeakMap<object, number>();
 
 /**
  * 场景动作视图过渡调度
@@ -42,8 +56,7 @@ export const TRANSITION_ATTRIBUTE = 'sceneTransition';
  * 以最终状态为准；维护在途过渡引用计数，归零后清理根标记，自动忽略同名元素冲突引起的过渡拒绝
  */
 export function createSceneTransition(deps: TransitionDeps): SceneTransition {
-  let active = 0;
-  return (update) => {
+  return (update, fade) => {
     const doc = deps.document;
     if (!doc?.startViewTransition || doc.visibilityState !== 'visible' || deps.reduced()) {
       update();
@@ -56,13 +69,16 @@ export function createSceneTransition(deps: TransitionDeps): SceneTransition {
     // 伪元素挂载于根节点，需显式注入淡变时长变量
     root.style.setProperty('--scene-fade-duration', stretch(DURATION_MS.faster));
     root.style.setProperty('--scene-exit-duration', stretch(DURATION_MS.fast));
-    root.dataset[TRANSITION_ATTRIBUTE] = '';
-    active += 1;
-    const done = () => {
-      active -= 1;
-      if (active === 0) delete root.dataset[TRANSITION_ATTRIBUTE];
-    };
+    root.dataset[TRANSITION_ATTRIBUTE] = fade ?? '';
+    running.set(root, (running.get(root) ?? 0) + 1);
     const transition = doc.startViewTransition(() => deps.flush(update));
+    const release = deps.catchPress?.(() => transition.skipTransition());
+    const done = () => {
+      release?.();
+      const left = (running.get(root) ?? 1) - 1;
+      running.set(root, left);
+      if (left === 0) delete root.dataset[TRANSITION_ATTRIBUTE];
+    };
     transition.ready.catch(() => {});
     transition.finished.then(done, done);
   };

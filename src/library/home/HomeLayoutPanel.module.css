@@ -1,0 +1,219 @@
+.root {
+  position: relative;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  outline: none;
+}
+
+.head {
+  --capsule-filter: none;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalS);
+  margin-bottom: var(--spacingVerticalM);
+  padding: var(--tools-pad);
+}
+
+.head h2 {
+  margin: 0 0 0 var(--spacingHorizontalXS);
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase400);
+}
+
+.content {
+  --row-height: 48px;
+  --row-gap: var(--spacingVerticalXXS);
+
+  position: relative;
+  overflow: hidden auto;
+  padding: 0 var(--spacingHorizontalXS) var(--spacingVerticalM) var(--spacingHorizontalM);
+  scrollbar-gutter: stable;
+}
+
+/* 与沉浸视图的编辑面板同一种行：各行一层淡底，一段首尾的圆角大，中间的小 */
+.group {
+  display: grid;
+  gap: var(--row-gap);
+}
+
+.slot {
+  --row-radius-start: var(--borderRadiusSmall);
+  --row-radius-end: var(--borderRadiusSmall);
+
+  height: var(--row-height);
+}
+
+.slot:first-child {
+  --row-radius-start: var(--radius-card);
+}
+
+.slot:last-child {
+  --row-radius-end: var(--radius-card);
+}
+
+.row {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  border-radius: var(--row-radius-start) var(--row-radius-start) var(--row-radius-end)
+    var(--row-radius-end);
+  padding-inline: var(--spacingHorizontalXS) var(--spacingHorizontalS);
+  background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  transition: background-color var(--motion-faster) var(--curveLinear);
+  will-change: transform;
+  user-select: none;
+}
+
+.row:hover {
+  background-color: color-mix(in srgb, var(--text-primary) 11%, transparent);
+}
+
+/* 其余行让出落点那一格。松手时次序已经换好，位移当场撤掉，不过渡 */
+.content[data-dragging] .row:not([data-lifted]) {
+  transition: transform var(--motion-fast) var(--motion-curve-point-to-point);
+}
+
+.row[data-shift='up'] {
+  transform: translateY(calc(-1 * (var(--row-height) + var(--row-gap))));
+}
+
+.row[data-shift='down'] {
+  transform: translateY(calc(var(--row-height) + var(--row-gap)));
+}
+
+.row[data-lifted] {
+  z-index: 1;
+  border-radius: var(--radius-card);
+  background-color: var(--colorNeutralBackground1Hover);
+  box-shadow: var(--shadow16);
+}
+
+.handle,
+.name,
+.fold {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.handle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 32px;
+  border-radius: var(--borderRadiusMedium);
+  color: var(--text-secondary);
+  cursor: grab;
+}
+
+.content[data-dragging],
+.content[data-dragging] .handle {
+  cursor: grabbing;
+}
+
+.name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+  border-radius: var(--borderRadiusMedium);
+  color: var(--text-primary);
+}
+
+button.name {
+  cursor: pointer;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+}
+
+.row[data-off] .label {
+  color: var(--text-secondary);
+}
+
+.row[data-off] .name > :first-child {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.row[data-empty] {
+  padding-inline-start: var(--spacingHorizontalM);
+}
+
+.switch {
+  flex: none;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  width: 100%;
+  height: 40px;
+  margin-block: var(--spacingVerticalS) var(--row-gap);
+  border-radius: var(--radius-card);
+  padding-inline: var(--spacingHorizontalM);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--state-hover);
+}
+
+.fold > svg {
+  margin-inline-start: auto;
+  transition: rotate var(--motion-fast) var(--motion-curve-point-to-point);
+}
+
+.fold[aria-expanded='true'] > svg {
+  rotate: 180deg;
+}
+
+.handle:focus-visible,
+.name:focus-visible,
+.fold:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+.notice {
+  position: absolute;
+  inset-inline: var(--spacingHorizontalM);
+  bottom: var(--spacingVerticalM);
+  z-index: 2;
+}
+
+/* 强制颜色模式去掉行底，用描边分出各行 */
+@media (forced-colors: active) {
+  .row {
+    border: var(--strokeWidthThin) solid CanvasText;
+  }
+
+  .row[data-lifted] {
+    border-color: Highlight;
+  }
+}

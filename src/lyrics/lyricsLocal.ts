@@ -18,8 +18,8 @@ export type LocalLyricsState =
   /** 没在播放，或宿主没连上 */
   | { readonly status: 'idle' }
   | { readonly status: 'loading'; readonly key: string }
-  | { readonly status: 'missing'; readonly key: string }
-  | { readonly status: 'failed'; readonly key: string }
+  | { readonly status: 'missing'; readonly key: string; readonly instrumental?: true }
+  | { readonly status: 'failed'; readonly key: string; readonly instrumental?: true }
   | {
       readonly status: 'ready';
       readonly key: string;
@@ -27,10 +27,15 @@ export type LocalLyricsState =
       /** 来自音频旁的文件时是它的完整路径 */
       readonly sourcePath?: string;
       readonly content: LyricsContent;
+      /** 文件标签 `LANGUAGE` 是 `zxx`，即纯音乐 */
+      readonly instrumental?: true;
     };
 
 export interface LocalLyricsDeps {
-  readonly host: { readonly lyrics: Pick<typeof fb.lyrics, 'get'> };
+  readonly host: {
+    readonly lyrics: Pick<typeof fb.lyrics, 'get'>;
+    readonly titleformat: Pick<typeof fb.titleformat, 'evalFields'>;
+  };
   readonly track: Atom<LyricsTrack | null>;
   readonly connected: Atom<boolean>;
 }
@@ -44,8 +49,8 @@ export interface LocalLyricsService {
 const IDLE: LocalLyricsState = { status: 'idle' };
 
 /**
- * 跟着当前曲目读本地歌词（内嵌标签与音频旁的文件，顺序由宿主定）。先订阅再初读；换曲时丢掉还没答的那次，
- * 晚到的应答不覆盖新曲目的状态
+ * 跟着当前曲目读本地歌词（内嵌标签与音频旁的文件，顺序由宿主定），同时读标签看它是不是纯音乐。
+ * 先订阅再初读；换曲时丢掉还没答的那次，晚到的应答不覆盖新曲目的状态
  */
 export function startLocalLyrics(store: Store, deps: LocalLyricsDeps): LocalLyricsService {
   const state = atom<LocalLyricsState>(IDLE);
@@ -55,10 +60,16 @@ export function startLocalLyrics(store: Store, deps: LocalLyricsDeps): LocalLyri
   let input: string | undefined;
 
   async function load(track: LyricsTrack, id: number): Promise<void> {
-    const answer = await settle(() => deps.host.lyrics.get(track.handle));
+    const [answer, tags] = await Promise.all([
+      settle(() => deps.host.lyrics.get(track.handle)),
+      settle(() => deps.host.titleformat.evalFields(track.handle, { language: '%language%' })),
+    ]);
     if (id !== generation) return;
+    // 标签读不出时按有歌词的曲目处理
+    const zxx = tags?.success === true && String(tags['language']).toLowerCase() === 'zxx';
+    const base = { key: track.key, ...(zxx ? { instrumental: true as const } : {}) };
     if (!answer || answer.success === false) {
-      store.set(state, { status: 'failed', key: track.key });
+      store.set(state, { status: 'failed', ...base });
       return;
     }
     const found = answer.available && answer.lyrics ? answer : null;
@@ -66,16 +77,16 @@ export function startLocalLyrics(store: Store, deps: LocalLyricsDeps): LocalLyri
     try {
       content = found?.lyrics ? parseLyricsText(found.lyrics) : null;
     } catch {
-      store.set(state, { status: 'failed', key: track.key });
+      store.set(state, { status: 'failed', ...base });
       return;
     }
     if (!found?.source || !content) {
-      store.set(state, { status: 'missing', key: track.key });
+      store.set(state, { status: 'missing', ...base });
       return;
     }
     store.set(state, {
       status: 'ready',
-      key: track.key,
+      ...base,
       source: found.source,
       ...(found.sourcePath ? { sourcePath: found.sourcePath } : {}),
       content,

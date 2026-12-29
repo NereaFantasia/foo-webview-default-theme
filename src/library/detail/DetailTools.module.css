@@ -1,6 +1,7 @@
-/* 筛选键占的位：32 宽加一个间距，没有筛选键时是 0 */
+/* `--sort-travel` 是排序展开时各键左移的距离，取整到设备像素：键的图层在起播时画好，停在半个像素上文字发虚
+   `--filter-slot` 是筛选键占的位：32 宽加一个间距，没有筛选键时是 0 */
 .root {
-  --sort-travel: calc(126px + 32px + var(--spacingHorizontalS) * 2);
+  --sort-travel: round(calc(126px + 32px + var(--spacingHorizontalS) * 2), var(--device-pixel));
   --filter-slot: 0px;
   container-type: inline-size;
   margin-bottom: var(--spacingVerticalL);

@@ -56,7 +56,9 @@ test('侧栏预览可用Esc关闭，点击入口恢复停靠', async ({ page }) 
   await expect(page.locator('[data-sidebar]')).toHaveAttribute('data-sidebar', 'expanded');
 });
 
-test('极窄侧栏点击保留悬停浮窗，中窄图标栏不误触预览', async ({ page }) => {
+test('极窄侧栏点击保留悬停浮窗；中窄档藏着时同样悬停预览，摆回图标栏后不误触预览', async ({
+  page,
+}) => {
   await openShell(page, 600);
   const key = page.locator('[data-sidebar-key]');
   const panel = page.locator('[data-sidebar-overlay]');
@@ -69,6 +71,13 @@ test('极窄侧栏点击保留悬停浮窗，中窄图标栏不误触预览', as
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await page.setViewportSize({ width: 900, height: 800 });
+  await page.mouse.move(300, 790);
+  await key.hover();
+  await expect(panel).toBeVisible();
+  await key.click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('[data-sidebar]')).toHaveAttribute('data-sidebar', 'rail');
+  await page.mouse.move(300, 790);
   await key.hover();
   await page.waitForTimeout(450);
   await expect(panel).toHaveCount(0);
@@ -149,7 +158,7 @@ test('掠过或触摸入口不打开；右侧预览中的键盘焦点阻止离�
   await expect(panel).toHaveCount(0);
   await key.hover();
   await expect(panel).toBeVisible();
-  await panel.getByRole('button', { name: '面板选项', exact: true }).focus();
+  await panel.locator('[data-queue-page]').focus();
   await page.mouse.move(640, 790);
   await page.waitForTimeout(650);
   await expect(panel).toBeVisible();

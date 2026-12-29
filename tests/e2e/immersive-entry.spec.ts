@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openBrowserPreview } from '../fixtures/browserPreview.ts';
 import { choosePlayerBar, openPlayer, PLAYING_TRACK } from '../fixtures/playerPage.ts';
 
-// 进沉浸视图的入口：三种播放栏的封面，底部通栏宽窗最右的沉浸键。没连上宿主时置灰，停止时照样能进。
+// 进沉浸视图的入口：各种播放栏的封面，底部通栏宽窗最右的沉浸键。没连上宿主时置灰，停止时照样能进。
 // F11 切换宿主主窗全屏；在沉浸视图里经视图自己的全屏记账，Esc 离开时一并退出。
 
 const view = (page: Page) => page.getByRole('region', { name: '正在播放' });
@@ -14,8 +14,7 @@ async function enterAndLeave(page: Page, entry: Locator): Promise<void> {
   await entry.click();
   await expect(view(page)).toBeVisible();
   await expect(view(page).locator('[data-field="title"]')).toHaveText(PLAYING_TRACK.title);
-  // 指针还停在刚点的入口上，它的悬停提示会先吃掉第一下 Esc；挪开等提示收了再按
-  await page.mouse.move(640, 700);
+  // 指针还停在刚点的入口上：按下时提示已收，第一下 Esc 就退出
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(view(page)).toHaveCount(0);
@@ -51,6 +50,18 @@ test('胶囊：点封面进', async ({ page }) => {
   await choosePlayerBar(page, 'capsule');
   const { errors } = await openPlayer(page);
   await enterAndLeave(page, playerKey(page, '[data-player-capsule]', 'cover'));
+  expect(errors).toEqual([]);
+});
+
+test('顶部悬浮栏：点封面进，回来后长条仍收着，按 Tab 走到封面才展开', async ({ page }) => {
+  await choosePlayerBar(page, 'overhead');
+  const { errors } = await openPlayer(page, { width: 1440 });
+  const player = page.locator('[data-overhead-player]');
+  await enterAndLeave(page, playerKey(page, '[data-overhead-player]', 'cover'));
+  await expect(player).not.toHaveAttribute('data-open');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(player).toHaveAttribute('data-open');
   expect(errors).toEqual([]);
 });
 
@@ -92,8 +103,8 @@ test('F11 在视图外让宿主切换全屏；在视图里经视图的记账进�
   await expect.poll(() => calls('window.toggleFullscreen').length).toBe(1);
 
   await playerKey(page, '[data-player-bar]', 'cover').click();
-  // 视图问到宿主的全屏态之后才出全屏键，F11 这时才有记账可走。
-  await expect(view(page).locator('[data-fullscreen="off"]')).toBeVisible();
+  // 视图问到宿主的全屏态之后，F11 才有记账可走
+  await expect.poll(() => calls('window.isFullscreen').length).toBeGreaterThan(0);
   await page.keyboard.press('F11');
   await expect.poll(() => calls('window.enterFullscreen').length).toBe(1);
   expect(calls('window.toggleFullscreen')).toHaveLength(1);

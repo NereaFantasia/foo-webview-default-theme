@@ -1,6 +1,8 @@
-import { Button, Tooltip, mergeClasses } from '@fluentui/react-components';
+import { ToggleButton, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
-import { Video20Regular } from '@fluentui/react-icons';
+import { LargePlayerKeysContext, usePlayerKeyStyles } from '../theme/playerKeyStyles.ts';
+import { Video20Filled } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useContext } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
@@ -13,15 +15,17 @@ function Entry({ bindings }: { readonly bindings: VideoBindings }) {
   const current = useAtomValueRawSync(historyAtom).place.id === 'video';
   const t = useAtomValueRawSync(translateAtom);
   const viewControls = useViewControlStyles();
-  if (!state.track && state.status !== 'container') return null;
+  const large = useContext(LargePlayerKeysContext);
+  const keys = usePlayerKeyStyles();
+  if (!state.track && !state.online && state.status !== 'container') return null;
   return (
     <Tooltip content={t('place.video')} relationship="label">
-      <Button
-        appearance={current ? 'primary' : 'subtle'}
-        className={mergeClasses(styles.entry, !current && viewControls.icon)}
-        icon={<Video20Regular />}
+      <ToggleButton
+        appearance="subtle"
+        className={mergeClasses(styles.entry, large && keys.large, viewControls.icon)}
+        icon={<Video20Filled />}
         aria-label={t('place.video')}
-        aria-pressed={current}
+        checked={current}
         onClick={current ? bindings.close : bindings.open}
         data-video-entry
       />

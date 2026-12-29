@@ -2,19 +2,20 @@
   min-width: 0;
 }
 
-/* 自画的外壳：版式与 Fluent 的描边输入框一致，用在对话框这类实色表面上；着色层铺满它，输入元素在它里面撑出高度 */
+/* 自画的外壳：版式与 Fluent 的描边输入框一致，底与描边同 `controlStyles.ts` 的 `field`；着色层铺满它，输入元素在它里面撑出高度 */
 .frame {
   position: relative;
   box-sizing: border-box;
   min-width: 0;
-  border: var(--strokeWidthThin) solid var(--colorNeutralStroke1);
-  border-bottom-color: var(--colorNeutralStrokeAccessible);
+  border: var(--strokeWidthThin) solid var(--colorNeutralStrokeAlpha);
   border-radius: var(--borderRadiusMedium);
-  background: var(--colorNeutralBackground1);
+  background: var(--bg-view-control);
 }
 .frame:hover {
-  border-color: var(--colorNeutralStroke1Hover);
-  border-bottom-color: var(--colorNeutralStrokeAccessibleHover);
+  background: var(--state-hover);
+}
+.frame:active {
+  background: var(--state-pressed);
 }
 .frame[data-invalid] {
   border-color: var(--colorPaletteRedBorder2);

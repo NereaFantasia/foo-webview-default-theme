@@ -1,10 +1,18 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom, type createStore } from 'jotai/vanilla';
-import { settle } from '../../host/hostCall.ts';
+import { evalBatchRows } from '../../host/evalBatchRows.ts';
 import type { AlbumsState } from '../albums.ts';
 import { fetchAlbumTracks, type AlbumTracksFace } from '../albumTracks.ts';
-import { albumKeyOf, albumYearOf, trackPathOf, type Album } from '../../host/libraryContract.ts';
+import {
+  albumGroupsAtom,
+  albumKeyOf,
+  albumYearOf,
+  builtinKeysOf,
+  trackPathOf,
+  type Album,
+  type AlbumGroups,
+} from '../../host/libraryContract.ts';
 import type { ArtistRow, CreditedArtistsState } from './artistIndex.ts';
 
 /** 右半一张专辑：「专辑」节里是整张，「参与」节里只留他署名的那几首 */
@@ -96,11 +104,15 @@ export function artistSections(
   subject: string,
   albums: readonly Album[],
   credited: ArtistRow | undefined,
+  groups: AlbumGroups | null,
 ): { readonly own: readonly Album[]; readonly guest: readonly Album[] } {
   const own = albums.filter((album) => album.albumArtist === subject);
+  // 署名表按宿主规则的键给出，经专辑曲目的宿主规则键与当前清单对应
   const keys = new Set(credited?.albums ?? []);
   const guest = albums.filter(
-    (album) => album.albumArtist !== subject && keys.has(albumKeyOf(album)),
+    (album) =>
+      album.albumArtist !== subject &&
+      builtinKeysOf(albumKeyOf(album), groups).some((key) => keys.has(key)),
   );
   return { own: [...own].sort(byYearThenName), guest: [...guest].sort(byYearThenName) };
 }
@@ -163,14 +175,12 @@ export async function readTopPlayed(
   let known = false;
   for (let start = 0; start < tracks.length; start += PLAY_BATCH) {
     const batch = tracks.slice(start, start + PLAY_BATCH);
-    const answer = await settle(() =>
-      host.titleformat.evalBatch('$if2(%play_count%,)', batch.map(trackPathOf)),
-    );
+    const rows = await evalBatchRows(host, '$if2(%play_count%,)', batch.map(trackPathOf));
     if (!alive()) return null;
-    if (!answer || answer.success === false) return { status: 'unavailable' };
-    answer.results.forEach((row, at) => {
+    if (!rows) return { status: 'unavailable' };
+    rows.forEach((row, at) => {
       const track = batch[at];
-      if (!track || !row.success || !row.result) return;
+      if (!track || !row?.success || !row.result) return;
       known = true;
       const plays = Number.parseInt(row.result, 10);
       if (plays > 0) played.push({ track, plays });
@@ -234,7 +244,7 @@ export function startArtistDetail(
     const library = store.get(deps.albums);
     const credited = store.get(deps.credited);
     const row = credited.rows?.find((item) => item.name === subject);
-    const sections = artistSections(subject, library.albums, row);
+    const sections = artistSections(subject, library.albums, row, store.get(albumGroupsAtom));
     const stamp = deps.stamp?.() ?? 0;
     const previous = store.get(state);
     store.set(state, {

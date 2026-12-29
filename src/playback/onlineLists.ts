@@ -1,14 +1,21 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
-import type { MusicListKind, MusicSearchItems } from '../server/musicProtocol.ts';
+import type {
+  MusicAlbumAbout,
+  MusicListKind,
+  MusicListOwners,
+  MusicListResult,
+} from '../server/musicProtocol.ts';
 import type { MusicRef, MusicTrack } from '../server/musicObjects.ts';
 import { MusicClientError, type MusicClient, type MusicClientFailureCode } from './musicClient.ts';
 
 /** 没有页面在看、还留着曲目的列表张数：后退、前进回到这几张时不必再等 */
 const KEEP = 4;
+/** 要求核对的页面：手上那份的第一页取到不满这么久时不再取，毫秒 */
+const RECHECK_MS = 60_000;
 
-/** 一张在线列表：专辑、歌单（含榜单）或艺人的热门曲目 */
+/** 一张在线列表：专辑、歌单（含榜单）、艺人的热门曲目或每日推荐 */
 export interface OnlineList {
   readonly kind: MusicListKind;
   readonly ref: MusicRef;
@@ -19,7 +26,9 @@ export interface OnlineListState {
   readonly phase: 'loading' | 'ready' | 'failed';
   readonly failure: MusicClientFailureCode | null;
   /** 列表本身；第一页到之前为 null，续页时换成新取到的 */
-  readonly owner: MusicSearchItems[MusicListKind] | null;
+  readonly owner: MusicListOwners[MusicListKind] | null;
+  /** 专辑的介绍、版权行与相关专辑；其他列表与平台没给时为 null */
+  readonly about: MusicAlbumAbout | null;
   /** 已取到的曲目，按上游顺序 */
   readonly items: readonly MusicTrack[];
   readonly total: number | null;
@@ -33,6 +42,7 @@ const LOADING: OnlineListState = {
   phase: 'loading',
   failure: null,
   owner: null,
+  about: null,
   items: [],
   total: null,
   cursor: null,
@@ -43,14 +53,20 @@ const LOADING: OnlineListState = {
 export const onlineListKey = (list: OnlineList) =>
   JSON.stringify([list.ref.platform, list.kind, list.ref.id]);
 
+/** 列表本身的封面：专辑与歌单是封面，艺人是头像 */
+export function ownerCover(owner: MusicListOwners[MusicListKind]): string | null {
+  return 'artwork' in owner ? owner.artwork : 'cover' in owner ? owner.cover : owner.avatar;
+}
+
 export interface OnlineListsService {
   /** 各张列表的数据，按 `onlineListKey` */
   readonly lists: Atom<ReadonlyMap<string, OnlineListState>>;
   /**
    * 页面挂上时要这张的数据，返回放手函数。手上没有或第一页失败了就去取；几个页面同时要同一张（切换动画里的
-   * 新旧两层）共用一份。都放手后先留着，至多留 `KEEP` 张
+   * 新旧两层）共用一份。都放手后先留着，至多留 `KEEP` 张。`recheck` 为真时，手上那份的第一页取到已超过
+   * `RECHECK_MS` 的先照旧给出，再取一次第一页，变了就换上
    */
-  want(list: OnlineList): () => void;
+  want(list: OnlineList, recheck?: boolean): () => void;
   /** 第一页失败时重取；续页失败时重取下一页 */
   retry(list: OnlineList): void;
   /** 接着取下一页；第一页还没到、没有下一页或正在取时不动 */
@@ -60,6 +76,12 @@ export interface OnlineListsService {
    * 留进缓存
    */
   tracks(list: OnlineList): Promise<readonly MusicTrack[] | null>;
+  /** 本地后端已连上。没连上时 `cover` 读不到存档 */
+  readonly connected: Atom<boolean>;
+  /** 这张列表的封面（见 `ownerCover`）。只读页面内存与后端存档，不向平台请求；读不到时答 null */
+  cover(list: OnlineList): Promise<string | null>;
+  /** 不等读取就能给出的封面：页面内存里的，或 `cover` 上一次读到的；都没有时为 undefined */
+  lastCover(list: OnlineList): string | undefined;
   dispose(): void;
 }
 
@@ -67,15 +89,43 @@ function failureOf(error: unknown): MusicClientFailureCode {
   return error instanceof MusicClientError ? error.code : 'backend-unavailable';
 }
 
+/** 存档的各页拼成一份：曲目按身份去重，列表本身与游标取最后一页的 */
+function joined(pages: readonly MusicListResult[]): Partial<OnlineListState> | null {
+  const last = pages.at(-1);
+  if (!last) return null;
+  const items = new Map<string, MusicTrack>();
+  for (const page of pages)
+    for (const track of page.items) if (!items.has(track.ref.id)) items.set(track.ref.id, track);
+  return {
+    phase: 'ready',
+    owner: last.owner,
+    about: last.about ?? null,
+    items: [...items.values()],
+    total: pages.reduce<number | null>((total, page) => page.total ?? total, null),
+    cursor: last.nextCursor,
+  };
+}
+
+const revisionOf = (owner: MusicListResult['owner'] | null) =>
+  owner && 'revision' in owner ? owner.revision : undefined;
+
+/** 第一页与已显示的开头相同、总数也相同；列表带版本标记时标记也要相同 */
+const opensWith = (shown: OnlineListState, page: MusicListResult) =>
+  shown.total === page.total &&
+  revisionOf(shown.owner) === revisionOf(page.owner) &&
+  page.items.every((track, at) => shown.items[at]?.ref.id === track.ref.id);
+
 /**
  * 在线列表页与对象菜单共用的列表数据。每张列表自己的请求可单独取消：被丢掉或释放时作废，晚到的应答不落
  * 续页按曲目身份去重，平台偶尔会把上一页的条目再给一次
+ * 第一页到之前先显示本地服务存着的各页。第一页与存档的开头和总数相同时留着存档，否则换成第一页；第一页取不到时
+ * 存档照常留着
  * `port` 是本地后端连上的端口：页面载入时后端常还没连上，有页面在看、因此没取到的列表在连上后自己重取；
  * 上游失败不自动重取，免得撞上平台的频率限制
  */
 export function startOnlineLists(
   store: Store,
-  client: Pick<MusicClient, 'list'>,
+  client: Pick<MusicClient, 'list' | 'savedList'>,
   port?: Atom<number | null>,
 ): OnlineListsService {
   const lists = atom<ReadonlyMap<string, OnlineListState>>(new Map());
@@ -88,10 +138,18 @@ export function startOnlineLists(
       released: number;
       round: AbortController;
       first: Promise<void> | null;
+      /** 最近一次取第一页的时刻 */
+      asked: number;
     }
   >();
   let releases = 0;
   let disposed = false;
+  /** `cover` 读到过的地址，让回到同一页时首帧就能画 */
+  const covers = new Map<string, string>();
+  const heldCover = (key: string) => {
+    const owner = store.get(lists).get(key)?.owner;
+    return owner ? ownerCover(owner) : null;
+  };
 
   const recordOf = (list: OnlineList) => {
     const key = onlineListKey(list);
@@ -99,7 +157,14 @@ export function startOnlineLists(
     if (!record)
       holders.set(
         key,
-        (record = { list, count: 0, released: 0, round: new AbortController(), first: null }),
+        (record = {
+          list,
+          count: 0,
+          released: 0,
+          round: new AbortController(),
+          first: null,
+          asked: 0,
+        }),
       );
     return record;
   };
@@ -110,24 +175,47 @@ export function startOnlineLists(
     store.set(lists, next);
   }
 
-  function load(list: OnlineList): Promise<void> {
+  function load(list: OnlineList, recheck = false): Promise<void> {
     const key = onlineListKey(list);
     const record = recordOf(list);
     const state = store.get(lists).get(key);
     if (record.first && state?.phase === 'loading') return record.first;
-    if (state && state.phase !== 'failed') return Promise.resolve();
+    const held = state?.phase === 'ready';
+    if (held && !(recheck && Date.now() - record.asked >= RECHECK_MS)) return Promise.resolve();
+    record.asked = Date.now();
     const signal = record.round.signal;
-    patch(key, signal, { ...LOADING });
+    let answered = false;
+    if (!held) {
+      patch(key, signal, { ...LOADING });
+      void client.savedList({ kind: list.kind, ref: list.ref }, { signal }).then(
+        (pages) => {
+          const saved = pages && joined(pages);
+          if (saved && !answered) patch(key, signal, saved);
+        },
+        () => {},
+      );
+    }
     record.first = client.list({ kind: list.kind, ref: list.ref, cursor: null }, { signal }).then(
-      (page) =>
-        patch(key, signal, {
-          phase: 'ready',
-          owner: page.owner,
-          items: page.items,
-          total: page.total,
-          cursor: page.nextCursor,
-        }),
-      (error: unknown) => patch(key, signal, { phase: 'failed', failure: failureOf(error) }),
+      (page) => {
+        answered = true;
+        const shown = store.get(lists).get(key);
+        if (shown?.phase === 'ready' && opensWith(shown, page))
+          patch(key, signal, { owner: page.owner, about: page.about ?? null });
+        else
+          patch(key, signal, {
+            phase: 'ready',
+            owner: page.owner,
+            about: page.about ?? null,
+            items: page.items,
+            total: page.total,
+            cursor: page.nextCursor,
+          });
+      },
+      (error: unknown) => {
+        answered = true;
+        if (store.get(lists).get(key)?.phase !== 'ready')
+          patch(key, signal, { phase: 'failed', failure: failureOf(error) });
+      },
     );
     return record.first;
   }
@@ -160,6 +248,11 @@ export function startOnlineLists(
         { signal },
       );
       const current = store.get(lists).get(key) ?? state;
+      // 第一页换掉了显示的存档：这一页接不上
+      if (current.items !== state.items) {
+        patch(key, signal, { loadingMore: false });
+        return;
+      }
       const seen = new Set(current.items.map((track) => track.ref.id));
       patch(key, signal, {
         owner: page.owner,
@@ -186,10 +279,10 @@ export function startOnlineLists(
 
   return {
     lists,
-    want(list) {
+    want(list, recheck) {
       const record = recordOf(list);
       record.count += 1;
-      void load(list);
+      void load(list, recheck);
       let released = false;
       return () => {
         if (released) return;
@@ -216,6 +309,27 @@ export function startOnlineLists(
       }
       return state?.phase === 'ready' ? state.items : null;
     },
+    connected: atom((get) => !port || get(port) !== null),
+    async cover(list) {
+      const key = onlineListKey(list);
+      let url = heldCover(key);
+      if (url === null) {
+        try {
+          const pages = await client.savedList({ kind: list.kind, ref: list.ref });
+          const owner = pages?.at(-1)?.owner;
+          url = owner ? ownerCover(owner) : null;
+        } catch {
+          url = null;
+        }
+      }
+      if (url === null) covers.delete(key);
+      else covers.set(key, url);
+      return url;
+    },
+    lastCover(list) {
+      const key = onlineListKey(list);
+      return heldCover(key) ?? covers.get(key);
+    },
     dispose() {
       disposed = true;
       stop?.();
@@ -226,3 +340,29 @@ export function startOnlineLists(
 }
 
 export const onlineListsKey = serviceKey<OnlineListsService>('onlineLists');
+
+/**
+ * 一张在线列表从头取到尾的曲目，按身份去重。不经页面共用的缓存，用于一次性的整张起播与下载
+ * 给出 `limit` 时至多取这么多首，第一页取不到时抛出，后面某一页取不到时答已取到的；省略时必须取全，
+ * 任何一页取不到都抛出
+ */
+export async function allOnlineTracks(
+  client: Pick<MusicClient, 'list'>,
+  list: OnlineList,
+  limit?: number,
+): Promise<readonly MusicTrack[]> {
+  const found = new Map<string, MusicTrack>();
+  let cursor: string | null = null;
+  do {
+    let page;
+    try {
+      page = await client.list({ kind: list.kind, ref: list.ref, cursor });
+    } catch (error) {
+      if (cursor === null || limit === undefined) throw error;
+      break;
+    }
+    for (const track of page.items) if (!found.has(track.ref.id)) found.set(track.ref.id, track);
+    cursor = page.nextCursor;
+  } while (cursor !== null && (limit === undefined || found.size < limit));
+  return [...found.values()].slice(0, limit);
+}

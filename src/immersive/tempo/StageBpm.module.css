@@ -66,7 +66,7 @@
   background: var(--paper-hot);
 }
 
-/* 附行：小标 13 隔 8 接四个 6 × 6 的点，点与点之间隔 6，点底边压在基线上方 1 */
+/* 附行：小标 12 隔 8 接四个 6 × 6 的点，点与点之间隔 6，点底边压在基线上方 1 */
 .beat {
   left: 1140px;
   top: 431px;
@@ -76,7 +76,7 @@
 
 .beat-key {
   margin-right: var(--spacingHorizontalS);
-  font-size: 13px;
+  font-size: var(--fontSizeBase200);
   color: var(--colorNeutralForeground3);
 }
 

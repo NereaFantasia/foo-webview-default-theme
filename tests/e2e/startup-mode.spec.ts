@@ -34,12 +34,14 @@ for (const scheme of ['light', 'dark'] as const) {
   }
 }
 
-test('模式应答前不启动业务，确认独立窗口后加载正常界面 @smoke', async ({ page }) => {
+test('模式应答前先取界面代码、不启动业务，确认独立窗口后加载正常界面 @smoke', async ({ page }) => {
   const host = await installPageHost(page);
   const held = host.hold('window.getMode');
+  const app = page.waitForRequest(/\/src\/App\.tsx/);
   await page.goto('/');
   await expect(page.getByText('正在确认窗口模式…')).toBeVisible();
   await expect.poll(() => held.pending.length).toBe(1);
+  await app;
   expect(await databases(page)).not.toContain('default-theme.data.v1');
   expect(host.calls.map(({ method }) => method)).toEqual(['window.getMode']);
   held.release();
@@ -93,6 +95,29 @@ test('主题启动失败时记下异常，复制排在重新加载前面，文�
   expect(text).toMatch(/^foo-webview-default-theme \d+\.\d+\.\d+\nuser agent: /);
   expect(text).toContain('start name=TypeError');
   expect(text).toContain('Failed to fetch dynamically imported module');
+});
+
+test('页面渲染出错时换成说明页，重新加载后打开首页，不看启动落点', async ({ page }) => {
+  await installPageHost(page);
+  await page.route(/\/src\/library\/genres\/GenresPage\.tsx/, (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: "export function GenresPage() { throw new Error('流派页出错'); }",
+    }),
+  );
+  // 开发服务器刚启动、几路并行时，整页加载接近 5 秒；重新加载同样要取全部模块
+  const loaded = { timeout: 15_000 };
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: '专辑', level: 1 })).toBeVisible(loaded);
+  const sidebar = page.getByRole('navigation', { name: '侧边栏' });
+  await sidebar.getByRole('button', { name: '流派', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '界面出错，无法继续显示' })).toBeVisible();
+  await expect(page.locator('[data-startup-state="crashed"] button')).toHaveText([
+    '复制运行日志',
+    '重新加载',
+  ]);
+  await page.getByRole('button', { name: '重新加载' }).click();
+  await expect(page.getByRole('heading', { name: '首页', level: 1 })).toBeVisible(loaded);
 });
 
 test('超时的旧应答不会启动业务，用户重试后以新模式为准', async ({ page }) => {

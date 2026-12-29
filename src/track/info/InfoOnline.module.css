@@ -1,0 +1,94 @@
+.platform {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  margin-bottom: var(--spacingVerticalS);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.mix {
+  margin-bottom: var(--spacingVerticalS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.tags {
+  display: flex;
+  margin-inline-start: auto;
+}
+
+/* 版本与母带标记的图形 */
+.tags > [role='img'] {
+  color: var(--text-secondary);
+}
+
+.tags > [role='img']:not(:last-child) {
+  margin-inline-end: var(--spacingHorizontalMNudge);
+}
+
+/* 行的文字与别节对齐，选中与悬停的底向两侧多出 8 */
+.choices {
+  margin-inline: calc(-1 * var(--spacingHorizontalS));
+}
+
+.choice {
+  /* 不常驻图层：右侧卡滑进来停稳后才建的话，徽章的字会随图层对齐到整像素，跳一下 */
+  --press-layer: auto;
+
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(72px, auto) 60px;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--spacingHorizontalS);
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fontSizeBase300);
+  text-align: start;
+}
+
+/* 写实际规格时：位深与采样率一列，码率一列 */
+.choice[data-exact] {
+  grid-template-columns: 20px minmax(0, 1fr) 108px 72px;
+}
+
+.choice:enabled:not([aria-checked='true']) {
+  cursor: pointer;
+}
+
+.choice:enabled:hover {
+  background: var(--state-hover);
+}
+
+.choice[aria-checked='true'] {
+  background: var(--state-hover);
+  color: var(--accent);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.choice[data-dimmed] {
+  color: var(--colorNeutralForegroundDisabled);
+}
+
+.choice:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.check {
+  display: inline-flex;
+}
+
+.spec {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fontWeightRegular);
+  text-align: end;
+  white-space: nowrap;
+}

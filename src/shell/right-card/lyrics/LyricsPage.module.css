@@ -8,48 +8,25 @@
   color: var(--colorNeutralForeground1);
 }
 
+/* 托盘下面没有滚动的内容：显示控件时歌词让出这两段。毛玻璃在这里没有东西可模糊，局部重绘时反而会叠画两次而闪 */
+.root,
+.subpage {
+  --capsule-filter: none;
+}
+
 /* 右边的 --edge-bleed 是页面伸到窗口右缘的那一段，头和脚退回原来的右缘 */
 .head {
+  display: flex;
+  justify-content: flex-end;
   margin-right: var(--edge-bleed, 0px);
-  padding: var(--spacingVerticalM) var(--spacingHorizontalM) 0;
+  padding: var(--tools-pad);
 }
 
-.identity {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalS);
-}
-
-.track {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fontSizeBase300);
-  line-height: var(--lineHeightBase300);
-}
-
-.track strong,
-.text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.byline,
 .source {
-  color: var(--colorNeutralForeground3);
-  font-size: var(--fontSizeBase200);
-}
-
-.views {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacingHorizontalS);
-  min-height: 36px;
+  flex: none;
+  padding-inline-start: var(--spacingHorizontalS);
+  color: var(--text-secondary);
 }
 
 .body,
@@ -122,9 +99,11 @@
 }
 
 .footer {
+  display: grid;
+  gap: var(--spacingVerticalS);
+  justify-items: center;
   margin-right: var(--edge-bleed, 0px);
-  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
-  border-top: var(--strokeWidthThin) solid var(--line);
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM) var(--spacingVerticalM);
 }
 
 .head,
@@ -148,14 +127,6 @@
   }
 }
 
-.privacy {
-  margin: 0;
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
-  color: var(--colorNeutralForeground2);
-  overflow-wrap: anywhere;
-}
-
 .screen-reader-text {
   position: absolute;
   width: 1px;
@@ -174,24 +145,4 @@
 }
 .subpage > .body {
   grid-row: 1;
-}
-.byline {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacingHorizontalS);
-}
-.field {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacingHorizontalXS);
-  min-width: 0;
-  max-width: 100%;
-}
-.field svg {
-  flex: none;
-}
-.tools {
-  display: flex;
-  margin-left: auto;
 }

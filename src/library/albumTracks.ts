@@ -3,7 +3,24 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { albumKeyOf, trackAlbumKeyOf, type Album, type AlbumKey } from '../host/libraryContract.ts';
 
 export interface AlbumTracksFace {
-  library: Pick<typeof fb.library, 'getAlbumTracks'>;
+  library: Pick<typeof fb.library, 'getAlbumTracks' | 'getTracks'>;
+}
+
+/** 按句柄取行时每批的句柄数，宿主取一首约 0.22 ms */
+const HANDLE_BATCH = 200;
+
+/** 按句柄取行；宿主答失败时抛出，已不在库里的跳过 */
+async function tracksByHandle(
+  host: AlbumTracksFace,
+  handles: readonly string[],
+): Promise<LibraryTrack[]> {
+  const rows: LibraryTrack[] = [];
+  for (let at = 0; at < handles.length; at += HANDLE_BATCH) {
+    const answer = await host.library.getTracks(handles.slice(at, at + HANDLE_BATCH));
+    if (answer.success === false) throw new Error(answer.error);
+    rows.push(...(answer.tracks as LibraryTrack[]));
+  }
+  return rows;
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -47,9 +64,9 @@ export function albumAutoplaylistQuery(albums: readonly Album[]): string | null 
 const inflight = new WeakMap<object, Map<AlbumKey, Promise<readonly LibraryTrack[]>>>();
 
 /**
- * 取一张专辑的曲目，排好序。有 `albumId` 时交给宿主按标识认，没有时按专辑行的名字与专辑艺术家逐字节认，
- * 答这一行折起来的曲目，按碟号、曲号、库内顺序排；页面再只留 `trackAlbumKeyOf` 与专辑键相同的曲目，
- * 按 `byDiscTrackTitle` 重排
+ * 取一张专辑的曲目，排好序。行里带 `handles`（按归并字符串归并的清单）时按句柄取；否则有 `albumId` 时交给
+ * 宿主按标识认，没有时按专辑行的名字与专辑艺术家逐字节认，答这一行折起来的曲目，页面再只留 `trackAlbumKeyOf`
+ * 与专辑键相同的曲目。两种取法都按 `byDiscTrackTitle` 排
  * 宿主答失败或调用出错时 reject
  *
  * 同一张还在路上时，后来的直接等那一个：单击封面、下拉与双击起播常常同时要。只合并同时在路上的，
@@ -72,16 +89,19 @@ export function fetchAlbumTracks(
   const running = table.get(key);
   if (running && !options.fresh) return running;
   const own = table;
+  const handles = album.handles;
   const request = (
-    album.albumId === undefined
-      ? host.library.getAlbumTracks(album.name, album.albumArtist)
-      : host.library.getAlbumTracks(album.name, album.albumArtist, { albumId: album.albumId })
+    handles
+      ? tracksByHandle(host, handles)
+      : (album.albumId === undefined
+          ? host.library.getAlbumTracks(album.name, album.albumArtist)
+          : host.library.getAlbumTracks(album.name, album.albumArtist, { albumId: album.albumId })
+        ).then((answer) => {
+          if (answer.success === false) throw new Error(answer.error);
+          return answer.tracks.filter((track) => trackAlbumKeyOf(track) === key);
+        })
   )
-    .then((answer) => {
-      if (answer.success === false) throw new Error(answer.error);
-      const rows = answer.tracks.filter((track) => trackAlbumKeyOf(track) === key);
-      return rows.sort(byDiscTrackTitle);
-    })
+    .then((rows) => rows.sort(byDiscTrackTitle))
     .finally(() => {
       if (own.get(key) === request) own.delete(key);
     });

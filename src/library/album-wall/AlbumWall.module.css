@@ -15,7 +15,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 0 var(--spacingHorizontalXXL) calc(var(--spacingVerticalL) + var(--player-inset, 0px));
+  padding: 0 var(--spacingHorizontalXXL) calc(var(--spacingVerticalL) + var(--player-inset, 0px))
+    var(--beside-inset, var(--spacingHorizontalXXL));
   scroll-padding-bottom: var(--player-inset, 0px);
   outline: none;
 }
@@ -38,17 +39,25 @@
   height: 0;
 }
 
-/* 下拉开合时，排在前 n 条下拉之后的元素按第 n 组平移：条目流里的位置在第 0 帧已到终值，平移量把它们
-   从旧位置逐帧送到新位置，由开合的时钟写进 --fold-shift-n（≤ 0）。用独立的 translate 属性，
-   不碰图块自己定位用的 transform，也不碰换列时叠在 transform 上的那段位移。 */
-.rows [data-fold='1'] {
-  translate: 0 var(--fold-shift-1, 0);
+/* 下拉开合时，它后面的元素逐帧平移：条目流里的位置在第 0 帧已到终值，平移把它们从旧位置送到新位置，由
+   开合的时钟写在各元素的 translate 上（`useAlbumDropdown.ts`）。用独立的 translate 属性，不碰图块自己定位用的
+   transform。换列的位移动画也在 translate 上，两者同时发生时以换列的为准
+   动的元素都要有自己的图层：没有图层就得逐帧重画，文字每次对齐到整像素，封面不对齐，两者会相对抖动。
+   图层从展开留到收完：一拆就要重画，半透明的压暗与阴影换了混合的方式，停稳时整片暗部会跳一两级 */
+.rows[data-folding],
+.rows[data-folding] [data-fold] {
+  will-change: translate;
 }
 
-.rows [data-fold='2'] {
-  translate: 0 var(--fold-shift-2, 0);
+.rows[data-folding] [data-album-tile] {
+  will-change: translate, opacity;
 }
 
-.rows [data-fold='3'] {
-  translate: 0 var(--fold-shift-3, 0);
+/* 下拉开着时压暗别的图块。指针停上去的那块还原，照常能看清 */
+.rows [data-album-tile] {
+  transition: opacity var(--motion-normal) var(--curveLinear);
+}
+
+.rows[data-dim] [data-album-tile]:not([data-unfolded], :hover) {
+  opacity: 0.38;
 }

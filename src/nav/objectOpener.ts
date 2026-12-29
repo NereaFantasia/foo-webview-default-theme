@@ -119,6 +119,10 @@ export function startObjectOpener(
         return bound(kinds.genre, ref);
       case 'playlist':
         return bound(kinds.playlist, ref);
+      case 'song':
+        return bound(kinds.song, ref);
+      case 'person':
+        return bound(kinds.person, ref);
       case 'onlineList':
         return bound(kinds.onlineList, ref);
       case 'onlineAlbums':

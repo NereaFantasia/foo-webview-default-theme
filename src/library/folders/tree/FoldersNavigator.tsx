@@ -1,21 +1,17 @@
-import {
-  mergeClasses,
-  Button,
-  Input,
-  Spinner,
-  Tooltip,
-  makeStyles,
-} from '@fluentui/react-components';
+import { mergeClasses, Button, Input, Spinner, makeStyles } from '@fluentui/react-components';
+import { Tooltip } from '../../../kit/Tooltip.tsx';
 import {
   ArrowLeft20Regular,
   Dismiss16Regular,
   Folder20Regular,
+  Search16Regular,
   Search20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useContext, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { translateAtom } from '../../../i18n/locale.ts';
+import { useFlowFold } from '../../../motion/useFlowFold.ts';
 import { useCommand } from '../../../nav/useCommand.ts';
 import type { TablePoint } from '../../../table/tableItems.ts';
 import { foldersPrefsAtom } from '../foldersPrefs.ts';
@@ -27,7 +23,7 @@ import styles from './FoldersNavigator.module.css';
 import { useService } from '../../../kit/useService.ts';
 import { foldersKey } from '../foldersServices.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
-import { LibraryDrawerToolsContext } from '../../split-view/LibraryDrawer.tsx';
+import { LibraryDrawerToolsContext } from '../../../nav/split-view/LibraryDrawer.tsx';
 
 const useStyles = makeStyles({
   input: { width: '100%', minWidth: 0 },
@@ -51,6 +47,9 @@ export function FoldersNavigator(props: FoldersNavigatorProps) {
   const [open, setOpen] = useState(!!filter.text);
   const input = useRef<HTMLInputElement>(null);
   const search = useRef<HTMLButtonElement>(null);
+  const locator = useRef<HTMLDivElement>(null);
+  // 定位框从目录栏标题下面滑出、滑回，下面的目录同步让位
+  const located = useFlowFold(open, locator, search);
   const classes = useStyles();
   const id = useId();
   useEffect(() => {
@@ -80,13 +79,14 @@ export function FoldersNavigator(props: FoldersNavigatorProps) {
   }, [open]);
   const showPins = !filter.text && prefs.pins.length > 0;
   const back = open && (
-    <Button
-      className={controls.icon}
-      appearance="transparent"
-      icon={<ArrowLeft20Regular />}
-      aria-label={t('folders.endLocate')}
-      onClick={close}
-    />
+    <Tooltip content={t('folders.endLocate')} relationship="label">
+      <Button
+        className={controls.icon}
+        appearance="transparent"
+        icon={<ArrowLeft20Regular />}
+        onClick={close}
+      />
+    </Tooltip>
   );
   const find = (
     <Tooltip content={t('folders.locate')} relationship="label">
@@ -119,26 +119,27 @@ export function FoldersNavigator(props: FoldersNavigatorProps) {
           drawerTools,
         )
       ) : null}
-      {open && (
-        <div className={styles.locator}>
+      {located && (
+        <div ref={locator} className={styles.locator}>
           <Input
-            className={mergeClasses(classes.input, controls.field)}
+            className={mergeClasses(classes.input, controls.search)}
             ref={input}
             value={filter.text}
-            contentBefore={<Search20Regular />}
+            contentBefore={<Search16Regular />}
             aria-label={t('folders.locate')}
             placeholder={t('folders.locatePlaceholder')}
             onChange={(_, data) => folders.filter.setText(data.value)}
             contentAfter={
               filter.text ? (
-                <Button
-                  className={controls.icon}
-                  appearance="transparent"
-                  size="small"
-                  icon={<Dismiss16Regular />}
-                  aria-label={t('folders.clear')}
-                  onClick={() => folders.filter.setText('')}
-                />
+                <Tooltip content={t('folders.clear')} relationship="label">
+                  <Button
+                    className={controls.icon}
+                    appearance="transparent"
+                    size="small"
+                    icon={<Dismiss16Regular />}
+                    onClick={() => folders.filter.setText('')}
+                  />
+                </Tooltip>
               ) : undefined
             }
           />
@@ -153,7 +154,7 @@ export function FoldersNavigator(props: FoldersNavigatorProps) {
               appearance="subtle"
               className={mergeClasses(classes.pin, controls.icon)}
               icon={<Folder20Regular />}
-              title={pin.name}
+              data-tip={pin.name}
               onClick={() => void folders.visit(pin.key)}
             >
               <span className={styles.name}>{pin.name}</span>

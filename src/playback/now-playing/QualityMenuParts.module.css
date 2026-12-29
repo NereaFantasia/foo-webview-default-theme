@@ -1,0 +1,82 @@
+/* 左右与菜单项的文字对齐 */
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--spacingVerticalS) var(--spacingHorizontalL);
+  align-items: center;
+  min-width: 232px;
+  box-sizing: border-box;
+  padding: var(--spacingVerticalMNudge) var(--spacingHorizontalL) var(--spacingVerticalS);
+}
+
+/* 向上展开的菜单从下往上排：徽章贴着音质键，规格在它上面，再往上是各档 */
+[data-popper-placement^='top'] .head {
+  order: 2;
+  padding-block: var(--spacingVerticalS) var(--spacingVerticalMNudge);
+}
+
+[data-popper-placement^='top'] .head + :global(.fui-MenuDivider) {
+  order: 1;
+}
+
+[data-popper-placement^='top'] .facts {
+  order: -1;
+}
+
+/* 规格行的右端，在平台标志下面 */
+.edition {
+  display: inline-flex;
+  align-self: center;
+  margin-inline-start: auto;
+  color: var(--text-primary);
+}
+
+.platform {
+  display: inline-flex;
+}
+
+.facts {
+  display: flex;
+  grid-column: 1 / -1;
+  column-gap: var(--spacingHorizontalM);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lineHeightBase200);
+  white-space: nowrap;
+}
+
+.notice {
+  grid-column: 1 / -1;
+  max-inline-size: 32ch;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  white-space: normal;
+}
+
+[data-popper-placement^='top'] .notice {
+  order: -2;
+}
+
+.facts b {
+  color: var(--text-primary);
+  font-weight: var(--fontWeightSemibold);
+}
+
+/* 自成一块，不进行框，免得把菜单行撑高 */
+.tier {
+  display: flex;
+  align-items: center;
+  column-gap: var(--spacingHorizontalS);
+  white-space: nowrap;
+}
+
+.preferred {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+}
+
+[aria-disabled='true'] .preferred {
+  color: inherit;
+}

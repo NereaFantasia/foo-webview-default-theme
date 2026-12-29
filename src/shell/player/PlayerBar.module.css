@@ -1,5 +1,8 @@
-/* 高 88：上 4、下 8、左右各 16，进度一行 16、隔 4、主行 56。整条透出窗口背景，与周围留白连续 */
+/* 大档高 88（宽窗里 96，见下）：上 4、下 8、左右各 16，进度一行 16、隔 4、主行 56。整条透出窗口背景，与周围留白连续
+   中、小档是一行，高 72、56，进度线的命中区骑在顶沿上
+   空评分星在这里常驻，取次要文字色，强调色只留给评过的星 */
 .root {
+  --rating-empty-color: var(--text-secondary);
   display: grid;
   grid-template-rows: 16px 56px;
   row-gap: var(--spacingVerticalXS);
@@ -7,16 +10,70 @@
   padding: var(--spacingVerticalXS) var(--spacingHorizontalL) var(--spacingVerticalS);
 }
 
+/* 大档随拍亮起的光（`BeatLight`）铺满整条栏，沉到封面与内容之下，直接垫在窗口材质上；
+   封面 48，在主行左端。栏没有可见的上沿，光在上面六成里按缓动曲线淡出，免得在栏顶切成直线 */
+.root[data-size='large'] {
+  --light-left: 0;
+  --light-radius: 0;
+  --light-z: -1;
+  --light-mask: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--colorNeutralForeground1) 10%, transparent) 12%,
+    color-mix(in srgb, var(--colorNeutralForeground1) 35%, transparent) 24%,
+    color-mix(in srgb, var(--colorNeutralForeground1) 65%, transparent) 36%,
+    color-mix(in srgb, var(--colorNeutralForeground1) 90%, transparent) 48%,
+    var(--colorNeutralForeground1) 60%
+  );
+
+  position: relative;
+  isolation: isolate;
+}
+
+/* 宽窗里的大档高 96：左右内边距 32，封面 64，占满两行，上下各留 16；进度条从曲名左缘起，
+   命中区在线的上方留 8，上内边距因此只取 8，线的上沿与封面顶部齐平。窗口窄于 1008 时封面仍是 48，
+   进度条横贯全宽，把宽度留给曲名 */
+.root[data-size='large'][data-tier='wide'] {
+  --bar-inset: var(--spacingHorizontalXXXL);
+  --bar-cover: 64px;
+
+  grid-template-rows: 20px 52px;
+  row-gap: 0;
+  padding: var(--spacingVerticalS) var(--bar-inset) var(--spacingVerticalL);
+}
+
+.root[data-size='large'][data-tier='wide'] .progress {
+  margin-inline-start: calc(var(--bar-cover) + var(--spacingHorizontalM));
+  padding-inline-end: 0;
+}
+
+/* 最右一个键的图标在键框里缩进约 9：工具组向外让出 8，图标离窗口边的距离才与封面相等，也与总长的右缘对齐 */
+.root[data-size='large'][data-tier='wide'] .main > :last-child {
+  margin-inline-end: calc(-1 * var(--spacingHorizontalS));
+}
+
+/* 封面向上伸进进度条那一行，主行的高度不变 */
+.root[data-size='large'][data-tier='wide'] .now > :first-child {
+  margin-block-start: calc(-1 * var(--spacingVerticalM));
+}
+
+/* 右端内缩 8，使时间与工具区最右一个键的图标右缘对齐；左端与封面左缘对齐 */
 .progress {
   display: grid;
   align-items: center;
   min-width: 0;
+  padding-inline-end: var(--spacingHorizontalS);
 }
 
-/* 两侧等宽，控制组落在窗口正中；最窄一档控制组挪到右边，余下的都给文字 */
+/* 两侧等宽，控制组落在窗口正中；最窄一档控制组挪到右边，余下的都给文字。中间一列至少与播放控制同宽，
+   两侧各够 508 之后随窗口加宽，至多占三分之一，悬停进度条时的歌词预览占用这一格。
+   下限写 min-content：写 auto 时，上限小于播放控制的宽度会把下限一并压低，两列的键就会重叠 */
 .main {
+  --side-min: 508px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns:
+    minmax(0, 1fr)
+    minmax(min-content, min(100% / 3, 100% - 2 * (var(--side-min) + var(--spacingHorizontalL))))
+    minmax(0, 1fr);
   align-items: center;
   gap: var(--spacingHorizontalL);
   min-width: 0;
@@ -67,22 +124,24 @@
 }
 
 .controls {
+  position: relative;
   display: flex;
+  align-items: center;
+  align-self: stretch;
   justify-content: center;
 }
 
-.tail {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--spacingHorizontalXS);
-  min-width: 0;
+/* 歌词预览占用这一格时，控制组淡到 35% 并模糊、不接指针，与 LCD 显示屏的寻轨态一样（`SeekLyricsTakeover`） */
+.controls > :not([data-seek-takeover]) {
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    filter var(--motion-faster) var(--curveLinear);
 }
 
-/* 36 的静音键、隔 6、96 宽的轨道，由音量件自己排 */
-.volume {
-  display: flex;
-  flex: none;
+.controls:has(> [data-seek-takeover][data-visible]) > :not([data-seek-takeover]) {
+  opacity: 0.35;
+  filter: blur(4px);
+  pointer-events: none;
 }
 
 /* 只为认出焦点在不在里面，不参与版式 */
@@ -90,16 +149,29 @@
   display: contents;
 }
 
-/* 桌面歌词键锁定时的角标：透明底的锁压在图标右下角，与键一样直接坐在窗口背景上，不接指针 */
-.lyrics-icon {
+.root[data-size='medium'],
+.root[data-size='small'] {
   position: relative;
-  display: inline-grid;
+  grid-template-rows: minmax(0, 1fr);
+  row-gap: 0;
+  height: 72px;
+  padding: 0 var(--spacingHorizontalL);
 }
 
-.lyrics-lock {
+.root[data-size='small'] {
+  height: 56px;
+}
+
+.topline {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
-  color: var(--accent);
-  pointer-events: none;
+  inset: 0 0 auto;
+  z-index: 1;
+  translate: 0 -50%;
+}
+
+/* 窗口窄于 481：列间距收到 8，给曲名多留一点 */
+@media (max-width: 480px) {
+  .main {
+    gap: var(--spacingHorizontalS);
+  }
 }

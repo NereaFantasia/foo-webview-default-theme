@@ -1,0 +1,11 @@
+/* 横排行按所在容器的宽度算图块，容器须是这一栏而不是整页。上方多留一档，翻页胶囊不贴着封面 */
+.row {
+  container-type: inline-size;
+  padding-top: var(--spacingVerticalS);
+}
+
+/* 翻页键比标题高，超出的部分伸进上下的间距里，标题行与别节同高 */
+.pager {
+  align-self: center;
+  margin-block: calc(-1 * var(--spacingVerticalS));
+}

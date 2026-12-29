@@ -1,34 +1,58 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EditCard } from '../../../../src/immersive/page/EditCard.tsx';
-import { EditHost, type EditSpec } from '../../../../src/immersive/page/EditHost.tsx';
+import { EditHost, type EditLayerProps } from '../../../../src/immersive/page/EditHost.tsx';
+import { BlankLayer } from '../../../../src/immersive/page/EditLayer.tsx';
+import type { EditPage } from '../../../../src/immersive/page/EditPanel.tsx';
 import {
-  chooseEditCategory,
-  editCategoryAtom,
   editOpenAtom,
+  editPageAtom,
   enterEdit,
   finishEdit,
+  openEditPage,
 } from '../../../../src/immersive/page/editSession.ts';
-import { SliderRow } from '../../../../src/immersive/page/SettingsRows.tsx';
+import { LinkRow, SliderRow } from '../../../../src/immersive/page/SettingsRows.tsx';
 import { ControlSlotsContext } from '../../../../src/immersive/scene/sceneContext.ts';
 import { presetOptionsPref } from '../../../../src/immersive/scene/scenePrefs.ts';
 import { startSceneEnv, type SceneEnv } from '../../../fixtures/sceneEnv.ts';
 
-// 设置编辑的宿主：编辑条经控制层的挂载点放到顶部，卡片画当前分类；卡片里按住滑块拖动时只留那一行
+// 设置编辑的宿主：面板经控制层的挂载点放到最上层，画首层或停留的内页；按住滑块拖动时只留那一行
 
-const CATEGORIES: readonly [EditSpec, ...EditSpec[]] = [
-  { id: 'view', label: 'immersive.edit.view', dock: 'end', content: <p data-content="view" /> },
+const HOME = (
+  <>
+    <p data-content="home" />
+    <LinkRow label="Mask" page="mask" />
+  </>
+);
+const PAGES: readonly EditPage[] = [
   {
-    id: 'immersive.group.mask',
+    id: 'mask',
     label: 'immersive.group.mask',
-    dock: 'start',
-    content: <p data-content="mask" />,
+    content: (
+      <div data-content="mask">
+        {['blur', 'width'].map((option) => (
+          <SliderRow
+            key={option}
+            label={option}
+            value={7}
+            min={0}
+            max={16}
+            step={1}
+            option={option}
+            onChange={() => {}}
+          />
+        ))}
+      </div>
+    ),
   },
 ];
 
 beforeEach(() => {
-  // jsdom 没有 matchMedia（Fluent 的页签与动效要用）
+  // jsdom 没有 Element.animate 与 matchMedia：动画立刻完成
+  Object.defineProperty(Element.prototype, 'animate', {
+    configurable: true,
+    value: () => ({ finished: Promise.resolve(), cancel() {} }),
+  });
   vi.stubGlobal('matchMedia', (media: string) => ({
     media,
     matches: false,
@@ -41,197 +65,172 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  Reflect.deleteProperty(Element.prototype, 'animate');
   vi.unstubAllGlobals();
 });
 
-function mountHost(env: SceneEnv) {
+function mountHost(env: SceneEnv, layer?: (props: EditLayerProps) => ReactNode) {
   const slot = document.createElement('div');
   document.body.append(slot);
   const root = env.mount(
-    <ControlSlotsContext value={{ tabs: null, views: null, edit: slot }}>
-      <EditHost categories={CATEGORIES} />
+    <ControlSlotsContext value={{ views: null, edit: slot, corner: null }}>
+      <EditHost home={HOME} pages={PAGES} layer={layer} />
     </ControlSlotsContext>,
   );
-  return { slot, root };
+  const panel = () => slot.querySelector<HTMLElement>('[data-edit-panel]');
+  const shows = (content: string) => panel()?.querySelector(`[data-content="${content}"]`) != null;
+  const click = (selector: string) => act(() => slot.querySelector<HTMLElement>(selector)?.click());
+  return { slot, root, panel, shows, click };
 }
 
-const card = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-edit-card]');
+const pointer = (type: string, x: number) =>
+  new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 10 });
 
 describe('EditHost', () => {
-  it('不在编辑里时编辑条与卡片都不画', async () => {
-    const env = await startSceneEnv();
-    const { slot, root } = mountHost(env);
+  it('不在编辑里时面板不画', async () => {
+    const { slot } = mountHost(await startSceneEnv());
     expect(slot.childElementCount).toBe(0);
-    expect(card(root)).toBeNull();
   });
 
-  it('进入编辑：编辑条进控制层的挂载点，选中第一个分类；卡片停右边，画它的内容', async () => {
+  it('进入编辑先画首层，点带箭头的一行进内页，返回回到首层', async () => {
     const env = await startSceneEnv();
-    const { slot, root } = mountHost(env);
+    const { shows, click } = mountHost(env);
     act(() => enterEdit(env.store));
-    expect(slot.querySelectorAll('[data-edit-category]')).toHaveLength(2);
-    expect(slot.querySelector('[data-edit-category="view"]')?.getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(card(root)?.dataset['dock']).toBe('end');
-    expect(card(root)?.querySelector('[data-content="view"]')).not.toBeNull();
+    expect(shows('home')).toBe(true);
+    click('[data-edit-page="mask"]');
+    expect(env.store.get(editPageAtom)).toBe('mask');
+    expect(shows('mask')).toBe(true);
+    click('[data-edit-back]');
+    expect(env.store.get(editPageAtom)).toBeNull();
+    expect(shows('home')).toBe(true);
   });
 
-  it('点页签换分类：卡片换内容、换到另一侧，停留的分类记下', async () => {
+  it('停留的内页不在这个场景的表里时画首层', async () => {
     const env = await startSceneEnv();
-    const { slot, root } = mountHost(env);
+    const { shows } = mountHost(env);
     act(() => enterEdit(env.store));
-    act(() =>
-      slot.querySelector<HTMLElement>('[data-edit-category="immersive.group.mask"]')?.click(),
-    );
-    expect(env.store.get(editCategoryAtom)).toBe('immersive.group.mask');
-    expect(card(root)?.dataset['dock']).toBe('start');
-    expect(card(root)?.querySelector('[data-content="mask"]')).not.toBeNull();
-  });
-
-  it('停留的分类不在这个场景的表里时退回第一个', async () => {
-    const env = await startSceneEnv();
-    const { root } = mountHost(env);
-    act(() => chooseEditCategory(env.store, 'waveform'));
-    act(() => enterEdit(env.store));
-    expect(card(root)?.querySelector('[data-content="view"]')).not.toBeNull();
+    act(() => openEditPage(env.store, 'waveform'));
+    expect(shows('home')).toBe(true);
   });
 
   it('「完成」关上编辑并保留改动；「取消」把进入时的值写回去', async () => {
     const env = await startSceneEnv();
-    const { slot } = mountHost(env);
+    const { click } = mountHost(env);
     act(() => enterEdit(env.store));
-    act(() => presetOptionsPref.set(env.store, { bleed: { blur: 4 } }, null));
-    act(() => slot.querySelector<HTMLElement>('[data-edit-done]')?.click());
+    act(() => {
+      presetOptionsPref.set(env.store, { bleed: { blur: 4 } }, null);
+    });
+    click('[data-edit-done]');
     expect(env.store.get(editOpenAtom)).toBe(false);
     expect(env.store.get(presetOptionsPref.atom)).toEqual({ bleed: { blur: 4 } });
 
     act(() => enterEdit(env.store));
-    act(() => presetOptionsPref.set(env.store, { bleed: { blur: 9 } }, null));
-    act(() => slot.querySelector<HTMLElement>('[data-edit-cancel]')?.click());
+    act(() => {
+      presetOptionsPref.set(env.store, { bleed: { blur: 9 } }, null);
+    });
+    click('[data-edit-cancel]');
     expect(env.store.get(editOpenAtom)).toBe(false);
     expect(env.store.get(presetOptionsPref.atom)).toEqual({ bleed: { blur: 4 } });
   });
-});
 
-describe('EditHost：拖动途中退出', () => {
-  const pointer = (type: string, x: number) =>
-    new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 10 });
-
-  it('拖拖柄、按住滑块的途中退出编辑：下次进来卡片不让位，画面那一层也不藏', async () => {
+  it('拖线、按住滑块的途中退出编辑：下次进来面板不让位，画面那一层也不藏', async () => {
     const env = await startSceneEnv();
-    const slot = document.createElement('div');
-    document.body.append(slot);
-    const categories: readonly [EditSpec, ...EditSpec[]] = [
-      {
-        id: 'view',
-        label: 'immersive.edit.view',
-        dock: 'end',
-        content: (
-          <SliderRow
-            label="Blur"
-            value={7}
-            min={0}
-            max={16}
-            step={1}
-            option="blur"
-            onChange={() => {}}
-          />
-        ),
-      },
-    ];
-    const root = env.mount(
-      <ControlSlotsContext value={{ tabs: null, views: null, edit: slot }}>
-        <EditHost
-          categories={categories}
-          layer={(props) => (
-            <button
-              type="button"
-              data-drag
-              data-quiet={props.quiet || undefined}
-              onClick={() => props.onDragging(true)}
-            />
-          )}
-        />
-      </ControlSlotsContext>,
-    );
+    const { slot, root, panel } = mountHost(env, (props) => (
+      <button
+        type="button"
+        data-drag
+        data-quiet={props.quiet || undefined}
+        onClick={() => props.onDragging(true)}
+      />
+    ));
     act(() => enterEdit(env.store));
+    act(() => openEditPage(env.store, 'mask'));
     act(() => root.querySelector<HTMLElement>('[data-drag]')?.click());
-    const input = root.querySelector<HTMLInputElement>('input[data-option="blur"]')!;
     act(() => {
-      input.dispatchEvent(pointer('pointerdown', 10));
+      slot.querySelector('input[data-option="blur"]')?.dispatchEvent(pointer('pointerdown', 10));
       document.dispatchEvent(pointer('pointermove', 30));
     });
-    expect(card(root)?.hasAttribute('data-yielded')).toBe(true);
+    expect(panel()?.hasAttribute('data-yielded')).toBe(true);
     expect(root.querySelector('[data-drag]')?.hasAttribute('data-quiet')).toBe(true);
 
     act(() => finishEdit(env.store));
     act(() => enterEdit(env.store));
-    expect(card(root)?.hasAttribute('data-yielded')).toBe(false);
+    expect(panel()?.hasAttribute('data-yielded')).toBe(false);
     expect(root.querySelector('[data-drag]')?.hasAttribute('data-quiet')).toBe(false);
   });
 });
 
-describe('EditCard', () => {
-  function mountCard(env: SceneEnv) {
-    return env.mount(
-      <EditCard id="mask" dock="end" label="Mask">
-        <SliderRow
-          label="Blur"
-          value={7}
-          min={0}
-          max={16}
-          step={1}
-          option="blur"
-          onChange={() => {}}
-        />
-        <SliderRow
-          label="Width"
-          value={42}
-          min={20}
-          max={60}
-          step={1}
-          option="width"
-          onChange={() => {}}
-        />
-      </EditCard>,
-    );
+describe('点画面空白处', () => {
+  async function onBlankLayer() {
+    const env = await startSceneEnv();
+    const { slot, root } = mountHost(env, ({ leaving }) => <BlankLayer leaving={leaving} />);
+    act(() => enterEdit(env.store));
+    /** 在 10 处按下，在 `to` 处松开 */
+    const press = (to: number) =>
+      act(() => {
+        const layer = root.querySelector('[data-edit-layer]')!;
+        layer.dispatchEvent(pointer('pointerdown', 10));
+        layer.dispatchEvent(pointer('click', to));
+      });
+    return { slot, press, open: () => env.store.get(editOpenAtom) };
   }
 
-  const pointer = (type: string, x: number) =>
-    new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 10 });
+  it('原地点一下等于「完成」；按下后移动过的不算', async () => {
+    const { press, open } = await onBlankLayer();
+    press(40);
+    expect(open()).toBe(true);
+    press(11);
+    expect(open()).toBe(false);
+  });
 
-  it('按住滑块拖动：卡片让位，只留那一行；松手后恢复', async () => {
+  it('面板里的下拉开着时，这一下只收起下拉', async () => {
+    const { slot, press, open } = await onBlankLayer();
+    const dropdown = slot.querySelector('[data-edit-done]')!;
+    dropdown.setAttribute('aria-expanded', 'true');
+    press(10);
+    expect(open()).toBe(true);
+    dropdown.removeAttribute('aria-expanded');
+    press(10);
+    expect(open()).toBe(false);
+  });
+});
+
+describe('面板里按住滑块', () => {
+  async function onMask() {
     const env = await startSceneEnv();
-    const root = mountCard(env);
-    const input = root.querySelector<HTMLInputElement>('input[data-option="blur"]')!;
+    const host = mountHost(env);
+    act(() => enterEdit(env.store));
+    act(() => openEditPage(env.store, 'mask'));
+    return { ...host, input: host.slot.querySelector('input[data-option="blur"]')! };
+  }
+
+  it('拖动时面板让位，只留那一行；松手后恢复', async () => {
+    const { slot, panel, input } = await onMask();
     act(() => {
       input.dispatchEvent(pointer('pointerdown', 10));
     });
-    expect(card(root)?.hasAttribute('data-holding')).toBe(false);
+    expect(panel()?.hasAttribute('data-holding')).toBe(false);
     act(() => {
       document.dispatchEvent(pointer('pointermove', 30));
     });
-    expect(card(root)?.hasAttribute('data-holding')).toBe(true);
-    const held = root.querySelectorAll('[data-held]');
+    expect(panel()?.hasAttribute('data-holding')).toBe(true);
+    const held = slot.querySelectorAll('[data-held]');
     expect(held).toHaveLength(1);
     expect(held[0]?.contains(input)).toBe(true);
     act(() => {
       document.dispatchEvent(pointer('pointerup', 30));
     });
-    expect(card(root)?.hasAttribute('data-holding')).toBe(false);
-    expect(root.querySelectorAll('[data-held]')).toHaveLength(0);
+    expect(panel()?.hasAttribute('data-holding')).toBe(false);
+    expect(slot.querySelectorAll('[data-held]')).toHaveLength(0);
   });
 
   it('点一下不挪：不让位', async () => {
-    const env = await startSceneEnv();
-    const root = mountCard(env);
-    const input = root.querySelector<HTMLInputElement>('input[data-option="blur"]')!;
+    const { panel, input } = await onMask();
     act(() => {
       input.dispatchEvent(pointer('pointerdown', 10));
       document.dispatchEvent(pointer('pointermove', 11));
       document.dispatchEvent(pointer('pointerup', 11));
     });
-    expect(card(root)?.hasAttribute('data-holding')).toBe(false);
+    expect(panel()?.hasAttribute('data-holding')).toBe(false);
   });
 });

@@ -1,8 +1,11 @@
 import { defineConfig } from '@playwright/test';
+import { EDGE_LAUNCH_ARGS } from './tests/fixtures/edgeLaunchArgs.ts';
 
 // 缺省 5191，与开发服务器的 5190 错开；同时跑几组 e2e 时各用 THEME_PORT 指一个端口。
 const port = Number(process.env.THEME_PORT) || 5191;
 const localUrl = `http://127.0.0.1:${port}`;
+// 用例里的构建不装进宿主的模板目录：置空后 `vite.config.ts` 读不到安装目标，`.env.local` 里写的也不生效
+process.env.THEME_INSTALL_DIR = '';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -22,6 +25,8 @@ export default defineConfig({
     // 宿主是 WebView2，内核与 Edge 同源。
     channel: 'msedge',
     headless: true,
+    // 无头模式缺省隐藏滚动条。宿主里滚动条占宽，滚动条出现或消失使内容变宽、换列，隐藏时这类问题测不到
+    launchOptions: { args: EDGE_LAUNCH_ARGS, ignoreDefaultArgs: ['--hide-scrollbars'] },
     screenshot: 'only-on-failure',
   },
   // 预热先于所有用例：开发服务器按首次请求编译模块，并行起跑时各 worker 的首条用例会因编译排队而超时。

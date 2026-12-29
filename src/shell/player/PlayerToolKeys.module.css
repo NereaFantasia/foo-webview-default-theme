@@ -1,0 +1,4 @@
+/* 只为认出焦点在不在里面，不参与版式 */
+.slot {
+  display: contents;
+}

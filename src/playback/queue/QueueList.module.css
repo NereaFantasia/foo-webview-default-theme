@@ -1,11 +1,18 @@
-/* 内容区四周留 8，行自己的左右内边距再给 8，序号离卡片左缘 16，与头对齐。最小高度多出前面那一段
-   （--queue-earlier），后面几段再短也滚得到它的下缘，它整段藏在视口上方。行画成卡的外框用 `--queue-pad-top`、
-   `--queue-pad-inline` 把四周的留白收掉让卡与列同宽，`--queue-pad-bottom` 给悬浮在列底的工具条让位 */
+/* 内容区四周留 8，行自己的左右内边距再给 8，封面离卡片左缘 16，与头对齐。
+   最小高度多出「接下来」节头上方的全部内容：这一段占不满滚动区时，也能滚到节头粘在顶上，滚到底正好停在那里。
+   节头上方是前面那一段（`--queue-earlier`），再加正在播的这一行与「已加入队列」（`--queue-above-head`）。
+   `--queue-earlier` 要按行数算、与行同一次提交，不能提交后再量：换曲时最小高度的值没变，浏览器的滚动锚定就会先滚一行，
+   补位动画把它当成用户在滚动而取消。
+   行画成卡的外框用 `--queue-pad-top`、`--queue-pad-inline` 把四周的留白收掉让卡与列同宽，`--queue-pad-bottom` 是列底的留白 */
 .root {
   position: relative;
   display: grid;
   align-content: start;
-  min-height: calc(100% + var(--queue-earlier, 0px));
+  box-sizing: border-box;
+  min-height: calc(
+    100% + var(--queue-pad-top, var(--spacingVerticalS)) - var(--queue-sticky-top, 0px) +
+      var(--queue-earlier) + var(--queue-above-head)
+  );
   padding: var(--queue-pad-top, var(--spacingVerticalS))
     var(--queue-pad-inline, var(--spacingHorizontalS)) var(--queue-pad-bottom, 0px);
 }
@@ -15,20 +22,20 @@
   outline-offset: calc(-1 * var(--strokeWidthThick));
 }
 
-/* 正在播的这一首前面那几行：DOM 在最后，排到最上面（见 `QueueEarlier`）；有内容时离当前曲目卡 8 */
+/* 正在播的这一首前面那几行：DOM 在最后，排到最上面（见 `QueueEarlier`） */
 .earlier {
   order: -1;
   min-width: 0;
 }
 
 /* 下沿的内边距 `--queue-earlier-pad` 要不小于它前面的留白（列的上内边距加列表自己的上内边距）：置顶时视口上缘露出的就是
-   这一段的下沿，矮了前面的最后一行会露出来。已播的行降档落在行的子元素上（见队列行的样式），不在这一段整体上设
-   `opacity`：那样里面的行拿不到背后的内容，没有模糊 */
+   这一段的下沿，矮了前面的最后一行会露出来。画了正在播的这一行时为 0，见队列列表。
+   已播的行降档落在行的子元素上（见队列行的样式），不在这一段整体上设 `opacity`：那样里面的行拿不到背后的内容，没有模糊 */
 .earlier[data-filled] {
   padding-bottom: var(--queue-earlier-pad, var(--spacingVerticalS));
 }
 
-/* 不画播放历史时内容的外层，与历史区包裹层同样不撑破网格列 */
+/* 内容的外层，不撑破网格列 */
 .plain {
   min-width: 0;
 }
@@ -41,7 +48,7 @@
   margin-top: var(--queue-section-gap, var(--spacingVerticalS));
 }
 
-/* 节头 32 高：左边是段名，旁边跟次要信息（数量或来源）；「已加入队列」的数量与清空在右边（`data-lead` 的节头不分左右）。
+/* 「已加入队列」与自动播放那一段的节头 32 高：段名后面跟数量。
    段名取 `--queue-head-size`，次要信息取 `--queue-head-sub-size`，沉浸视图给大一档的字，右侧卡取缺省。
    沉浸视图把节头画成一张卡：`--queue-head-height`、`-pad`、`-radius`、`-bg` 给高、内边距、圆角与底，
    `--queue-head-gap` 是它与第一行之间的缝 */
@@ -57,10 +64,6 @@
   background: var(--queue-head-bg, transparent);
 }
 
-.head[data-lead] {
-  justify-content: flex-start;
-}
-
 .label {
   display: inline-flex;
   flex-shrink: 0;
@@ -72,62 +75,17 @@
   white-space: nowrap;
 }
 
+.label > svg {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
 .count {
   color: var(--text-muted);
   font-size: var(--queue-head-sub-size, inherit);
   font-weight: var(--fontWeightRegular);
-}
-
-.headActions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacingHorizontalXS);
-  color: var(--text-muted);
-  font-size: var(--fontSizeBase200);
-  white-space: nowrap;
-}
-
-.clear {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.clear:hover {
-  color: var(--text-primary);
-  text-decoration: underline;
-}
-
-.clear:focus-visible {
-  border-radius: var(--radius-control);
-  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
-}
-
-/* 来源紧跟在节名后面，是次要信息：强调色、常规字重，比段名小一档；放不下时截断，完整来源保留在提示和可访问名称里 */
-.source {
-  min-width: 0;
-  overflow: hidden;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  font-size: var(--queue-head-sub-size, var(--fontSizeBase200));
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.source:hover {
-  text-decoration: underline;
-}
-
-.source:focus-visible {
-  border-radius: var(--borderRadiusSmall);
-  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
 }
 
 /* 落点线按列表定位，副本另挂到浮层以免被滚动区裁剪 */
@@ -149,11 +107,11 @@
 .placeholder {
   --row-cover: var(
     --queue-cover,
-    calc(var(--queue-row-height, 48px) - 2 * var(--spacingVerticalXS))
+    calc(var(--queue-row-height, 52px) - 2 * var(--spacingVerticalSNudge))
   );
 
   display: grid;
-  grid-template-columns: max(20px, var(--queue-number-width, 2ch)) var(--row-cover) minmax(0, 1fr);
+  grid-template-columns: var(--row-cover) minmax(0, 1fr);
   align-items: center;
   gap: var(--spacingHorizontalS);
   height: calc(100% - var(--queue-row-gap, 0px));
@@ -187,26 +145,76 @@
   width: 50%;
 }
 
-.dropLine {
+/* 拖动排序的让位（`useQueueDrag`）：列表上的 `--drop-at` 是落点前那一行的序号，这一行及之后的行下移一行，空出的
+   一行就是落点；行的序号 `--slot` 写在行上（`rowOffset.ts`）。挪动用 `translate`，与定位行的 `transform`、补位动效
+   互不覆盖。过渡是让位的 167 ms 点到点，撤掉空位时同样走回去；`settle` 是数据读回时当场撤掉空位，不播过渡 */
+.list > :is(.virtualRow, [data-queue-row]) {
+  transition: translate var(--motion-fast) var(--motion-curve-point-to-point);
+}
+
+.list:is([data-drop-gap='open'], [data-drop-gap='held']) > :is(.virtualRow, [data-queue-row]) {
+  translate: 0 calc(clamp(0, var(--slot) - var(--drop-at) + 1, 1) * var(--queue-row-height));
+}
+
+/* 自动播放那一段的标题，字靠近它下面的第一行。前面的行播掉、增删时跟着行补位 */
+.list > .split {
+  display: grid;
+  align-content: end;
+  transition-property: translate, transform, top;
+}
+
+.split > .head {
+  height: 32px;
+  margin-block-end: 0;
+}
+
+/* 空位把列表撑高一行：末行下移后仍在这一段里，不被「接下来」那一段的裁剪切掉，也不压到下一段上 */
+.list:is([data-drop-gap='open'], [data-drop-gap='held']) {
+  padding-bottom: var(--queue-row-height);
+}
+
+/* 外部文件会加到末尾：空位正中的一条落点线，与表格的同粗同色 */
+.list[data-drop-end]::after {
   position: absolute;
-  right: 0;
-  left: 0;
+  right: var(--queue-row-pad, var(--spacingHorizontalS));
+  bottom: calc(var(--queue-row-height) / 2);
+  left: var(--queue-row-pad, var(--spacingHorizontalS));
   height: 2px;
   border-radius: var(--borderRadiusCircular);
   background: var(--accent);
-  transform: translateY(-50%);
+  content: '';
   pointer-events: none;
 }
 
-/* 宽度和抓取偏移沿用原行，描边不改变内部各槽的位置 */
+@media (forced-colors: active) {
+  .list[data-drop-end]::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
+.list[data-drop-gap='settle'] > :is(.virtualRow, [data-queue-row]) {
+  transition: none;
+}
+
+/* 宽度和抓取偏移沿用原行，描边不改变内部各槽的位置。底是中性半透明，加悬浮半透明界面的 24px 模糊，下面的行
+   透得出来又不和副本的字叠在一起；系统要求减少透明度时回到菜单的实底 */
 .ghost {
   position: fixed;
   z-index: 2;
   outline: var(--strokeWidthThin) solid var(--line);
   border-radius: var(--queue-ghost-radius, var(--radius-control));
-  background: var(--bg-menu);
+  background: var(--colorNeutralBackgroundAlpha2);
+  backdrop-filter: blur(24px) saturate(1.1) var(--blur-bed,);
   box-shadow: var(--shadow16);
   pointer-events: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ghost {
+    background: var(--bg-menu);
+    backdrop-filter: none;
+  }
 }
 
 .empty {
@@ -217,6 +225,41 @@
   min-height: 240px;
   color: var(--text-secondary);
   font-size: var(--fontSizeBase300);
+}
+
+/* 最后一首下面这块的上方还有曲目行，高度随内容 */
+.empty[data-queue-end] {
+  gap: var(--spacingVerticalM);
+  min-height: 0;
+  padding-block: var(--spacingVerticalXXL) 0;
+}
+
+/* 列表末尾的「自动播放」开关，停在最后一首时「创建电台」排在它左边。列底右侧有浮动键时用
+   `--queue-foot-space` 在下面让出它的位置 */
+.autoplay {
+  display: grid;
+  justify-items: center;
+  gap: var(--spacingVerticalXS);
+  margin-block: var(--spacingVerticalS) var(--queue-foot-space, 0px);
+  padding: var(--spacingVerticalXS) var(--queue-row-pad, var(--spacingHorizontalS));
+}
+
+.empty .autoplay {
+  margin-block-start: 0;
+  padding-block-start: 0;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacingHorizontalS);
+}
+
+.autoplayReason {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  text-align: center;
 }
 
 .emptyIcon {

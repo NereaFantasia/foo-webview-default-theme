@@ -6,9 +6,11 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { onTestFinished } from 'vitest';
 import { trackPathOf } from '../../src/host/libraryContract.ts';
+import { playHandleNow } from '../../src/host/queueCommands.ts';
 import { bindService, type ServiceBinding } from '../../src/kit/serviceKey.ts';
 import { browserPanelKey } from '../../src/nav/browserPanel.ts';
 import { startCommandRegistry } from '../../src/nav/commandRegistry.ts';
+import { historyKey, startNavHistory } from '../../src/nav/navHistory.ts';
 import { objectOpenerKey } from '../../src/nav/objectOpener.ts';
 import { CommandsContext } from '../../src/nav/useCommand.ts';
 import { startNowPlaying } from '../../src/playback/now-playing/nowPlaying.ts';
@@ -16,16 +18,25 @@ import {
   nowPlayingMenuKey,
   startNowPlayingMenu,
 } from '../../src/playback/now-playing/nowPlayingMenu.ts';
+import { accountFavoritesKey } from '../../src/playback/accountFavorites.ts';
+import type { MusicComponentsState } from '../../src/playback/musicComponents.ts';
+import { appleMusicKey, startAppleMusic } from '../../src/playback/appleMusic.ts';
+import { musicStatusKey } from '../../src/playback/musicStatus.ts';
 import { onlineFavoritesKey, startOnlineFavorites } from '../../src/playback/onlineFavorites.ts';
 import { onlinePlaybackKey, startOnlinePlayback } from '../../src/playback/onlinePlayback.ts';
+import { onlineRadioKey, startOnlineRadio } from '../../src/playback/onlineRadio.ts';
 import { onlineTracksKey, startOnlineTracks } from '../../src/playback/onlineTracks.ts';
 import { onlineQualityKey, startOnlineQuality } from '../../src/playback/onlineQuality.ts';
 import { positionClockKey, startPositionClock } from '../../src/playback/positionClock.ts';
 import { playbackKey } from '../../src/playback/playbackContract.ts';
+import { queueKey, type QueueServices } from '../../src/playback/queue/queueServices.ts';
+import { sleepTimerKey, startSleepTimer } from '../../src/playback/sleepTimer.ts';
+import { downloadsKey } from '../../src/track/download/service.ts';
 import { startTrackActions, trackActionsKey } from '../../src/track/trackActions.ts';
 import { ratingsKey, startTrackRatings } from '../../src/track/trackRatings.ts';
 import { serviceMap, ServicesContext } from '../../src/kit/useService.ts';
 import { stubBrowserPanel } from './browserPanelStub.ts';
+import { musicStatusRead, musicStatusSources, startTestAccountFavorites } from './music.ts';
 import { createMemoryConfigWriter } from './dataWriter.ts';
 import { flush, startPlayingTrack, type PlayingTrack } from './playingTrack.ts';
 import { stubObjectOpener } from './objectOpenerStub.ts';
@@ -60,14 +71,40 @@ export async function startSceneEnv(options: UnitHostOptions = {}): Promise<Scen
     addFavorites: noBackend,
     removeFavorites: noBackend,
   });
+  const accountFavorites = startTestAccountFavorites(env.store);
+  // 电台同样没有后端，起播不了，菜单里不出「恢复原队列」
+  const radio = startOnlineRadio(env.store, {
+    client: { personal: noBackend, search: noBackend },
+    player: {
+      play: async () => false,
+      playAfter: async () => false,
+      queue: async () => false,
+      path: () => null,
+    },
+    status: { state: atom(musicStatusRead(musicStatusSources(['wy']))) },
+    actions,
+    host: env.host.fb,
+    target: new EventTarget(),
+  });
+  // 没有装 Apple Music 模块：收藏项照别的平台出
+  const appleMusic = startAppleMusic(env.store, {
+    client: { apple: noBackend },
+    components: { state: atom<MusicComponentsState>({ status: 'unknown' }), refresh: noBackend },
+    port: atom(null),
+  });
   const clock = startPositionClock();
+  const sleepTimer = startSleepTimer(env.store, env.host.fb);
   const commands = startCommandRegistry(null);
   const nowPlaying = startNowPlaying(env.store, hostArtwork(env.store, env.host.fb), env.host.fb);
   onTestFinished(() => {
     nowPlaying.dispose();
     commands.dispose();
     clock.dispose();
+    sleepTimer.dispose();
     favorites.dispose();
+    radio.dispose();
+    accountFavorites.dispose();
+    appleMusic.dispose();
     onlineTracks.dispose();
     quality.dispose();
     online.dispose();
@@ -80,14 +117,31 @@ export async function startSceneEnv(options: UnitHostOptions = {}): Promise<Scen
     serviceMap([
       bindService(playbackKey, env.playback),
       bindService(positionClockKey, clock),
+      bindService(sleepTimerKey, sleepTimer),
       bindService(ratingsKey, ratings),
       bindService(nowPlayingMenuKey, menu),
       bindService(trackActionsKey, actions),
+      bindService(downloadsKey, {} as never),
+      bindService(musicStatusKey, {
+        state: atom(musicStatusRead(musicStatusSources(['wy']))),
+        refresh() {},
+        apply() {},
+        reconnect: () => Promise.resolve(),
+        dispose() {},
+      }),
       bindService(onlinePlaybackKey, online),
       bindService(onlineQualityKey, quality),
       bindService(onlineTracksKey, onlineTracks),
       bindService(onlineFavoritesKey, favorites),
+      bindService(accountFavoritesKey, accountFavorites),
+      bindService(appleMusicKey, appleMusic),
+      bindService(onlineRadioKey, radio),
       bindService(objectOpenerKey, stubObjectOpener()),
+      bindService(historyKey, startNavHistory(env.store)),
+      // 菜单只在起播时用到队列；要真队列的测试由 `startSceneQueue` 换上
+      bindService(queueKey, {
+        commands: { playHandle: (handle: string) => playHandleNow(env.host.fb, handle) },
+      } as QueueServices),
       bindService(browserPanelKey, stubBrowserPanel().service),
     ]),
   );

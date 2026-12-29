@@ -1,6 +1,6 @@
-import { Skeleton, SkeletonItem } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../i18n/locale.ts';
+import { Bone, boneOrder } from '../../kit/Bone.tsx';
 import styles from './LyricsCandidateSkeleton.module.css';
 
 const PLACEHOLDERS = [0, 1, 2] as const;
@@ -15,16 +15,25 @@ export function LyricsCandidateSkeleton() {
   const t = useAtomValueRawSync(translateAtom);
   return (
     <div className={styles.list} role="status" aria-label={t('lyrics.searching')}>
-      <Skeleton aria-hidden>
-        {PLACEHOLDERS.map((index) => (
-          <div key={index} className={styles.card} data-lyrics-skeleton>
-            <SkeletonItem className={styles.cover} shape="rectangle" size={56} />
-            <SkeletonItem className={styles.title} size={16} />
-            <SkeletonItem className={styles.byline} size={12} />
-            <SkeletonItem className={styles.meta} size={12} />
-          </div>
-        ))}
-      </Skeleton>
+      {PLACEHOLDERS.map((index) => (
+        <div
+          key={index}
+          className={styles.card}
+          style={boneOrder(index)}
+          aria-hidden
+          data-lyrics-skeleton
+        >
+          <Bone
+            width="56px"
+            height="56px"
+            radius="var(--borderRadiusMedium)"
+            style={{ gridRow: '1 / 4' }}
+          />
+          <Bone width="62%" height="16px" />
+          <Bone width="44%" height="12px" />
+          <Bone width="30%" height="12px" />
+        </div>
+      ))}
     </div>
   );
 }

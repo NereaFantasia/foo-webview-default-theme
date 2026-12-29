@@ -3,9 +3,17 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+  white-space: nowrap;
 }
 
+/* 曲名放不下时先收规格文字，再截曲名：标记比曲名先收窄，规格文字放不下就换到第二行，被固定的高度裁掉 */
 .badge[data-size='small'] {
+  flex: 0 9999 auto;
+  flex-wrap: wrap;
+  box-sizing: border-box;
+  min-width: min-content;
+  height: 16px;
+  overflow: hidden;
   --badge-pad: var(--spacingHorizontalXS);
   --badge-slant: 4px;
   column-gap: var(--spacingHorizontalXS);
@@ -21,14 +29,15 @@
   line-height: 18px;
 }
 
-/* 描边画在这一层，只画一次；`overflow` 裁剪使金块的右侧圆角与外框一致 */
+/* 描边画在这一层，只画一次；`overflow` 裁剪使金块的右侧圆角与外框一致。
+   描边与文字的颜色可由外层的 `--format-badge-line`、`--format-badge-text` 改写 */
 .tag {
   display: inline-flex;
   box-sizing: border-box;
   overflow: hidden;
-  border: var(--strokeWidthThin) solid var(--line);
+  border: var(--strokeWidthThin) solid var(--format-badge-line, var(--line));
   border-radius: var(--borderRadiusMedium);
-  color: var(--text-secondary);
+  color: var(--format-badge-text, var(--text-secondary));
   font-weight: var(--fontWeightSemibold);
 }
 
@@ -59,6 +68,7 @@
 
 .detail {
   color: var(--text-secondary);
+  font-weight: var(--fontWeightRegular);
   font-variant-numeric: tabular-nums;
 }
 
@@ -68,5 +78,4 @@
 
 .badge[data-size='medium'] .detail {
   font-size: 12px;
-  font-weight: var(--fontWeightRegular);
 }

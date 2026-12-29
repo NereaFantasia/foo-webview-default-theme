@@ -60,7 +60,7 @@ describe('歌词缓存库', () => {
 
   it('超过上限时按最近使用淘汰；读过的比没读过的留得久', async () => {
     const entry = 'z'.repeat(200);
-    const store = open(await file(), 2 * (64 + 200) + 10);
+    const store = open(await file(), 2.5 * (64 + 200));
     store.put(key('a'), entry, 1);
     store.put(key('b'), entry, 2);
     store.get(key('a'), 3);

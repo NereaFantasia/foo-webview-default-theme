@@ -10,8 +10,9 @@ import { albumKind, listedAlbum, type AlbumKind, type AlbumOpenOrigin } from './
 import { albumsAtom, type AlbumsState } from '../albums.ts';
 import { fetchAlbumTracks, type AlbumTracksFace } from '../albumTracks.ts';
 import {
+  albumGroupsAtom,
   albumKeyOf,
-  trackAlbumKeyOf,
+  groupedAlbumKeyOf,
   type Album,
   type TrackAlbumFields,
 } from '../../host/libraryContract.ts';
@@ -152,7 +153,7 @@ export function startAlbumDetail(
         drop(key);
         continue;
       }
-      const album = listedAlbum(state, key);
+      const album = listedAlbum(state, key, store.get(albumGroupsAtom));
       if (album === null) {
         recordOf(key).generation += 1;
         patch(key, { phase: 'missing', tracks: [], failed: false });
@@ -179,7 +180,9 @@ export function startAlbumDetail(
     host,
   );
   const offSubject = deps.history.registerSubject('album', {
-    exists: (subject) => listedAlbum(store.get(albumsAtom), subject) !== null,
+    exists: (subject) =>
+      listedAlbum(store.get(albumsAtom), subject, store.get(albumGroupsAtom)) !== null,
+    settled: () => store.get(albumsAtom).status === 'ready',
   });
   let list = store.get(albumsAtom);
   const offAlbums = store.sub(albumsAtom, () => {
@@ -196,8 +199,9 @@ export function startAlbumDetail(
     catalog: albumsAtom,
     kind,
     findAlbum(track) {
-      const key = trackAlbumKeyOf(track);
-      return key === null ? null : (listedAlbum(store.get(albumsAtom), key) ?? null);
+      const groups = store.get(albumGroupsAtom);
+      const key = groupedAlbumKeyOf(track, groups);
+      return key === null ? null : (listedAlbum(store.get(albumsAtom), key, groups) ?? null);
     },
     isCurrent(album) {
       const { place } = store.get(historyAtom);
@@ -211,7 +215,7 @@ export function startAlbumDetail(
       const record = recordOf(key);
       record.count += 1;
       if (!store.get(detailsAtom).has(key)) {
-        const album = listedAlbum(store.get(albumsAtom), key);
+        const album = listedAlbum(store.get(albumsAtom), key, store.get(albumGroupsAtom));
         if (album === null) patch(key, { phase: 'missing' });
         else {
           patch(key, { album: album ?? null });

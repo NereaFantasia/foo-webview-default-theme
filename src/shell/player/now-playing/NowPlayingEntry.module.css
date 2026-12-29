@@ -13,7 +13,7 @@
 }
 
 .entry[data-shape='lcd'] {
-  border-radius: var(--borderRadiusLarge) 0 0 var(--borderRadiusLarge);
+  border-radius: var(--lcd-radius, var(--radius-card)) 0 0 var(--lcd-radius, var(--radius-card));
 }
 
 .entry[data-shape='round'] {
@@ -27,6 +27,16 @@
 .entry:focus-visible {
   outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
   outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+/* 一圈内描边，白色或浅色的封面放在浅底上不至于融掉；颜色由主题色给，没给就没有 */
+.entry::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--strokeWidthThin) var(--cover-edge, transparent);
+  pointer-events: none;
+  content: '';
 }
 
 /* 压暗的一层与展开图标，悬停与键盘聚焦时淡入，83 ms */

@@ -7,7 +7,7 @@ import type { ChannelQueryService } from './channelQuery.ts';
 import type { HomeChannel, HomeChannelsService } from './homeChannels.ts';
 import type { HomeFeedService } from './homeFeed.ts';
 import type { HomeGemMode } from './homeModel.ts';
-import type { HomeOnlineService } from './homeOnline.ts';
+import type { HomeOnlineService, HomePageId } from './homeOnline.ts';
 import type { HomeOverviewService } from './homeOverview.ts';
 import type { HomeRecentService } from './homeRecent.ts';
 import type { HomePin, HomePinsService } from './homePins.ts';
@@ -16,7 +16,7 @@ export interface HomeServices {
   readonly feed: HomeFeedService;
   readonly recent: HomeRecentService;
   readonly overview: HomeOverviewService;
-  /** 网易云的公共推荐：横幅、新歌、榜单、推荐歌单与新碟 */
+  /** 在线的各行：首页的个人推荐与发现页的公共推荐 */
   readonly online: HomeOnlineService;
   readonly pins: HomePinsService;
   readonly pinChoices: Atom<readonly HomePin[]>;
@@ -25,12 +25,17 @@ export interface HomeServices {
   /** 在页头写一条提示，null 收起；在线行里起播、入队没成时用 */
   notify(message: MessageKey | null): void;
   readonly busy: Atom<boolean>;
-  readonly playChannel?: (
+  /** 编辑面板开着。它借右侧卡的位置，离开首页时关闭 */
+  readonly editing: Atom<boolean>;
+  /** 打开或关闭编辑面板 */
+  edit(on: boolean): void;
+  /** 按频道的查询与排序起播：`start` 是从哪一行的哪一首起，不给时打乱后从第一首起 */
+  playChannel(
     channel: HomeChannel,
-    tracks: readonly LibraryTrack[],
-    index: number,
-  ) => Promise<boolean>;
-  createQuery(preview?: boolean): ChannelQueryService;
+    start?: { readonly row: number; readonly handle: string },
+  ): Promise<boolean>;
+  /** `limit` 是最多取回的曲目数，不给时取全部 */
+  createQuery(limit?: number): ChannelQueryService;
   playAlbum(album: Album): Promise<boolean>;
   playGem(track: LibraryTrack, mode: HomeGemMode): Promise<boolean>;
   /** 从最常播放的曲目榜里第 `index` 首起播这一榜 */
@@ -50,6 +55,8 @@ export interface HomeServices {
 }
 
 export const HomeContext = createContext<HomeServices | null>(null);
+/** 在线的行此刻画在哪一页；类别页借用首页的行，自己不属于首页的取数 */
+export const HomePageContext = createContext<HomePageId | 'category'>('home');
 export function useHomeServices(): HomeServices {
   const services = useContext(HomeContext);
   if (!services) throw new Error('首页服务未就绪');

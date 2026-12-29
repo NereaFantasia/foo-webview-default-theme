@@ -1,17 +1,14 @@
-import {
-  createDarkTheme,
-  createLightTheme,
-  FluentProvider,
-  makeStyles,
-} from '@fluentui/react-components';
+import { FluentProvider, makeStyles } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { createContext, useMemo, type ReactNode } from 'react';
 import { AccentContext } from '../theme/accentContext.ts';
 import { accentRampAtom, globalAccentToneAtom } from '../theme/accentState.ts';
 import { rampFrom } from '../theme/brandRamp.ts';
 import { colorSchemeAtom } from '../theme/colorScheme.ts';
-import type { CoverProfile } from '../theme/coverPalette.ts';
+import { coverAccentOf, type CoverProfile } from '../theme/coverPalette.ts';
 import { ROLE_VALUES, roleProperties } from '../theme/roles.ts';
+import { SCROLLBAR_STYLES } from '../theme/scrollbarStyles.ts';
+import { createTheme } from '../theme/themes.ts';
 import { useCoverProfile } from './useCoverProfile.ts';
 
 export interface CoverVisual {
@@ -40,11 +37,13 @@ const useStyles = makeStyles({
       line: ROLE_VALUES.line,
       'line-subtle': ROLE_VALUES['line-subtle'],
     }),
+    // 页内弹出的对话框同样挂在这一层的类名下，取不到主题根给的滚动条样式
+    '& *': SCROLLBAR_STYLES,
   },
 });
 
 /**
- * 封面颜色优先采用页内提取结果，封面就绪前、提取失败或为灰图时沿用全局强调色；Portal 仅继承主题颜色而不继承布局结构
+ * 封面颜色优先采用页内提取结果，黑白封面使用中性灰，封面就绪前或提取失败时沿用全局强调色；Portal 仅继承主题颜色而不继承布局结构
  * `reuse` 参见 `useCoverProfile`；传入 `video` 视频元素时，光晕层随播放实时对视频画面取样，主题色仍取自 `url`
  */
 export function CoverTheme({
@@ -63,18 +62,13 @@ export function CoverTheme({
   const globalRamp = useAtomValueRawSync(accentRampAtom);
   const globalTone = useAtomValueRawSync(globalAccentToneAtom);
   const classes = useStyles();
-  const ramp = useMemo(
-    () => (profile?.accent ? rampFrom(profile.accent) : globalRamp),
-    [profile, globalRamp],
-  );
-  const theme = useMemo(
-    () => (scheme === 'dark' ? createDarkTheme(ramp) : createLightTheme(ramp)),
-    [ramp, scheme],
-  );
+  const accent = coverAccentOf(profile);
+  const ramp = useMemo(() => (accent ? rampFrom(accent) : globalRamp), [accent, globalRamp]);
+  const theme = useMemo(() => createTheme(scheme, ramp), [ramp, scheme]);
   const visual = useMemo(() => ({ url, profile, video }), [url, profile, video]);
   return (
     <FluentProvider theme={theme} className={classes.root} style={{ display: 'contents' }}>
-      <AccentContext value={profile?.accent ?? globalTone}>
+      <AccentContext value={accent ?? globalTone}>
         <CoverVisualContext value={visual}>{children}</CoverVisualContext>
       </AccentContext>
     </FluentProvider>

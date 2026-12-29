@@ -1,34 +1,7 @@
 import type { ConfigGetVersionInfoSuccess } from 'foo-webview-sdk';
-import { fb } from 'foo-webview-sdk/bridge';
-import { waitForHost, type HostReadyFace } from './waitForHost.ts';
-
-/** 宿主版本信息读取接口 */
-export interface HostInfoFace extends HostReadyFace {
-  config: Pick<typeof fb.config, 'getVersionInfo'>;
-}
-
-export type HostInfo =
-  { state: 'connected'; pluginVersion: string } | { state: 'unavailable' } | { state: 'failed' };
-
-/**
- * 等待宿主就绪后读取插件组件版本信息
- * 宿主不可达（如在普通浏览器环境打开或就绪超时）返回 `unavailable`；
- * 宿主可用但读取接口失败则返回 `failed`
- */
-export async function loadHostInfo(host: HostInfoFace = fb): Promise<HostInfo> {
-  const arrived = await waitForHost(host).done;
-  if (!arrived) return { state: 'unavailable' };
-  try {
-    const answer = await host.config.getVersionInfo();
-    if (answer.success === false) return { state: 'failed' };
-    return { state: 'connected', pluginVersion: answer.plugin.version };
-  } catch {
-    return { state: 'failed' };
-  }
-}
 
 /** 主题声明要求的最低组件版本号（与 package.json 的 hostRequirements 一致） */
-export const REQUIRED_HOST_VERSION = '2.2.0';
+export const REQUIRED_HOST_VERSION = '2.4.0';
 
 function versionParts(version: string): number[] | null {
   const match = /^\d+(?:\.\d+)*/.exec(version.trim());

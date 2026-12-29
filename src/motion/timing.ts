@@ -7,7 +7,16 @@ import { lightTheme } from '../theme/themes.ts';
  * Fluent 只有 250 ms（durationGentle）对得上，83、167、333 在 Fluent 里是 100、150、300
  */
 export const DURATION_MS = { faster: 83, fast: 167, normal: 250, slow: 333 } as const;
-export const PANE_DURATION_MS = { overlayOpen: 350, overlayClose: 120 } as const;
+/**
+ * 窗格的开合：`open`、`close` 是与内容并排的，`overlayOpen`、`overlayClose` 是盖在内容上的
+ * 并排的窗格开合时整个主视图跟着移动，按整块的已在场元素取时长，曲线用 `CURVE.pointToPoint`
+ */
+export const PANE_DURATION_MS = {
+  open: DURATION_MS.slow,
+  close: DURATION_MS.normal,
+  overlayOpen: 350,
+  overlayClose: 120,
+} as const;
 export type DurationName = keyof typeof DURATION_MS;
 
 /**
@@ -89,7 +98,7 @@ export const CURVE = {
   linear: tokenCurve(tokens.curveLinear, lightTheme.curveLinear),
   /** 已在场元素从一处移到另一处（点到点） */
   pointToPoint: customCurve(0.55, 0.55, 0, 1),
-  /** 侧边栏在展开与图标态之间切换（与内容并排的窗格） */
+  /** 详情页工具区的开合，侧边栏里只在一种形态里有的部分的淡出淡入 */
   pane: customCurve(0, 0.35, 0.15, 1),
   /** 折叠卡收起 */
   collapse: customCurve(1, 1, 0, 1),
@@ -123,6 +132,15 @@ export const MOTION_VARIABLES: Readonly<Record<`--${string}`, string>> = {
 export const REDUCED_MOTION_VARIABLES: Readonly<Record<`--${string}`, string>> = durationVariables(
   () => REDUCED_MOTION_MS,
 );
+
+/**
+ * 减弱动效时覆盖 Fluent 的时长 token，对嵌套的主题与 Portal 的挂载节点同样有效
+ * 时长取这些 token 的循环动画会因此飞快闪动，减弱时要按根元素的 `data-reduced-motion` 停下
+ */
+export const REDUCED_FLUENT_CSS = `[class*='fui-FluentProvider'] { ${Object.keys(tokens)
+  .filter((name) => name.startsWith('duration'))
+  .map((name) => `--${name}: ${REDUCED_MOTION_MS}ms !important;`)
+  .join(' ')} }`;
 
 /** makeStyles 里取时长：`durationVar('fast')` 得到 `var(--motion-fast)`，减弱动效时它自动是 1 ms */
 export function durationVar(name: DurationName): string {

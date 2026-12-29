@@ -14,7 +14,7 @@ export interface TileArtProps {
   readonly lazy?: boolean;
   /** 是否选中（激活外圈高亮描边） */
   readonly selected?: boolean;
-  /** 是否持有键盘焦点；所在网格处于 `:focus-visible` 时绘制焦点环 */
+  /** 是否持有键盘焦点；所在网格或列表框处于 `:focus-visible` 时绘制焦点环 */
   readonly focused?: boolean;
   /** 覆盖在封面上的角标与悬停操作按钮 */
   readonly children?: ReactNode;
@@ -83,6 +83,7 @@ export function TileArt(props: TileArtProps) {
       className={styles.art}
       data-selected={selected || undefined}
       data-focused={focused || undefined}
+      data-press-art
     >
       {src ? (
         <LoadedArt

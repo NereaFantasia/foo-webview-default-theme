@@ -1,8 +1,8 @@
 import { useAtomValueRawSync } from 'jotai/react';
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import type { MusicChart } from '../../server/musicDiscover.ts';
 import type { MusicTrack } from '../../server/musicObjects.ts';
-import { useHomeServices } from './homeContext.ts';
+import { HomePageContext, useHomeServices } from './homeContext.ts';
 import { freshTracks, orderCharts } from './homeOnline.ts';
 import { RANK_CARD_SHAPE } from './HomeRankCard.tsx';
 import { homeHiddenSectionsAtom } from './homeSections.ts';
@@ -12,7 +12,7 @@ const FIRST_CHARTS = RANK_CARD_SHAPE.per;
 
 /**
  * 榜单行与新歌速递行要互相参照的部分：榜单按第一名去重排序，新歌去掉横幅与第一屏榜单露出的曲目
- * 横幅与榜单都有了结果（取到或失败）才出新歌，免得去重的范围晚到、整行重排；在设置里关掉的那一行不等、不参照
+ * 同一页上的横幅与榜单都有了结果（取到或失败）才出新歌，免得去重的范围晚到、整行重排；这一页没有的与首页关掉的不等、不参照
  */
 export function useHomeOnlineRows(): {
   readonly charts: readonly MusicChart[];
@@ -27,11 +27,12 @@ export function useHomeOnlineRows(): {
   const charts = useAtomValueRawSync(online.charts);
   const tracks = useAtomValueRawSync(online.newTracks);
   const hidden = useAtomValueRawSync(homeHiddenSectionsAtom);
+  const discover = useContext(HomePageContext) === 'discover';
   return useMemo(() => {
     if (!available)
       return { charts: [], chartsLoading: false, newTracks: [], newTracksLoading: false };
-    const bannersShown = !hidden.includes('banners');
-    const chartsShown = !hidden.includes('charts');
+    const bannersShown = discover;
+    const chartsShown = discover || !hidden.includes('charts');
     const ordered = charts.status === 'ready' ? orderCharts(charts.items, FIRST_CHARTS) : [];
     const settled =
       (!bannersShown || banners.status !== 'loading') &&
@@ -49,5 +50,5 @@ export function useHomeOnlineRows(): {
           : [],
       newTracksLoading: tracks.status === 'loading' || (tracks.status === 'ready' && !settled),
     };
-  }, [available, banners, charts, tracks, hidden]);
+  }, [available, banners, charts, tracks, hidden, discover]);
 }

@@ -14,6 +14,10 @@ import type { Store } from '../kit/store.ts';
 import { MENU_HANDLES_LIMIT } from './albumMenu.ts';
 import { trackPathOf } from '../host/libraryContract.ts';
 import { readSendTargets, type SendTarget } from '../track/trackListActions.ts';
+import type { TrackMenuHandlers } from '../track/trackMenuEntries.ts';
+
+/** 作用于多首时页面给出的播放与发送，如按表格的列表加入 */
+export type TrackMenuBatch = Pick<TrackMenuHandlers, 'play' | 'sendTo' | 'sendToNew'>;
 
 /** 曲目菜单此刻针对的那一批：列表形态里右键曲目行时选中的行 */
 export interface TrackMenuState {
@@ -31,6 +35,8 @@ export interface TrackMenuState {
    * 「播放」播放这一批
    */
   readonly play: (() => void) | null;
+  /** 多选时页面给的播放与发送；没给时为 null，按这一批的路径 */
+  readonly batch: TrackMenuBatch | null;
 }
 
 const EMPTY_MENU: TrackMenuState = {
@@ -40,6 +46,7 @@ const EMPTY_MENU: TrackMenuState = {
   targets: [],
   tree: EMPTY_CONTEXT_TREE,
   play: null,
+  batch: null,
 };
 const stateAtom = atom<TrackMenuState>(EMPTY_MENU);
 
@@ -59,6 +66,7 @@ export interface TrackMenuService {
     anchor?: LibraryTrack,
     ratingStamp?: number,
     play?: () => void,
+    batch?: TrackMenuBatch | null,
   ): Promise<void>;
   retry(): Promise<void>;
   close(): void;
@@ -92,7 +100,7 @@ export function startTrackMenu(store: Store, host: TrackMenuFace = fb): TrackMen
 
   return {
     retry,
-    async prepare(tracks, anchor, ratingStamp = 0, play) {
+    async prepare(tracks, anchor, ratingStamp = 0, play, batch) {
       const mine = ++generation;
       const current = () => !disposed && mine === generation;
       store.set(stateAtom, {
@@ -101,6 +109,7 @@ export function startTrackMenu(store: Store, host: TrackMenuFace = fb): TrackMen
         anchor: anchor ?? tracks[0] ?? null,
         ratingStamp,
         play: play ?? null,
+        batch: tracks.length > 1 ? (batch ?? null) : null,
       });
       if (disposed) return;
       if (!host.isAvailable()) return update({ tree: FAILED_CONTEXT_TREE });

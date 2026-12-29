@@ -14,7 +14,7 @@ import {
   type MirrorStatus,
   type MirrorTrack,
 } from '../../src/server/libraryMirrorProtocol.ts';
-import { albumsOf, artistsOf } from './mirrorGroups.ts';
+import { albumsOf, artistsOf, builtinAlbumKey } from './mirrorGroups.ts';
 import { openRanks } from './mirrorRanks.ts';
 import { openLibraryStatsStore } from './libraryStatsStore.ts';
 import {
@@ -96,12 +96,18 @@ const SCHEMA = `
   ) WITHOUT ROWID;
 `;
 
-/**
- * 专辑键沿用宿主的归并规则：优先使用 `albumId`，否则取（专辑名，第一个专辑艺人）。
- * 没有专辑艺人时取第一个艺人，没有专辑名的曲目不属于任何专辑
- */
+/** 首个专辑艺人值，没有时取首个艺人值 */
 function albumArtistOf(track: MirrorTrack): string {
   return track.albumArtists[0] ?? track.artists[0] ?? '';
+}
+
+/**
+ * 行里有分组串时，键是 `\0` 加分组串；foobar2000 的字符串不含 NUL，内置键不会以它开头。
+ * 没有分组串时沿用宿主的归并规则（`builtinAlbumKey`）。null 表示不属于任何专辑
+ */
+function albumKeyOf(track: MirrorTrack, aa1: string): string | null {
+  if (track.group !== undefined) return track.group === '' ? null : `\0${track.group}`;
+  return builtinAlbumKey(track.album, track.albumId, aa1);
 }
 
 function trackParams(
@@ -115,7 +121,7 @@ function trackParams(
     handle: track.handle,
     seq,
     gen,
-    album_key: track.album ? (track.albumId ?? `${track.album}\0${aa1}`) : null,
+    album_key: albumKeyOf(track, aa1),
     aa1,
     path: track.path,
     abs_path: track.absolutePath,
@@ -294,6 +300,32 @@ export function openMirrorStore(path: string) {
     return id;
   }
 
+  /** 写入一批增量行，连同各行的排序秩与艺人 */
+  function writeRanked(tracks: readonly MirrorTrack[]): void {
+    const texts = tracks.map((track) => rankTexts(track));
+    const failed = RANK_COMPONENTS.filter(
+      (comp) =>
+        !ranks.add(
+          comp,
+          texts.map((text) => text[comp]),
+        ),
+    );
+    let seq = Number(meta('seq', '1'));
+    const gen = generation();
+    tracks.forEach((track, i) => {
+      const rank: Partial<Record<string, number>> = {};
+      for (const comp of RANK_COMPONENTS) {
+        const value = ranks.rank(comp, texts[i]?.[comp] ?? '');
+        if (value !== undefined) rank[RANK_COLUMN[comp]] = value;
+      }
+      const id = write(track, seq++, gen, true, rank);
+      dropArtists.run(id);
+      for (const name of new Set(track.artists)) addArtist.run(name, id);
+    });
+    if (failed.length > 0) ranks.assignAll(failed);
+    setMeta('seq', seq);
+  }
+
   function dropIndexes(): void {
     const names = db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_%'",
@@ -357,10 +389,14 @@ export function openMirrorStore(path: string) {
         count: count(),
         ready: ready(),
         bytes: fileBytes(),
+        grouping: meta('grouping', ''),
       };
     },
 
-    /** 写入增量。镜像未就绪，或纪元、修订号与请求不符时不写入，返回 `stale: true`，由页面重新对账 */
+    /**
+     * 写入增量，内容与现有行相同的不写。镜像未就绪，或纪元、修订号与请求不符时不写入，返回 `stale: true`，
+     * 由页面重新对账
+     */
     apply(request: MirrorApplyRequest): MirrorApplyReply {
       if (
         !ready() ||
@@ -369,34 +405,21 @@ export function openMirrorStore(path: string) {
       )
         return { stale: true };
       return transaction(() => {
+        let removed = 0;
         for (const handle of request.remove) {
           dropByHandle.run(handle);
-          deleteByHandle.run(handle);
+          removed += Number(deleteByHandle.run(handle).changes);
         }
-        const texts = request.upsert.map((track) => rankTexts(track));
-        const failed = RANK_COMPONENTS.filter(
-          (comp) =>
-            !ranks.add(
-              comp,
-              texts.map((text) => text[comp]),
-            ),
-        );
-        let seq = Number(meta('seq', '1'));
-        const gen = generation();
-        request.upsert.forEach((track, i) => {
-          const rank: Partial<Record<string, number>> = {};
-          for (const comp of RANK_COMPONENTS) {
-            const value = ranks.rank(comp, texts[i]?.[comp] ?? '');
-            if (value !== undefined) rank[RANK_COLUMN[comp]] = value;
-          }
-          const id = write(track, seq++, gen, true, rank);
-          dropArtists.run(id);
-          for (const name of new Set(track.artists)) addArtist.run(name, id);
+        const handles = JSON.stringify(request.upsert.map((track) => track.handle));
+        const stored = new Map(selectRows.all(handles).map((row) => [row.handle, row]));
+        const fresh = request.upsert.filter((track) => {
+          const row = stored.get(track.handle);
+          const values = trackParams(track, 0, 0, {});
+          return !row || DATA_COLUMNS.some((column) => row[column] !== values[column]);
         });
-        if (failed.length > 0) ranks.assignAll(failed);
-        setMeta('seq', seq);
+        if (fresh.length > 0) writeRanked(fresh);
         setMeta('revision', request.revision);
-        return { stale: false, count: count() };
+        return { stale: false, count: count(), changed: removed + fresh.length > 0 };
       });
     },
 
@@ -418,8 +441,11 @@ export function openMirrorStore(path: string) {
       });
     },
 
-    /** 完成重建：清除旧代的行，计算排序秩，写入纪元与修订号。完成后镜像才可读 */
-    rebuildCommit(gen: number, epoch: string, revision: number): number {
+    /**
+     * 完成重建：清除旧代的行，计算排序秩，写入纪元、修订号与这一轮的归并字符串。完成后镜像才可读
+     * 之后的增量写入须按同一个归并字符串给出分组串
+     */
+    rebuildCommit(gen: number, epoch: string, revision: number, grouping: string): number {
       building(gen);
       const total = transaction(() => {
         db.prepare('DELETE FROM tracks WHERE gen <> ?').run(gen);
@@ -433,6 +459,7 @@ export function openMirrorStore(path: string) {
         setMeta('seq', top + 1);
         setMeta('epoch', epoch);
         setMeta('revision', revision);
+        setMeta('grouping', grouping);
         setMeta('ready', 1);
         return count();
       });
@@ -470,7 +497,7 @@ export function openMirrorStore(path: string) {
 
     albums() {
       if (!ready()) throw new Error('镜像还没有建好');
-      return albumsOf(db);
+      return albumsOf(db, meta('grouping', '') !== '');
     },
 
     artists() {

@@ -34,8 +34,10 @@ import { useAlbumWallInput } from './useAlbumWallInput.ts';
 import { useAlbumWallLayout } from './useAlbumWallLayout.ts';
 import { useAlbumWallRows } from './useAlbumWallRows.ts';
 import { useAlbumWallView, type WallView } from './useAlbumWallView.ts';
+import { useWallSectionFold } from './useWallSectionFold.ts';
 import { NO_KEY_SLOTS, nextKeySlots } from './tileKeySlots.ts';
 import { REFLOW_KEY_ATTR, tileReflowKey } from '../cover-tile/tileReflow.ts';
+import { useHoverAfterScroll } from '../cover-tile/useHoverAfterScroll.ts';
 import { useTileReflow } from '../cover-tile/useTileReflow.ts';
 import { headerReflowKey, reflowPlaces } from './wallReflow.ts';
 import { useService } from '../../kit/useService.ts';
@@ -89,7 +91,7 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
   useTileReflow({
     rows: dropdown.rows,
     scroller,
-    places: reflowPlaces(items, rows.rows, rows.tiles, layout.row.offset),
+    places: reflowPlaces(items, rows.rows, rows.tiles),
     columns: layout.width > 0 ? layout.row.perRow : 0,
     animate: layout.reflowMotion,
     scrollBefore: rows.scrollBefore,
@@ -107,20 +109,45 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
     },
     [measure],
   );
+  const toggleSection = useWallSectionFold({
+    root: dropdown.rows,
+    scroller,
+    items,
+    rowHeight: layout.rowHeight,
+    headerHeight: layout.metrics.headerHeight,
+    enabled: placements.length === 0,
+    onToggle: albums.browse.toggleSection,
+  });
   const { fold } = dropdown;
   const onToggle = fold.toggle.bind(fold);
   const input = useAlbumWallInput({ scroller, layout, rows, tileId, onMenu, onToggle });
-  useAlbumWallView({ ...input, scroller, items, settled, memory, dropdown: fold });
+  useAlbumWallView({ ...input, scroller, items, settled, memory, dropdown: dropdown.view });
 
+  const live = views.find((view) => !view.closing);
+  const unfolded = useMemo(() => {
+    const index = items.findIndex((item) => item.kind === 'dropdown' && item.id === live?.id);
+    const item = items[index];
+    return item?.kind === 'dropdown' ? { index: index - 1, column: item.column } : null;
+  }, [items, live?.id]);
   const [hover, setHover] = useState<string | null>(null);
   const [keysMounted, setKeysMounted] = useState(false);
+  const quiet = useHoverAfterScroll();
   // 指针移动至图块间隙时不销毁按钮，仅淡出隐藏，避免频繁滚动时由于节点销毁重建导致样式重算开销
   const over = (event: PointerEvent) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('[data-tile-keys]')) return;
+    if (target?.closest('[data-tile-keys]')) {
+      // 菜单收回后指针正落在键上：还算停在这一块，撤掉等着执行的收起
+      if (hover !== null) quiet.enter(() => setHover(hover));
+      return;
+    }
     const key = target?.closest<HTMLElement>('[data-tile-key]')?.dataset['tileKey'] ?? null;
-    setHover(key);
-    if (key !== null) setKeysMounted(true);
+    // 滚动中换到另一块：原来那块的键当场淡出，新的一块等停下再出
+    if (key === null || key !== hover) quiet.leave(() => setHover(null));
+    if (key === null) return;
+    quiet.enter(() => {
+      setHover(key);
+      setKeysMounted(true);
+    });
   };
   const hovered = hover === null ? undefined : rows.tiles.find((tile) => tile.key === hover);
   const [slots, setSlots] = useState(NO_KEY_SLOTS);
@@ -131,10 +158,10 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
   const vars: CSSProperties & Record<`--${string}`, string> = {
     '--tile-size': `${row.tileSize}px`,
     '--tile-line': `${metrics.lineHeight}px`,
-    '--row-inset': `${Math.round(row.offset)}px`,
-    // 图块横坐标通过 CSS 变量在样式中计算；列数不变仅微调宽度时无需触发图块重渲染
-    '--row-offset': `${row.offset}px`,
+    // 图块横坐标通过 CSS 变量在样式中计算；列数与边长都不变时无需触发图块重渲染
     '--tile-pitch': `${row.tileSize + row.spacing}px`,
+    // 位置取整到设备像素：落在半个像素上的封面，进出图层时边缘一虚一实，下拉开合前后整面墙的边一起跳
+    '--device-pixel': `${1 / (window.devicePixelRatio || 1)}px`,
   };
   const multi = selected.size > 1;
   const focusedId = input.position ? tileId(input.position) : undefined;
@@ -156,13 +183,21 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
         }}
         onKeyUp={input.onKeyUp}
         onPointerOver={over}
-        onPointerLeave={() => setHover(null)}
+        onPointerLeave={() => quiet.leave(() => setHover(null))}
       >
-        <div ref={dropdown.rows} className={styles.rows} style={{ height: rows.totalSize }}>
+        <div
+          ref={dropdown.rows}
+          className={styles.rows}
+          style={{ height: rows.totalSize }}
+          data-folding={views.length > 0 || undefined}
+          data-dim={live ? true : undefined}
+        >
           {rows.rows.map((virtual) => {
             const item = items[virtual.index];
             if (!item) return null;
-            const place = { transform: `translateY(${virtual.start}px)` };
+            const place = {
+              transform: `translateY(round(${virtual.start}px, var(--device-pixel)))`,
+            };
             if (item.kind === 'header') {
               return (
                 <div
@@ -178,7 +213,7 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
                     section={item.section}
                     collapsed={item.collapsed}
                     columns={row.perRow}
-                    onToggle={albums.browse.toggleSection}
+                    onToggle={toggleSection}
                   />
                 </div>
               );
@@ -194,7 +229,9 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
                   group={groupOf(virtual.index)}
                   row={row}
                   rowIndex={virtual.index}
-                  visibleOf={dropdown.visibleOf}
+                  stateOf={dropdown.stateOf}
+                  attach={dropdown.attach}
+                  memory={dropdown.tracks}
                   onClose={dropdown.close}
                   onMenu={onMenu}
                 />
@@ -228,6 +265,7 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
               playing={tile.albumKey === playingKey}
               audible={tile.albumKey === playingKey && !paused}
               opening={tile.albumKey === opening}
+              unfolded={tile.index === unfolded?.index && tile.column === unfolded.column}
               hovered={tile.key === hover}
               showText={metrics.textHeight > 0}
               fold={groupOf(tile.index)}

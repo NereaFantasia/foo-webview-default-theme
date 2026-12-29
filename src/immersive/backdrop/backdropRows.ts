@@ -5,10 +5,12 @@ import type { BackdropRendererId } from './backdropChoice.ts';
 import {
   FLOW_SCHEMA,
   FLOW_SPEED_SCHEMA,
+  GLITTER_SCHEMA,
   MESH_SCHEMA,
   TITANIUM_SCHEMA,
   backdropFlowSpeed,
   flowValues,
+  glitterValues,
   isolationValues,
   meshValues,
   titaniumValues,
@@ -20,7 +22,7 @@ import { chooseBackdropFlowSpeed, chooseBackdropOption } from './backdropState.t
 
 /**
  * 背景选项的行表：所选渲染器有哪几行、什么次序、每行的取值与读数。设置页「视图背景」下的「背景选项」卡
- * 与沉浸视图设置编辑的「背景」分类都按它画，两处的控件各用各的外观，行与次序只写在这里一份
+ * 与沉浸视图编辑面板的「背景」内页都按它画，两处的控件各用各的外观，行与次序只写在这里一份
  */
 
 /** 行目标映射：归属于特定渲染器配置项，或归属于多渲染器共享的流动速度 */
@@ -38,8 +40,8 @@ export interface RangeRow extends RowBase {
   readonly max: number;
   readonly step: number;
   readonly value: number;
-  /** 数值单位格式：百分比、秒（底层存储为毫秒）、角度 */
-  readonly unit: 'percent' | 'seconds' | 'degrees';
+  /** 数值单位格式：百分比、秒（底层存储为毫秒）、带符号的角度偏移、角度大小 */
+  readonly unit: 'percent' | 'seconds' | 'degrees' | 'angle';
 }
 
 export interface SwitchRow extends RowBase {
@@ -53,6 +55,15 @@ export interface PaletteRow extends RowBase {
 }
 
 export type BackdropRow = RangeRow | SwitchRow | PaletteRow;
+
+const AUDIO_KEYS: readonly string[] = ['audio', 'audioStrength', 'turnPerBeat', 'turnDecayMs'];
+const FLOW_KEYS: readonly string[] = ['flowSpeed', 'crestShiftMs'];
+
+/** 这一行属于哪一类：自己流动的快慢、随音乐律动，其余是外观。编辑面板按它分段 */
+export function rowPart(row: BackdropRow): 'flow' | 'audio' | 'look' {
+  if (AUDIO_KEYS.includes(row.key)) return 'audio';
+  return FLOW_KEYS.includes(row.key) ? 'flow' : 'look';
+}
 
 export const PALETTE_LABELS: Readonly<Record<PaletteChoice, MessageKey>> = {
   auto: 'settings.immersiveBackdropPaletteAuto',
@@ -117,6 +128,28 @@ function tintRows(
   ];
 }
 
+/** 随音乐律动的开关，开着时下面多一行律动强度 */
+function audioRows(
+  target: 'mesh' | 'glitter',
+  values: { readonly audio: boolean; readonly audioStrength: number },
+): BackdropRow[] {
+  const rows: BackdropRow[] = [
+    toggle(target, 'audio', 'settings.immersiveBackdropAudio', values.audio),
+  ];
+  if (values.audio) {
+    rows.push(
+      range(
+        target,
+        'audioStrength',
+        'settings.immersiveBackdropAudioStrength',
+        MESH_SCHEMA.audioStrength,
+        values.audioStrength,
+      ),
+    );
+  }
+  return rows;
+}
+
 /**
  * 所选渲染器的可调项，自上而下排列。各渲染器的项不同：流动速度都有，调色除钛金属外都有。
  * 钛金属把与运动有关的几项（流动速度、纹路移动时长、随音乐律动）排在一起
@@ -167,31 +200,46 @@ export function backdropRowsOf(
   }
   if (choice === 'mesh') {
     const values = meshValues(stored);
+    return [flowSpeed, ...audioRows('mesh', values), ...tintRows('mesh', values)];
+  }
+  if (choice === 'glitter') {
+    const values = glitterValues(stored);
+    const { turnPerBeat, turnDecayMs, blur } = GLITTER_SCHEMA;
+    const turnRows = [
+      range(
+        'glitter',
+        'turnPerBeat',
+        'settings.immersiveBackdropTurnPerBeat',
+        turnPerBeat,
+        values.turnPerBeat,
+        'angle',
+      ),
+      range(
+        'glitter',
+        'turnDecayMs',
+        'settings.immersiveBackdropTurnDecay',
+        turnDecayMs,
+        values.turnDecayMs,
+        'seconds',
+      ),
+    ];
     return [
       flowSpeed,
-      toggle('mesh', 'audio', 'settings.immersiveBackdropAudio', values.audio),
-      ...(values.audio
-        ? [
-            range(
-              'mesh',
-              'audioStrength',
-              'settings.immersiveBackdropAudioStrength',
-              MESH_SCHEMA.audioStrength,
-              values.audioStrength,
-            ),
-          ]
-        : []),
-      ...tintRows('mesh', values),
+      ...audioRows('glitter', values),
+      ...(values.audio ? turnRows : []),
+      range('glitter', 'blur', 'settings.immersiveBackdropBlur', blur, values.blur),
+      ...tintRows('glitter', values),
     ];
   }
   return [flowSpeed, ...tintRows('flow', flowValues(stored))];
 }
 
-/** 获取配置行的格式化读数文本：百分比、秒（保留一位小数）或带符号角度 */
+/** 获取配置行的格式化读数文本，秒保留一位小数，角度偏移带正负号 */
 export function rowText(row: RangeRow, t: Translate): string {
   if (row.unit === 'seconds') {
     return t('settings.immersiveBackdropSeconds', { value: (row.value / 1000).toFixed(1) });
   }
+  if (row.unit === 'angle') return `${row.value}°`;
   if (row.unit === 'degrees') {
     const sign = row.value > 0 ? '+' : row.value < 0 ? '−' : '';
     return `${sign}${Math.abs(row.value)}°`;

@@ -1,6 +1,9 @@
 import { createFrameGovernor } from '../frame/frameGovernor.ts';
 import type { FrameClock } from '../frame/frameScheduler.ts';
 import type { ImmersiveCoverState } from '../../covers/immersiveCover.ts';
+import type { TrackSwap } from '../../playback/now-playing/trackSwap.ts';
+import type { BackdropRegion } from '../scene/backdropRegion.ts';
+import type { BeatFeed } from '../scene/beatFeed.ts';
 import type { LowFreqDrive, LowFreqFactory, LowFreqMode } from './backdropAudio.ts';
 import type { BackdropRendererId } from './backdropChoice.ts';
 import type { BackdropOptionPatch, ResolvedBackdropOptions } from './backdropOptions.ts';
@@ -36,15 +39,19 @@ export const RESUME_TAU_MS = 200;
 
 /** 渲染器进场淡入时长（毫秒）：大面积透明度渐变采用 Windows 11 慢速动画规范，曲线为线性，与 `CoverGlow` 淡入一致 */
 export const BACKDROP_REVEAL_MS = 333;
-/** 切换渲染器时新图层淡入时长（毫秒），与 `flowBackdrop.ts` 的 `FADE_MS`（流动色场切换封面的渐变）保持一致 */
+/**
+ * 切换渲染器时新图层淡入、改用纯色时旧图层淡出的时长（毫秒），与 `flowBackdrop.ts` 的 `FADE_MS`
+ * （流动色场切换封面的渐变）保持一致
+ */
 export const BACKDROP_SWAP_MS = 500;
-/** 停用背景渲染时旧画面淡出时长（毫秒）：退场采用 Windows 11 快速动画规范 */
-export const BACKDROP_LEAVE_MS = 167;
 /**
  * 新渲染器等待首张封面加载的超时阈值（毫秒），超时后直接淡入。封面加载失败时上游持续重试，设置超时可避免背景长期处于隐藏状态。
  * 收到首张封面后执行淡入，确保首帧即呈现封面提取色
  */
 export const BACKDROP_REVEAL_WAIT_MS = 600;
+
+/** 页面滚动后这段时间内的帧不计入性能守门，毫秒：滚动时的慢帧来自列表重画，停掉背景并不能改善 */
+const SCROLL_REST_MS = 200;
 
 /** 流速逼近容差：两值差值小于该阈值即视为达到目标值，结束过渡循环 */
 const PACE_SETTLED = 0.002;
@@ -79,6 +86,12 @@ export interface BackdropInputs {
   readonly fpsCap: number | null;
   /** 用户对当前渲染器的可调项，已合并缺省；换了渲染器时跟着换成新渲染器认得的那一组 */
   readonly options: ResolvedBackdropOptions;
+  /** 当前曲目的拍与鼓点，只有 `options.beats` 为真时才下发；没有时为 `null` */
+  readonly beats?: BeatFeed | null;
+  /** 压在背景上方的封面、文字与按键的位置 */
+  readonly regions?: readonly BackdropRegion[];
+  /** 最近一次换曲的记录 */
+  readonly swap?: TrackSwap;
   /** 正在播放；没在播放时流速缓降到 `PAUSE_SPEED` 倍，随音乐律动只在播放时订音频、音量缓动回 0 */
   readonly playing: boolean;
 }
@@ -134,6 +147,9 @@ interface Applied {
   fps?: number;
   still?: boolean;
   hasLyric?: boolean;
+  beats?: BeatFeed | null;
+  regions?: readonly BackdropRegion[];
+  swap?: number;
   cover?: string;
 }
 
@@ -206,6 +222,10 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
   let trips = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let meter: { handle: number } | null = null;
+  let scrolledAt = -Infinity;
+  const scrolled = (): void => {
+    scrolledAt = performance.now();
+  };
 
   function resetTrip(): void {
     clearTimeout(retry);
@@ -228,6 +248,7 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
     if (!meter) return;
     clock.cancel(meter.handle);
     meter = null;
+    document.removeEventListener('scroll', scrolled, true);
   }
 
   function startMeter(): void {
@@ -236,9 +257,11 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
     const state = { handle: 0 };
     let last: number | undefined;
     meter = state;
+    document.addEventListener('scroll', scrolled, { capture: true, passive: true });
     const tick = (now: number): void => {
       if (meter !== state) return;
-      if (last !== undefined && governor.record(now - last)) {
+      const scrolling = performance.now() - scrolledAt < SCROLL_REST_MS;
+      if (last !== undefined && !scrolling && governor.record(now - last)) {
         stopMeter();
         tripped = true;
         deps.onDegrade();
@@ -341,6 +364,21 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
       applied.hasLyric = next.hasLyric;
       renderer.setHasLyric(next.hasLyric);
     }
+    const beats = next.options.beats ? (next.beats ?? null) : null;
+    if (applied.beats !== beats) {
+      applied.beats = beats;
+      renderer.setBeats?.(beats);
+    }
+    if (next.regions && applied.regions !== next.regions) {
+      applied.regions = next.regions;
+      renderer.setRegions?.(next.regions);
+    }
+    // 先于封面下发，渲染器据此确定新颜色的翻动方向。刚建立时的记录属于过去，不下发
+    if (next.swap && applied.swap !== next.swap.serial) {
+      const first = applied.swap === undefined;
+      applied.swap = next.swap.serial;
+      if (!first && next.swap.kind === 'track') renderer.setSwap?.(next.swap.direction);
+    }
     const cover = next.cover ?? '';
     if (applied.cover !== cover) {
       applied.cover = cover;
@@ -438,7 +476,7 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
     settle();
     freeze(old);
     leaving = old;
-    if (wanted === null) begin(old.layer, 1, 0, BACKDROP_LEAVE_MS, settle);
+    if (wanted === null) begin(old.layer, 1, 0, BACKDROP_SWAP_MS, settle);
   }
 
   /** 立即销毁所有渲染器图层而不播放过渡动画：窗口隐藏或适配层释放时调用 */
@@ -461,7 +499,8 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
       return;
     }
     renderer.setRenderScale(BACKDROP_RENDER_SCALE);
-    renderer.setLowFreqVolume(BACKDROP_LOW_FREQ);
+    const restVolume = renderer.restVolume ?? BACKDROP_LOW_FREQ;
+    renderer.setLowFreqVolume(restVolume);
     // 呈现前保持透明。后创建的图层在 DOM 结构中居后，切换渲染器时自然覆盖旧图层
     const layer = host.ownerDocument.createElement('div');
     layer.dataset['backdropLayer'] = id;
@@ -482,7 +521,7 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
     };
     const drive = deps.openLowFreq?.({
       clock,
-      restVolume: BACKDROP_LOW_FREQ,
+      restVolume,
       gain: () => inputs?.options.audioGain ?? 1,
       onVolume: (volume) => {
         renderer.setLowFreqVolume(volume);
@@ -507,7 +546,7 @@ export function createBackdrop(host: HTMLElement, deps: BackdropDeps): Backdrop 
       else if (running && running.id !== wanted) retire(wanted);
       // 停用背景时旧渲染器若暂留底层，补充分派淡出动画
       if (!wanted && !running && leaving && !fade) {
-        begin(leaving.layer, 1, 0, BACKDROP_LEAVE_MS, settle);
+        begin(leaving.layer, 1, 0, BACKDROP_SWAP_MS, settle);
       }
       if (wanted && !running) build(wanted);
       if (running) sync(running, next);

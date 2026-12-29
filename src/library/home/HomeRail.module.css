@@ -15,11 +15,26 @@
   scroll-padding-inline: var(--spacingHorizontalXS);
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
+  /* 带圆角裁切的封面不受滚动区的裁切约束，超出部分看不见却仍能点中 */
+  clip-path: inset(0);
 }
 
 .cell {
   min-width: 0;
   scroll-snap-align: start;
+}
+
+/* 屏外竖卡按原比例占位，跳过倒影与封面的布局。焦点移入时保留卡片外沿的焦点环 */
+.track:is([data-home-rail='channels'], [data-home-rail='for-you']) > .cell {
+  align-self: start;
+  min-height: 0;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  contain-intrinsic-size: 0px;
+}
+
+.track:is([data-home-rail='channels'], [data-home-rail='for-you']) > .cell:not(:focus-within) {
+  content-visibility: auto;
 }
 
 /*
@@ -54,6 +69,11 @@
 .rail:hover .arrow,
 .rail:focus-within .arrow {
   opacity: 1;
+}
+
+/* 没露出时不占图层，见 `global.css` */
+.rail:not(:hover) .arrow {
+  --press-layer: auto;
 }
 
 /* 放大本身不是动效，减弱动效时照样有，只是不过渡 */

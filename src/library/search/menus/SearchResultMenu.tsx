@@ -1,10 +1,11 @@
-import { BookOpen20Regular, Library20Regular } from '@fluentui/react-icons';
+import { BookOpen16Regular, Library16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../../i18n/locale.ts';
 import { pluralAtom } from '../../../i18n/plural.ts';
 import type { TablePoint } from '../../../table/tableItems.ts';
 import { TrackContextMenu } from '../../../track/TrackContextMenu.tsx';
-import { divider, type TrackMenuItem } from '../../../track/trackMenuEntries.ts';
+import { trackDiagnosis } from '../../../covers/coverDiagnosis.ts';
+import { GO_TO_ITEMS, type TrackMenuGroups } from '../../../track/trackMenuEntries.ts';
 import { useTrackMenuRating } from '../../../track/useTrackMenuRating.ts';
 import { albumAutoplaylistQuery } from '../../albumTracks.ts';
 import { MENU_HANDLES_LIMIT, UNION_ALBUM_LIMIT, UNION_TRACK_LIMIT } from '../../albumMenu.ts';
@@ -22,9 +23,11 @@ interface SearchResultMenuProps {
   readonly menu: SearchMenuService;
   readonly at: TablePoint | null;
   readonly text: string;
+  /** 见 `ContextMenu` 的 `modal` */
+  readonly modal?: boolean;
   onClose(): void;
 }
-export function SearchResultMenu({ menu, at, text, onClose }: SearchResultMenuProps) {
+export function SearchResultMenu({ menu, at, text, modal, onClose }: SearchResultMenuProps) {
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const session = useSearchSession();
@@ -51,70 +54,63 @@ export function SearchResultMenu({ menu, at, text, onClose }: SearchResultMenuPr
       ? t('album.menuAlbums', { count: hits.length })
       : t(plural(hits.length, 'album.menuTracksOne', 'album.menuTracks'), { count: hits.length });
   const usable = !state.loading && !state.failed && !state.limited && !!paths.length;
-  const items: TrackMenuItem[] = [
-    ...(single?.kind === 'album'
-      ? [
-          {
-            kind: 'command' as const,
-            id: 'open-detail',
-            label: t('album.openDetail'),
-            icon: <BookOpen20Regular />,
-            onSelect: () => session.activate(single, text),
-          },
-          divider('detail-divider'),
-        ]
-      : []),
-    'play',
-    'play-next',
-    'enqueue',
-    divider('send-divider'),
-    'send-to',
-    ...(albumSelection
-      ? [
-          {
-            kind: 'command' as const,
-            id: 'autoplaylist',
-            label: t(single ? 'album.autoplaylistOne' : 'album.autoplaylistMany'),
-            icon: <Library20Regular />,
-            disabled: !albumAutoplaylistQuery(albums),
-            onSelect: () => void menu.createAutoplaylist(),
-          },
-        ]
-      : trackSelection
+  const groups: Omit<TrackMenuGroups, 'info'> = {
+    lead:
+      single?.kind === 'album'
         ? [
-            divider('navigation-divider'),
-            'go-to-album' as const,
-            'go-to-artist' as const,
-            divider('rating-divider'),
-            'rating' as const,
+            {
+              kind: 'command',
+              id: 'open-detail',
+              label: t('album.openDetail'),
+              icon: <BookOpen16Regular />,
+              onSelect: () => session.activate(single, text),
+            },
+          ]
+        : [],
+    play: ['play', 'play-next', 'enqueue', 'create-station'],
+    keep: [
+      'send-to',
+      ...(albumSelection
+        ? [
+            {
+              kind: 'command' as const,
+              id: 'autoplaylist',
+              label: t(single ? 'album.autoplaylistOne' : 'album.autoplaylistMany'),
+              icon: <Library16Regular />,
+              disabled: !albumAutoplaylistQuery(albums),
+              onSelect: () => void menu.createAutoplaylist(),
+            },
+          ]
+        : trackSelection
+          ? ['rating' as const]
+          : []),
+    ],
+    goTo: trackSelection ? GO_TO_ITEMS : [],
+    page: [
+      ...(state.loading || state.failed || state.limited
+        ? [
+            {
+              kind: 'status' as const,
+              id: 'read-status',
+              label: state.limited
+                ? t('album.menuLimited', { albums: UNION_ALBUM_LIMIT, tracks: UNION_TRACK_LIMIT })
+                : t(state.failed ? 'album.menuTracksFailed' : 'album.loading'),
+            },
           ]
         : []),
-    ...(state.loading || state.failed || state.limited
-      ? [
-          {
-            kind: 'status' as const,
-            id: 'read-status',
-            label: state.limited
-              ? t('album.menuLimited', { albums: UNION_ALBUM_LIMIT, tracks: UNION_TRACK_LIMIT })
-              : t(state.failed ? 'album.menuTracksFailed' : 'album.loading'),
-          },
-        ]
-      : []),
-    ...(state.failed && hit
-      ? [
-          {
-            kind: 'command' as const,
-            id: 'retry',
-            label: t('album.retry'),
-            onSelect: () => void menu.open(hit, hits),
-            keepOpen: true,
-          },
-        ]
-      : []),
-    divider('properties-divider'),
-    'properties',
-    'more-commands',
-  ];
+      ...(state.failed && hit
+        ? [
+            {
+              kind: 'command' as const,
+              id: 'retry',
+              label: t('album.retry'),
+              onSelect: () => void menu.open(hit, hits),
+              keepOpen: true,
+            },
+          ]
+        : []),
+    ],
+  };
   return (
     <TrackContextMenu
       at={hit ? at : null}
@@ -122,8 +118,9 @@ export function SearchResultMenu({ menu, at, text, onClose }: SearchResultMenuPr
       title={title}
       subtitle={single?.kind === 'album' ? albumArtistOf(single.album) : single?.track.artist}
       surfaceAttributes={{ 'data-search-menu': true }}
+      modal={modal}
       isCurrent={menu.isCurrent}
-      items={items}
+      groups={groups}
       usable={usable}
       multiple={hits.length > 1}
       targets={targets}
@@ -132,6 +129,16 @@ export function SearchResultMenu({ menu, at, text, onClose }: SearchResultMenuPr
         ...(single ? { play: () => session.activate(single, text, true) } : {}),
       }}
       anchor={hit?.kind === 'track' ? hit.track : null}
+      diagnose={
+        hit?.kind === 'track' && hit.track.path
+          ? () =>
+              trackDiagnosis({
+                path: hit.track.path ?? '',
+                absolutePath: hit.track.absolutePath ?? '',
+                subsong: hit.track.subsong ?? 0,
+              })
+          : undefined
+      }
       beforeGoTo={(ref) => {
         const place = placeOf(ref);
         if (place) session.leaving(place, text);

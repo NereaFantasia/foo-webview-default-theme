@@ -8,6 +8,7 @@ import {
   SEARCH_DEBOUNCE_MS,
   SEARCH_PAGE_SIZE,
   SEARCH_RESULT_LIMIT,
+  holdWhileLoading,
   startSearchResults,
 } from '../../../../src/library/search/searchResults.ts';
 import type { HostResponse } from '../../../fixtures/fakeHost.ts';
@@ -111,6 +112,25 @@ describe('搜索读取', () => {
     held.respond(0, answer(2));
     await vi.waitFor(() => expect(state().status).toBe('ready'));
     expect(state().tracks).toHaveLength(4);
+  });
+
+  it('下拉的保留层：换词后新结果到齐前留着上一批，到齐后一起换；清空词后不留', async () => {
+    const { host, store, service } = setup();
+    const shown = holdWhileLoading(service);
+    const state = () => store.get(shown.state);
+    shown.setText('first', true);
+    await vi.waitFor(() => expect(state().status).toBe('ready'));
+    const held = host.hold('library.query');
+    shown.setText('second', true);
+    await vi.waitFor(() => expect(held.pending).toHaveLength(1));
+    expect(state()).toMatchObject({ text: 'first', status: 'ready', total: 1 });
+    held.respond(0, answer(2));
+    await vi.waitFor(() => expect(state().text).toBe('second'));
+    expect(state().tracks).toHaveLength(2);
+    shown.setText('');
+    expect(state().status).toBe('idle');
+    shown.setText('third', true);
+    expect(state()).toMatchObject({ status: 'loading', tracks: [] });
   });
 
   it('库变更立即作废在途应答，1 秒合并重读', async () => {

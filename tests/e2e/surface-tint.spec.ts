@@ -20,6 +20,12 @@ async function colorOf(element: Locator, value?: string): Promise<number[]> {
   }, value);
 }
 
+/** 菜单与下拉列表的底是半透明的，去掉透明度再比颜色 */
+async function menuColorOf(element: Locator): Promise<number[]> {
+  const color = await element.evaluate((node) => getComputedStyle(node).backgroundColor);
+  return colorOf(element, `rgb(from ${color} r g b / 1)`);
+}
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`${scheme} 菜单与下拉共用表面，染色开关独立保存且不影响选项状态`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
@@ -48,13 +54,17 @@ for (const scheme of ['light', 'dark'] as const) {
 
     await settings.select('动效').click();
     const listbox = page.getByRole('listbox');
-    await expect.poll(() => colorOf(listbox)).toEqual(tinted);
+    await expect.poll(() => menuColorOf(listbox)).toEqual(tinted);
     const selected = listbox.getByRole('option', { name: '跟随系统', exact: true });
     await expect(selected).toHaveAttribute('aria-selected', 'true');
-    await expect(selected.locator('.fui-Option__checkIcon')).toBeVisible();
+    expect(await selected.evaluate((node) => getComputedStyle(node, '::before').content)).not.toBe(
+      'none',
+    );
     await selected.hover();
     expect(await colorOf(selected)).not.toEqual(tinted);
-    await expect(selected.locator('.fui-Option__checkIcon')).toBeVisible();
+    expect(await selected.evaluate((node) => getComputedStyle(node, '::before').content)).not.toBe(
+      'none',
+    );
     expect(
       await listbox.evaluate((node) => getComputedStyle(node, '::-webkit-scrollbar').width),
     ).toBe('8px');
@@ -63,7 +73,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
     await page.locator('[data-menu="main"]').click();
     await expect
-      .poll(() => colorOf(page.locator('.fui-MenuPopover:visible [data-menu-backplate]').first()))
+      .poll(() =>
+        menuColorOf(page.locator('.fui-MenuPopover:visible [data-menu-backplate]').first()),
+      )
       .toEqual(tinted);
     await page.keyboard.press('Escape');
     await settings.expand('表面跟随背景色调');
@@ -74,7 +86,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await menuSwitch.uncheck();
     expect(await colorOf(root, 'var(--bg-panel-overlay)')).toEqual(tinted);
     await settings.select('动效').click();
-    await expect.poll(() => colorOf(listbox)).toEqual(neutral);
+    await expect.poll(() => menuColorOf(listbox)).toEqual(neutral);
     await page.keyboard.press('Escape');
     await panelSwitch.uncheck();
     await expect.poll(() => colorOf(root, 'var(--bg-panel-overlay)')).toEqual(neutral);
@@ -90,7 +102,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(panelSwitch).not.toBeChecked();
     await menuSwitch.check();
     await settings.select('动效').click();
-    await expect.poll(() => colorOf(listbox)).toEqual(tinted);
+    await expect.poll(() => menuColorOf(listbox)).toEqual(tinted);
     expect(await colorOf(root, 'var(--bg-panel-overlay)')).toEqual(neutral);
     await page.emulateMedia({ forcedColors: 'active' });
     const defaultSurface = await root.evaluate((node) =>
@@ -117,7 +129,7 @@ for (const scheme of ['light', 'dark'] as const) {
       .click();
     await page.locator('[data-view-panel]').click();
     await page.getByRole('combobox', { name: '分节', exact: true }).click();
-    await expect.poll(() => colorOf(listbox)).toEqual(tinted);
+    await expect.poll(() => menuColorOf(listbox)).toEqual(tinted);
     await expect(listbox.locator('xpath=..')).toHaveClass(/fui-Dropdown/);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');

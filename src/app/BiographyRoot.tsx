@@ -1,7 +1,7 @@
 import { Button, Switch } from '@fluentui/react-components';
-import { Delete20Regular, Globe20Regular, Open20Regular } from '@fluentui/react-icons';
+import { Globe20Regular, Open20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { BiographyOnlineSetting } from '../library/biography/BiographyPanel.tsx';
 import {
@@ -12,12 +12,14 @@ import { BIOGRAPHY_SOURCE_KEY } from '../library/biography/biographySourcePrefs.
 import { OnlineSettingsContext } from '../settings/onlineSettingsContext.ts';
 import { settingsNavKey } from '../settings/settingsNav.ts';
 import { useService } from '../kit/useService.ts';
+import { artistAlbumsKey } from '../library/online/artistAlbums.ts';
+import { onlineListsKey } from '../playback/onlineLists.ts';
 import { SettingsCard } from '../settings/SettingsCard.tsx';
 import { SettingsExpander } from '../settings/SettingsExpander.tsx';
 import { SettingsRow } from '../settings/SettingsRow.tsx';
 import { useHostAbsent } from '../settings/useHostAbsent.ts';
 import { EXTERNAL_LINK_CONFIRM } from '../kit/external-link/externalLinkGate.ts';
-import { OnboardingOnlineContext } from '../settings/onboarding/onboardingSlots.ts';
+import { OnboardingBiographyContext } from '../settings/onboarding/onboardingSlots.ts';
 import { SettingsSaveNotice } from '../settings/SettingsSaveNotice.tsx';
 import { LASTFM_KEY_PREF } from '../library/biography/lastfm-api/lastfmKey.ts';
 import { RightCardBiographyContext } from '../shell/right-card/rightCardContext.ts';
@@ -34,6 +36,7 @@ import {
 import { ExternalLinkProvider } from '../kit/external-link/ExternalLinkProvider.tsx';
 import { useCommand } from '../nav/useCommand.ts';
 import { BACK_KEYS, BACK_BUTTON, FORWARD_KEYS, FORWARD_BUTTON } from '../nav/navCommands.ts';
+import { escapeOnOtherSurface } from '../nav/surfaceFocus.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 
 function LastfmKeyRow({
@@ -61,7 +64,6 @@ function LastfmKeyRow({
   );
 }
 
-/** 新人引导的独立开关卡，和设置页共用开关逻辑，说明行写清数据发给谁 */
 /** 隐私说明按来源写；Apple 来源打开了 Last.fm 补全时，后面再加一句发给 MusicBrainz 与 Last.fm 的说明 */
 function usePrivacy(integration: BiographyIntegration): string {
   const t = useAtomValueRawSync(translateAtom);
@@ -73,6 +75,7 @@ function usePrivacy(integration: BiographyIntegration): string {
     : t('biography.privacyApple');
 }
 
+/** 新人引导的独立开关卡，和设置页共用开关逻辑，说明行写清数据发给谁 */
 function BiographyOnlineCard({
   integration,
   inputRef,
@@ -141,7 +144,6 @@ function BiographySetting({ integration }: { readonly integration: BiographyInte
         title={t('biography.online')}
         description={[privacy, error].filter(Boolean).join(' ')}
         error={error !== undefined}
-        defaultOpen={false}
         feedback={
           <>
             <SettingsSaveNotice
@@ -172,7 +174,6 @@ function BiographySetting({ integration }: { readonly integration: BiographyInte
           {() => (
             <Button
               className={viewControls.field}
-              icon={<Delete20Regular />}
               disabled={!cache.loaded || cache.clearing}
               onClick={() => void integration.clearCache()}
             >
@@ -231,15 +232,17 @@ export function BiographyRoot({
   readonly children: ReactNode;
 }) {
   const [integration, setIntegration] = useState<BiographyIntegration | null>(null);
-  const { store, rightCard, configWriter } = services;
+  const { store, rightCard, configWriter, appleMusic } = services;
   const settingsNav = useService(settingsNavKey);
+  const artistAlbums = useService(artistAlbumsKey);
+  const onlineLists = useService(onlineListsKey);
   const externalOpen = () => !!integration && store.get(integration.links.prompt) !== null;
   useCommand({
     id: 'biography.external.close',
     layer: 'overlay',
     keys: [{ key: 'Escape' }, ...BACK_KEYS],
     buttons: [BACK_BUTTON],
-    enabled: externalOpen,
+    enabled: (input) => externalOpen() && !escapeOnOtherSurface(input, null),
     run: () => integration?.links.cancel(),
   });
   useCommand({
@@ -250,36 +253,36 @@ export function BiographyRoot({
     enabled: externalOpen,
     run: () => {},
   });
-  useEffect(() => {
+  // 在布局阶段建：下面的界面要等它才画，放到绘制之后会先空白一帧
+  useLayoutEffect(() => {
     // 每次挂载建立新实例，清理后重挂不能复用已释放的订阅
-    const next = startBiographyIntegration({ store, rightCard, settingsNav, configWriter });
+    const next = startBiographyIntegration({
+      store,
+      rightCard,
+      settingsNav,
+      configWriter,
+      artistAlbums,
+      onlineLists,
+      appleMusic,
+    });
     setIntegration(next);
     return () => next.dispose();
-  }, [store, rightCard, settingsNav, configWriter]);
-  const content = (
-    <OnlineSettingsContext
-      value={integration ? <BiographySetting integration={integration} /> : null}
-    >
-      <OnboardingOnlineContext
-        value={integration ? <BiographyOnlineCard integration={integration} /> : null}
-      >
-        <RightCardBiographyContext
-          value={integration ? <BiographyContent integration={integration} /> : null}
-        >
-          {integration ? (
+  }, [store, rightCard, settingsNav, configWriter, artistAlbums, onlineLists, appleMusic]);
+  // 外链与艺人服务挂好之前不画下面的界面：刷新后第一页可能就是设置的「关于」或艺人页，它们一挂上就要用
+  if (!integration) return null;
+  return (
+    <ExternalLinkProvider service={integration.links}>
+      <OnlineSettingsContext value={<BiographySetting integration={integration} />}>
+        <OnboardingBiographyContext value={<BiographyOnlineCard integration={integration} />}>
+          <RightCardBiographyContext
+            value={<BiographyContent integration={integration} rightCard={rightCard} />}
+          >
             <ArtistsRoot services={services} biography={integration}>
               {children}
             </ArtistsRoot>
-          ) : (
-            children
-          )}
-        </RightCardBiographyContext>
-      </OnboardingOnlineContext>
-    </OnlineSettingsContext>
-  );
-  return integration ? (
-    <ExternalLinkProvider service={integration.links}>{content}</ExternalLinkProvider>
-  ) : (
-    content
+          </RightCardBiographyContext>
+        </OnboardingBiographyContext>
+      </OnlineSettingsContext>
+    </ExternalLinkProvider>
   );
 }

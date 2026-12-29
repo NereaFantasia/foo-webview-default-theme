@@ -79,6 +79,11 @@ export interface MirrorTrack {
   readonly channels: number;
   readonly codec: string;
   readonly rating: number;
+  /**
+   * 归并字符串对这一首求出的值，只在写入时由页面给出。给出时按它归并专辑，空串表示不属于任何专辑；
+   * 未给出时按专辑名与首个专辑艺人归并
+   */
+  readonly group?: string;
 }
 
 /** 从镜像读出的行。`index` 是库序，与宿主 `search` 的 ALL 查询中的行号含义相同 */
@@ -95,6 +100,8 @@ export interface MirrorStatus {
   readonly ready: boolean;
   /** 镜像文件（含预写日志）占用的磁盘字节数。内存库为 0，旧版后端不报告时读作 0 */
   readonly bytes: number;
+  /** 最近一次整库重建收尾时使用的归并字符串，空串是内置规则。旧版后端不报告时读作空串 */
+  readonly grouping: string;
 }
 
 export interface MirrorApplyRequest {
@@ -107,7 +114,13 @@ export interface MirrorApplyRequest {
 
 /** `stale` 为真表示镜像未就绪，或纪元、修订号与请求不符，没有写入，页面须重新对账 */
 export type MirrorApplyReply =
-  { readonly stale: true } | { readonly stale: false; readonly count: number };
+  | { readonly stale: true }
+  | {
+      readonly stale: false;
+      readonly count: number;
+      /** 行的内容有没有变；只推进了修订号时为假，应答中没有这一项时按变了算 */
+      readonly changed: boolean;
+    };
 
 export interface MirrorPageRequest {
   readonly sort: MirrorSortColumn;
@@ -139,6 +152,8 @@ export interface MirrorOrder {
 }
 
 export interface MirrorAlbum {
+  /** 按归并字符串归并的专辑是 `\0` 加求出的值，其余与页面 `albumKeyOf` 从行字段算出的相同 */
+  readonly key: string;
   readonly albumId?: string;
   readonly name: string;
   readonly artist: string;
@@ -150,9 +165,15 @@ export interface MirrorAlbum {
   readonly genre: string;
   readonly firstTrackPath: string;
   readonly firstTrackAbsolutePath: string;
+  /** 成员曲目的句柄，按库序。只在镜像按归并字符串建成时给出 */
+  readonly handles?: readonly string[];
+  /** 成员曲目在宿主归并规则下的专辑键，按库序去重。只在镜像按归并字符串建成时给出 */
+  readonly builtins?: readonly string[];
 }
 
+/** 艺人参与的一张专辑：键与专辑清单相同，名称与专辑艺人取专辑首曲的 */
 export interface MirrorArtistAlbum {
+  readonly key: string;
   readonly albumId?: string;
   readonly name: string;
   readonly artist: string;
@@ -213,6 +234,8 @@ export function readMirrorTrack(raw: unknown): MirrorTrack | null {
   return parse(() => {
     const albumId = field(raw, 'albumId');
     if (albumId !== undefined && typeof albumId !== 'string') return null;
+    const group = field(raw, 'group');
+    if (group !== undefined && typeof group !== 'string') return null;
     const track: MirrorTrack = {
       handle: need(str(raw, 'handle')),
       path: need(str(raw, 'path')),
@@ -237,7 +260,11 @@ export function readMirrorTrack(raw: unknown): MirrorTrack | null {
       rating: need(num(raw, 'rating')),
     };
     if (track.handle === '') return null;
-    return albumId === undefined ? track : { ...track, albumId };
+    return {
+      ...track,
+      ...(albumId === undefined ? {} : { albumId }),
+      ...(group === undefined ? {} : { group }),
+    };
   });
 }
 
@@ -258,6 +285,7 @@ export function readMirrorStatus(raw: unknown): MirrorStatus | null {
       count: need(int(raw, 'count')),
       ready,
       bytes: int(raw, 'bytes') ?? 0,
+      grouping: str(raw, 'grouping') ?? '',
     };
   });
 }
@@ -266,7 +294,9 @@ export function readMirrorApply(raw: unknown): MirrorApplyReply | null {
   const stale = field(raw, 'stale');
   if (stale === true) return { stale: true };
   const count = int(raw, 'count');
-  return stale === false && count !== null ? { stale: false, count } : null;
+  return stale === false && count !== null
+    ? { stale: false, count, changed: field(raw, 'changed') !== false }
+    : null;
 }
 
 export function readMirrorPage(raw: unknown): MirrorPage | null {
@@ -313,6 +343,13 @@ export function readMirrorAlbums(raw: unknown): MirrorAlbum[] | null {
   return parse(() =>
     albums.map((item): MirrorAlbum => {
       return {
+        ...(field(item, 'handles') === undefined
+          ? {}
+          : { handles: need(strings(item, 'handles')) }),
+        ...(field(item, 'builtins') === undefined
+          ? {}
+          : { builtins: need(strings(item, 'builtins')) }),
+        key: need(str(item, 'key')),
         ...need(readAlbumId(item)),
         name: need(str(item, 'name')),
         artist: need(str(item, 'artist')),
@@ -342,6 +379,7 @@ export function readMirrorArtists(raw: unknown): MirrorArtist[] | null {
         trackCount: need(int(item, 'trackCount')),
         totalDuration: need(num(item, 'totalDuration')),
         albums: albums.map((album) => ({
+          key: need(str(album, 'key')),
           ...need(readAlbumId(album)),
           name: need(str(album, 'name')),
           artist: need(str(album, 'artist')),

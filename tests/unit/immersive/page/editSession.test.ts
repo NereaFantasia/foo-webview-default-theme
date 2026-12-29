@@ -7,13 +7,27 @@ import {
   chooseBackdropFlowSpeed,
 } from '../../../../src/immersive/backdrop/backdropState.ts';
 import {
-  EDIT_VIEW,
+  axisAtom,
+  grooveAtom,
+  mirrorAtom,
+  setAxis,
+  setGroove,
+  setMirror,
+  setSpin,
+  setStyle,
+  spinAtom,
+  styleAtom,
+} from '../../../../src/immersive/jewel-case/arrangement.ts';
+import { paperShowAtom, showPaper } from '../../../../src/immersive/jewel-case/papers.ts';
+import {
   cancelEdit,
-  chooseEditCategory,
-  editCategoryAtom,
   editOpenAtom,
+  editPageAtom,
+  editPointedAtom,
   enterEdit,
   finishEdit,
+  openEditPage,
+  pointEditOption,
 } from '../../../../src/immersive/page/editSession.ts';
 import {
   chooseImmersiveScene,
@@ -82,13 +96,40 @@ describe('设置编辑', () => {
     expect(store.get(presetIdAtoms.landscape)).toBe('bleed');
   });
 
-  it('停在哪个分类记在本次运行里：退出再进来还是它；缺省是「视图」', () => {
+  it('取消：Coverflow 的样式、律动、光盘旋转、时间轴与纸件回到进入时的值，没改的镜像照旧', () => {
     const { store } = setup();
-    expect(store.get(editCategoryAtom)).toBe(EDIT_VIEW);
+    setMirror(store, true);
     enterEdit(store);
-    chooseEditCategory(store, 'immersive.group.mask');
+    setStyle(store, 'shelf');
+    setGroove(store, false);
+    setSpin(store, false);
+    setAxis(store, false);
+    showPaper(store, 'back', false);
+    cancelEdit(store);
+    expect(store.get(styleAtom)).toBe('flat');
+    expect(store.get(grooveAtom)).toBe(true);
+    expect(store.get(spinAtom)).toBe(true);
+    expect(store.get(axisAtom)).toBe(true);
+    expect(store.get(paperShowAtom)).toEqual({ cover: true, page: true, back: true });
+    expect(store.get(mirrorAtom)).toBe(true);
+  });
+
+  it('每次进编辑都从首层开始', () => {
+    const { store } = setup();
+    enterEdit(store);
+    openEditPage(store, 'immersive.group.mask');
     finishEdit(store);
     enterEdit(store);
-    expect(store.get(editCategoryAtom)).toBe('immersive.group.mask');
+    expect(store.get(editPageAtom)).toBeNull();
+  });
+
+  it('指着的项：离开上一项比进入下一项晚到时，不清掉下一项；换页时清掉', () => {
+    const { store } = setup();
+    pointEditOption(store, 'coverWidth', true);
+    pointEditOption(store, 'sideStart', true);
+    pointEditOption(store, 'coverWidth', false);
+    expect(store.get(editPointedAtom)).toBe('sideStart');
+    openEditPage(store, null);
+    expect(store.get(editPointedAtom)).toBeNull();
   });
 });

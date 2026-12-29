@@ -25,6 +25,7 @@ async function fieldPlacement(settings: SettingsPage, title: string) {
   const label = await box(settings.card(title).getByText(title, { exact: true }));
   const field = await box(settings.select(title).locator('xpath=..'));
   const card = await box(settings.card(title));
+  // 页面停稳后仍有 0.9999 倍的缩放（`STEADY_SCALE`），量到的尺寸比样式里的略小，断言时留半个像素
   return {
     beside: field.y < label.y + label.height && field.x > label.x + label.width,
     below: field.y >= label.y + label.height,
@@ -60,7 +61,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
   test.describe(`${colorScheme === 'dark' ? '深色' : '浅色'}档`, () => {
     test.use({ colorScheme });
 
-    test('1280：目录在左，下拉框在标题右边；页面够宽时卡列止于 760', async ({ page }) => {
+    test('1280：目录在左，下拉框在标题右边；页面够宽时卡列止于 1000', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       const settings = await openSettings(page);
       await expect(settings.nav).toHaveAttribute('data-settings-nav', 'directory');
@@ -69,7 +70,9 @@ for (const colorScheme of ['dark', 'light'] as const) {
         '外观',
         '播放',
         '沉浸视图',
+        '迷你播放器',
         '歌词',
+        '视频',
         '在线音乐',
         '在线内容',
         '快捷键',
@@ -81,10 +84,10 @@ for (const colorScheme of ['dark', 'light'] as const) {
       }
       const language = await fieldPlacement(settings, '界面语言');
       expect(language.beside).toBe(true);
-      expect(language.fieldWidth).toBe(220);
-      // 1280 时卡列随侧边栏与主视图留白后的可用宽度走，未必到 760；把设置页调宽再量上限
-      await fitPageWidth(page, 1200);
-      expect((await fieldPlacement(settings, '界面语言')).cardWidth).toBe(760);
+      expect(language.fieldWidth).toBeCloseTo(220, 0);
+      // 1280 时卡列随侧边栏与主视图留白后的可用宽度走，未必到 1000；把设置页调宽再量上限
+      await fitPageWidth(page, 1500);
+      expect((await fieldPlacement(settings, '界面语言')).cardWidth).toBeCloseTo(1000, 0);
       expect(settings.errors).toEqual([]);
     });
 
@@ -110,7 +113,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
       const language = await fieldPlacement(settings, '界面语言');
       expect(language.below).toBe(true);
       expect(Math.abs(language.indent)).toBeLessThan(1);
-      expect(language.rightGap).toBe(17);
+      expect(language.rightGap).toBeCloseTo(17, 0);
       // 开关不换行，仍在标题右边
       await settings.expand('托盘');
       const title = await box(settings.row('最小化到托盘').getByText('最小化到托盘'));
@@ -246,19 +249,18 @@ test('展开卡的开合：同一次访问中切换分区后切回，状态保�
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const settings = await openSettings(page, {}, '外观');
   const toggleOf = (title: string) => settings.expander(title).locator('[data-settings-toggle]');
-  // 窗口背景缺省收起、键盘与鼠标缺省展开：各翻一下，回来要还是翻过的样子
+  // 两个分区里各展开一张缺省收起的卡，回来要还是展开的
   await expect(toggleOf('窗口背景')).toHaveAttribute('aria-expanded', 'false');
   await settings.expand('窗口背景');
-  await settings.show('快捷键');
-  await expect(toggleOf('键盘与鼠标')).toHaveAttribute('aria-expanded', 'true');
-  await toggleOf('键盘与鼠标').click();
-  await expect(toggleOf('键盘与鼠标')).toHaveAttribute('aria-expanded', 'false');
+  await settings.show('关于');
+  await expect(toggleOf('致谢')).toHaveAttribute('aria-expanded', 'false');
+  await settings.expand('致谢');
 
   // 切换分区会卸载原分区的卡，切回后按卸载前的开合状态还原
   await settings.show('外观');
   await expect(toggleOf('窗口背景')).toHaveAttribute('aria-expanded', 'true');
-  await settings.show('快捷键');
-  await expect(toggleOf('键盘与鼠标')).toHaveAttribute('aria-expanded', 'false');
+  await settings.show('关于');
+  await expect(toggleOf('致谢')).toHaveAttribute('aria-expanded', 'true');
 
   await clickSideButton(page, 'back');
   await expect(page.getByRole('heading', { level: 1, name: '专辑' })).toBeVisible();
@@ -266,8 +268,8 @@ test('展开卡的开合：同一次访问中切换分区后切回，状态保�
   await expect(page.locator('[data-page="settings"]')).toHaveCount(0);
   await clickSideButton(page, 'forward');
   await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible();
-  await expect(currentItem(settings)).toHaveText('快捷键');
-  await expect(toggleOf('键盘与鼠标')).toHaveAttribute('aria-expanded', 'false');
+  await expect(currentItem(settings)).toHaveText('关于');
+  await expect(toggleOf('致谢')).toHaveAttribute('aria-expanded', 'true');
   await settings.show('外观');
   await expect(toggleOf('窗口背景')).toHaveAttribute('aria-expanded', 'true');
 
@@ -279,8 +281,8 @@ test('展开卡的开合：同一次访问中切换分区后切回，状态保�
   await expect(page.getByRole('heading', { level: 1, name: '专辑' })).toBeVisible();
   await enterSettings(page);
   await expect(toggleOf('窗口背景')).toHaveAttribute('aria-expanded', 'false');
-  await settings.show('快捷键');
-  await expect(toggleOf('键盘与鼠标')).toHaveAttribute('aria-expanded', 'true');
+  await settings.show('关于');
+  await expect(toggleOf('致谢')).toHaveAttribute('aria-expanded', 'false');
   expect(settings.errors).toEqual([]);
 });
 
@@ -321,13 +323,29 @@ test('从专辑页进设置页再后退，专辑页的过滤词还在', async ({
   expect(settings.errors).toEqual([]);
 });
 
-test('「常规」的「数据」下依次是媒体库缓存、歌词缓存、已关闭的提醒，在「相关设置」之前', async ({
+test('「常规」里已关闭的提醒在「应用」末尾，缓存与个人数据各成一节，在「相关设置」之前', async ({
   page,
 }) => {
   const settings = await openSettings(page);
   const titles = page
     .locator('[data-settings-card] [id], [data-settings-expander] > :first-child [id], h3')
-    .filter({ hasText: /^(数据|媒体库缓存|歌词缓存|已关闭的提醒|相关设置)$/ });
-  await expect(titles).toHaveText(['数据', '媒体库缓存', '歌词缓存', '已关闭的提醒', '相关设置']);
+    .filter({
+      hasText:
+        /^(应用|托盘|已关闭的提醒|缓存|媒体库缓存|歌词缓存|整轨分析结果|个人数据|保存本地歌曲的收听记录|收听记录|默认歌词与时间校正|相关设置)$/,
+    });
+  await expect(titles).toHaveText([
+    '应用',
+    '托盘',
+    '已关闭的提醒',
+    '缓存',
+    '媒体库缓存',
+    '歌词缓存',
+    '整轨分析结果',
+    '个人数据',
+    '保存本地歌曲的收听记录',
+    '收听记录',
+    '默认歌词与时间校正',
+    '相关设置',
+  ]);
   expect(settings.errors).toEqual([]);
 });

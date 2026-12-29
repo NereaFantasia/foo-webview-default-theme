@@ -19,6 +19,7 @@ import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
 import { readZip } from '../../src/update/zipArchive.ts';
 import { readBackendManifest } from '../../src/update/backendManifest.ts';
 import { readComponentPackage } from '../../backend/music/componentInstall.ts';
+import { packageFile, packageName } from './manifests.mjs';
 
 /** @param {Uint8Array} bytes */
 export function sha256(bytes) {
@@ -29,14 +30,42 @@ export function sha256(bytes) {
  * @typedef {{ name: string, bytes: Uint8Array, sha256: string }} Asset
  * @typedef {{ version: string, tag: string, serial: number, manifest: string,
  *   notes: Record<string, string>, assets: Asset[], runtime?: import('../../src/update/contract.ts').ReleaseFile,
- *   components?: Record<import('../../backend/music/componentInstall.ts').ComponentName,
- *     import('../../backend/music/componentInstall.ts').ComponentPackage> }} VerifiedRelease
+ *   components?: Record<string, import('../../backend/music/componentInstall.ts').ComponentPackage> }} VerifiedRelease
  */
 
 /** @param {string} dir @param {string} name @returns {Asset} */
 function asset(dir, name) {
   const bytes = new Uint8Array(readFileSync(join(dir, name)));
   return { name, bytes, sha256: sha256(bytes) };
+}
+
+/**
+ * 核对首装包是哪个发行：版本指针只指向这一版，安装标记记着它的 release.json 哈希
+ * @param {readonly { path: string, bytes: Uint8Array }[]} first
+ * @param {string} version
+ * @param {string} releaseSha256
+ * @returns {Record<string, unknown>} 安装标记里逐个文件的哈希
+ */
+export function firstInstallIdentity(first, version, releaseSha256) {
+  const files = new Map(first.map((file) => [file.path, file.bytes]));
+  const ref = { v: version, dir: version };
+  const pointer = readPointer(json(new TextDecoder().decode(files.get('current.json'))));
+  if (
+    !files.get('index.html')?.length ||
+    !pointer ||
+    !sameVersion(versionRef(pointer.frontend.version), ref) ||
+    Object.hasOwn(pointer.frontend, 'pending') ||
+    Object.hasOwn(pointer.frontend, 'previous')
+  )
+    throw new Error('首装包的引导入口或版本指针无效');
+  const installed = json(new TextDecoder().decode(files.get(`fe/${version}/installed.json`)));
+  if (
+    !record(installed) ||
+    marker(installed, ref)?.releaseSha256 !== releaseSha256 ||
+    !record(installed.files)
+  )
+    throw new Error('首装包的安装标记无效或缺少发行身份');
+  return installed.files;
 }
 
 /**
@@ -49,24 +78,7 @@ function asset(dir, name) {
 function verifyFirstInstall(first, frontend, version, releaseSha256) {
   const files = new Map(first.map((file) => [file.path, file.bytes]));
   const prefix = `fe/${version}/`;
-  const ref = { v: version, dir: version };
-  const pointer = readPointer(json(new TextDecoder().decode(files.get('current.json'))));
-  if (
-    !files.get('index.html')?.length ||
-    !pointer ||
-    !sameVersion(versionRef(pointer.frontend.version), ref) ||
-    Object.hasOwn(pointer.frontend, 'pending') ||
-    Object.hasOwn(pointer.frontend, 'previous')
-  )
-    throw new Error('首装包的引导入口或版本指针无效');
-  const installed = json(new TextDecoder().decode(files.get(`${prefix}installed.json`)));
-  if (
-    !record(installed) ||
-    marker(installed, ref)?.releaseSha256 !== releaseSha256 ||
-    !record(installed.files)
-  )
-    throw new Error('首装包的安装标记无效或缺少发行身份');
-  const hashes = installed.files;
+  const hashes = firstInstallIdentity(first, version, releaseSha256);
   if (Object.keys(hashes).length !== frontend.length || files.size !== frontend.length + 3)
     throw new Error('首装包的文件集合或安装标记与前端包不符');
   for (const file of frontend) {
@@ -166,21 +178,37 @@ export async function verifyArtifacts(dir, keys = BUILT_IN_KEYS) {
       unpacked.files.some((file) => file.path.toLowerCase() === 'installed.json')
     )
       throw new Error('后端附件结构无效');
-    /** @param {import('../../backend/music/componentInstall.ts').ComponentName} name */
-    const descriptor = (name) => {
-      const file = unpacked.files.find((item) => item.path === `${name}.json`);
-      const value = file && readComponentPackage(new TextDecoder().decode(file.bytes), name);
-      if (!value) throw new Error(`后端附件缺少有效的 ${name} 组件描述`);
-      return value;
-    };
-    packages = { ncm: descriptor('ncm'), lxserver: descriptor('lxserver') };
+    // 后端包根目录下的 `<包名>.json` 都是组件描述，要有 ncm 与 lxserver 两份
+    packages = Object.fromEntries(
+      unpacked.files.flatMap((file) => {
+        const name = /^([a-z]{2,16})\.json$/.exec(file.path)?.[1];
+        if (!name) return [];
+        const value = readComponentPackage(new TextDecoder().decode(file.bytes), name);
+        if (!value) throw new Error(`后端附件缺少有效的 ${name} 组件描述`);
+        return [[name, value]];
+      }),
+    );
+    for (const name of ['ncm', 'lxserver'])
+      if (!packages[name]) throw new Error(`后端附件缺少有效的 ${name} 组件描述`);
     backendAssets.push(packaged);
     runtime = backend.runtime;
   } else if (components.backend !== undefined || components.runtime !== undefined) {
     throw new Error('发行清单声明了后端，但前端包缺少补装描述');
   }
 
-  const firstInstall = asset(dir, `foo-webview-default-theme-${version}.zip`);
+  const firstInstall = asset(dir, packageName(version));
+  // 主题客户端读候选时不保留 package，要从原始 payload 里取
+  const listedPackage = JSON.parse(JSON.parse(manifest).payload).channels.stable.find(
+    (/** @type {{ version?: unknown }} */ item) => item.version === version,
+  ).package;
+  const expected = packageFile(version, firstInstall.bytes);
+  if (
+    !record(listedPackage) ||
+    listedPackage.url !== expected.url ||
+    listedPackage.size !== expected.size ||
+    listedPackage.sha256 !== expected.sha256
+  )
+    throw new Error('根清单候选的 package 与首装包不符');
   const firstFiles = await readZip(new Uint8Array(firstInstall.bytes));
   if (!firstFiles.ok) throw new Error(`客户端解不开首装包：${firstFiles.problem}`);
   verifyFirstInstall(firstFiles.files, frontendFiles.files, version, releaseAsset.sha256);

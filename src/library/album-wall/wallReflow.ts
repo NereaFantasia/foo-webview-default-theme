@@ -10,12 +10,11 @@ export const headerReflowKey = (sectionKey: string | null) =>
   sectionKey === null ? 'h' : `h:${sectionKey}`;
 export const dropdownReflowKey = (id: number) => `d:${id}`;
 
-/** 计算当前渲染帧各元素位置映射：图块使用独立坐标，节头靠左对齐，下拉与图块行共用起点偏移 */
+/** 计算当前渲染帧各元素位置映射：图块使用独立坐标，节头与下拉都从行首起 */
 export function reflowPlaces(
   items: readonly GridItem[],
   rows: readonly { readonly index: number; readonly start: number }[],
   tiles: readonly PlacedTile[],
-  rowOffset: number,
 ): Map<string, ReflowPlace> {
   const places = new Map<string, ReflowPlace>();
   for (const tile of tiles) places.set(tileReflowKey(tile.key), { x: tile.x, y: tile.y });
@@ -24,7 +23,7 @@ export function reflowPlaces(
     if (item?.kind === 'header') {
       places.set(headerReflowKey(item.section.key), { x: 0, y: row.start });
     } else if (item?.kind === 'dropdown') {
-      places.set(dropdownReflowKey(item.id), { x: Math.round(rowOffset), y: row.start });
+      places.set(dropdownReflowKey(item.id), { x: 0, y: row.start });
     }
   }
   return places;

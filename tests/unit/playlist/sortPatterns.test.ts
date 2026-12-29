@@ -23,7 +23,7 @@ describe('sortPatterns', () => {
   });
 
   it('缺省分组是「专辑 | 专辑艺术家」加碟号两级；每档都带切过去时的重排串', () => {
-    expect(GROUP_MODES[DEFAULT_GROUP_MODE]).toStrictEqual({
+    expect(GROUP_MODES.find((mode) => mode.id === DEFAULT_GROUP_MODE)).toStrictEqual({
       id: 'albumArtistAlbumDisc',
       patterns: ['%album% | %album artist%', '$if2(%discnumber%,)'],
       sort: SORT_CHOICES.find((choice) => choice.id === 'albumArtist')?.pattern,

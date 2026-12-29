@@ -1,9 +1,11 @@
-/* 铺满场景、压在内容之下；渲染器的 canvas 自己带 pointer-events: none 与负的层级 */
+/* 铺满场景、压在内容之下；渲染器的 canvas 自己带 pointer-events: none 与负的层级。
+   底色由纯色换成封面暗调时渐变，时长与渲染器首次淡入相同 */
 .backdrop {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+  transition: background-color var(--motion-slow) var(--curveLinear);
 }
 
 /* 渲染器各占一层并铺满；后建的层在 DOM 中靠后，覆盖先建的层 */

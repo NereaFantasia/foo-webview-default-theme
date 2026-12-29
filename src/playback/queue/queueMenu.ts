@@ -2,7 +2,7 @@ import type { MenuCommand, Track } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../../host/hostCall.ts';
-import { isHostPlaylist } from '../../host/hostPlaylists.ts';
+import { createPlaylist, isHostPlaylist } from '../../host/hostPlaylists.ts';
 import type { HostReadyFace } from '../../host/waitForHost.ts';
 import { localeAtom } from '../../i18n/locale.ts';
 import {
@@ -14,6 +14,7 @@ import {
   type ContextTree,
 } from '../../host/contextMenu.ts';
 import type { Store } from '../../kit/store.ts';
+import { insertedRowsIn } from '../../nav/navHistory.ts';
 
 export interface QueueMenuFace extends Pick<HostReadyFace, 'isAvailable'>, ContextMenuFace {
   playlist: Pick<typeof fb.playlist, 'getAll' | 'create'>;
@@ -94,7 +95,8 @@ export function startQueueMenu(store: Store, host: QueueMenuFace = fb): QueueMen
 
   const addTo = async (guid: string, paths: readonly string[]) => {
     if (disposed || paths.length === 0) return false;
-    return ok(await settle(() => host.library.addToPlaylist([...paths], guid)));
+    const inserted = insertedRowsIn(store, guid);
+    return ok(await settle(() => host.library.addToPlaylist([...paths], guid, inserted)));
   };
 
   return {
@@ -110,7 +112,7 @@ export function startQueueMenu(store: Store, host: QueueMenuFace = fb): QueueMen
       // 新建期间可以打开另一首的菜单，已发起的发送仍使用原来的曲目
       const paths = [...store.get(stateAtom).paths];
       if (disposed || paths.length === 0) return false;
-      const created = await settle(() => host.playlist.create(name));
+      const created = await createPlaylist(host, name);
       return created?.success === true && addTo(created.guid, paths);
     },
     dispose() {

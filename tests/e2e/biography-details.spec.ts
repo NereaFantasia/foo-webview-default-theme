@@ -1,11 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { biographyHtml, biographyOverviewHtml } from '../fixtures/biographySamples.ts';
 import { installPageHost } from '../fixtures/pageHost.ts';
-import {
-  confirmBiographyExternal,
-  expandBiographyArticle,
-  openBiographyLink,
-} from '../fixtures/biographyActions.ts';
+import { confirmBiographyExternal, expandBiographyArticle } from '../fixtures/biographyActions.ts';
 
 const FACTS = `<ul><li class="factbox-item"><h4>成立时间</h4><p>1970</p></li>
   <li class="factbox-item"><h4>成立地点</h4><p>London, England</p></li></ul>`;
@@ -41,7 +37,6 @@ async function start(page: Page, wiki = WIKI, overview = biographyOverviewHtml()
 
 async function enable(page: Page) {
   await page.getByRole('switch', { name: '在线艺人简介' }).check();
-  await openBiographyLink(page);
   await panel(page).getByRole('button', { name: '确认艺人', exact: true }).click();
   await expect(panel(page).getByText('Queen is a British rock band.')).toBeVisible();
   await expandBiographyArticle(page);
@@ -74,16 +69,17 @@ for (const colorScheme of ['dark', 'light'] as const) {
       'rock · classic rock',
     );
     await expect(panel(page).getByText('London, England')).toBeVisible();
-    await expect(panel(page).locator('dd[title="1,234,567"]')).toHaveText('123.5万');
+    await expect(panel(page).locator('dd[data-tip="1,234,567"]')).toHaveText('123.5万');
     await expect(panel(page).getByText('CC BY-SA 3.0')).toBeVisible();
-    await expect(panel(page).getByText('艺人资料来自 Last.fm')).toBeVisible();
+    const source = panel(page).getByRole('button', { name: 'Last.fm', exact: true });
+    await expect(source).toBeVisible();
     host.answer('shell.openExternal', { success: true });
     await panel(page).getByRole('button', { name: 'David Bowie · Last.fm' }).click();
     await confirmBiographyExternal(page);
     await expect
       .poll(() => host.callsTo('shell.openExternal')[0]?.['url'])
       .toBe('https://www.last.fm/zh/music/David%20Bowie');
-    await panel(page).getByText('艺人资料来自 Last.fm').click();
+    await source.click();
     await confirmBiographyExternal(page);
     await expect
       .poll(() => host.callsTo('shell.openExternal')[1]?.['url'])
@@ -98,7 +94,6 @@ test('正文先出现，附加资料刷新失败不抹掉正文、资料和标�
   const host = await start(page);
   const held = host.hold('http.get');
   await page.getByRole('switch', { name: '在线艺人简介' }).check();
-  await openBiographyLink(page);
   await panel(page).getByRole('button', { name: '确认艺人', exact: true }).click();
   await expect.poll(() => held.pending.length).toBe(1);
   held.respond(0);
@@ -213,5 +208,5 @@ test('空附加资料不显示空块，没有正文时仍可显示可用主页�
     body: biographyOverviewHtml('Queen', 'en').replace('1,234,567', '9,999'),
   }));
   await refresh(page).click();
-  await expect(panel(page).locator('dd[title="9,999"]')).toHaveText('9,999');
+  await expect(panel(page).locator('dd[data-tip="9,999"]')).toHaveText('9,999');
 });

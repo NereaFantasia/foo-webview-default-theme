@@ -9,6 +9,11 @@
   outline: none;
 }
 
+/* 窗口缩成迷你播放器时只藏起，不卸载 */
+.view[data-hidden] {
+  visibility: hidden;
+}
+
 .view[data-idle] {
   cursor: none;
 }
@@ -47,4 +52,13 @@
   height: 48px;
   -webkit-app-region: drag;
   app-region: drag;
+}
+
+/* 压暗主窗口或视图的黑色层，进出这一页的过渡结束即移走 */
+.shade {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  background: color(from var(--colorBackgroundOverlay) srgb r g b / 100%);
+  pointer-events: none;
 }

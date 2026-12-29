@@ -17,8 +17,9 @@
 .header h1 {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: var(--fontSizeBase600);
+  font-size: var(--fontSizeHero700);
   font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightHero700);
   margin: 0;
 }
 .tools,

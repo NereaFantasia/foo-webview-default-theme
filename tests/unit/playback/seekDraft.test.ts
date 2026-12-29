@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   clockText,
+  endClockText,
   keySeek,
+  parseClock,
   SEEK_IDLE,
   secondsAt,
   settleWith,
@@ -70,5 +72,31 @@ describe('clockText', () => {
     expect(clockText(65.9)).toBe('1:05');
     expect(clockText(0)).toBe('0:00');
     expect(clockText(3725)).toBe('1:02:05');
+  });
+});
+
+describe('endClockText', () => {
+  it('写总长，或带负号的剩余时间；已播与剩余相加正好是总长', () => {
+    expect(endClockText(95.6, 247.2, false)).toBe('4:07');
+    expect(endClockText(95.6, 247.2, true)).toBe('−2:32');
+    expect(clockText(95.6)).toBe('1:35');
+    expect(endClockText(247.2, 247.2, true)).toBe('−0:00');
+    expect(endClockText(0, 3725, true)).toBe('−1:02:05');
+  });
+});
+
+describe('parseClock', () => {
+  it('时:分:秒、分:秒与秒数读成同一处，读回来与 clockText 写出的相同', () => {
+    expect(parseClock('1:23:45')).toBe(5025);
+    expect(parseClock('83:45')).toBe(5025);
+    expect(parseClock(' 5025 ')).toBe(5025);
+    expect(parseClock('0:07.5')).toBe(7.5);
+    expect(parseClock(clockText(3725))).toBe(3725);
+  });
+
+  it('读不出的写法答 null：空、负数、四段、中间段带小数、分或秒超过 59', () => {
+    for (const text of ['', '-5', '1:2:3:4', '1.5:00', '1:60', '1:60:00', 'abc', '1:']) {
+      expect(parseClock(text)).toBeNull();
+    }
   });
 });

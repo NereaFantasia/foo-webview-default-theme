@@ -27,6 +27,8 @@
   overflow: hidden;
   --library-content-inset: var(--spacingHorizontalL);
   padding-inline-end: 0;
+  /* 整栏停在悬浮播放栏上方，行与滚动条不从栏的四周露出 */
+  padding-bottom: var(--player-inset, 0px);
 }
 .notice {
   display: flex;

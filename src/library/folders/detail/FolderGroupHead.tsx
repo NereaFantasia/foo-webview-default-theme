@@ -51,7 +51,8 @@ export function FolderGroupHead({ item, state, coverWidth, full, filtered }: Fol
           type="button"
           tabIndex={-1}
           className={styles.name}
-          title={group.node.absolutePath}
+          data-tip={group.node.absolutePath}
+          aria-description={group.node.absolutePath}
           onClick={() => void folders.visit(group.node.key)}
         >
           {own ? t('folders.ownTracks') : group.node.name}
@@ -68,6 +69,7 @@ export function FolderGroupHead({ item, state, coverWidth, full, filtered }: Fol
             tabIndex={-1}
             className={styles.toggle}
             aria-label={t('folders.enter', { name: group.node.name })}
+            data-tip={t('folders.enter', { name: group.node.name })}
             onClick={() => void folders.visit(group.node.key)}
           >
             <ChevronRight16Regular />

@@ -1,0 +1,7 @@
+/* 卡与卡的间距同分区里的卡 */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXS);
+  min-width: 0;
+}

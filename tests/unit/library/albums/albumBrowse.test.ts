@@ -1,7 +1,10 @@
 import { createMemoryConfigWriter } from '../../../fixtures/dataWriter.ts';
 import type { AlbumInfo } from 'foo-webview-sdk';
 import { createStore } from 'jotai/vanilla';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { startAlbumPatterns } from '../../../../src/library/albumPatterns.ts';
+import { startLibraryTracks } from '../../../../src/library/libraryTracks.ts';
+import { wholeLibrary } from '../../../fixtures/wholeLibrary.ts';
 import {
   albumBrowseAtom,
   facetOptionsAtom,
@@ -13,7 +16,7 @@ import { ALBUM_LIMIT } from '../../../../src/library/albums.ts';
 import { EMPTY_QUERY_INPUT } from '../../../../src/track/queryInput.ts';
 import { startBrowserPrefs } from '../../../../src/library/albums/browserPrefs.ts';
 import { hostFailure, type ConfigValue } from '../../../fixtures/hostAnswers.ts';
-import { albumRow } from '../../../fixtures/libraryRows.ts';
+import { albumRow, albumTrackRow } from '../../../fixtures/libraryRows.ts';
 import { installFakeHost, type UnitHost } from '../../../fixtures/unitHost.ts';
 
 afterEach(() => {
@@ -108,6 +111,55 @@ describe('分节与排序', () => {
     expect(sectionNames()).toEqual([
       ['Miles Davis', ['Kind of Blue']],
       [null, ['Abbey Road', 'Blue Train']],
+    ]);
+  });
+});
+
+describe('自定义字符串', () => {
+  it('按分节串分节：值求出之前画骨架，之后按值分节，没有值的进「未知」', async () => {
+    const host = hostWith(ALBUMS, {
+      'defaultTheme.browser.dimension': 'custom',
+      'defaultTheme.browser.albumPatterns': { version: 1, sort: '', section: '%style%' },
+    });
+    host.answer(
+      'library.search',
+      wholeLibrary(ALBUMS.map((album) => albumTrackRow(album.name, album.artist, 'Track'))),
+    );
+    const held = host.hold('titleformat.evalBatch');
+    const { store, state, sectionNames } = await setup(host);
+    const library = startLibraryTracks(store, () => 0, host.fb);
+    const patterns = startAlbumPatterns(store, library, host.fb);
+    onTestFinished(() => {
+      patterns.dispose();
+      library.dispose();
+    });
+    patterns.want();
+    // 先放行只编译不求值的校验，再扣住对各张首曲的求值
+    await vi.waitFor(() => expect(held.pending[0]?.['paths']).toEqual([]));
+    held.respond(0);
+    await vi.waitFor(() => expect(held.pending[0]?.['paths']).toHaveLength(3));
+    expect(state()).toMatchObject({ phase: 'loading', sections: [], headers: true });
+    const paths = held.pending[0]?.['paths'];
+    const styles: Record<string, string> = { 'Kind of Blue': 'Modal', 'Blue Train': 'Hard bop' };
+    const list = Array.isArray(paths) ? paths.map(String) : [];
+    held.respond(0, {
+      success: true,
+      pattern: '%style%',
+      total: list.length,
+      successCount: list.length,
+      errorCount: 0,
+      results: list.map((path) => ({
+        path,
+        success: true,
+        result: Object.entries(styles).find(([name]) => path.includes(name))?.[1] ?? '',
+        infoAvailable: true,
+      })),
+    });
+    await vi.waitFor(() => expect(state().phase).toBe('ready'));
+    expect(sectionNames()).toEqual([
+      ['Hard bop', ['Blue Train']],
+      ['Modal', ['Kind of Blue']],
+      [null, ['Abbey Road']],
     ]);
   });
 });
@@ -207,6 +259,28 @@ describe('过滤与筛选', () => {
     expect(state()).toMatchObject({ shown: 0, phase: 'noMatch' });
     browse.clearFacets();
     expect(state().shown).toBe(3);
+  });
+
+  it('上面的勾选与搜索词收窄下面的取值；换选与调次序后去掉对不上的勾选', async () => {
+    const { store, browse, state, prefs } = await setup(hostWith(ALBUMS));
+    const names = (field: 'genre' | 'albumArtist') =>
+      store.get(facetOptionsAtom)[field].map((value) => value.name);
+    const jazz = ALBUMS.filter((album) => album.genre === 'Jazz');
+    const rock = ALBUMS.filter((album) => album.genre === 'Rock');
+    browse.selectFacet('genre', new Set(['Jazz']));
+    expect(names('genre')).toEqual(['Jazz', 'Rock']);
+    expect(new Set(names('albumArtist'))).toEqual(new Set(jazz.map((one) => one.albumArtist)));
+    browse.selectFacet('albumArtist', new Set([jazz[0]?.albumArtist ?? '']));
+    browse.selectFacet('genre', new Set(['Rock']));
+    expect(state().facets.albumArtist.size).toBe(0);
+    expect(state().shown).toBe(rock.length);
+    browse.clearFacets();
+    browse.setInput({ ...EMPTY_QUERY_INPUT, text: rock[0]?.name ?? '' });
+    expect(names('genre')).toEqual(['Rock']);
+    browse.setInput(EMPTY_QUERY_INPUT);
+    prefs.setFacetOrder(['albumArtist', 'genre', 'decade']);
+    browse.selectFacet('albumArtist', new Set([rock[0]?.albumArtist ?? '']));
+    expect(names('genre')).toEqual(['Rock']);
   });
 });
 

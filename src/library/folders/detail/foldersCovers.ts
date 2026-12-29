@@ -57,6 +57,9 @@ export function startFoldersCovers(
     pending.delete(path);
     const url = answer && answer.success !== false && answer.available ? answer.dataUrl : '';
     const old = cache.get(path);
+    // 超时或通道断开不等于没有封面：首次取不写缓存，下次显示时再取。宿主答的失败重取结果相同，照常记缺图，
+    // 否则每次重画都会再请求一次
+    if (answer === null && !old?.url) return;
     if (!url && old?.url) {
       declined.set(path, size);
       return;

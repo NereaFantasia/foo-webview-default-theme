@@ -1,7 +1,12 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import type { TableItem } from '../../table/tableItems.ts';
 import type { TableSort } from '../../table/TrackTableHeader.tsx';
-import { albumKeyOf, trackAlbumKeyOf, type Album } from '../../host/libraryContract.ts';
+import {
+  albumKeyOf,
+  groupedAlbumKeyOf,
+  type Album,
+  type AlbumGroups,
+} from '../../host/libraryContract.ts';
 import { arrangeRuns } from '../../track/runOrder.ts';
 import { TRACK_COMPARE } from '../../track/trackSort.ts';
 import type { GenreGrouping } from './genresPrefs.ts';
@@ -27,11 +32,11 @@ export interface GenreGroup {
   readonly disc: number | null;
 }
 
-function groupValue(track: LibraryTrack, mode: GenreGrouping): string {
+function groupValue(track: LibraryTrack, mode: GenreGrouping, groups: AlbumGroups | null): string {
   if (mode === 'albumArtist') return track.albumArtist || track.artist;
   if (mode === 'artist') return track.artist;
   if (mode === 'directory') return track.path.replace(/[\\/][^\\/]*$/, '');
-  return trackAlbumKeyOf(track) ?? '';
+  return groupedAlbumKeyOf(track, groups) ?? '';
 }
 
 /**
@@ -43,11 +48,12 @@ export function arrangeGenreTracks(
   mode: GenreGrouping,
   sort: TableSort | null,
   groupDescending: boolean,
+  groups: AlbumGroups | null,
 ): LibraryTrack[] {
   const compare = sort ? TRACK_COMPARE[sort.column] : undefined;
   const grouped = mode !== 'none';
   return arrangeRuns(tracks, {
-    groupOf: grouped ? (track) => groupValue(track, mode) : undefined,
+    groupOf: grouped ? (track) => groupValue(track, mode, groups) : undefined,
     groupDescending: grouped && groupDescending,
     cellOf: mode === 'albumDisc' ? (track) => String(track.discNumber) : undefined,
     same: compare ? (a, b) => compare(a, b) === 0 : undefined,
@@ -60,6 +66,7 @@ export function buildGenreGroups(
   tracks: readonly LibraryTrack[],
   mode: GenreGrouping,
   albums: readonly Album[],
+  groups: AlbumGroups | null,
 ): readonly GenreGroup[] {
   if (mode === 'none') return [];
   const index = new Map(albums.map((album) => [albumKeyOf(album), album]));
@@ -68,11 +75,12 @@ export function buildGenreGroups(
   while (start < tracks.length) {
     const first = tracks[start];
     if (!first) break;
-    const value = groupValue(first, mode);
+    const value = groupValue(first, mode, groups);
     let end = start + 1;
-    while (end < tracks.length && tracks[end] && groupValue(tracks[end], mode) === value) end += 1;
+    while (end < tracks.length && tracks[end] && groupValue(tracks[end], mode, groups) === value)
+      end += 1;
     const key = JSON.stringify([mode, value, first.handle]);
-    const albumKey = trackAlbumKeyOf(first);
+    const albumKey = groupedAlbumKeyOf(first, groups);
     result.push({
       key,
       label: mode === 'album' || mode === 'albumDisc' ? first.album : value,

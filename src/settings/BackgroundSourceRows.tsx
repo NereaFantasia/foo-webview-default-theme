@@ -14,7 +14,7 @@ import {
 } from '../theme/background/windowBackground.ts';
 import { SettingsChoice } from './SettingsChoice.tsx';
 import { SettingsRow } from './SettingsRow.tsx';
-import { SettingsSegmented } from './SettingsSegmented.tsx';
+import { SettingsSelect } from './SettingsSelect.tsx';
 import { BackgroundThumb } from './thumbnails/BackgroundThumb.tsx';
 import { useHostAbsent } from './useHostAbsent.ts';
 import {
@@ -85,10 +85,10 @@ export function BackgroundSourceRows() {
         )}
       </SettingsRow>
       {tile === 'material' && (
-        <SettingsRow title={t('settings.backdropMaterialTitle')} block>
-          {() => (
-            <SettingsSegmented
-              label={t('settings.backdropMaterialTitle')}
+        <SettingsRow title={t('settings.backdropMaterialTitle')} field>
+          {(ids) => (
+            <SettingsSelect
+              {...ids}
               disabled={nativeOff}
               options={MATERIAL_CHOICES.map((value) => ({
                 value,

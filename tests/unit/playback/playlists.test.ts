@@ -1,5 +1,7 @@
 import { createStore } from 'jotai/vanilla';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LIBRARY_VIEW_PLAYLIST } from '../../../src/playback/libraryView.ts';
+import { startPlaybackSource } from '../../../src/playback/playbackSource.ts';
 import { COALESCE_MS, playlistsAtom, startPlaylists } from '../../../src/playback/playlists.ts';
 import { FakePlaylists, guidOf, makePlaylist } from '../../fixtures/fakePlaylists.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
@@ -79,7 +81,7 @@ describe('startPlaylists', () => {
     expect(state().items.map((item) => item.name)).toEqual(['A', 'B']);
   });
 
-  it('宿主自己建的两张不进清单，只记下序号；活动的是它们时没有活动列表', async () => {
+  it('宿主自己建的两张不进清单，另记一份；活动的是它们时没有活动列表', async () => {
     const host = installFakeHost();
     lists(host);
     host.answer('playlist.getAll', () => ({
@@ -94,7 +96,7 @@ describe('startPlaylists', () => {
     }));
     const { state } = await start(host);
     expect(state().items.map((item) => item.name)).toEqual(['A', 'B']);
-    expect(state().hiddenIndices).toEqual([1, 3]);
+    expect(state().hidden.map((item) => item.index)).toEqual([1, 3]);
     expect(state().activeGuid).toBeNull();
   });
 
@@ -110,6 +112,25 @@ describe('startPlaylists', () => {
     host.emit('playlist:lockChanged', { playlistGuid: guidOf(1), playlist: 1, locked: true });
     await settle();
     expect(state().items[1]?.isLocked).toBe(true);
+  });
+
+  it('读回时没变的列表沿用原来的对象，侧边栏只重画变了的那一行；全都没变时沿用整份清单', async () => {
+    const host = installFakeHost();
+    lists(host);
+    const { state } = await start(host);
+    const before = state().items;
+    await host.fb.playlist.rename(guidOf(0), 'Main');
+    await settle();
+    const after = state().items;
+    expect(after[0]?.name).toBe('Main');
+    expect(after[0]).not.toBe(before[0]);
+    expect(after.slice(1)).toEqual(before.slice(1));
+    expect(after[1]).toBe(before[1]);
+    expect(after[2]).toBe(before[2]);
+
+    host.emit('playlist:activated', { newGuid: guidOf(0), oldIndex: 0, newIndex: 0 });
+    await settle();
+    expect(state().items).toBe(after);
   });
 
   it(`曲目数与正在播放按事件合并 ${COALESCE_MS} ms 重读一次`, async () => {
@@ -142,6 +163,28 @@ describe('startPlaylists', () => {
     await host.fb.playlist.playTrack(guidOf(2), 0);
     await vi.advanceTimersByTimeAsync(COALESCE_MS);
     expect(state().items.map((item) => item.isPlaying)).toEqual([false, false, true]);
+  });
+
+  it('在播的是播放序列、播放来源是某张播放列表时，标那张在播放；来源换成别处时不再标', async () => {
+    const host = installFakeHost();
+    const fake = lists(host);
+    const { store, state } = await start(host);
+    const source = startPlaybackSource(store, host.fb);
+    const copy = await host.fb.playlist.duplicate(guidOf(0), LIBRARY_VIEW_PLAYLIST);
+    if (copy.success !== true) throw new Error('复制失败');
+    vi.useFakeTimers();
+    source.record({ kind: 'playlist', subject: guidOf(0), name: 'Default' });
+    await host.fb.playlist.playTrack(copy.guid, 0);
+    await vi.advanceTimersByTimeAsync(COALESCE_MS);
+    const playing = () =>
+      state()
+        .items.filter((item) => item.isPlaying)
+        .map((item) => item.name);
+    expect(playing()).toEqual(['Default']);
+    expect(fake.items.some((item) => item.name === LIBRARY_VIEW_PLAYLIST)).toBe(true);
+    source.record({ kind: 'album', subject: 'a', name: 'A' });
+    await vi.advanceTimersByTimeAsync(COALESCE_MS);
+    expect(playing()).toEqual([]);
   });
 
   it('晚到的旧应答丢掉：只认最后一次读', async () => {

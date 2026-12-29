@@ -1,4 +1,4 @@
-/* 段标题与右侧的「显示全部」同一行 */
+/* 段标题与右侧的排序、「显示全部」同一行 */
 .head {
   display: flex;
   align-items: center;
@@ -7,17 +7,15 @@
   margin-bottom: var(--spacingVerticalM);
 }
 
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
 .heading {
   margin: 0;
   font-size: var(--fontSizeBase400);
   line-height: var(--lineHeightBase400);
   font-weight: var(--fontWeightSemibold);
-}
-
-.notice {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacingHorizontalS);
-  color: var(--colorNeutralForeground2);
 }

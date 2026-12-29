@@ -35,7 +35,7 @@ describe('snapDrag', () => {
     expect(shapes).toEqual([rail(280), rail(280), expanded(200), expanded(250), expanded(360)]);
   });
 
-  it('116–132 是滞回带：指针在带里来回，形态不变', () => {
+  it('122–138 是滞回带：指针在带里来回，形态不变', () => {
     const band = [COLLAPSE_LINE + 1, EXPAND_LINE - 1, COLLAPSE_LINE + 4, EXPAND_LINE];
     expect(dragThrough(rail(260), band).every((shape) => shape.rail)).toBe(true);
     expect(dragThrough(expanded(260), band).every((shape) => !shape.rail)).toBe(true);

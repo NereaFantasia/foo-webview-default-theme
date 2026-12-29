@@ -15,6 +15,11 @@ export interface QueueKeysOptions {
   play(row: QueueListRow): void;
   remove(rows: readonly QueueListRow[]): void;
   shift(rows: readonly QueueListRow[], delta: -1 | 1): void;
+  /** 「接下来」可改时给：焦点在「接下来」时 Delete 与上移、下移改的是它选中的几行 */
+  readonly upNext?: {
+    remove(): void;
+    shift(delta: -1 | 1): void;
+  };
   menu(key: string, at: RowPoint): void;
   undo(): void;
   redo(): void;
@@ -40,19 +45,18 @@ export function useQueueKeys(options: QueueKeysOptions): void {
   // 窗口跨档时停靠的卡与浮层可能同时挂着各一份队列页，命令 id 带上实例，免得后登记的顶掉先登记的
   const scope = useId();
   const scoped = (id: string) => `${id}.${scope}`;
-  // 回看与正在播的这一首前面那几行各有自己的按键，焦点在那里时不归这里管
+  // 正在播的这一首前面那几行有自己的按键，正在播的这一行只认右键菜单，焦点在这几处时不归这里管
   const inside = () => {
     const focused = document.activeElement;
     return (
       focused !== null &&
-      !focused.closest(
-        '[data-queue-review-records], [data-queue-review-toggle], [data-queue-earlier], button',
-      ) &&
+      !focused.closest('[data-queue-earlier], [data-queue-current], button') &&
       (root.current?.contains(focused) ?? false)
     );
   };
   const onRow = () => inside() && list.current !== null;
   const focusedRow = () => (list.current ? list.rowOf(list.current) : undefined);
+  const onUpNext = () => inside() && !!options.upNext && focusedRow()?.kind === 'upnext';
 
   const step = (id: string, keys: readonly KeyChord[], pick: (index: number) => number) => ({
     id,
@@ -116,15 +120,21 @@ export function useQueueKeys(options: QueueKeysOptions): void {
     id: scoped('queue.remove'),
     layer: 'widget',
     keys: QUEUE_KEYS.remove,
-    enabled: () => inside() && list.queuedTargets().length > 0,
-    run: () => options.remove(list.queuedTargets()),
+    enabled: () => onUpNext() || (inside() && list.queuedTargets().length > 0),
+    run: () => {
+      if (onUpNext()) options.upNext?.remove();
+      else options.remove(list.queuedTargets());
+    },
   });
   const shift = (name: string, keys: readonly KeyChord[], delta: -1 | 1) => ({
     id: scoped(`queue.shift.${name}`),
     layer: 'widget' as const,
     keys,
-    enabled: () => inside() && list.queuedTargets().length > 0,
-    run: () => options.shift(list.queuedTargets(), delta),
+    enabled: () => onUpNext() || (inside() && list.queuedTargets().length > 0),
+    run: () => {
+      if (onUpNext()) options.upNext?.shift(delta);
+      else options.shift(list.queuedTargets(), delta);
+    },
   });
   useCommand(shift('up', QUEUE_KEYS.moveUp, -1));
   useCommand(shift('down', QUEUE_KEYS.moveDown, 1));

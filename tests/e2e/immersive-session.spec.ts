@@ -95,7 +95,8 @@ for (const fullscreenAtStart of [false, true]) {
     x.host.answer('window.restore', { success: true });
     await page.locator('[data-player-bar] [data-player-key="cover"]').click();
     const view = page.getByRole('region', { name: '正在播放' });
-    await expect(view.locator('[data-fullscreen="on"]')).toBeVisible();
+    await expect(view).toBeVisible();
+    await expect.poll(() => fullscreen).toBe(true);
     await expect.poll(() => x.calls('audio.generateFullWaveform').length).toBe(1);
     await expect(view.locator('[data-mode="rms"]')).toHaveAttribute('data-status', 'ready');
     await view.evaluate((node) => node.setAttribute('data-session-retained', 'yes'));
@@ -128,7 +129,7 @@ for (const fullscreenAtStart of [false, true]) {
       await expect(mini).toHaveCount(0);
       await expect(view).toBeVisible();
       await expect(view).toHaveAttribute('data-session-retained', 'yes');
-      await expect(view.locator('[data-fullscreen="on"]')).toBeVisible();
+      await expect.poll(() => fullscreen).toBe(true);
       await expect(view.locator('[data-mode="rms"]')).toHaveAttribute('data-status', 'ready');
       expect(x.calls('window.enterFullscreen')).toHaveLength(entering);
       expect(x.calls('window.exitFullscreen')).toEqual([]);
@@ -273,8 +274,11 @@ test('二十次隐藏恢复逐次终止山脊 Worker，频谱订阅与实时画�
   await page.mouse.move(0, 0);
   const view = page.getByRole('region', { name: '正在播放', exact: true });
   await expect(view).toBeVisible();
+  // 严格模式下山脊图挂上时多走一遍建立与清理，第一轮多建一个 Worker 并随即终止；之后每轮恰好一个
+  let base = 0;
   for (let round = 0; round < 20; round += 1) {
     await expect.poll(async () => (await counts()).active).toBe(1);
+    if (round === 0) base = (await counts()).created - 1;
     await expect.poll(() => subscriptions.size).toBe(2);
     await expect.poll(() => x.calls('audio.getWaveform').length).toBeGreaterThan(0);
     if (round === 10) {
@@ -305,7 +309,8 @@ test('二十次隐藏恢复逐次终止山脊 Worker，频谱订阅与实时画�
         [0, 0],
       ],
     });
-    expect(await counts()).toEqual({ created: round + 1, terminated: round + 1, active: 0 });
+    const ended = base + round + 1;
+    expect(await counts()).toEqual({ created: ended, terminated: ended, active: 0 });
     await expect.poll(() => subscriptions.size).toBe(0);
     await page.evaluate(() => {
       Reflect.deleteProperty(document, 'hidden');
@@ -316,7 +321,7 @@ test('二十次隐藏恢复逐次终止山脊 Worker，频谱订阅与实时画�
   await expect.poll(() => subscriptions.size).toBe(2);
   await view.getByRole('button', { name: '退出沉浸', exact: true }).click();
   await expect(view).toHaveCount(0);
-  expect(await counts()).toEqual({ created: 21, terminated: 21, active: 0 });
+  expect(await counts()).toEqual({ created: base + 21, terminated: base + 21, active: 0 });
   await expect.poll(() => subscriptions.size).toBe(0);
   expect(x.errors).toEqual([]);
 });

@@ -1,0 +1,76 @@
+.root {
+  flex: none;
+}
+.bars {
+  display: flex;
+  gap: var(--spacingHorizontalXXS);
+  padding: 0 var(--spacingHorizontalSNudge) var(--spacingVerticalXS);
+}
+/* 整根连同刻度都能点 */
+.bar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXS);
+  min-width: 0;
+  max-width: 40px;
+  padding: var(--spacingVerticalXXS);
+  border: 0;
+  border-radius: var(--borderRadiusMedium);
+  background: transparent;
+  color: var(--colorNeutralForeground3);
+  font: inherit;
+  font-size: var(--fontSizeBase100);
+  line-height: var(--lineHeightBase100);
+}
+.bar:hover {
+  background: var(--state-hover);
+}
+.bar:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+.bar[aria-pressed='true'] {
+  background: var(--bg-selected);
+  color: var(--colorNeutralForeground1);
+  font-weight: var(--fontWeightSemibold);
+}
+.track {
+  position: relative;
+  height: 44px;
+}
+.fill {
+  position: absolute;
+  inset: auto 0 0;
+  border-radius: var(--borderRadiusSmall) var(--borderRadiusSmall) 0 0;
+  background: var(--bg-view-control);
+  transition: height var(--motion-fast) var(--curveDecelerateMid);
+}
+.matched {
+  background: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.bars[data-picked] .matched {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.bars[data-picked] .bar[aria-pressed='true'] .matched {
+  background: color-mix(in srgb, var(--accent) 72%, transparent);
+}
+.tick {
+  height: var(--lineHeightBase100);
+  overflow: visible;
+  white-space: nowrap;
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fill {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .fill {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+  .matched {
+    background: Highlight;
+  }
+}

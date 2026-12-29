@@ -2,9 +2,31 @@ import { expect, type Page } from '@playwright/test';
 import { HOME_CHANNELS_KEY } from '../../src/library/home/homeChannels.ts';
 import { albumsAnswer, albumTracksAnswer, albumsTracks, SAMPLE_ALBUMS } from './albumLibrary.ts';
 import { hostFailure, listParam, stringParam, numberParam } from './hostAnswers.ts';
+import type { HostParams } from './fakeHost.ts';
 import { collectPageErrors, installPageHost, type PageHost } from './pageHost.ts';
 import { wholeLibrary } from './wholeLibrary.ts';
 import type { ConfigGetSuccess } from 'foo-webview-sdk';
+
+/** 播放统计的求值应答：逐首给五段（添加时间、最近播放、首次播放、次数、评分），答 null 的那首这一行失败 */
+export function statsAnswer(row: (path: string, index: number) => string | null) {
+  return (params: HostParams) => {
+    const results = listParam(params, 'paths').map((value, index) => {
+      const path = String(value);
+      const result = row(path, index);
+      return result === null
+        ? { path, success: false, error: 'Failed to open file' }
+        : { path, success: true, result };
+    });
+    return {
+      success: true as const,
+      pattern: stringParam(params, 'pattern'),
+      total: results.length,
+      successCount: results.filter((result) => result.success).length,
+      errorCount: results.filter((result) => !result.success).length,
+      results,
+    };
+  };
+}
 
 export async function openHome(
   page: Page,
@@ -72,21 +94,10 @@ export async function openHome(
         ? []
         : [{ filename: 'foo_playcount', name: '播放统计信息', version: '3.1.5' }],
   });
-  host.answer('playcount.getBatch', (params) => {
-    const paths = listParam(params, 'paths');
-    return {
-      success: true,
-      count: paths.length,
-      results: paths.map((path) => ({
-        path: String(path),
-        success: true,
-        added: '2025-01-01 00:00:00',
-        lastPlayed: '2020-01-01 00:00:00',
-        playCount: 1,
-        rating: 5,
-      })),
-    };
-  });
+  host.answer(
+    'titleformat.evalBatch',
+    statsAnswer(() => '2025-01-01 00:00:00|2020-01-01 00:00:00||1|5'),
+  );
   options.configure?.(host);
   await page.goto('/');
   await expect(page.locator('[data-page="albums"]')).toBeVisible();

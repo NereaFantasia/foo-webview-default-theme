@@ -61,6 +61,11 @@ export class RatingLedger {
     return track.subsong === 0 && !this.multiTrack.has(fileKeyOf(track));
   }
 
+  /** 文件是否含多个分轨。登记过的曲目里，不独占文件的那些所在的文件都在其中 */
+  isMultiTrack(file: string): boolean {
+    return this.multiTrack.has(file);
+  }
+
   /** 标记指定文件包含多个分轨曲目 */
   markMultiTrack(file: string): void {
     this.multiTrack.add(file);
@@ -71,20 +76,20 @@ export class RatingLedger {
    * 记录复合分轨文件（带 subsong 或多次出现的同一文件）；若文件在拉取后收到过新广播，返回需补读的曲目列表
    */
   register(tracks: readonly RatedTrack[], stamps: number | readonly number[]): RatedTrack[] {
+    // 整张表一次登记，条数可达整库，路径只归一化一遍
+    const files = tracks.map(fileKeyOf);
     const seen = new Set<string>();
-    for (const track of tracks) {
-      const file = fileKeyOf(track);
-      if (track.subsong > 0 || seen.has(file)) this.markMultiTrack(file);
+    for (const [index, file] of files.entries()) {
+      if ((tracks[index]?.subsong ?? 0) > 0 || seen.has(file)) this.markMultiTrack(file);
       seen.add(file);
     }
     return tracks.filter((track, index) => {
-      if (this.isWholeFile(track)) return false;
+      const file = files[index] ?? '';
+      if (!this.isMultiTrack(file)) return false;
       // 时间戳缺失时默认以 0 处理，倾向于多发起一次补读以保障数据准确
       const stamp = typeof stamps === 'number' ? stamps : (stamps[index] ?? 0);
       const known = [this.byTrack.get(track.handle)?.seq, this.own.get(track.handle)?.seq, stamp];
-      return (
-        (this.byFile.get(fileKeyOf(track))?.seq ?? 0) > Math.max(...known.map((seq) => seq ?? 0))
-      );
+      return (this.byFile.get(file)?.seq ?? 0) > Math.max(...known.map((seq) => seq ?? 0));
     });
   }
 

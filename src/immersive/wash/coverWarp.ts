@@ -213,17 +213,23 @@ export function blurSource<T extends Uint8ClampedArray>(
           horizontal
             ? (row * size + mirror(index, size)) * 4
             : (mirror(index, size) * size + row) * 4;
+        let red = 0;
+        let green = 0;
+        let blue = 0;
+        const add = (index: number, sign: number) => {
+          const source = at(index);
+          red += sign * (pixels[source] ?? 0);
+          green += sign * (pixels[source + 1] ?? 0);
+          blue += sign * (pixels[source + 2] ?? 0);
+        };
+        // 相邻两格的窗只差首尾各一格，滑过去时加一格、减一格
+        for (let offset = -radius; offset < radius; offset += 1) add(offset, 1);
         for (let index = 0; index < size; index += 1) {
-          let red = 0;
-          let green = 0;
-          let blue = 0;
-          for (let offset = -radius; offset <= radius; offset += 1) {
-            const source = at(index + offset);
-            red += pixels[source] ?? 0;
-            green += pixels[source + 1] ?? 0;
-            blue += pixels[source + 2] ?? 0;
-          }
-          line.set([red / span, green / span, blue / span], index * 3);
+          add(index + radius, 1);
+          line[index * 3] = red / span;
+          line[index * 3 + 1] = green / span;
+          line[index * 3 + 2] = blue / span;
+          add(index - radius, -1);
         }
         for (let index = 0; index < size; index += 1) {
           const target = at(index);

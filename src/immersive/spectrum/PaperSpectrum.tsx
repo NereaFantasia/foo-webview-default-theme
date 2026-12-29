@@ -11,8 +11,13 @@ import { createFrameScheduler } from '../frame/frameScheduler.ts';
 import { useViewServices } from '../page/viewServices.ts';
 import { DEFAULT_NYQUIST, hzTicks } from '../paper/paperScale.ts';
 import { canvasRatio, StageScaleContext } from '../paper/stageScale.ts';
-import { axisFraction } from './barAxis.ts';
-import { BAR_GAP, barWidth, levelOfDb, SPECTRUM_BARS } from './spectrumBars.ts';
+import { axisFraction } from '../../playback/spectrum/barAxis.ts';
+import {
+  BAR_GAP,
+  barWidth,
+  levelOfDb,
+  SPECTRUM_BARS,
+} from '../../playback/spectrum/spectrumBars.ts';
 import {
   spectrumBarAxis,
   spectrumMaxFrequencyAtom,

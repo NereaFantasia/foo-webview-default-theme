@@ -1,13 +1,10 @@
+import { EmptyState } from '../../kit/EmptyState.tsx';
 import { genresFilterAtom } from './genresTools.ts';
-import { sameTrackFilter, type TrackFilter } from '../../track/trackFilter.ts';
-import {
-  Button,
-  Spinner,
-  makeStyles,
-  tokens,
-  useRestoreFocusTarget,
-} from '@fluentui/react-components';
-import { PanelLeft20Regular } from '@fluentui/react-icons';
+import { sameTrackFilter, TRACK_FILTER_CODEC, type TrackFilter } from '../../track/trackFilter.ts';
+import { finite, textOrNull, textSet } from '../../kit/jsonRead.ts';
+import { recordOf } from '../../kit/localPref.ts';
+import { Button, Spinner, useRestoreFocusTarget } from '@fluentui/react-components';
+import { Guitar28Regular, Library32Regular, PanelLeft20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
@@ -15,11 +12,14 @@ import { createSnapshotSlot, historyAtom } from '../../nav/navHistory.ts';
 import type { PageProps } from '../../nav/places.ts';
 import { PageEntryContext, usePageSnapshot } from '../../nav/usePageSnapshot.ts';
 import { emptySelection } from '../../kit/keyedSelection.ts';
-import { useLibrarySplit } from '../split-view/useLibrarySplit.ts';
-import { LibrarySplitHandle } from '../split-view/LibrarySplitHandle.tsx';
-import { LibraryDrawer } from '../split-view/LibraryDrawer.tsx';
+import { useViewSwitch } from '../../motion/useViewSwitch.ts';
+import { useLibrarySplit } from '../../nav/split-view/useLibrarySplit.ts';
+import { LibrarySplitHandle } from '../../nav/split-view/LibrarySplitHandle.tsx';
+import { LibraryDrawer } from '../../nav/split-view/LibraryDrawer.tsx';
 import type { TrackTableHandle } from '../../table/TrackTable.tsx';
+import { useSelectionRestore } from '../../table/useTableSnapshot.ts';
 import { albumsAtom } from '../albums.ts';
+import { albumGroupsAtom } from '../../host/libraryContract.ts';
 import { genresActionNoticeAtom } from './genresActions.ts';
 import { genresCatalogAtom } from './genresCatalog.ts';
 import { GenresDetail } from './GenresDetail.tsx';
@@ -33,6 +33,7 @@ import styles from './GenresPage.module.css';
 import { useService } from '../../kit/useService.ts';
 import { genresKey } from './genresServices.ts';
 import { AddFoldersAction } from '../AddFoldersAction.tsx';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 
 interface GenresSnapshot {
   readonly filter: TrackFilter;
@@ -41,11 +42,44 @@ interface GenresSnapshot {
   readonly listTop: number;
   readonly detailTop: number;
   readonly focus: string | null;
+  /** 选中行的条目键。只在后退、前进时带着，刷新的记录里不写 */
+  readonly selected?: readonly string[];
   readonly listFocus: string | null;
   readonly closed: ReadonlySet<string>;
 }
-const SLOT = createSnapshotSlot<GenresSnapshot>();
-const useStyles = makeStyles({ notice: { color: tokens.colorPaletteRedForeground1 } });
+const SLOT = createSnapshotSlot<GenresSnapshot>({
+  name: 'genres',
+  codec: {
+    encode: (saved) => ({
+      ...saved,
+      selected: undefined,
+      filter: TRACK_FILTER_CODEC.encode(saved.filter),
+      closed: [...saved.closed],
+    }),
+    decode(value) {
+      const saved = recordOf(value);
+      const filter = TRACK_FILTER_CODEC.decode(saved.filter);
+      const closed = textSet(saved.closed);
+      const listTop = finite(saved.listTop);
+      const detailTop = finite(saved.detailTop);
+      const focus = textOrNull(saved.focus);
+      const listFocus = textOrNull(saved.listFocus);
+      const { text, tidy } = saved;
+      if (
+        !filter ||
+        !closed ||
+        listTop === undefined ||
+        detailTop === undefined ||
+        focus === undefined ||
+        listFocus === undefined ||
+        typeof text !== 'string' ||
+        typeof tidy !== 'boolean'
+      )
+        return undefined;
+      return { filter, text, tidy, listTop, detailTop, focus, listFocus, closed };
+    },
+  },
+});
 
 export function GenresPage({ place }: PageProps) {
   const genres = useService(genresKey);
@@ -58,7 +92,6 @@ export function GenresPage({ place }: PageProps) {
   const rows = useAtomValueRawSync(genresRowsAtom);
   const actionNotice = useAtomValueRawSync(genresActionNoticeAtom);
   const library = useAtomValueRawSync(albumsAtom);
-  const classes = useStyles();
   const split = useLibrarySplit('genres');
   const drawerTrigger = useRestoreFocusTarget();
   const pageEntry = useContext(PageEntryContext);
@@ -77,7 +110,9 @@ export function GenresPage({ place }: PageProps) {
   const restore = useRef<GenresSnapshot | null>(null);
   const selected = place.subject ?? null;
   const previousSubject = useRef(selected);
-  const entry = genreEntryOf(catalog.entries, selected);
+  const groups = useAtomValueRawSync(albumGroupsAtom);
+  const entry = genreEntryOf(catalog.entries, selected, groups);
+  useViewSwitch(detail, entry?.key ?? null);
   const entries = useMemo(
     () =>
       filterGenres(
@@ -101,6 +136,7 @@ export function GenresPage({ place }: PageProps) {
     previousSubject.current = selected;
     if (!restore.current) setClosed(new Set());
   }, [selected]);
+  const holdSelection = useSelectionRestore(handle);
   usePageSnapshot(
     SLOT,
     {
@@ -112,6 +148,7 @@ export function GenresPage({ place }: PageProps) {
           listTop: listTop.current,
           detailTop: detail.current?.scrollTop ?? 0,
           focus: handle.current?.focusedKey() ?? null,
+          selected: handle.current?.selectedKeys() ?? [],
           listFocus,
           closed,
         },
@@ -141,8 +178,9 @@ export function GenresPage({ place }: PageProps) {
     if (selected !== null && (rows.key !== selected || rows.status !== 'ready')) return;
     if (detail.current) detail.current.scrollTop = saved.detailTop;
     handle.current?.setFocusKey(saved.focus);
+    holdSelection(saved.selected);
     restore.current = null;
-  }, [catalog.status, selected, rows, text, tidy, closed, filter]);
+  }, [catalog.status, selected, rows, text, tidy, closed, filter, holdSelection]);
   const notice =
     actionNotice === 'busy'
       ? 'genres.busy'
@@ -193,24 +231,18 @@ export function GenresPage({ place }: PageProps) {
         <span>{t('genres.total', { count: catalog.entries.length })}</span>
       </header>
       {actionNotice && (
-        <div role="alert" className={styles.notice}>
-          <span className={classes.notice}>{t(notice)}</span>
-          <Button className={viewControls.field} size="small" onClick={genres.actions.dismiss}>
-            {t('genres.dismiss')}
-          </Button>
-        </div>
+        <PageNotice className={styles.notice} intent="warning" onDismiss={genres.actions.dismiss}>
+          {t(notice)}
+        </PageNotice>
       )}
       {catalog.status === 'failed' && (
-        <div role="alert" className={styles.notice}>
+        <PageNotice
+          className={styles.notice}
+          intent="error"
+          action={{ label: t('genres.retry'), run: () => void genres.catalog.retry() }}
+        >
           {t('genres.failed')}
-          <Button
-            className={viewControls.field}
-            size="small"
-            onClick={() => void genres.catalog.retry()}
-          >
-            {t('genres.retry')}
-          </Button>
-        </div>
+        </PageNotice>
       )}
       {catalog.generation === 0 ? (
         <div className={styles.empty}>
@@ -218,8 +250,19 @@ export function GenresPage({ place }: PageProps) {
         </div>
       ) : catalog.entries.length === 0 ? (
         <div className={styles.empty}>
-          {t(library.enabled ? 'genres.empty' : 'album.disabledTitle')}
-          <AddFoldersAction />
+          {library.enabled ? (
+            <EmptyState icon={<Guitar28Regular />} title={t('genres.empty')}>
+              <AddFoldersAction />
+            </EmptyState>
+          ) : (
+            <EmptyState
+              icon={<Library32Regular />}
+              title={t('album.disabledTitle')}
+              detail={t('album.disabledDetail')}
+            >
+              <AddFoldersAction />
+            </EmptyState>
+          )}
         </div>
       ) : (
         <div className={styles.body}>

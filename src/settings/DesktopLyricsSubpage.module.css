@@ -1,0 +1,44 @@
+/* 底板浓度一行：滑块加数值，宽同下拉框；卡窄、换到标题下面时占满一行 */
+.slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5ch;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  width: 220px;
+  max-width: 100%;
+}
+
+.fill {
+  width: 100%;
+}
+
+.value {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/*
+ * 自定义动效的「多行歌词」小标题：说明下面几项的作用范围。与这几项一起贴在动效预设卡下面，底色同从属行，
+ * 文字与从属行的标题对齐；下一行的分隔线让给它
+ */
+.caption {
+  margin-top: calc(-1 * (var(--spacingVerticalXS) + var(--strokeWidthThin)));
+  padding: var(--spacingVerticalM) var(--settings-row-end) var(--spacingVerticalXS)
+    calc(var(--settings-row-start) + var(--spacingHorizontalXL));
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-bottom: 0;
+  background-color: var(--bg-settings-panel);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+}
+
+div.caption + :global(div[data-settings-row]) {
+  margin-top: 0;
+  border-top: 0;
+}
+
+:global(div[data-settings-row]):has(+ div.caption) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}

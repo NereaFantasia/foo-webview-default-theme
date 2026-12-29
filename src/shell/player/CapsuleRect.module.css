@@ -1,0 +1,80 @@
+/* 两行三列的位置与尺寸由胶囊根节点定（`PlayerCapsule.module.css` 的大档）：两侧的 1fr 不低于各自内容，
+   左边先让出文字，右边的工具是定宽键、不会被挤；中间一列与播放控制同宽。封面占左列的两行，文字与进度条
+   都从封面右边 12 处起 */
+.cover {
+  grid-row: 1 / 3;
+  grid-column: 1;
+}
+
+/* 左列第二行 */
+.text {
+  display: grid;
+  grid-row: 2;
+  grid-column: 1;
+  row-gap: var(--spacingVerticalXXS);
+  min-width: 0;
+  margin-inline-start: calc(var(--capsule-cover) + var(--spacingHorizontalM));
+}
+
+/* 曲名后面隔 6 跟着星；曲名放不下时先截它，星贴着截断处、不让位 */
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalSNudge);
+  min-width: 0;
+}
+
+/* 截断与渐隐归 `TruncatedText`：只在真的放不下时才渐隐 */
+.title {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase300);
+}
+
+.title[data-idle] {
+  color: var(--text-secondary);
+}
+
+.byline {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: 16px;
+}
+
+.badgeRow {
+  display: flex;
+  min-width: 0;
+}
+
+/* 控制组在列里居中；歌词预览占用这一格时，控制组淡到 35% 并模糊、不接指针，与 LCD 显示屏的寻轨态一样（`SeekLyricsTakeover`） */
+.center {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  justify-content: center;
+  min-width: 0;
+}
+
+.center > :not([data-seek-takeover]) {
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    filter var(--motion-faster) var(--curveLinear);
+}
+
+.center:has(> [data-seek-takeover][data-visible]) > :not([data-seek-takeover]) {
+  opacity: 0.35;
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+/* 第一行，从文字左缘起横跨到右缘。右端内缩 8，使时间与工具区最右一个键的图标右缘对齐 */
+.progress {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-inline-start: calc(var(--capsule-cover) + var(--spacingHorizontalM));
+  padding-inline-end: var(--spacingHorizontalS);
+}

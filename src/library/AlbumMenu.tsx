@@ -1,12 +1,13 @@
-import { BookOpen20Regular, Library20Regular } from '@fluentui/react-icons';
+import { ArrowShuffle16Regular, BookOpen16Regular, Library16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { pluralAtom } from '../i18n/plural.ts';
 import { historyAtom } from '../nav/navHistory.ts';
-import { durationText } from '../table/cellText.ts';
+import type { ContextMenuEntry } from '../kit/context-menu/contextMenuItems.ts';
+import { shuffled } from '../kit/shuffle.ts';
 import { TrackContextMenu } from '../track/TrackContextMenu.tsx';
-import { divider, type TrackMenuItem } from '../track/trackMenuEntries.ts';
+import { divider, GO_TO_ITEMS, type TrackMenuGroups } from '../track/trackMenuEntries.ts';
 import { useTrackMenuRating } from '../track/useTrackMenuRating.ts';
 import {
   albumMenuAtom,
@@ -15,7 +16,9 @@ import {
   UNION_TRACK_LIMIT,
   type MenuPoint,
 } from './albumMenu.ts';
-import { albumArtistOf, albumKeyOf, trackPathOf } from '../host/libraryContract.ts';
+import { albumArtistOf, albumKeyOf, trackPathOf, type Album } from '../host/libraryContract.ts';
+import { diagnoseArtwork, trackDiagnosis } from '../covers/coverDiagnosis.ts';
+import type { AlbumCoverRecord } from './albumCovers.ts';
 import { AlbumColorTheme } from './AlbumColorTheme.tsx';
 import { useService } from '../kit/useService.ts';
 import { pathHandlers, trackActionsKey } from '../track/trackActions.ts';
@@ -27,12 +30,35 @@ import { ratingsKey } from '../track/trackRatings.ts';
 
 const CAPTION_NAMES = 3;
 
+function recordText(record: AlbumCoverRecord | null): string {
+  if (!record) return 'not requested';
+  const thumb = record.thumb ? 'yes' : 'no';
+  return `${record.status} size=${String(record.size)} failures=${String(record.failures)} thumb=${thumb}`;
+}
+
+/** 专辑右键菜单「复制诊断信息」的文字：本次运行的封面记录，再加首曲的封面诊断 */
+async function albumDiagnosis(album: Album, record: AlbumCoverRecord | null): Promise<string> {
+  const subject = { path: album.firstTrackPath, absolutePath: album.firstTrackAbsolutePath ?? '' };
+  return [
+    `[album] tracks=${String(album.trackCount)} discs=${String(album.discCount)}`,
+    `cover record: ${recordText(record)}`,
+    '[first track]',
+    ...(await diagnoseArtwork(subject)),
+  ].join('\n');
+}
+
 export interface AlbumMenuProps {
   readonly at: MenuPoint | null;
   readonly onClose: () => void;
+  /** 使用方自己的一组命令，排在最上面，与专辑命令之间有分隔线 */
+  readonly lead?: readonly ContextMenuEntry[];
+  /** 「播放」「随机播放」起播之前调 */
+  readonly onPlay?: () => void;
+  /** 作用对象还在使用方的列表里；不在了菜单关掉 */
+  readonly isCurrent?: () => boolean;
 }
 
-export function AlbumMenu({ at, onClose }: AlbumMenuProps) {
+export function AlbumMenu({ at, onClose, lead = [], onPlay, isCurrent }: AlbumMenuProps) {
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const menu = useAtomValueRawSync(albumMenuAtom);
@@ -64,59 +90,72 @@ export function AlbumMenu({ at, onClose }: AlbumMenuProps) {
   let meta = single
     ? `${albumArtistOf(single)} · ${count}`
     : `${names}${menu.albums.length > CAPTION_NAMES ? '…' : ''} · ${count}`;
-  if (track)
-    meta = multipleTracks
-      ? (single?.name ?? '')
-      : [track.artist, durationText(track.duration)].filter(Boolean).join(' · ');
+  if (track) meta = multipleTracks ? (single?.name ?? '') : track.artist;
   if (menu.limited)
     meta = t('album.menuLimited', { albums: UNION_ALBUM_LIMIT, tracks: UNION_TRACK_LIMIT });
   else if (menu.failed) meta = t('album.menuTracksFailed');
   const paths = menu.tracks.map(trackPathOf);
-  const items: TrackMenuItem[] = [
-    ...(single && !track && !here
-      ? [
-          {
-            kind: 'command' as const,
-            id: 'open-detail',
-            label: t('album.openDetail'),
-            icon: <BookOpen20Regular />,
-            onSelect: () => albumDetail.open(single),
-          },
-          divider('detail-divider'),
-        ]
-      : []),
-    'play',
-    'play-next',
-    'enqueue',
-    divider('send-divider'),
-    'send-to',
-    ...(track
-      ? [
-          divider('navigation-divider'),
-          'go-to-album' as const,
-          'go-to-artist' as const,
-          divider('rating-divider'),
-          'rating' as const,
-        ]
-      : [
-          {
-            kind: 'command' as const,
+  const source = single && !track ? albumSource(single) : LIBRARY_SOURCE;
+  const handlers = pathHandlers(trackActions, paths, '', source);
+  const groups: Omit<TrackMenuGroups, 'info'> = {
+    lead: [
+      ...lead,
+      divider('scene-divider'),
+      ...(single && !track && !here
+        ? [
+            {
+              kind: 'command' as const,
+              id: 'open-detail',
+              label: t('album.openDetail'),
+              icon: <BookOpen16Regular />,
+              onSelect: () => albumDetail.open(single),
+            },
+          ]
+        : []),
+    ],
+    play: [
+      'play',
+      ...(track
+        ? []
+        : [
+            {
+              kind: 'command' as const,
+              id: 'shuffle',
+              label: t('albumDetail.shuffle'),
+              icon: <ArrowShuffle16Regular />,
+              disabled: !usable,
+              onSelect: () => {
+                onPlay?.();
+                void trackActions.playPaths(shuffled(paths), 0, source);
+              },
+            },
+          ]),
+      'play-next',
+      'enqueue',
+      'create-station',
+    ],
+    keep: [
+      'send-to',
+      track
+        ? 'rating'
+        : {
+            kind: 'command',
             id: 'create-autoplaylist',
             label: t(single ? 'album.autoplaylistOne' : 'album.autoplaylistMany'),
-            icon: <Library20Regular />,
+            icon: <Library16Regular />,
             disabled: !menu.canCreateAutoplaylist,
             onSelect: () => void albums.actions.createAutoplaylist(),
           },
-        ]),
-    divider('properties-divider'),
-    'properties',
-    'more-commands',
-  ];
+    ],
+    goTo: track ? GO_TO_ITEMS : [],
+  };
   return (
     <AlbumColorTheme album={open ? (single ?? null) : null}>
       <TrackContextMenu
         at={at}
         surfaceAttributes={{ 'data-album-menu': true }}
+        modal={!track}
+        isCurrent={isCurrent}
         targetKey={JSON.stringify([menu.albums.map(albumKeyOf), menu.trackIndex, track && paths])}
         title={
           track
@@ -128,20 +167,26 @@ export function AlbumMenu({ at, onClose }: AlbumMenuProps) {
               : t('album.menuAlbums', { count: menu.albums.length })
         }
         subtitle={meta}
-        items={items}
+        groups={groups}
         usable={usable}
         multiple={multipleTracks || menu.albums.length > 1}
         targets={menu.targets}
         handlers={{
-          ...pathHandlers(
-            trackActions,
-            paths,
-            '',
-            single && !track ? albumSource(single) : LIBRARY_SOURCE,
-          ),
+          ...handlers,
+          play: () => {
+            onPlay?.();
+            handlers.play();
+          },
           sendToNew: () => void albums.actions.sendToNew(),
         }}
         anchor={track ?? null}
+        diagnose={
+          track
+            ? () => trackDiagnosis(track)
+            : single
+              ? () => albumDiagnosis(single, albums.covers.recordOf(single))
+              : undefined
+        }
         rating={track ? rating : undefined}
         tree={menu.tree}
         runCommand={(node) => void trackActions.runCommandIn(menu.tree, node)}

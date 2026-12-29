@@ -11,17 +11,17 @@ afterEach(() => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function windowState(maximized: boolean, focused = true, minimized = false) {
+function windowState(maximized: boolean, focused = true, minimized = false, fullscreen = false) {
   return {
     success: true as const,
     maximized,
     minimized,
-    fullscreen: false,
+    fullscreen,
     alwaysOnTop: false,
     focused,
     isMaximized: maximized,
     isMinimized: minimized,
-    isFullscreen: false,
+    isFullscreen: fullscreen,
     isAlwaysOnTop: false,
     isFocused: focused,
     width: 1280,
@@ -64,7 +64,23 @@ describe('startWindowShell', () => {
       fullscreen: false,
     });
     await settle();
-    expect(state()).toMatchObject({ maximized: true, active: false });
+    expect(state()).toMatchObject({ maximized: true, active: false, fullscreen: false });
+
+    // 全屏不论由谁进入，都照宿主读回的记下
+    host.answer('window.getState', windowState(false, true, false, true));
+    host.emit('window:stateChanged', {
+      windowId: 'main',
+      isMaximized: false,
+      isMinimized: false,
+      maximized: false,
+      minimized: false,
+      isActive: true,
+      active: true,
+      isFullscreen: true,
+      fullscreen: true,
+    });
+    await settle();
+    expect(state()).toMatchObject({ maximized: false, fullscreen: true });
   });
 
   it('命令不做乐观更新，执行后回读；失败也回读', async () => {

@@ -3,7 +3,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import { queueReviewAtom } from './review/queueReview.ts';
 import { queueViewAtom } from './queueState.ts';
-import { upNextAtom } from './upNext.ts';
+import { upCurrentAtom, upEarlierAtom, upListAtom } from './upNext.ts';
 import { createQueueStateMotion } from './queueStateMotion.ts';
 
 /**
@@ -18,18 +18,17 @@ export function useQueueStateMotion(
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const review = useAtomValueRawSync(queueReviewAtom);
   const queued = useAtomValueRawSync(queueViewAtom);
-  const upcoming = useAtomValueRawSync(upNextAtom);
+  const upcoming = useAtomValueRawSync(upListAtom);
+  const earlier = useAtomValueRawSync(upEarlierAtom);
+  const playing = useAtomValueRawSync(upCurrentAtom);
+  // 上一次发布时正在播的行号：新的一首排在它前面就是往回切
+  const playedRow = useRef<number | null>(null);
   const lanes = useRef<ReturnType<typeof createQueueStateMotion>[]>([]);
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
-    // 播放历史挂在外框的插槽里，不在队列页的根下面，历史那一道在它自己的区域里找行
-    const history =
-      element
-        .closest('[data-queue-bounds]')
-        ?.querySelector<HTMLElement>('[data-queue-review-region]') ?? element;
-    lanes.current = (['queued', 'upnext', 'review'] as const).map((lane) =>
-      createQueueStateMotion(lane === 'review' ? history : element, lane),
+    lanes.current = (['queued', 'upnext', 'earlier'] as const).map((lane) =>
+      createQueueStateMotion(element, lane),
     );
     return () => {
       lanes.current.forEach((lane) => lane.dispose());
@@ -56,13 +55,15 @@ export function useQueueStateMotion(
       revision: String(upcoming.version),
       pending: upcoming.refreshing || !upNextPlaced(),
     });
-    const frame = requestAnimationFrame(() =>
-      lanes.current[2]?.update({
-        ...shared,
-        keys: new Set(review.rows.map((row) => row.key)),
-        revision: String(review.version),
-      }),
-    );
-    return () => cancelAnimationFrame(frame);
+    // 已播那几行与正在播的这一行同一份快照换上（`upCurrentAtom`），与「接下来」同一帧补位
+    const row = playing?.index ?? null;
+    lanes.current[2]?.update({
+      current: playing?.handle ?? null,
+      backward: row !== null && playedRow.current !== null && row < playedRow.current,
+      reduced,
+      revision: `${earlier.version}|${playing?.handle ?? ''}|${row ?? ''}`,
+      pending: earlier.refreshing,
+    });
+    if (!earlier.refreshing) playedRow.current = row;
   });
 }

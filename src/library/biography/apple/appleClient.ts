@@ -3,6 +3,8 @@ import { settleDetailed, type HostCallFailure } from '../../../host/hostCall.ts'
 import { classifyHostHttpFailure } from '../../../host/hostHttpFailure.ts';
 import { biographyHeader, biographyRetryAt } from '../biographyCacheFormat.ts';
 import type { BiographyProblem } from '../biographyModel.ts';
+import type { BiographyRelatedArtist } from '../details/biographyDetailsModel.ts';
+import type { AppleProfile } from './applePage.ts';
 
 const ITUNES_URL = 'https://itunes.apple.com/';
 /** iTunes 搜索与 Lookup 官方限额约每分钟 20 次，两者按同一份算，留出余量 */
@@ -59,6 +61,15 @@ export interface AppleClient {
    * 结果只使用一次，最长保留 `PREFETCH_KEEP_MS`。没有被使用就丢弃，不当缓存
    */
   prefetch(url: string, alive?: () => boolean): void;
+  /** 艺人页没有简介时另取一份介绍，没有时答 null，请求失败时拒绝。缺省没有这个途径 */
+  introduction?(id: string, language: AppleLanguage): Promise<string | null>;
+  /** 跨地区补查相似艺人（国区目录缺少相似艺人），失败或无结果时答空数组。缺省没有这个途径 */
+  similar?(id: string, language: AppleLanguage): Promise<readonly BiographyRelatedArtist[]>;
+  /**
+   * 国区没有艺人页时，从账号所在地区取这位艺人的资料。账号在国区或没有登录时答 null，请求失败时拒绝。
+   * 缺省没有这个途径
+   */
+  regional?(id: string, language: AppleLanguage): Promise<AppleProfile | null>;
 }
 
 const CANCELLED: AppleFailure = { kind: 'failed', problem: 'network', retryAt: 0, detail: null };

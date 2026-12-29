@@ -1,13 +1,9 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
-import { settle } from '../../../host/hostCall.ts';
 import { waitForHost, type HostReadyFace } from '../../../host/waitForHost.ts';
 import type { Store } from '../../../kit/store.ts';
-import {
-  onLibraryChanged,
-  LIBRARY_COALESCE_MS,
-  type LibraryEventsFace,
-} from '../../../host/libraryContract.ts';
+import { onLibraryChanged, type LibraryEventsFace } from '../../../host/libraryContract.ts';
+import { libraryRootsAtom, type LibraryRootsService } from '../../albums/libraryRoots.ts';
 import { createFoldersCache, type FoldersTreeFace } from './foldersCache.ts';
 import { compareFolderNames, foldersRoot, type FolderNode } from './foldersModel.ts';
 
@@ -47,7 +43,15 @@ export interface FoldersTreeService {
   locate(key: string): Promise<FolderNode | null>;
   dispose(): void;
 }
-export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersTreeService {
+/**
+ * 文件夹页的目录树。库根读自 `libraryRootsAtom`，它在库变更合并之后重取；每次重取完，页面开着就按新库根
+ * 重建，没开着就等下次进页。库变更一到，在途的目录读取即作废
+ */
+export function startFoldersTree(
+  store: Store,
+  libraryRoots: Pick<LibraryRootsService, 'retry'>,
+  host: FoldersHost = fb,
+): FoldersTreeService {
   store.set(stateAtom, EMPTY);
   const waiter = waitForHost(host);
   let disposed = false;
@@ -55,7 +59,6 @@ export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersT
   let dirty = true;
   let serial = 0;
   let restoring = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let expanded: ReadonlySet<string> = new Set();
   let cache = makeCache();
   let loading: Promise<void> | null = null;
@@ -82,13 +85,14 @@ export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersT
     const working = cache;
     update({ status: 'loading' });
     if (!(await connected) || disposed || mine !== serial || active === 0) return;
-    const answer = await settle(() => host.library.getRoots());
-    if (disposed || mine !== serial || active === 0) return;
-    if (!answer || answer.success === false) {
+    const source = store.get(libraryRootsAtom);
+    // 库根还没读回来：读回时原子一变就重建
+    if (!source.loaded) return;
+    if (source.failed) {
       update({ status: 'failed' });
       return;
     }
-    const roots = answer.roots
+    const roots = source.roots
       .map(foldersRoot)
       .sort(
         (a, b) =>
@@ -105,8 +109,8 @@ export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersT
     update({
       status: 'ready',
       roots: roots.map((node) => node.key),
-      enabled: answer.enabled,
-      skipped: answer.skippedTracks,
+      enabled: source.enabled,
+      skipped: source.skipped,
       generation: store.get(stateAtom).generation + 1,
       nodes: new Map(cache.nodes),
       children: new Map(cache.children),
@@ -115,7 +119,7 @@ export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersT
       failed: new Set(cache.failed),
     });
   }
-  function retry(): Promise<void> {
+  function rebuild(): Promise<void> {
     const next = refresh();
     loading = next;
     void next.finally(() => {
@@ -123,7 +127,16 @@ export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersT
     });
     return next;
   }
+  /** 库根重读一次，读回后原子一变就重建；等这次重建做完 */
+  async function retry(): Promise<void> {
+    await libraryRoots.retry();
+    await loading;
+  }
   let off = () => {};
+  const offRoots = store.sub(libraryRootsAtom, () => {
+    dirty = true;
+    if (active > 0) void rebuild();
+  });
   const connected = waiter.done.then((arrived) => {
     if (!arrived || disposed) return false;
     off = onLibraryChanged(host, () => {
@@ -131,18 +144,14 @@ export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersT
       serial += 1;
       restoring += 1;
       if (active > 0) update({ status: 'loading' });
-      if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (active > 0) void retry();
-      }, LIBRARY_COALESCE_MS);
     });
     return true;
   });
   return {
     want() {
       active += 1;
-      if (dirty && !loading) void retry();
+      // 上次读库根失败了，进页时重读一次
+      if (dirty && !loading) void (store.get(libraryRootsAtom).failed ? retry() : rebuild());
       let released = false;
       return () => {
         if (released) return;
@@ -216,8 +225,8 @@ export function startFoldersTree(store: Store, host: FoldersHost = fb): FoldersT
       disposed = true;
       serial += 1;
       off();
+      offRoots();
       waiter.cancel();
-      if (timer !== undefined) clearTimeout(timer);
     },
   };
 }

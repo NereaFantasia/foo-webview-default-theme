@@ -47,6 +47,28 @@
   height: auto;
 }
 
+/* 这一条是用鼠标拖的，并且可能贴着窗口下沿，那里几像素归调整窗口大小：可抓的高度加到 12px，
+   看得见的手柄靠上下透明边框收成 6px、离开下沿。选择器带属性与 :horizontal，才压得过全局滚动条样式 */
+.horizontal[data-overflow='true']::-webkit-scrollbar:horizontal {
+  height: 12px;
+}
+
+.horizontal[data-overflow='true']::-webkit-scrollbar-thumb:horizontal {
+  border-block: 3px solid transparent;
+}
+
+/* 指针进到这一条就显出手柄，不用等滚动把它唤出来 */
+@media (forced-colors: none) {
+  .horizontal[data-overflow='true']:hover::-webkit-scrollbar-thumb {
+    background-color: var(--colorScrollbarOverlay);
+  }
+
+  .horizontal[data-overflow='true']:hover::-webkit-scrollbar-thumb:hover,
+  .horizontal[data-overflow='true']:hover::-webkit-scrollbar-thumb:active {
+    background-color: var(--colorNeutralStrokeAccessible);
+  }
+}
+
 .horizontal-content {
   width: calc(
     var(--table-content-width) + var(--table-inset-start, 0px) + var(--table-inset-end, 0px)
@@ -76,4 +98,56 @@
   max-width: none;
   margin-left: calc(-1 * var(--table-inset-start, 0px));
   translate: 0 var(--table-bottom-inset, 0px);
+}
+
+/* 拖动重排：落点线在行带里；被拖动的行（即选中的行）调暗，提示块跟随指针 */
+.drop-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  height: 2px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--accent);
+  transform: translateY(-1px);
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .drop-line {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
+.strip[data-reordering] [aria-selected='true'] {
+  opacity: 0.45;
+}
+
+.ghost {
+  position: fixed;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
+  outline: var(--strokeWidthThin) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg-menu);
+  box-shadow: var(--shadow16);
+  pointer-events: none;
+}
+
+.ghost-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ghost-count {
+  flex: none;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }

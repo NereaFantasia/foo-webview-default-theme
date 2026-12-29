@@ -1,0 +1,36 @@
+/* 列表末尾的来源与许可说明，左右缘与模块行对齐 */
+.terms {
+  padding: var(--spacingVerticalS) var(--settings-row-end) var(--spacingVerticalM)
+    var(--settings-row-start);
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+/* 有新版本时「更新」与「卸载」并排，放不下时换行 */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--spacingHorizontalS);
+}
+
+.logo {
+  width: 20px;
+  height: 20px;
+}
+
+/* 卸载对话框的正文：说明、勾选框与失败原因自上而下 */
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalS);
+}
+.options {
+  display: flex;
+  flex-direction: column;
+}
+.failure {
+  color: var(--colorStatusDangerForeground1);
+}

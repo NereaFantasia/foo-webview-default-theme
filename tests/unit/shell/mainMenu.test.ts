@@ -197,4 +197,13 @@ describe('startMainMenu', () => {
     await settle();
     expect(host.callsTo('menu.getMainMenu').at(-1)).toMatchObject({ locale: 'zh-CN' });
   });
+
+  it('重新加载界面：请宿主重载这个窗口的页面', async () => {
+    const host = installFakeHost();
+    answerTree(host, [PLAYBACK]);
+    const { menu } = await start(host);
+    menu.reload();
+    await settle();
+    expect(host.callsTo('window.reload')).toEqual([{}]);
+  });
 });

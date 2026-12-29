@@ -7,12 +7,13 @@ function photosKey(props: {
   readonly photosLoading?: boolean;
   readonly canOpenPhotos: boolean;
   readonly withKey?: boolean;
+  readonly wide?: boolean;
 }) {
   const html = renderToStaticMarkup(
     <ArtistHero
       name="Aimer"
       narrow={false}
-      wide={false}
+      wide={props.wide ?? true}
       loading={false}
       playable
       canOpenPhotos={props.canOpenPhotos}
@@ -58,11 +59,9 @@ describe('头部的「照片」键', () => {
     });
   });
 
-  it('不给 onOpenPhotos 就没有这枚键', () => {
-    expect(photosKey({ canOpenPhotos: false, withKey: false })).toEqual({
-      state: null,
-      disabled: null,
-      spinner: false,
-    });
+  it('不给 onOpenPhotos 就没有这枚键；画着圆形头像时也没有，点头像就能看照片', () => {
+    const none = { state: null, disabled: null, spinner: false };
+    expect(photosKey({ canOpenPhotos: false, withKey: false })).toEqual(none);
+    expect(photosKey({ canOpenPhotos: true, wide: false })).toEqual(none);
   });
 });

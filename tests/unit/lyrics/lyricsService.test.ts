@@ -324,6 +324,36 @@ describe('当前曲目歌词', () => {
     expect(JSON.stringify(sent)).not.toContain('subsong');
   });
 
+  it('纯音乐不到在线来源找词；本地文件里有词时照常显示', async () => {
+    const env = setup(true);
+    env.play({ ...target(), instrumental: true });
+    await expect
+      .poll(env.state)
+      .toStrictEqual({ status: 'missing', key: 'a', reason: 'instrumental' });
+    expect(env.host.callsTo('http.get')).toHaveLength(0);
+    env.host.answer('lyrics.get', {
+      success: true,
+      available: true,
+      source: 'embedded',
+      path: '',
+      lyrics: '本地词',
+      synced: false,
+    });
+    env.play({ ...target('b'), instrumental: true });
+    await expect.poll(env.state).toMatchObject({ status: 'ready', source: 'embedded' });
+    expect(env.host.callsTo('http.get')).toHaveLength(0);
+  });
+
+  it('本地文件标签标为纯音乐时不联网找词', async () => {
+    const env = setup(true);
+    env.host.answer('titleformat.evalFields', { success: true, path: 'a', language: 'zxx' });
+    env.play(target());
+    await expect
+      .poll(env.state)
+      .toStrictEqual({ status: 'missing', key: 'a', reason: 'instrumental' });
+    expect(env.host.callsTo('http.get')).toHaveLength(0);
+  });
+
   it('不可见时等待；可见才搜索，显示过的结果在切换页签后保留', async () => {
     const env = setup(true);
     env.show(false);

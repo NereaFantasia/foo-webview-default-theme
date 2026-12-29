@@ -18,11 +18,3 @@
 .message {
   color: var(--text-secondary);
 }
-
-.privacy {
-  max-inline-size: 36ch;
-  color: var(--text-muted);
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
-  overflow-wrap: anywhere;
-}

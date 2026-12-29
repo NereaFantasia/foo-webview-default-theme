@@ -1,0 +1,158 @@
+/* 三档：高与封面边长 56、52、44，固定宽 640、540、420；放在栏里时宽度由外面的列定（`data-fill`）。
+   封面左侧圆角由封面自己画，随 `--lcd-radius`；进度线命中区伸出下沿，容器不能裁剪。 */
+.root {
+  --lcd-side: 52px;
+  --lcd-width: 540px;
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  width: var(--lcd-width);
+  height: var(--lcd-side);
+  border-radius: var(--lcd-radius, var(--radius-card));
+  background: var(--lcd-bg, color-mix(in srgb, var(--colorNeutralBackground1) 40%, transparent));
+  backdrop-filter: var(--capsule-filter, none);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 一圈与内容卡同色的细描边加上沿高光，盖在封面与进度线之上、不占版面 */
+.root::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: var(--strokeWidthThin) solid var(--reading-stroke);
+  border-radius: inherit;
+  box-shadow: inset 0 var(--strokeWidthThin) 0 var(--edge-highlight);
+  pointer-events: none;
+  content: '';
+}
+
+.root[data-size='large'] {
+  --lcd-side: 56px;
+  --lcd-width: 640px;
+}
+
+.root[data-size='small'] {
+  --lcd-side: 44px;
+  --lcd-width: 420px;
+}
+
+.root[data-fill] {
+  width: 100%;
+}
+
+/* 中档不画进度线时（旁边另有独立进度条）显示屏只高到容下曲名与署名两行，文字在其中垂直居中 */
+.root[data-slim] {
+  --lcd-side: 48px;
+}
+
+.root[data-slim] .main {
+  align-content: center;
+  padding-top: 0;
+}
+
+/* 嵌在胶囊里：圆角是外框圆角减内边距，即控件档；这里的底比外框更亮。胶囊已经模糊过，不再叠背景模糊 */
+.root[data-nested] {
+  --lcd-radius: var(--radius-control);
+  background: var(
+    --lcd-bg-nested,
+    color-mix(in srgb, var(--colorNeutralBackground4) 40%, transparent)
+  );
+  backdrop-filter: none;
+}
+
+/* 两行文字靠上排，上 5、左右 12，进度线贴底另放、与文字同宽（`ScrubSeek.module.css`）；大档上 8，小档上 2。
+   列位写死：没有封面时第一列空着、宽为 0，文字仍在第二列 */
+.main {
+  grid-column: 2;
+  position: relative;
+  display: grid;
+  align-content: start;
+  align-self: stretch;
+  min-width: 0;
+  padding: calc(var(--spacingVerticalXS) + var(--spacingVerticalXXS) / 2) var(--spacingHorizontalM)
+    0;
+}
+
+.root[data-size='large'] .main {
+  padding-top: var(--spacingVerticalS);
+}
+
+.root[data-size='small'] .main {
+  padding-top: var(--spacingVerticalXXS);
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+  height: 18px;
+}
+
+/* 截断与渐隐归 `TruncatedText`：只在真的放不下时才渐隐 */
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase300);
+}
+
+.title[data-idle] {
+  color: var(--text-secondary);
+}
+
+.title[data-clickable] {
+  cursor: pointer;
+}
+
+/* 第二行：艺人与专辑占满余宽，星贴右，右缘与上一行的格式标记对齐；字放不下时先截字，星不让位 */
+.subRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+  height: 16px;
+}
+
+.byline {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: 16px;
+}
+
+/* 大档第二行右端的已播与总长，等宽数字，不随换曲跳动 */
+.elapsed {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase100);
+  line-height: var(--lineHeightBase100);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 盖在进度线的命中区之上，按键的下沿不被进度线截走点击 */
+.more {
+  grid-column: 3;
+  position: relative;
+  z-index: 2;
+  display: flex;
+}
+
+/* 进度条悬停态（`ScrubSeek`）：封面以外的东西淡到 35% 并模糊，指针穿过去落到进度线上。淡入淡出 83 ms */
+.soft {
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    filter var(--motion-faster) var(--curveLinear);
+}
+
+.root[data-scrub='on'] .soft {
+  opacity: 0.35;
+  filter: blur(4px);
+  pointer-events: none;
+}

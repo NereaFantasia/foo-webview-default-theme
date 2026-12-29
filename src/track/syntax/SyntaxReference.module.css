@@ -57,6 +57,7 @@
   align-items: center;
   height: 32px;
   border-radius: var(--borderRadiusMedium);
+  transition: background-color var(--motion-faster) var(--curveLinear);
 }
 .row:hover,
 .row:focus-within {

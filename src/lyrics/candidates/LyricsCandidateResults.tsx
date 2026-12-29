@@ -3,7 +3,6 @@ import {
   MenuItemCheckbox,
   MenuList,
   MenuTrigger,
-  ProgressBar,
   ToggleButton,
   makeStyles,
   mergeClasses,
@@ -12,15 +11,15 @@ import {
 } from '@fluentui/react-components';
 import { ChevronDown12Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useMemo, useState, type RefObject } from 'react';
+import { useMemo, useState, type ReactElement, type RefObject } from 'react';
+import { ProgressBar } from '../../kit/ProgressBar.tsx';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { Menu } from '../../motion/Surfaces.tsx';
 import { roleVar } from '../../theme/roles.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { lyricsCandidateId, type LyricsChoiceState } from '../lyricsSearchSession.ts';
+import { LyricsSourceIcon } from '../LyricsSourceIcon.tsx';
 import type { LyricsCandidate } from '../online/lyricsSource.ts';
 import { LyricsCandidateCard } from './LyricsCandidateCard.tsx';
 import { LyricsCandidateSkeleton } from './LyricsCandidateSkeleton.tsx';
@@ -70,7 +69,12 @@ function FacetMenu<T extends string>({
 }: {
   readonly name: string;
   readonly label: string;
-  readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly options: readonly {
+    readonly value: T;
+    readonly label: string;
+    /** 名称前的标识；行首那一列留给勾 */
+    readonly mark?: ReactElement;
+  }[];
   readonly checked: readonly T[];
   onChange(values: readonly T[]): void;
 }) {
@@ -92,7 +96,7 @@ function FacetMenu<T extends string>({
           {checked.length > 0 ? t('lyrics.filterCount', { label, count: checked.length }) : label}
         </Button>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuSurface>
         <MenuList aria-label={label}>
           {options.map((option) => (
             <MenuItemCheckbox
@@ -102,11 +106,14 @@ function FacetMenu<T extends string>({
               persistOnClick
               data-lyrics-filter-option={`${name}:${option.value}`}
             >
-              {option.label}
+              <span className={styles.option}>
+                {option.mark}
+                {option.label}
+              </span>
             </MenuItemCheckbox>
           ))}
         </MenuList>
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }
@@ -152,6 +159,7 @@ export function LyricsCandidateResults({
               options={sources.map((source) => ({
                 value: source,
                 label: t(`lyrics.source.${source}`),
+                mark: <LyricsSourceIcon source={source} />,
               }))}
               checked={filter.sources}
               onChange={(values) => setPicked({ ...filter, sources: values })}

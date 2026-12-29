@@ -1,4 +1,4 @@
-export const NCM_INSTALL_FAILURES = ['download', 'verify', 'write'] as const;
+export const NCM_INSTALL_FAILURES = ['download', 'verify', 'write', 'load'] as const;
 export type NcmInstallFailure = (typeof NCM_INSTALL_FAILURES)[number];
 
 const PHASES = ['missing', 'downloading', 'installing', 'installed'] as const;
@@ -23,7 +23,8 @@ export interface NcmComponentState {
   readonly received: number;
   /**
    * 上一次安装失败的原因，再次开始安装时清空。download 是取不到附件，verify 是大小、哈希或包的结构
-   * 与描述不符，write 是写不进组件目录
+   * 与描述不符，write 是写不进组件目录，load 是装好后加载不了。`phase` 是 `missing` 时没有旧版本可用，
+   * 是 `installed` 时仍在用旧版本
    */
   readonly failure: NcmInstallFailure | null;
 }
@@ -74,4 +75,50 @@ export function readNcmComponentState(value: unknown): NcmComponentState | null 
   )
     return null;
   return { package: component, phase, received: value.received, failure };
+}
+
+/** `/music/components` 的一项：后端登记了描述或开发时直接加载的一个来源包，`name` 是包名 */
+export interface MusicComponentEntry extends NcmComponentState {
+  readonly name: string;
+  /** 正在用的版本；没装或开发时直接加载时为 null */
+  readonly installed: string | null;
+  /**
+   * 比正在用的更新的版本：`missing` 是可以更新，`installed` 是已下载、下次启动后端时换上。
+   * 没有更新的版本时为 null
+   */
+  readonly update: NcmComponentState | null;
+}
+
+export function readMusicComponents(value: unknown): MusicComponentEntry[] | null {
+  if (!Array.isArray(value)) return null;
+  const entries: MusicComponentEntry[] = [];
+  for (const item of value) {
+    const state = readNcmComponentState(item);
+    const name: unknown = record(item) ? item.name : null;
+    if (!record(item) || !state || typeof name !== 'string' || !/^[a-z]{2,16}$/.test(name))
+      return null;
+    const installed = item.installed ?? null;
+    const update = item.update == null ? null : readNcmComponentState(item.update);
+    if (!(installed === null || typeof installed === 'string') || (item.update && !update))
+      return null;
+    entries.push({ name, ...state, installed, update });
+  }
+  return entries;
+}
+
+/** 列表里这个包的状态；后端没有登记这个包时答没装、也不能下载 */
+export function componentOf(
+  list: readonly MusicComponentEntry[],
+  name: string,
+): Omit<MusicComponentEntry, 'name'> {
+  return (
+    list.find((entry) => entry.name === name) ?? {
+      package: null,
+      phase: 'missing',
+      received: 0,
+      failure: null,
+      installed: null,
+      update: null,
+    }
+  );
 }

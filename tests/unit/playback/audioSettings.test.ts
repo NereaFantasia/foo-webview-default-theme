@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { READY_TIMEOUT_MS } from '../../../src/host/waitForHost.ts';
 import {
   audioSettingsAtom,
+  replayGainEnabledAtom,
   startAudioSettings,
   type ReplayGainProcessing,
   type ReplayGainSource,
@@ -22,6 +23,8 @@ interface HostSide {
   withRg: number;
   withoutRg: number;
   preset: number | null;
+  /** 正在使用的 DSP，按名字记 */
+  dsps: readonly string[];
   bufferSeconds: number;
 }
 
@@ -33,6 +36,7 @@ function realistic(host: UnitHost, side: Partial<HostSide> = {}): HostSide {
     withRg: 0,
     withoutRg: -6,
     preset: null,
+    dsps: [],
     bufferSeconds: 1,
     ...side,
   };
@@ -83,8 +87,21 @@ function realistic(host: UnitHost, side: Partial<HostSide> = {}): HostSide {
     const index = params['index'];
     if (index !== 0 && index !== 1) return hostFailure('INVALID_PARAMS');
     now.preset = index;
+    now.dsps = ['Equalizer'];
     queueMicrotask(() => host.emit('audio:dspPresetChanged', {}));
     return { success: true };
+  });
+  host.answer('dsp.getChain', () => ({
+    success: true,
+    dsps: now.dsps.map((name, index) => ({ index, guid: `{${index}}`, name })),
+    activePreset: null,
+    activePresetIndex: now.preset ?? -1,
+  }));
+  host.answer('dsp.setChain', () => {
+    now.dsps = [];
+    now.preset = null;
+    queueMicrotask(() => host.emit('audio:dspPresetChanged', {}));
+    return { success: true, count: 0 };
   });
   host.answer('config.getOutputConfig', () => ({
     success: true,
@@ -168,6 +185,93 @@ describe('startAudioSettings', () => {
     expect(host.callsTo('config.setOutputBuffer')).toEqual([]);
   });
 
+  it.each([
+    ['track', 'gain', 'none'],
+    ['album', 'gain_and_peak', 'peak'],
+    ['auto', 'gain_and_peak', 'peak'],
+  ] as const)(
+    '总开关按 %s 和 %s 读回，保留来源、峰值和两个前置增益',
+    async (source, processing, off) => {
+      const host = installFakeHost();
+      const initial = realistic(host, { source, processing, withRg: -1.5, withoutRg: -7 });
+      const { store, service } = await start(host);
+      expect(store.get(replayGainEnabledAtom)).toBe(true);
+      await service.setReplayGainEnabled(false);
+      expect(store.get(replayGainEnabledAtom)).toBe(false);
+      expect(initial).toMatchObject({ source, processing: off, withRg: -1.5, withoutRg: -7 });
+      await service.setReplayGainEnabled(true);
+      expect(initial).toMatchObject({ source, processing, withRg: -1.5, withoutRg: -7 });
+      expect(store.get(replayGainEnabledAtom)).toBe(true);
+      await service.setReplayGainModes({ source: 'none' });
+      expect(store.get(replayGainEnabledAtom)).toBe(false);
+      service.dispose();
+    },
+  );
+
+  it.each([
+    [{ source: 'album' }, false, 'album', 'peak'],
+    [{ processing: 'gain' }, false, 'track', 'none'],
+    [{ processing: 'peak' }, true, 'track', 'gain_and_peak'],
+  ] as const)(
+    '刚选完 %o 就切换总开关，保留宿主确认的来源和峰值选项',
+    async (change, enabled, source, processing) => {
+      const host = installFakeHost();
+      const side = realistic(host, { source: 'track', processing: 'gain_and_peak' });
+      const { service, state } = await start(host);
+      const held = host.hold('replaygain.setMode');
+      const first = service.setReplayGainModes(change);
+      const last = service.setReplayGainEnabled(enabled);
+      held.release();
+      await Promise.all([first, last]);
+      expect(side).toMatchObject({ source, processing });
+      expect(state().replayGain).toMatchObject({ source, processing });
+      service.dispose();
+    },
+  );
+
+  it('连续调整时以最后选择的处理方式为准，来源和前置增益不被重置', async () => {
+    const host = installFakeHost();
+    const side = realistic(host, { source: 'track', withRg: -2, withoutRg: -9 });
+    const { service, state } = await start(host);
+    const held = host.hold('replaygain.setMode');
+    const first = service.setReplayGainModes({ source: 'auto' });
+    const toggle = service.setReplayGainEnabled(false);
+    const last = service.setReplayGainModes({ processing: 'gain' });
+    held.release();
+    await Promise.all([first, toggle, last]);
+    expect(side).toMatchObject({ source: 'auto', processing: 'gain', withRg: -2, withoutRg: -9 });
+    expect(state().replayGain).toMatchObject({ source: 'auto', processing: 'gain' });
+    service.dispose();
+  });
+
+  it('在途的来源选择被拒后，关闭增益仍保留宿主原来的来源', async () => {
+    const host = installFakeHost();
+    const side = realistic(host, { source: 'track', processing: 'gain_and_peak' });
+    const { service } = await start(host);
+    const held = host.hold('replaygain.setMode');
+    const first = service.setReplayGainModes({ source: 'album' });
+    const last = service.setReplayGainEnabled(false);
+    held.respond(0, hostFailure('OPERATION_FAILED'));
+    held.release();
+    await Promise.all([first, last]);
+    expect(side).toMatchObject({ source: 'track', processing: 'peak' });
+    service.dispose();
+  });
+
+  it('从未配置过时显式开启选用曲目增益和峰值限制，写入被拒时保持原状', async () => {
+    const host = installFakeHost();
+    const side = realistic(host, { source: 'none', processing: 'none' });
+    const { store, service, state } = await start(host);
+    expect(store.get(replayGainEnabledAtom)).toBe(false);
+    await service.setReplayGainEnabled(true);
+    expect(side).toMatchObject({ source: 'track', processing: 'gain_and_peak' });
+    host.answer('replaygain.setMode', hostFailure('OPERATION_FAILED'));
+    await service.setReplayGainEnabled(false);
+    expect(store.get(replayGainEnabledAtom)).toBe(true);
+    expect(state().failed).toContain('replayGain');
+    service.dispose();
+  });
+
   it('宿主推来 ReplayGain 或预设变了的事件就回读', async () => {
     const host = installFakeHost();
     const side = realistic(host);
@@ -180,6 +284,21 @@ describe('startAudioSettings', () => {
     host.emit('audio:dspPresetChanged', {});
     await settle();
     expect(state().activePreset).toBe(0);
+  });
+
+  it('DSP 选「不使用」停用全部；用户自己改过的 DSP 不属于预设，能与没有 DSP 区分', async () => {
+    const host = installFakeHost();
+    realistic(host, { dsps: ['Resampler'] });
+    const { service, state } = await start(host);
+    expect(state()).toMatchObject({ activePreset: null, dspCount: 1 });
+    await service.selectPreset(1);
+    expect(state()).toMatchObject({ activePreset: 1, dspCount: 1 });
+    await service.selectPreset(null);
+    expect(host.callsTo('dsp.setChain')).toEqual([{ dsps: [] }]);
+    expect(state()).toMatchObject({ activePreset: null, dspCount: 0, failed: [] });
+    host.answer('dsp.setChain', hostFailure('OPERATION_FAILED'));
+    await service.selectPreset(null);
+    expect(state().failed).toEqual(['preset']);
   });
 
   it('改来源：没给的处理保持原值，不乐观更新，以回读为准', async () => {

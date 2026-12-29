@@ -1,4 +1,5 @@
-import { MenuItem, MenuTrigger, Tooltip, type MenuProps } from '@fluentui/react-components';
+import { MenuItem, MenuTrigger, type MenuProps } from '@fluentui/react-components';
+import { ReasonTooltip } from '../ReasonTooltip.tsx';
 import { Menu } from '../../motion/Surfaces.tsx';
 import { ChevronRight16Regular } from '@fluentui/react-icons';
 import { useCallback, useEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
@@ -8,6 +9,8 @@ import { useContextMenuStyles } from './contextMenuStyles.ts';
 
 interface ContextMenuSubmenuProps {
   readonly entry: ContextMenuBranch;
+  /** 画成同一行命令右侧的展开键，只有箭头 */
+  readonly split: boolean;
   readonly cascadeWidth: number;
   readonly scrollParent: RefObject<HTMLDivElement | null>;
   readonly onDrill: (entry: ContextMenuBranch) => void;
@@ -16,7 +19,7 @@ interface ContextMenuSubmenuProps {
 }
 
 export function ContextMenuSubmenu(props: ContextMenuSubmenuProps) {
-  const { entry, cascadeWidth, scrollParent, onDrill } = props;
+  const { entry, split, cascadeWidth, scrollParent, onDrill } = props;
   const classes = useContextMenuStyles();
   const trigger = useRef<HTMLDivElement>(null);
   const attachTrigger = useCallback((element: HTMLDivElement | null) => {
@@ -52,14 +55,26 @@ export function ContextMenuSubmenu(props: ContextMenuSubmenuProps) {
   const item = (
     <MenuItem
       ref={attachTrigger}
-      className={classes.item}
-      content={{ className: classes.content }}
-      icon={entry.icon}
+      {...(split
+        ? {
+            'aria-label': entry.label,
+            ...(compact && { submenuIndicator: <ChevronRight16Regular /> }),
+          }
+        : { content: { className: classes.content }, icon: entry.icon, children: entry.label })}
       disabled={entry.disabled}
       aria-haspopup="menu"
       data-context-command={entry.id}
       data-action={entry.id}
-      secondaryContent={compact ? <ChevronRight16Regular /> : entry.detail}
+      secondaryContent={
+        split ? undefined : compact || entry.mark ? (
+          <span className={classes.trailing}>
+            {entry.mark ?? entry.detail}
+            {compact && <ChevronRight16Regular />}
+          </span>
+        ) : (
+          entry.detail
+        )
+      }
       persistOnClick
       onClick={() => {
         if (compact && !entry.disabled) onDrill(entry);
@@ -71,27 +86,16 @@ export function ContextMenuSubmenu(props: ContextMenuSubmenuProps) {
           onDrill(entry);
         }
       }}
-    >
-      {entry.label}
-    </MenuItem>
+    />
   );
-  if (compact) {
-    return (
-      <Tooltip
-        content={{ children: entry.reason || entry.label, className: classes.tooltip }}
-        relationship="description"
-      >
-        {item}
-      </Tooltip>
-    );
-  }
+  if (compact) return <ReasonTooltip reason={entry.reason}>{item}</ReasonTooltip>;
   return (
     <Menu
       open={open && !entry.disabled}
       onOpenChange={(_, data) => setOpen(data.open)}
       surfaceMotion={props.surfaceMotion}
       checkedValues={{ context: contextMenuChecks(entry.items) }}
-      positioning={{ position: 'after', align: 'top', overflowBoundaryPadding: 12 }}
+      positioning={{ position: 'after', align: 'top' }}
     >
       <MenuTrigger disableButtonEnhancement>{item}</MenuTrigger>
       {props.children}

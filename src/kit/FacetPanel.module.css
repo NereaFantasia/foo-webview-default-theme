@@ -49,15 +49,17 @@
   gap: var(--spacingHorizontalS);
   padding-right: var(--spacingHorizontalS);
   border-radius: var(--borderRadiusMedium);
+  background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 .row:hover {
-  background-image: linear-gradient(var(--state-hover), var(--state-hover));
+  --hover-tint: var(--state-hover);
 }
 .on {
   background-color: var(--bg-selected);
 }
 .row:active {
-  background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
+  --hover-tint: var(--state-pressed);
 }
 .count {
   flex: none;

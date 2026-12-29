@@ -1,6 +1,6 @@
 import { useAtomValueRawSync } from 'jotai/react';
 import { atom } from 'jotai/vanilla';
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo, useRef, type CSSProperties } from 'react';
 import { coverPathOf } from '../../../covers/coverPath.ts';
 import { usePresence } from '../../../kit/usePresence.ts';
 import { reducedMotionAtom } from '../../../motion/reducedMotion.ts';
@@ -11,7 +11,7 @@ import { HistoryPage } from '../../history-page/HistoryPage.tsx';
 import { LyricsColumn } from '../../lyrics-column/LyricsColumn.tsx';
 import { FavoriteKey } from '../../playback-keys/FavoriteKey.tsx';
 import { MoreKey } from '../../playback-keys/MoreKey.tsx';
-import { OrderKey } from '../../playback-keys/OrderKey.tsx';
+import { OrderRepeatKey, OrderShuffleKey } from '../../playback-keys/OrderKey.tsx';
 import { Transport } from '../../playback-keys/Transport.tsx';
 import { VolumeKey } from '../../playback-keys/VolumeKey.tsx';
 import { Progress } from '../../progress/Progress.tsx';
@@ -19,6 +19,7 @@ import { QueuePage } from '../../queue-page/QueuePage.tsx';
 import { Tabs } from '../../scene-controls/Tabs.tsx';
 import { useSidebarMenuItems } from '../../scene-controls/useSidebarMenuItems.ts';
 import { useEntryReached } from '../../scene/entryStage.ts';
+import { useEntryReveal } from '../../scene/useEntryReveal.ts';
 import { heightTierOf } from '../../scene/heightTier.ts';
 import type { PresetTemplateProps } from '../../scene/presetTemplate.ts';
 import { PageSwap } from '../../scene/PageSwap.tsx';
@@ -40,7 +41,7 @@ const pausedAtom = atom((get) => get(playbackAtom).state === 'paused');
  * 承载歌词、队列或历史，与封面右侧重叠；封面底部浮一个控制胶囊，收起只有曲目信息与更多键，悬停、键盘焦点进入时展开出
  * 进度与传输行
  *
- * 侧栏收起（无歌词自动居中、手动收起）时封面保持原尺寸移到窗口正中并去掉羽化，胶囊跟着居中。
+ * 侧栏收起（无歌词自动居中、手动收起）时封面保持原尺寸移到窗口正中，左右两缘都羽化，胶囊跟着居中。
  * 窗口小于声明的最小尺寸、竖版时由登记表退回预设 1，所以这里没有收缩规则。视图过渡进行时胶囊整体挂名字（样式里，
  * 为了不被封面的快照盖在底下），里面的曲目信息、进度、传输行不单独挂，与别的预设互切、进出 Coverflow 时只有封面飞。
  * 暂停时对封面整体施加去色、压暗、柔化滤镜，保持轮廓并呈现静止状态（`BleedCover` 的 `veil`）
@@ -53,6 +54,8 @@ export function BleedPreset({ scene, stored }: PresetTemplateProps) {
   const sidebarItems = useSidebarMenuItems(scene.centered);
   // 进场时侧栏内容晚于封面放行，歌词、队列、历史的挂载不与进场动画挤在一起
   const sideReleased = useEntryReached('lyrics');
+  const sideBox = useRef<HTMLDivElement>(null);
+  useEntryReveal(sideBox, sideReleased);
   const options = useMemo(() => bleedOptionsOf(stored), [stored]);
   const look = useMemo(() => lookOf(options), [options]);
   const layout = bleedLayoutOf(frame, scene.centered, layoutOptionsOf(options));
@@ -83,7 +86,7 @@ export function BleedPreset({ scene, stored }: PresetTemplateProps) {
     >
       <div className={styles.cover}>
         <BleedCover
-          feather={!scene.centered && options.feather}
+          feather={options.feather ? (scene.centered ? 'both' : 'right') : null}
           look={look}
           box={{ width: layout.coverWidth, height: frame.height }}
           upgrade={large}
@@ -108,8 +111,9 @@ export function BleedPreset({ scene, stored }: PresetTemplateProps) {
           <>
             <Progress preview="inline" />
             <div className={styles.keys}>
-              <OrderKey size="compact" />
+              <OrderShuffleKey size="compact" />
               <Transport size="compact" />
+              <OrderRepeatKey size="compact" />
               <span className={styles.volume}>
                 <VolumeKey size="compact" />
               </span>
@@ -119,6 +123,7 @@ export function BleedPreset({ scene, stored }: PresetTemplateProps) {
       />
       {side.mounted && (
         <div
+          ref={sideBox}
           className={styles.side}
           data-phase={side.phase === 'idle' ? undefined : side.phase}
           inert={side.phase === 'leave'}

@@ -79,12 +79,13 @@ test('四步走完写下「已完成」，关掉后不再出现', async ({ page 
   await dialog.getByRole('radio', { name: '标题栏' }).check();
   await expect(dialog.getByRole('radio', { name: '标题栏' })).toBeChecked();
   await dialog.getByRole('button', { name: '下一步' }).click();
-  await expect(dialog.getByRole('heading', { name: '托盘' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '托盘与更新' })).toBeVisible();
+  await expect(dialog.getByRole('radiogroup', { name: '更新方式' })).toBeVisible();
   await dialog.getByRole('button', { name: '上一步' }).click();
   await expect(dialog.getByRole('heading', { name: '外观' })).toBeVisible();
   await dialog.getByRole('button', { name: '下一步' }).click();
   await dialog.getByRole('button', { name: '下一步' }).click();
-  await expect(dialog.getByRole('heading', { name: '更新与联网' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '在线内容' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '跳过引导' })).toHaveCount(0);
   await dialog.getByRole('button', { name: '完成' }).click();
   await expect(dialog).toBeHidden();
@@ -97,12 +98,46 @@ test('第 4 步的在线歌词开关缺省关，打开后写进歌词设置页�
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   for (let step = 0; step < 3; step += 1)
     await dialog.getByRole('button', { name: '下一步' }).click();
-  await expect(dialog.getByRole('heading', { name: '更新与联网' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '在线内容' })).toBeVisible();
   const lyrics = dialog.getByRole('switch', { name: '在线歌词' });
   await expect(lyrics).not.toBeChecked();
   await lyrics.check();
   await expect.poll(() => host.config.get(LYRICS_PREFS_KEY)).toMatchObject({ enabled: true });
   expect(errors).toEqual([]);
+});
+
+// 几何就是被测行为：正文放不下时要滚动，各块保持自己的高度
+test('窗口矮时正文滚动，各块不被压矮、不叠到下一块上', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 440 });
+  const { dialog } = await open(page, { enabled: true, count: 10 });
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  for (const title of ['外观', '托盘与更新', '在线内容']) {
+    await dialog.getByRole('button', { name: '下一步' }).click();
+    await expect(dialog.getByRole('heading', { name: title })).toBeFocused();
+    const last = dialog.locator('[data-settings-card]').last();
+    const { squeezed, scrolls } = await last.evaluate((card) => {
+      const body = card.parentElement;
+      if (!body) throw new Error('卡片不在正文里');
+      return {
+        squeezed: [...body.children].filter((block) => block.scrollHeight > block.clientHeight + 1)
+          .length,
+        scrolls: body.scrollHeight > body.clientHeight,
+      };
+    });
+    expect({ title, squeezed, scrolls }).toEqual({ title, squeezed: 0, scrolls: true });
+  }
+});
+
+test('没有当前曲目时，引导开着就画出空的播放栏，关掉后收起', async ({ page }) => {
+  const { dialog } = await open(page, { enabled: true, count: 10 });
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  // 模态对话框背后的内容对读屏隐藏，按类型与名称直接找
+  const bar = page.locator('[aria-label="播放栏"]');
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText('未在播放');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(bar).toHaveCount(0);
 });
 
 test('Esc 等同跳过；点压暗层不关', async ({ page }) => {

@@ -46,6 +46,13 @@ export type AppleManualIdentity =
     }
   | { readonly artist: string; readonly declined: true };
 
+/** 来源自己给出了 Apple 艺人 ID 的那位，如 Apple Music 的艺人页 */
+export interface AppleGivenArtist {
+  readonly sourceId: string;
+  readonly sourceArtist: string;
+  readonly url: string;
+}
+
 /** 状态附带目标艺人标识，用于消费方在切换艺人时丢弃上一位的过时状态 */
 export type AppleIdentityState = { readonly artist: string | null } & (
   | { readonly status: 'idle' }

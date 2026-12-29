@@ -1,6 +1,8 @@
-/* 高 64、圆角 32，离卡底 16、水平居中；宽窗 680、641–1007 宽 600，卡片窄到放不下时撑满卡宽、左右各留 16
-   封面离外缘 8、键组离外缘 14（边框画在盒子里面，内边距扣掉它），三块之间隔 12。自绘背景下隐藏描边，
-   半透明磨砂底与阴影将播放栏和页面内容分开。 */
+/* 经典样式中档：高 64、圆角 32，离卡底 16、水平居中；宽窗 680、641–1007 宽 600，卡片窄到放不下时撑满卡宽、左右各留 16
+   其余档的外框在文件末尾：经典小档是 480 × 56 的药丸，大档与 LCD 样式是矩形（圆角取浮层档、内边距 8）
+   封面离外缘 8、键组离外缘 14（边框画在盒子里面，内边距扣掉它），三块之间隔 12。半透明磨砂底、
+   与内容卡同色的细描边、顶沿一线高光与阴影将播放栏和页面内容分开。
+   播放栏关了取色时描边与阴影换成条栏的那一份（`--capsule-stroke`、`--capsule-shadow`，见 `useCapsuleTint`） */
 .root {
   isolation: isolate;
   position: absolute;
@@ -15,11 +17,15 @@
   height: 64px;
   padding: 0 calc(var(--spacingHorizontalM) + var(--spacingHorizontalXXS) - var(--strokeWidthThin))
     0 calc(var(--spacingHorizontalS) - var(--strokeWidthThin));
-  border: var(--strokeWidthThin) solid var(--surface-stroke);
+  border: var(--strokeWidthThin) solid var(--capsule-stroke, var(--reading-stroke));
   border-radius: var(--borderRadiusCircular);
-  background: var(--bg-player-overlay);
+  background: var(--bg-capsule, var(--bg-player-overlay));
   backdrop-filter: var(--capsule-filter);
-  box-shadow: var(--shadow8);
+  box-shadow: var(
+    --capsule-shadow,
+    var(--shadow8),
+    inset 0 var(--strokeWidthThin) 0 var(--edge-highlight)
+  );
   translate: -50% 0;
   opacity: 1;
   transition:
@@ -32,6 +38,16 @@
 .root:not([data-visible]) {
   opacity: 0;
   pointer-events: none;
+}
+
+/* 视频页内嵌时随画面上的控件闲置淡出；淡出结束才藏起，期间不接指针。不卸下，焦点不在里面才会收起 */
+.root[data-auto-hidden] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility 0s var(--motion-faster);
 }
 
 @starting-style {
@@ -80,9 +96,9 @@
 .title {
   min-width: 0;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fontSizeBase300);
   font-weight: var(--fontWeightSemibold);
-  line-height: 18px;
+  line-height: var(--lineHeightBase300);
 }
 
 .title[data-idle] {
@@ -126,4 +142,95 @@
   opacity: 0.35;
   filter: blur(4px);
   pointer-events: none;
+}
+
+/* 经典小档：宽 480、高 56，封面 44 离外缘 6；窗口 ≤ 640 时同样撑满卡宽 */
+.root[data-skin='classic'][data-size='small'] {
+  width: min(480px, calc(100% - 2 * var(--spacingHorizontalL)));
+  height: 56px;
+  padding: 0 calc(var(--spacingHorizontalM) - var(--strokeWidthThin)) 0
+    calc(var(--spacingHorizontalSNudge) - var(--strokeWidthThin));
+}
+
+.root[data-skin='classic'][data-size='small'][data-tier='hidden'] {
+  width: calc(100% - 2 * var(--spacingHorizontalL));
+}
+
+/* 窗口窄于 481：元素间距收到 8，给曲名多留一点 */
+@media (max-width: 480px) {
+  .root {
+    gap: var(--spacingHorizontalS);
+  }
+}
+
+/* 矩形版式（经典大档，LCD 样式的中、小档）：占满内容卡宽度，卡底留 16，左右各留 64；卡窄时左右的留白收回，使外框不窄于 880，
+   最少留 16。外圆角取浮层档，内边距 8，里面的封面或显示屏圆角是外圆角减内边距；LCD 样式的左右内边距加到 24，圆角仍取控件档。
+   三列中间一列落在内容卡的中轴上，左右两列等宽 */
+.root[data-rect] {
+  --capsule-inset: clamp(
+    var(--spacingHorizontalL),
+    calc((100% - 880px) / 2),
+    calc(2 * var(--spacingHorizontalXXXL))
+  );
+  right: var(--capsule-inset);
+  left: var(--capsule-inset);
+  max-width: 1120px;
+  margin-inline: auto;
+  display: grid;
+  gap: var(--spacingHorizontalL);
+  align-items: center;
+  width: auto;
+  height: 80px;
+  padding: 0 calc(var(--spacingHorizontalS) - var(--strokeWidthThin));
+  border-radius: var(--radius-overlay);
+  translate: none;
+}
+
+/* 经典大档：封面占满左边整个高度，右边分两行，上面是进度条（高 16，已播与总长在右端），下面一行左边是文字，
+   中间是与它同宽的播放控制，右边是工具；两侧等宽，不窄于各自工具的最小宽度。
+   高 100 = 进度 16 + 行距 4 + 下一行 64 + 上下各 8，封面 84 正好占满 */
+.root[data-rect][data-skin='classic'] {
+  --capsule-side-min: 268px;
+  --capsule-cover: 84px;
+
+  /* 随拍亮起的光（`BeatLight`）铺满整个外框，沉到封面与内容之下；
+     封面在内边距之内，占满左边整个高度 */
+  --light-left: 0;
+  --light-radius: var(--radius-overlay);
+  --light-z: -1;
+
+  grid-template-columns:
+    minmax(var(--capsule-side-min), 1fr) auto
+    minmax(var(--capsule-side-min), 1fr);
+  grid-template-rows: 16px 64px;
+  row-gap: var(--spacingVerticalXS);
+  align-content: center;
+  height: 100px;
+}
+
+/* LCD 样式：左边控制组，中间显示屏落在外框正中、至多档位给定的宽度，右边是工具；两侧不窄于各自内容，显示屏让出空间。
+   外框的最长宽度随档位。中档的独立进度线骑在外框上沿（显示屏里的进度线不画），控制组、显示屏与工具按显示屏的高度齐平；
+   小档的进度线留在显示屏里 */
+/* 左右内边距 24：控制组与工具离外框留出空白 */
+.root[data-rect][data-skin='lcd'] {
+  --lcd-max: 480px;
+  /* 放得下右边的工具；控制组更窄 */
+  --capsule-side-min: 240px;
+  padding: 0 calc(var(--spacingHorizontalXXL) - var(--strokeWidthThin));
+  grid-template-columns:
+    minmax(var(--capsule-side-min), 1fr) minmax(0, var(--lcd-max))
+    minmax(var(--capsule-side-min), 1fr);
+}
+
+.root[data-rect][data-skin='lcd'][data-size='medium'] {
+  grid-template-rows: 48px;
+  align-content: center;
+  max-width: 1000px;
+  height: 72px;
+}
+
+.root[data-rect][data-skin='lcd'][data-size='small'] {
+  --lcd-max: 400px;
+  max-width: 900px;
+  height: 60px;
 }

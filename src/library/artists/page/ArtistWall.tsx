@@ -1,90 +1,50 @@
-import { MicRegular, Person48Regular } from '@fluentui/react-icons';
+import { makeStyles, Skeleton, Title2, tokens } from '@fluentui/react-components';
+import { CheckmarkCircle48Regular, MicRegular, Search48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { Bone, boneOrder } from '../../../kit/Bone.tsx';
+import { EmptyState } from '../../../kit/EmptyState.tsx';
 import { localeAtom, translateAtom } from '../../../i18n/locale.ts';
 import { pluralAtom } from '../../../i18n/plural.ts';
 import { Metadata, MetadataItem } from '../../../kit/Metadata.tsx';
-import { albumKeyOf, type Album, type AlbumKey } from '../../../host/libraryContract.ts';
-import { albumCoversVersionAtom } from '../../albumCovers.ts';
-import { albumsAtom } from '../../albums.ts';
-import { TILE_SIZE_MAX } from '../../albums/browserPrefs.ts';
-import { AlbumTileArt } from '../../cover-tile/AlbumTileArt.tsx';
 import { CoverGrid } from '../../cover-tile/CoverGrid.tsx';
 import { ARTIST_GRID_SHAPE, ObjectTile } from '../../cover-tile/ObjectTile.tsx';
-import { TileArt } from '../../cover-tile/TileArt.tsx';
-import type { ApplePhoto } from '../../biography/biographyModel.ts';
-import { applePhotoUrl } from '../../biography/online/fetchApplePhoto.ts';
+import { ArtistArt } from '../ArtistArt.tsx';
 import { useArtists } from '../artistsContext.ts';
-import { newestFirst } from '../albumOrder.ts';
 import { filterArtists } from '../artistCatalog.ts';
 import type { ArtistRow } from '../artistIndex.ts';
-import { isCompilation } from '../artistNames.ts';
 import { ArtistListTools } from './ArtistListTools.tsx';
 import styles from './ArtistWall.module.css';
 
-const noop = () => {};
+/** 骨架的图块数：常见窗口一屏放得下，多出来的在滚动区里 */
+const SKELETON_TILES = Array.from({ length: 30 }, (_, at) => at);
 
-/** 获取艺人名下发行年份最新的专辑，供墙面图块解析封面 */
-function newestAlbum(
-  keys: readonly AlbumKey[],
-  albums: ReadonlyMap<AlbumKey, Album>,
-): Album | undefined {
-  const known = keys.flatMap((key) => albums.get(key) ?? []);
-  return newestFirst(known, (album) => album)[0];
-}
+const useSkeletonStyles = makeStyles({
+  tile: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    rowGap: tokens.spacingVerticalS,
+  },
+});
 
-/**
- * 艺人头像渲染：
- * 1. 优先读取对应专辑的内嵌或本地 artist 图像（通过宿主封面设置匹配）
- * 2. 缺失时回退至缓存中的 Apple 艺术照（`apple`）
- * 3. 仍缺失或加载失败时回退至专辑封面
- *
- * 合辑或未指定艺人的条目不拉取艺人图及 Apple 艺术照；各档位分别挂载独立图块并在切换时取消旧请求
- */
-function ArtistArt({
-  album,
-  compilation,
-  apple,
-}: {
-  readonly album?: Album;
-  readonly compilation: boolean;
-  readonly apple: ApplePhoto | null;
-}) {
-  const services = useArtists();
-  const [failed, setFailed] = useState('');
-  useAtomValueRawSync(albumCoversVersionAtom);
-  const missing =
-    !album || compilation || services.art.coverOf(album, TILE_SIZE_MAX)?.status === 'missing';
-  const url = apple ? applePhotoUrl(apple) : '';
-  if (missing && url && url !== failed)
-    return (
-      <TileArt
-        key="apple"
-        src={url}
-        placeholder={Person48Regular}
-        seen={() => false}
-        lazy
-        onLoad={noop}
-        onError={() => setFailed(url)}
-      />
-    );
-  if (!album)
-    return (
-      <TileArt
-        src=""
-        placeholder={Person48Regular}
-        seen={() => false}
-        onLoad={noop}
-        onError={noop}
-      />
-    );
+/** 艺人目录第一次读取时的占位：与艺人墙同一套网格几何，目录到了换成真图块时版式不跳 */
+function ArtistWallSkeleton({ label }: { readonly label: string }) {
+  const classes = useSkeletonStyles();
   return (
-    <AlbumTileArt
-      key={missing ? 'front' : 'artist'}
-      album={album}
-      covers={missing ? undefined : services.art}
-      placeholder={Person48Regular}
-    />
+    <Skeleton aria-label={label}>
+      <CoverGrid
+        shape={ARTIST_GRID_SHAPE}
+        items={SKELETON_TILES}
+        keyOf={String}
+        render={(at) => (
+          <div className={classes.tile} style={boneOrder(at % 8)}>
+            <Bone width="var(--tile-size)" height="var(--tile-size)" radius="50%" />
+            <Bone width="60%" height="12px" />
+          </div>
+        )}
+      />
+    </Skeleton>
   );
 }
 
@@ -106,13 +66,7 @@ export function ArtistWall(props: ArtistWallProps) {
   const locale = useAtomValueRawSync(localeAtom).active;
   const catalog = useAtomValueRawSync(services.catalog.state);
   const prefs = useAtomValueRawSync(services.prefs.state);
-  const marked = useAtomValueRawSync(services.tidy.compilations);
-  const applePhotoOf = useAtomValueRawSync(services.biography.wallPhoto);
-  const library = useAtomValueRawSync(albumsAtom);
-  const albums = useMemo(
-    () => new Map(library.albums.map((album) => [albumKeyOf(album), album])),
-    [library.albums],
-  );
+  const loading = !catalog.loaded && catalog.status !== 'failed';
   const rows = useMemo(
     () =>
       filterArtists(
@@ -135,12 +89,14 @@ export function ArtistWall(props: ArtistWallProps) {
   return (
     <>
       <header className={styles.heading}>
-        <h1>{t('artists.title')}</h1>
-        <Metadata>
-          <MetadataItem icon={<MicRegular />} label={t('trackInfo.artist')}>
-            {t('artists.total', { count: catalog.rows.length })}
-          </MetadataItem>
-        </Metadata>
+        <Title2 as="h1">{t('artists.title')}</Title2>
+        {!loading && (
+          <Metadata>
+            <MetadataItem icon={<MicRegular />} label={t('trackInfo.artist')}>
+              {t('artists.total', { count: catalog.rows.length })}
+            </MetadataItem>
+          </Metadata>
+        )}
       </header>
       <ArtistListTools
         text={props.text}
@@ -148,35 +104,35 @@ export function ArtistWall(props: ArtistWallProps) {
         onText={props.onText}
         onTidy={props.onTidy}
       />
-      <CoverGrid
-        shape={ARTIST_GRID_SHAPE}
-        items={rows}
-        keyOf={(row) => row.name}
-        label={t('artists.title')}
-        scroller={props.scroller}
-        render={(row) => {
-          const compilation = !row.name || isCompilation(row.name, marked);
-          return (
+      {loading ? (
+        <ArtistWallSkeleton label={t('artists.loading')} />
+      ) : (
+        <CoverGrid
+          shape={ARTIST_GRID_SHAPE}
+          items={rows}
+          keyOf={(row) => row.name}
+          label={t('artists.title')}
+          scroller={props.scroller}
+          render={(row) => (
             <ObjectTile
               round
-              art={
-                <ArtistArt
-                  album={newestAlbum(row.albums, albums)}
-                  compilation={compilation}
-                  apple={compilation ? null : applePhotoOf(row.name)}
-                />
-              }
+              art={<ArtistArt artist={row} />}
               title={row.name || t('artists.unknown')}
               detail={detailOf(row)}
               dataset={{ 'data-artist': row.name }}
               onOpen={() => services.places.open(row.name)}
               onMenu={(at) => props.onMenu(row.name, at.x, at.y)}
             />
-          );
-        }}
-      />
-      {!rows.length && (
-        <p className={styles.empty}>{t(props.tidy ? 'artists.noIssues' : 'artists.noMatch')}</p>
+          )}
+        />
+      )}
+      {!loading && !rows.length && (
+        <div className={styles.empty}>
+          <EmptyState
+            icon={props.tidy ? <CheckmarkCircle48Regular /> : <Search48Regular />}
+            title={t(props.tidy ? 'artists.noIssues' : 'artists.noMatch')}
+          />
+        </div>
       )}
     </>
   );

@@ -1,6 +1,7 @@
 import { Button, Field, Input } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useFlowFold } from '../../../motion/useFlowFold.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import type { BiographyProblem } from '../biographyModel.ts';
 import type { BiographySourcePrefsService } from '../biographySourcePrefs.ts';
@@ -105,6 +106,13 @@ export function AppleIdentityChoice({
   const state = useAtomValueRawSync(identity.state);
   const loaded = useAtomValueRawSync(prefs.loaded);
   const [open, setOpen] = useState<'search' | 'link' | null>(null);
+  // 收起时仍画最后打开的那一块，直到滑回去；在两块之间换是原地换内容，不重播开合
+  const [shown, setShown] = useState<'search' | 'link'>('search');
+  if (open !== null && open !== shown) setShown(open);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const linkButton = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const present = useFlowFold(open !== null, body, shown === 'search' ? searchButton : linkButton);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   if (state.artist !== artist) return null;
@@ -150,29 +158,31 @@ export function AppleIdentityChoice({
         </>
       )}
       <div className={styles.actions}>
-        <Button
-          size="small"
-          appearance="subtle"
-          className={controls.icon}
+        <button
+          ref={searchButton}
+          type="button"
+          className={styles.action}
+          data-press="off"
           aria-expanded={open === 'search'}
           onClick={() => toggle('search')}
         >
           {t('biography.appleSearch')}
-        </Button>
-        <Button
-          size="small"
-          appearance="subtle"
-          className={controls.icon}
+        </button>
+        <button
+          ref={linkButton}
+          type="button"
+          className={styles.action}
+          data-press="off"
           aria-expanded={open === 'link'}
           onClick={() => toggle('link')}
         >
           {t('biography.appleLink')}
-        </Button>
+        </button>
         {state.status === 'ambiguous' && (
-          <Button
-            size="small"
-            appearance="subtle"
-            className={controls.icon}
+          <button
+            type="button"
+            className={styles.action}
+            data-press="off"
             disabled={!loaded}
             onClick={() => {
               const manual = identity.decline();
@@ -180,23 +190,26 @@ export function AppleIdentityChoice({
             }}
           >
             {t('biography.appleDecline')}
-          </Button>
+          </button>
         )}
       </div>
-      {open === 'search' && (
-        <AppleIdentitySearch
-          artist={name ?? artist}
-          identity={identity}
-          busy={busy}
-          failed={failed}
-          disabled={!loaded}
-          onPick={(id) => void pick(id)}
-          onClose={() => setOpen(null)}
-          t={t}
-        />
-      )}
-      {open === 'link' && (
-        <AppleLinkForm identity={identity} prefs={prefs} disabled={!loaded} t={t} />
+      {present && (
+        <div ref={body} className={styles.fold}>
+          {shown === 'search' ? (
+            <AppleIdentitySearch
+              artist={name ?? artist}
+              identity={identity}
+              busy={busy}
+              failed={failed}
+              disabled={!loaded}
+              onPick={(id) => void pick(id)}
+              onClose={() => setOpen(null)}
+              t={t}
+            />
+          ) : (
+            <AppleLinkForm identity={identity} prefs={prefs} disabled={!loaded} t={t} />
+          )}
+        </div>
       )}
     </section>
   );

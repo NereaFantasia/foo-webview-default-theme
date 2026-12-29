@@ -96,6 +96,11 @@ describe('起播', () => {
     expect(recorded).toEqual([albumSource(albumRow('Blue', 'Joni'))]);
   });
 
+  it('记下的来源用首曲在宿主规则下的键，按归并字符串归并的专辑也一样，改了归并字符串仍认得出', () => {
+    const merged = { ...albumRow('Blue', 'Joni'), key: '\0Blue' };
+    expect(albumSource(merged)).toEqual({ kind: 'album', subject: 'Blue\0Joni', name: 'Blue' });
+  });
+
   it('取曲目失败就不动专用列表，挂播放失败；下一次成功清掉', async () => {
     const host = libraryHost();
     const { actions, recorded, notice } = setup(host);
@@ -231,10 +236,13 @@ describe('专辑菜单的命令作用于准备好的那一批', () => {
       {
         name: 'Mix',
         query: 'album IS "Mix" AND ("album artist" IS "DJ A" OR artist IS "DJ A")',
+        sort: '',
         keepSorted: false,
       },
     ]);
-    expect(host.callsTo('playlist.setActive')).toEqual([{ playlist: 5 }]);
+    expect(host.callsTo('playlist.setActive')).toEqual([
+      { playlistGuid: '{00000000-0000-0000-0000-000000000005}' },
+    ]);
     await menu.prepare([albumRow('Say "Hi"', 'X')]);
     expect(await actions.createAutoplaylist()).toBe(false);
     expect(host.callsTo('playlist.createAutoplaylist')).toHaveLength(1);

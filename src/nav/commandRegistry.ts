@@ -1,14 +1,13 @@
 import { serviceKey } from '../kit/serviceKey.ts'; /**
- * 命令登记处：按键与鼠标侧键先到这里，按层交给一条命令，同一次输入只有一条命令接手
+ * 命令登记处。按键与鼠标侧键按层分派，同一次输入最多由一条命令处理
  *
- * 层从高到低：拖动或滑块进行中、浮层、获焦的输入框、获焦的列表部件、当前地点、全局。一个输入交给
- * 最高一层里认领了它的命令，同一层里后登记的先问（新开的浮层压在旧的上面）；命令不可用时不认领，
- * 输入继续往下一层走。元素自己已经处理过的输入（`defaultPrevented`）不再接手：Fluent 的菜单、
- * 弹出层、对话框与提示在自己身上处理 Esc 并拦下缺省，列头上的 Alt+← 换位这类局部键也因此不会被
- * 全局的后退抢走
+ * 层从高到低依次为：拖动或滑块操作、浮层、获得焦点的输入框、获得焦点的列表部件、当前地点、全局。
+ * 输入交给认领它的命令中层级最高的一条，同层中后登记的优先。命令不可用时不认领，输入继续交给下一层。
+ * 元素自身已处理的输入（`defaultPrevented`）不再分派，例如 Fluent 的菜单、弹出层与对话框自行处理的 Esc，
+ * 以及列头上用于换位的 Alt+←，因此不会触发全局的后退
  *
- * Esc 用于取消拖动、关浮层、清空或退出输入框，以及退出获焦部件的选区模式
- * 返回只走后退，当前地点与全局层不许认领 Esc，登记时就拦下
+ * Esc 用于取消拖动、关闭浮层、清空或退出输入框，以及退出获得焦点的部件的选择模式。
+ * 返回只由后退命令处理，因此当前地点与全局层的命令不能使用 Esc，登记时会抛出错误
  */
 export type CommandLayer = 'gesture' | 'overlay' | 'input' | 'widget' | 'place' | 'global';
 
@@ -23,7 +22,7 @@ export const COMMAND_LAYERS: readonly CommandLayer[] = [
 
 const ESCAPE_LAYERS: ReadonlySet<CommandLayer> = new Set(['gesture', 'overlay', 'input', 'widget']);
 
-/** 一个按键组合；没写的修饰键一律要求没按下，Alt+← 与 ← 因此是两个组合 */
+/** 一个按键组合。未指定的修饰键必须处于松开状态，因此 Alt+← 与 ← 是两个不同的组合 */
 export interface KeyChord {
   readonly key: string;
   readonly alt?: boolean;
@@ -32,40 +31,68 @@ export interface KeyChord {
   readonly meta?: boolean;
 }
 
+/** `KeyboardEvent.key` 的值与键帽文字不同的按键 */
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ' ': 'Space',
+  Escape: 'Esc',
+};
+
+/** 将按键组合拆分为键帽文字，修饰键在前。按键名称不翻译，单个字母转为大写 */
+export function chordKeys(chord: KeyChord): string[] {
+  const keys: string[] = [];
+  if (chord.ctrl) keys.push('Ctrl');
+  if (chord.alt) keys.push('Alt');
+  if (chord.shift) keys.push('Shift');
+  if (chord.meta) keys.push('Win');
+  const name = KEY_NAMES[chord.key] ?? chord.key;
+  keys.push(name.length === 1 ? name.toUpperCase() : name);
+  return keys;
+}
+
+/** 菜单项右侧显示的快捷键：命令的第一个按键组合，键帽文字以「+」连接，格式与设置中的快捷键一览相同 */
+export function keyHint(chords: readonly KeyChord[]): string | undefined {
+  const [first] = chords;
+  return first ? chordKeys(first).join('+') : undefined;
+}
+
 export interface CommandSpec {
-  /** 全局唯一；同一个 id 再登记一次会顶替旧的 */
+  /** 全局唯一的标识。重复登记相同的 id 会替换原有命令 */
   readonly id: string;
   readonly layer: CommandLayer;
   readonly keys?: readonly KeyChord[];
-  /** `MouseEvent.button` 的值：3 是鼠标后退键，4 是前进键 */
+  /** `MouseEvent.button` 的值，3 为鼠标后退键，4 为前进键 */
   readonly buttons?: readonly number[];
-  /** 此刻能不能用；不能用的命令不认领输入。缺省恒可用。按键分派时带上这次按键，鼠标键分派时没有 */
+  /** 命令当前是否可用，缺省始终可用。不可用的命令不认领输入。由按键触发时传入该按键，由鼠标键触发时省略 */
   enabled?(input?: KeyInput): boolean;
   /**
-   * 在捕获阶段先接手键盘，赶在挂于 document 捕获阶段的 Fluent 提示之前：打开着的提示会吃掉第一下 Esc
-   * 并拦下缺省，冒泡阶段的分派就此跳过。拖动进行中的取消用它，只许 gesture 层
+   * 在捕获阶段提前处理按键，只能用于 gesture 层，例如取消进行中的拖动。
+   * 进度条的预览画在 Fluent 的提示里，后者在 document 的捕获阶段处理 Esc 并阻止默认行为，冒泡阶段的分派不会收到这次按键
    */
   readonly early?: boolean;
-  /** 按键分派时带上这次按键，一条命令认领几个键时靠它分辨；鼠标键分派时没有 */
+  /** 由按键触发时传入该按键，供认领多个按键的命令区分。由鼠标键触发时省略 */
   run(input?: KeyInput): void;
 }
 
-/** 分派按键用到的几项；浏览器的 `KeyboardEvent` 满足它 */
+/** 分派按键所需的成员，与浏览器的 `KeyboardEvent` 兼容 */
 export interface KeyInput {
   readonly key: string;
   readonly altKey: boolean;
   readonly ctrlKey: boolean;
   readonly shiftKey: boolean;
   readonly metaKey: boolean;
-  /** 输入法正在组字：这时的 Esc、方向键归输入法，不当命令 */
+  /** 输入法是否正在组字。组字期间的按键由输入法处理，不分派给命令 */
   readonly isComposing: boolean;
-  /** 按住不放时的自动重复；缺省按不是重复算 */
+  /** 是否为按住按键产生的自动重复，省略时视为否 */
   readonly repeat?: boolean;
   readonly defaultPrevented: boolean;
   preventDefault(): void;
 }
 
-/** 分派鼠标键用到的几项；浏览器的 `MouseEvent` 满足它 */
+/** 分派鼠标键所需的成员，与浏览器的 `MouseEvent` 兼容 */
 export interface ButtonInput {
   readonly type: string;
   readonly button: number;
@@ -76,7 +103,7 @@ export interface ButtonInput {
 const BUTTON_EVENTS = ['mousedown', 'mouseup', 'auxclick'] as const;
 type ButtonEventType = (typeof BUTTON_EVENTS)[number];
 
-/** 挂监听的对象，页面里是 `window` */
+/** 注册监听的对象，在页面中为 `window` */
 export interface InputTarget {
   addEventListener(type: 'keydown', listener: (event: KeyInput) => void, capture?: boolean): void;
   addEventListener(
@@ -97,23 +124,35 @@ export interface InputTarget {
 }
 
 export interface CommandRegistry {
-  /** 登记一条命令，返回注销函数；组件卸载时调它 */
+  /** 登记一条命令，返回注销函数。组件应在卸载时调用注销函数 */
   register(spec: CommandSpec): () => void;
-  /** 交给认领的命令并执行，返回它的 id；没有命令认领时返回 `null`，调用方不拦缺省行为 */
+  /** 执行认领该按键的命令并返回其 id。没有命令认领时返回 `null`，此时调用方不应阻止默认行为 */
   dispatchKey(input: KeyInput): string | null;
   dispatchButton(input: ButtonInput): string | null;
-  /**
-   * 此刻登记着的全部命令，按登记顺序。命令随所在的页面或部件挂上才登记，这里只有眼下挂着的那些，
-   * 拿它列全部快捷键会漏掉别处的
-   */
+  /** 当前已登记的命令，按登记顺序排列。命令随所属的页面或部件挂载而登记，因此不包含尚未挂载的部分，不能用于列出全部快捷键 */
   list(): readonly CommandSpec[];
-  /** 命令登记或注销之后通知一次，不带内容。要知道现在有哪些命令，用 `list()` */
+  /** 命令登记或注销后通知，不附带内容。当前的命令通过 `list()` 获取 */
   subscribe(listener: () => void): () => void;
-  /** 摘掉挂在目标上的监听。已登记的命令留着，不再有输入进来 */
+  /** 移除在目标上注册的监听，此后不再分派输入。已登记的命令保留 */
   dispose(): void;
 }
 
-function sameChord(chord: KeyChord, input: KeyInput): boolean {
+/**
+ * WebView2 用于页内查找的按键。宿主启用开发者工具时，浏览器快捷键保持启用，不阻止默认行为就会显示 WebView2 的查找栏。
+ * 主题不使用页内查找，因此无论是否有命令认领，都阻止默认行为
+ */
+const BROWSER_FIND_KEYS: readonly KeyChord[] = [
+  { key: 'f', ctrl: true },
+  { key: 'g', ctrl: true },
+  { key: 'g', ctrl: true, shift: true },
+  { key: 'F3' },
+  { key: 'F3', shift: true },
+];
+
+export function sameChord(
+  chord: KeyChord,
+  input: Pick<KeyInput, 'key' | 'altKey' | 'ctrlKey' | 'shiftKey' | 'metaKey'>,
+): boolean {
   return (
     chord.key.toLowerCase() === input.key.toLowerCase() &&
     (chord.alt ?? false) === input.altKey &&
@@ -124,11 +163,15 @@ function sameChord(chord: KeyChord, input: KeyInput): boolean {
 }
 
 /**
- * 建登记处并挂到目标上，全页一份。键盘在冒泡阶段接手：元素自己处理过的键（拦了缺省或阻止了冒泡）
- * 轮不到这里，声明了 `early` 的命令例外，在捕获阶段先接手。`target` 为 null 时不挂监听，只能直接调
- * `dispatchKey`、`dispatchButton`
+ * 创建命令登记处并在目标上注册监听，整个页面应只创建一个。
+ * 按键在冒泡阶段分派，元素自身已处理（阻止默认行为或冒泡）的按键不会分派。声明了 `early` 的命令在捕获阶段提前处理。
+ * `target` 为 null 时不注册监听，只能直接调用 `dispatchKey` 与 `dispatchButton`。
+ * `onEscape` 在捕获阶段收到没有被提前处理的 Esc 时调用，用于收起不应占用这次按键的内容，按键随后照常传递
  */
-export function startCommandRegistry(target: InputTarget | null): CommandRegistry {
+export function startCommandRegistry(
+  target: InputTarget | null,
+  onEscape?: () => void,
+): CommandRegistry {
   let commands: CommandSpec[] = [];
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((listener) => listener());
@@ -195,10 +238,12 @@ export function startCommandRegistry(target: InputTarget | null): CommandRegistr
   };
 
   function onKeydown(event: KeyInput): void {
-    if (registry.dispatchKey(event)) event.preventDefault();
+    const claimed = registry.dispatchKey(event);
+    if (claimed || BROWSER_FIND_KEYS.some((chord) => sameChord(chord, event)))
+      event.preventDefault();
   }
 
-  /** 拦下缺省后，冒泡阶段的分派与 Fluent 提示都见到 `defaultPrevented`，不会再处理这一下 */
+  /** 阻止默认行为后，冒泡阶段的分派与 Fluent 的提示都会检测到 `defaultPrevented`，不会重复处理 */
   function onKeydownEarly(event: KeyInput): void {
     if (event.defaultPrevented || event.isComposing) return;
     const spec = pick(
@@ -208,12 +253,13 @@ export function startCommandRegistry(target: InputTarget | null): CommandRegistr
       event,
     );
     if (runPicked(spec, event)) event.preventDefault();
+    else if (event.key === 'Escape') onEscape?.();
   }
 
   /**
-   * WebView2 把鼠标后退、前进键当成页面历史的后退、前进，主题是单页，照缺省走会离开主题页面
-   * 有命令声明过的键，不论此刻能不能用，都在按下、松开与辅助点击三处拦住缺省行为；命令在松开时执行，
-   * 与浏览器的时机一致。捕获阶段拦：侧键没有元素自己处理，放在最前面不会抢走谁的事件
+   * 处理鼠标侧键。WebView2 默认将侧键用于页面历史的后退与前进，主题是单页应用，执行默认行为会离开主题页面。
+   * 只要有命令声明了该键，无论当前是否可用，都在按下、松开与辅助点击时阻止默认行为。命令在松开时执行，与浏览器的时机一致。
+   * 侧键通常没有元素自行处理，因此可以在捕获阶段拦截
    */
   function onButton(event: ButtonInput): void {
     if (!claimsButton(event.button)) return;

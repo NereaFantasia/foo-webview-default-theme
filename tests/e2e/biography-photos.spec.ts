@@ -67,8 +67,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme });
     const { host, errors } = await start(page);
-    const dots = page.locator('[data-biography-photos] button[aria-pressed]');
-    await expect(dots).toHaveCount(2);
+    const photos = page.locator('[data-biography-photos]');
+    await expect(photos).toContainText('1 / 2');
     await expect(page.getByText('在线简介未开启')).toBeVisible();
     expect(lastfmCalls(host.callsTo('http.get'))).toEqual([]);
     const trigger = page.getByRole('button', { name: '打开艺人照片' });
@@ -83,7 +83,9 @@ for (const colorScheme of ['dark', 'light'] as const) {
       ),
     ).toBe(true);
     await expect(image).toHaveCSS('object-fit', 'contain');
-    expect((await viewer.boundingBox())?.y).toBe(48);
+    // 查看器从标题栏下沿开始，窗口三键照常能按
+    const titlebar = await page.locator('[data-titlebar]').boundingBox();
+    expect((await viewer.boundingBox())?.y).toBe(titlebar?.height);
     await page.keyboard.press('End');
     await expect(viewer.getByText('本地艺人图片 · Later')).toBeVisible();
     await page.keyboard.press('Home');
@@ -93,7 +95,12 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await page.keyboard.press('Escape');
     await expect(viewer).toHaveCount(0);
     await expect(trigger).toBeFocused();
-    await expect(dots.last()).toHaveAttribute('aria-pressed', 'true');
+    await expect(photos).toContainText('2 / 2');
+    // 到头的一侧按了没有反应，不会误开大图
+    await photos.getByRole('button', { name: '下一张照片' }).click({ force: true });
+    await expect(viewer).toHaveCount(0);
+    await photos.getByRole('button', { name: '上一张照片' }).click();
+    await expect(photos).toContainText('1 / 2');
     await trigger.click();
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(viewer).toHaveCount(0);
@@ -125,7 +132,9 @@ test('窄窗照片完整显示，缩略条隐藏，焦点不落到遮挡内容',
 
 test('只有一张时不出切换键，图片失效显示占位，关闭回到照片入口', async ({ page }) => {
   await start(page, 1);
-  await expect(page.locator('[data-biography-photos] button[aria-pressed]')).toHaveCount(0);
+  await expect(
+    page.locator('[data-biography-photos]').getByRole('button', { name: '下一张照片' }),
+  ).toHaveCount(0);
   await page.getByRole('button', { name: '打开艺人照片' }).click();
   const viewer = page.getByRole('dialog', { name: 'Queen' });
   await expect(viewer.getByRole('button', { name: '下一张照片' })).toHaveCount(0);

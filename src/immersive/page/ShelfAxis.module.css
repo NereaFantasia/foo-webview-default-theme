@@ -1,0 +1,294 @@
+/* 时间轴悬在播放栏上沿之上 12，与播放栏同宽再左右各内缩 20，两端对齐进度行；高 28，上面一行标签、下面一行刻度。
+   不画底，文字与刻度靠投影同背景分开。随控制层一起闲置藏起 */
+.axis {
+  position: absolute;
+  inset: auto calc(var(--spacingHorizontalM) + var(--spacingHorizontalXL))
+    calc(var(--cf-bar) + var(--spacingVerticalM));
+  display: flex;
+  gap: var(--spacingHorizontalM);
+  max-width: 1160px;
+  height: 28px;
+  margin-inline: auto;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px var(--scene-shadow, var(--colorNeutralShadowKeyDarker));
+  user-select: none;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+
+  /* 静止时各件共用这些值。放大时只在各自节点上更新，镜像时起始边在右 */
+  --flow: 1;
+  --bell: 0;
+  --zoom: 1;
+  --shift: 0px;
+}
+
+.axis[data-mirror] {
+  --flow: -1;
+}
+
+:global([data-idle]) .axis {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 排序名与标签同一行；悬停与按下的底只画在这个键上 */
+.sort {
+  display: flex;
+  flex: none;
+  gap: var(--spacingHorizontalXXS);
+  align-items: center;
+  align-self: flex-start;
+  height: var(--lineHeightBase200);
+  padding: 0 var(--spacingHorizontalXS);
+  margin-inline-start: calc(-1 * var(--spacingHorizontalXS));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: var(--fontWeightSemibold);
+  text-shadow: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sort:hover {
+  background: var(--state-hover);
+}
+
+.sort:active,
+.sort:hover:active {
+  background: var(--state-pressed);
+}
+
+.sort:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+/* 指针在轴上或拖着时刻度与标签提亮 */
+.track {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: pointer;
+  touch-action: none;
+  transition: color var(--motion-faster) var(--curveLinear);
+}
+
+.track:hover,
+.axis[data-dragging] .track {
+  color: var(--text-primary);
+}
+
+/* 放大开着时指针的判定区域放大，上下晃一下不至于出界收起；静止时仍是轴本身。
+   往上 24：放大的标签最高到轴上方约 21，再往上就进了侧栏（侧栏底边离播放栏 64，轴顶离播放栏 40）。
+   往下 12：到播放栏上沿，不盖住播放栏。左右 12：左边是排序名，与轴隔 12，不能盖住它，右边取同样的值 */
+.axis[data-lens] .track::before {
+  position: absolute;
+  inset: calc(-1 * var(--spacingVerticalXXL)) calc(-1 * var(--spacingHorizontalM))
+    calc(-1 * var(--spacingVerticalM));
+  content: '';
+}
+
+/* 刻度用边线画，强制颜色模式下仍在。短的每张一根（太密时等距），各节起点一根长的。
+   `--at` 是沿轴的位置（0 到 1），由组件给 */
+.tick {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: calc(var(--at) * 100%);
+  height: 5px;
+  border-inline-start: var(--strokeWidthThin) solid currentColor;
+  opacity: 0.5;
+  transform-origin: bottom;
+  pointer-events: none;
+}
+
+.tick[data-major] {
+  height: 10px;
+  opacity: 1;
+}
+
+.label {
+  position: absolute;
+  top: 0;
+  inset-inline-start: calc(var(--at) * 100%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.axis[data-magnify] .sort {
+  translate: var(--shift) 0;
+}
+
+.axis[data-magnify] .tick {
+  opacity: calc(0.5 + 0.5 * var(--bell));
+  scale: var(--zoom);
+  translate: var(--shift) 0;
+}
+
+.axis[data-magnify] .tick[data-major] {
+  opacity: 1;
+}
+
+/* 标签从贴着刻度的那一角放大，并让开长高了的刻度：长刻度高 10，放大后多出的那一截就是上抬的量 */
+.axis[data-magnify] .label {
+  transform-origin: bottom left;
+  scale: var(--zoom);
+  translate: var(--shift) calc(-10px * (var(--zoom) - 1));
+}
+
+.axis[data-magnify] .track[dir='rtl'] .label {
+  transform-origin: bottom right;
+}
+
+/* 放大的开合带过渡，走完由组件撤掉这个标记，此后各件紧跟指针 */
+.axis[data-easing] :is(.sort, .tick, .label, .pin) {
+  transition:
+    translate var(--motion-fast) var(--curveDecelerateMid),
+    scale var(--motion-fast) var(--curveDecelerateMid),
+    opacity var(--motion-fast) var(--curveLinear);
+}
+
+/* 位置标记立在刻度那一行，换选中项时滑过去；拖动时跟手，不走过渡 */
+.marker {
+  position: absolute;
+  bottom: -3px;
+  inset-inline-start: calc(var(--at) * 100%);
+  width: 4px;
+  height: 16px;
+  border-radius: var(--borderRadiusSmall);
+  background: var(--text-primary);
+  box-shadow: 0 0 6px var(--scene-shadow, var(--colorNeutralShadowKeyDarker));
+  transform-origin: bottom;
+  scale: var(--zoom, 1);
+  translate: calc(-50% * var(--flow) + var(--shift, 0px)) 0;
+  pointer-events: none;
+  transition: inset-inline-start var(--motion-fast) var(--curveDecelerateMid);
+}
+
+.axis[data-easing] .marker {
+  transition:
+    inset-inline-start var(--motion-fast) var(--curveDecelerateMid),
+    translate var(--motion-fast) var(--curveDecelerateMid),
+    scale var(--motion-fast) var(--curveDecelerateMid);
+}
+
+.axis[data-dragging] .marker {
+  transition: none;
+}
+
+/* 放大开着时，图钉左右各 96、从轴底到图钉顶也算在判定区域里：看着图钉左右挪不至于出界收起。
+   放大会把图钉推离指针，指针横走 64 时图钉已让开约 30，半宽取 96，指针在图钉左右 64 以内都还在区域里。
+   只放宽图钉附近，不把整条轴的判定区域抬到图钉那么高：那样会盖住舞台下沿一大片与侧栏的底边。
+   排在图钉之前，点图钉本身仍是回到正在播放；点它两旁同点轴 */
+.pin-zone {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: calc(var(--at) * 100%);
+  width: 192px;
+  height: 54px;
+  transform-origin: bottom;
+  scale: 1 var(--zoom, 1);
+  translate: calc(-50% * var(--flow) + var(--shift, 0px)) 0;
+  pointer-events: none;
+}
+
+.axis[data-lens] .pin-zone {
+  pointer-events: auto;
+}
+
+/* 封面图钉：正在播放那张的小封面立在标签上方，一条细线落到刻度那一行。封面还没取到时是占位底 */
+.pin {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: calc(var(--at) * 100%);
+  width: 22px;
+  height: 54px;
+  transform-origin: bottom;
+  scale: var(--zoom, 1);
+  translate: calc(-50% * var(--flow) + var(--shift, 0px)) 0;
+  cursor: pointer;
+}
+
+.pin::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 22px;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--bg-surface);
+  box-shadow: 0 2px 8px var(--scene-shadow, var(--colorNeutralShadowKeyDarker));
+  content: '';
+}
+
+.pin::after {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: 50%;
+  height: 32px;
+  border-inline-start: var(--strokeWidthThin) solid var(--text-secondary);
+  content: '';
+}
+
+.cover {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--borderRadiusMedium);
+  outline: var(--strokeWidthThin) solid var(--text-secondary);
+  object-fit: cover;
+}
+
+/* 拖动期间的气泡：所在那一节的标签，下面一行是第几张。悬在放大了的标签之上。
+   放大时指针上方的提示同样式，只写节 */
+.bubble,
+.hint {
+  position: absolute;
+  bottom: calc(100% + var(--spacingVerticalXXXL));
+  padding: var(--spacingVerticalSNudge) var(--spacingHorizontalM);
+  border-radius: var(--radius-control);
+  background: var(--colorNeutralBackground3);
+  box-shadow: var(--shadow8);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+  text-align: center;
+  text-shadow: none;
+  white-space: nowrap;
+  translate: calc(-50% * var(--flow)) 0;
+  pointer-events: none;
+}
+
+/* 以起始边为原点平移提示，拖动时不随指针反复排版 */
+.hint {
+  inset-inline-start: 0;
+  translate: calc((var(--pointer, 0) * 1px - 50%) * var(--flow)) 0;
+  opacity: 0;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+.axis[data-lens]:not([data-dragging]) .hint {
+  opacity: 1;
+}
+
+.position {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightRegular);
+  line-height: var(--lineHeightBase200);
+}
+
+@media (forced-colors: active) {
+  .marker {
+    background: CanvasText;
+  }
+
+  .bubble,
+  .hint {
+    border: var(--strokeWidthThin) solid CanvasText;
+  }
+}

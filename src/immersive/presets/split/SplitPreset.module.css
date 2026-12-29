@@ -17,7 +17,7 @@
 }
 
 /* 有侧栏时封面列的右缘往侧栏里伸（`--split-reach`，0.05 倍窗宽）：整组在「窗口左缘到窗口正中线」之间居中，
-   比 0.45 栏的正中靠右。顶部页签在正中线上，只按 0.45 栏居中，眼睛里整组偏左。侧栏收起时不伸。 */
+   比 0.45 栏的正中靠右。只按 0.45 栏居中，视觉上整组偏左。侧栏收起时不伸 */
 .split:not([data-centered]) .column {
   margin-inline-end: calc(-1 * var(--split-reach));
 }
@@ -55,7 +55,7 @@
   transform: scale(0.85);
 }
 
-/* 曲目信息与更多键一行：更多键在行右，与两行字整体垂直居中 */
+/* 曲目信息一行，行尾是收藏键。封面太窄时更多键也在行尾，两个键都与两行字整体垂直居中 */
 .infoRow {
   display: flex;
   align-items: center;
@@ -64,9 +64,34 @@
   margin-top: var(--split-gap-cover);
 }
 
+/* 音质标记紧跟曲名；曲名放不下时在标记前截断 */
 .info {
+  --info-badge-offset: 0;
+
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* 背景取自封面，红色与强调色在同色背景上分辨不出，开着的收藏、乱序、循环都用主文字色 */
+.favorite {
+  --colorPaletteRedForeground1: var(--text-primary);
+
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.favorite:empty {
+  display: none;
+}
+
+/* 收藏键独占行尾时与曲名、音质标记同一中线，图标右缘对齐封面右缘。两行字比这一行高 2px，
+   居中后上沿高出 1px，收藏键随之上移 */
+.favorite:last-child {
+  align-self: flex-start;
+  height: var(--split-title-line);
+  margin-top: calc(-1 * var(--strokeWidthThin));
+  margin-inline-end: calc(-1 * var(--split-side-inset));
 }
 
 .progress {
@@ -82,13 +107,61 @@
   margin-top: var(--split-gap-keys);
 }
 
-/* 音量前隔 16；封面窄到不够时间隔先去掉 */
-.volume {
+/* 两侧等宽，播放键落在封面中轴上；行首与行尾的图标对齐封面边缘 */
+.keys[data-spread] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  column-gap: var(--split-key-gap);
+}
+
+.controls > [data-scene-element='transport'] {
+  column-gap: inherit;
+}
+
+.volume,
+.more {
   display: inline-flex;
 }
 
+/* 封面太窄、整行居中时，音量与播放控制隔 16；再窄就去掉间隔 */
 .volume[data-gap] {
-  margin-inline-start: var(--spacingHorizontalL);
+  margin-inline-end: var(--spacingHorizontalL);
+}
+
+.keys[data-spread] > .volume {
+  justify-self: start;
+  margin-inline: calc(-1 * var(--split-key-inset)) 0;
+}
+
+.more {
+  justify-self: end;
+  margin-inline-end: calc(-1 * var(--split-side-inset));
+}
+
+/* 乱序与循环开着时图标用主文字色，下方加一个圆点；只靠主次文字色的深浅差别不够明显 */
+.order {
+  --colorBrandForeground1: var(--text-primary);
+
+  position: relative;
+  display: inline-flex;
+}
+
+.order:has([aria-pressed='true'])::after {
+  position: absolute;
+  bottom: calc((var(--split-key-inset) - 4px) / 2);
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--text-primary);
+  content: '';
+  pointer-events: none;
+  translate: -50% 0;
 }
 
 /* 侧栏占满整栏的高，歌词、队列、历史各自管自己的边距与滚动 */

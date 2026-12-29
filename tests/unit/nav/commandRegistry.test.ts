@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  chordKeys,
+  keyHint,
   startCommandRegistry,
   type ButtonInput,
   type InputTarget,
@@ -269,6 +271,19 @@ describe('startCommandRegistry', () => {
       expect(fire('keydown', { key: 'ArrowRight', altKey: true }).defaultPrevented).toBe(false);
     });
 
+    it('页内查找的几个键没有命令认领也拦缺省，WebView2 不弹出自带的查找条', () => {
+      const { target, fire } = fakeTarget();
+      startCommandRegistry(target);
+      const prevented = (init: Partial<KeyInput>) => fire('keydown', init).defaultPrevented;
+      expect(prevented({ key: 'f', ctrlKey: true })).toBe(true);
+      expect(prevented({ key: 'g', ctrlKey: true })).toBe(true);
+      expect(prevented({ key: 'G', ctrlKey: true, shiftKey: true })).toBe(true);
+      expect(prevented({ key: 'F3' })).toBe(true);
+      expect(prevented({ key: 'F3', shiftKey: true })).toBe(true);
+      expect(prevented({ key: 'g' })).toBe(false);
+      expect(prevented({ key: 'h', ctrlKey: true })).toBe(false);
+    });
+
     it('声明过的鼠标键在按下、松开、辅助点击三处都拦缺省，只在松开时执行；不可用时照样拦', () => {
       const { target, fire } = fakeTarget();
       const commands = startCommandRegistry(target);
@@ -335,6 +350,28 @@ describe('startCommandRegistry', () => {
       expect(reset).toHaveBeenCalledTimes(1);
     });
 
+    it('没有被提前处理的 Esc 在捕获阶段先通知一声，按键照常往下传', () => {
+      const { target, fire } = fakeTarget();
+      const onEscape = vi.fn();
+      const commands = startCommandRegistry(target, onEscape);
+      let dragging = true;
+      commands.register({
+        id: 'seek.cancel',
+        layer: 'gesture',
+        early: true,
+        keys: [{ key: 'Escape' }],
+        enabled: () => dragging,
+        run: vi.fn(),
+      });
+      fire('keydown', { key: 'Escape' }, true);
+      expect(onEscape).not.toHaveBeenCalled();
+      dragging = false;
+      fire('keydown', { key: 'Enter' }, true);
+      expect(onEscape).not.toHaveBeenCalled();
+      expect(fire('keydown', { key: 'Escape' }, true).defaultPrevented).toBe(false);
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    });
+
     it('early 只许 gesture 层用', () => {
       const commands = startCommandRegistry(null);
       expect(() =>
@@ -368,5 +405,38 @@ describe('startCommandRegistry', () => {
       commands.dispose();
       expect(count()).toBe(0);
     });
+  });
+});
+
+describe('chordKeys', () => {
+  it('修饰键在前，方向键写成箭头', () => {
+    expect(chordKeys({ key: 'ArrowLeft', alt: true })).toEqual(['Alt', '←']);
+    expect(chordKeys({ key: 'ArrowDown', alt: true, shift: true })).toEqual(['Alt', 'Shift', '↓']);
+  });
+
+  it('单个字母写成大写，空格与 Esc 写成键帽上的字，功能键原样', () => {
+    expect(chordKeys({ key: 'f', ctrl: true })).toEqual(['Ctrl', 'F']);
+    expect(chordKeys({ key: ' ' })).toEqual(['Space']);
+    expect(chordKeys({ key: 'Escape' })).toEqual(['Esc']);
+    expect(chordKeys({ key: 'F2' })).toEqual(['F2']);
+    expect(chordKeys({ key: 'p', ctrl: true, shift: true, meta: true })).toEqual([
+      'Ctrl',
+      'Shift',
+      'Win',
+      'P',
+    ]);
+  });
+});
+
+describe('keyHint', () => {
+  it('菜单项右侧写第一个按法，键帽之间用「+」连接；没有按法时不写', () => {
+    expect(
+      keyHint([
+        { key: 'y', ctrl: true },
+        { key: 'Z', ctrl: true, shift: true },
+      ]),
+    ).toBe('Ctrl+Y');
+    expect(keyHint([{ key: 'f' }])).toBe('F');
+    expect(keyHint([])).toBeUndefined();
   });
 });

@@ -17,7 +17,6 @@ interface HomeOverviewState {
   readonly status: 'idle' | 'loading' | 'ready' | 'failed' | 'unavailable';
   /** 最近一次读到的规模；还没读到过是 null */
   readonly size: HomeLibrarySize | null;
-  readonly dirty: boolean;
 }
 
 export type HomeOverviewHost = Pick<typeof fb, 'on' | 'ready' | 'isAvailable'> & {
@@ -25,11 +24,10 @@ export type HomeOverviewHost = Pick<typeof fb, 'on' | 'ready' | 'isAvailable'> &
 };
 
 /**
- * 媒体库概览的数字。宿主每答一次都要遍历整库，所以只在首次需要与显式刷新时读
- * 已经显示出来的数字在媒体库变化后只标记待刷新，还没显示过的等变化停下来再读
+ * 媒体库概览的数字。宿主每答一次都要遍历整库，所以只在首次需要、媒体库变化停下来与显式刷新时读
  */
 export function startHomeOverview(store: Store, host: HomeOverviewHost = fb) {
-  const state = atom<HomeOverviewState>({ status: 'idle', size: null, dirty: false });
+  const state = atom<HomeOverviewState>({ status: 'idle', size: null });
   let disposed = false;
   let wanted = false;
   let published = false;
@@ -40,23 +38,30 @@ export function startHomeOverview(store: Store, host: HomeOverviewHost = fb) {
   const patch = (change: Partial<HomeOverviewState>) =>
     store.set(state, { ...store.get(state), ...change });
 
+  let held = 0;
+  let stale = false;
+
   function invalidate() {
     if (disposed) return;
-    patch({ dirty: true });
-    if (published) return;
+    if (published && held > 0) {
+      stale = true;
+      return;
+    }
     generation += 1;
     clearTimeout(timer);
-    timer = setTimeout(() => void refresh(), LIBRARY_COALESCE_MS);
+    // 已显示过内容时在后台重读，读到前照旧显示，不出骨架
+    const quiet = published;
+    timer = setTimeout(() => void load(quiet), LIBRARY_COALESCE_MS);
   }
 
-  async function refresh() {
+  async function load(quiet: boolean) {
     if (disposed) return;
     wanted = true;
     const mine = ++generation;
     const current = () => !disposed && mine === generation;
     clearTimeout(timer);
     waiter?.cancel();
-    patch({ status: 'loading', dirty: false });
+    if (!quiet) patch({ status: 'loading' });
     const waiting = waitForHost(host);
     waiter = waiting;
     const arrived = await waiting.done;
@@ -82,9 +87,25 @@ export function startHomeOverview(store: Store, host: HomeOverviewHost = fb) {
   return {
     state,
     activate() {
-      if (!wanted) void refresh();
+      if (!wanted) void load(false);
     },
-    refresh,
+    refresh: () => load(false),
+    /**
+     * 首页正被看着时调用，不再被看着时调用返回的函数。被看着期间读到的新内容留到不被看着时才换上，
+     * 用户正在看、正在操作的条目不会跟着变
+     */
+    hold() {
+      held += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        held -= 1;
+        if (held > 0 || !stale) return;
+        stale = false;
+        invalidate();
+      };
+    },
     dispose() {
       disposed = true;
       generation += 1;

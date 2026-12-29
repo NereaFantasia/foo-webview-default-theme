@@ -1,5 +1,4 @@
 export const foldersEn = {
-  'folders.summary': '{directories} folders · {count} tracks',
   'folders.directoryCountOne': '{count} folder',
   'folders.directoryCount': '{count} folders',
   'folders.located': 'Found {count} folders',
@@ -62,7 +61,6 @@ export const foldersEn = {
   'folders.autoplaylistFailed': 'Could not create or open the autoplaylist',
   'folders.tracksFailed': 'Could not read tracks in the selected folders',
   'folders.properties': 'Properties',
-  'folders.more': 'More commands',
   'folders.explore': 'Show in Explorer',
   'folders.playWatch': 'Play and watch',
   'folders.media': 'Media type',
@@ -77,6 +75,7 @@ export const foldersEn = {
   'folders.dismiss': 'Dismiss',
   'folders.busy': 'Another library action is in progress. Try again shortly.',
   'folders.failed': 'Could not complete the folder operation.',
+  'folders.treeFailed': 'Could not load folders.',
   'folders.previewFailed': 'Could not load this folder’s tracks.',
   'folders.limited':
     'This selection exceeds 10,000 tracks. Select a smaller folder to preview or play.',

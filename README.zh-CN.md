@@ -8,7 +8,7 @@
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/NereaFantasia/foo-webview-default-theme)](https://github.com/NereaFantasia/foo-webview-default-theme/releases)
-[![foo_ui_webview2](https://img.shields.io/badge/foo__ui__webview2-2.2.0%2B-informational)](https://github.com/NereaFantasia/foo_ui_webview2)
+[![foo_ui_webview2](https://img.shields.io/badge/foo__ui__webview2-2.4.0%2B-informational)](https://github.com/NereaFantasia/foo_ui_webview2)
 
 Default Theme 是 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2) 的默认主题，为 foobar2000 提供 WinUI 3 风格的界面。使用 React 19 与 Fluent UI React v9 构建，经 [foo-webview-sdk](https://www.npmjs.com/package/foo-webview-sdk) 调用 foobar2000。
 
@@ -20,50 +20,80 @@ Default Theme 是 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webv
 ## 特性
 
 - 封面取色 - 配色随封面而变
-- 首页 - 快捷入口、本地统计与推荐，以及网易云的榜单、歌单和新碟
+- 首页 - 快捷入口、本地统计与推荐，以及在线平台的个人推荐与电台
+- 发现 - 在线平台的新歌、新碟、榜单和歌单
 - 艺人页 - 头图、热门曲目与专辑，简介来自 Apple Music 或 Last.fm
-- 沉浸视图 - 图纸样式实时呈现频谱、声场与波形；歌词样式以歌词为主，可改用满幅封面，也可翻封面流
+- 单曲页 - 歌词、波形、响度与声谱图
+- 筛选 - 歌曲、专辑与播放列表的左侧筛选栏，各项取值联动
+- 拖放 - 专辑、曲目与外部文件可拖入播放列表或队列
+- 沉浸视图 - 图纸样式实时呈现频谱、声场与波形；歌词样式以歌词为主，可改用满幅封面；Coverflow 可翻看 CD 盒，取出歌词本；背景可选流动亮片
 - 歌词 - 逐字高亮，双语对照，可显示在桌面
-- 在线音乐 - 搜索并播放网易云音乐，导入音源后还能用其他平台
+- 在线音乐 - 搜索与播放 Apple Music、网易云音乐、QQ 音乐、酷狗音乐和哔哩哔哩的内容，各平台按需安装、单独更新
+- 下载 - 网易云音乐、QQ 音乐、酷狗音乐和哔哩哔哩的曲目可保存为本地文件，并写入标签与封面
+- 视频 - 字幕、章节、多音频流与画质切换，支持播放哔哩哔哩视频和在线曲目的 MV
 - 自动播放列表 - 按查询条件创建和编辑，查询框带语法着色与补全
-- 迷你播放器 - 紧凑与展开封面两种形态
+- 播放栏 - 底栏、标题栏、悬浮栏与顶部悬浮栏四种位置，大小与显示内容可调
+- 迷你播放器 - 紧凑、展开封面与封面铺满三种形态，可展开查看歌词、队列与播放历史
 - 在线更新 - 在设置中检查并安装新版本，新版本无法启动时自动回退
 
 ---
 
 ## 展示
 
-### 封面取色
+### 沉浸视图 · CD 盒
 
-https://github.com/user-attachments/assets/3d3e6ab5-0ad8-48af-b1f5-dcde3ca725c5
+<img src=".github/assets/readme-jewel.webp" alt="翻看 CD 盒，打开后取出歌词本翻页" width="100%" />
 
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>封面取色</b><br />
+      <img src=".github/assets/readme-colors.webp" alt="切歌时界面配色随封面变化" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <b>单曲页</b><br />
+      <img src=".github/assets/readme-song.webp" alt="单曲页的标签、波形、响度与声谱图" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>沉浸视图 · 流动亮片</b><br />
+      <img src=".github/assets/readme-immersive.webp" alt="从主窗口进入沉浸视图，切歌时亮片随封面换色" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <b>筛选</b><br />
+      <img src=".github/assets/readme-filter.webp" alt="按流派与专辑艺人筛选专辑" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>专辑曲目</b><br />
+      <img src=".github/assets/readme-dropdown.webp" alt="点开封面，曲目在封面墙中展开" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <b>拖放</b><br />
+      <img src=".github/assets/readme-drag.webp" alt="将专辑拖入播放列表与队列" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>顶部悬浮栏</b><br />
+      <img src=".github/assets/readme-overhead.webp" alt="长条随鼓点亮起，指针停留时展开为卡片，显示下一首" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <b>迷你播放器</b><br />
+      <img src=".github/assets/readme-mini.webp" alt="迷你播放器在紧凑、展开封面与封面铺满之间切换" width="100%" />
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <b>艺人 · Michael Jackson</b><br />
       <video src="https://github.com/user-attachments/assets/e22903f1-e4b7-4522-bc5a-1a0c80e397d0" width="100%"></video>
     </td>
     <td width="50%" valign="top">
-      <b>在线音乐</b><br />
-      <video src="https://github.com/user-attachments/assets/f32a77d3-7e63-4223-a1e9-073b6d947e4b" width="100%"></video>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <b>沉浸视图 · 歌词</b><br />
-      <video src="https://github.com/user-attachments/assets/8be050ab-853e-4f72-86b5-db45456dd4d5" width="100%"></video>
-    </td>
-    <td width="50%" valign="top">
-      <b>沉浸视图 · 满幅封面</b><br />
-      <video src="https://github.com/user-attachments/assets/620ad810-1a2b-4c9a-b0e9-2266e5277f4e" width="100%"></video>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
       <b>视频</b><br />
       <video src="https://github.com/user-attachments/assets/6b87fd69-5a04-46c3-9b26-49c7c2687de0" width="100%"></video>
     </td>
-    <td width="50%" valign="top"></td>
   </tr>
 </table>
 
@@ -71,24 +101,26 @@ https://github.com/user-attachments/assets/3d3e6ab5-0ad8-48af-b1f5-dcde3ca725c5
 
 ## 安装
 
-需要 foo_ui_webview2 2.2.0 或更高版本，并以独立窗口运行（默认用户界面选 `Webview2 UI`）。在 DUI、CUI 面板中，主题只显示不支持面板的说明。
+需要 foo_ui_webview2 2.4.0 或更高版本，并以独立窗口运行（默认用户界面选择 `Webview2 UI`）。主题不支持在 DUI、CUI 面板中运行。
 
-**用安装器（推荐）**
+**使用安装器（推荐）**
 
 1. 从 [Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) 或 [CNB 镜像](https://cnb.cool/foo-ui-webview2/default-theme/-/releases)下载 `foo-webview-default-theme-setup-<版本>.exe` 并运行，选择 foobar2000 所在的目录。安装器装入组件与主题，不改动 foobar2000 的配置。
 2. 启动 foobar2000，出现询问用户界面模块的对话框时，选择 Webview2 UI。
 
-安装器未签名，Windows SmartScreen 会请求确认：点「更多信息」，再选「仍要运行」。需要 x64 Windows 和 foobar2000 2.0 或更高版本，32 位与 64 位的 foobar2000 都支持。
+安装器未签名，Windows SmartScreen 会请求确认，请点击「更多信息」，再选择「仍要运行」。安装器需要 x64 Windows 与 foobar2000 2.0 或更高版本，支持 32 位与 64 位的 foobar2000。
 
 **手动安装**
 
 1. 从 [Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) 或 [CNB 镜像](https://cnb.cool/foo-ui-webview2/default-theme/-/releases)下载 `foo-webview-default-theme-<版本>.zip`。
 2. 解压到 `<profile>\webview-ui\<模板名>\`，`index.html` 应直接位于该目录。
-3. 在 foo_ui_webview2 的首选项页选择该模板，重启 foobar2000。
+3. 在 foo_ui_webview2 的首选项页选择该模板并应用设置。
+
+从旧版本升级时，请先更新组件，再更新主题。
 
 初次设置与常用功能见[使用教程](./GUIDE.zh-CN.md)。
 
-> [CNB 仓库](https://cnb.cool/foo-ui-webview2/default-theme)只用于分发：存放发行包与在线更新读取的清单，不含源码。源码、问题反馈与合并请求都在 GitHub 本仓库。
+> [CNB 仓库](https://cnb.cool/foo-ui-webview2/default-theme)仅用于分发，存放发行包与在线更新读取的清单，不含源码。源码、问题反馈与合并请求均位于 GitHub 本仓库。
 
 ## 在线更新
 
@@ -97,22 +129,24 @@ https://github.com/user-attachments/assets/3d3e6ab5-0ad8-48af-b1f5-dcde3ca725c5
 | 方式 | 行为 |
 |----|------|
 | 手动检查 | 不自动检查 |
-| 仅提醒 | 发现新版本时提醒，由你决定是否安装 |
+| 仅提醒 | 发现新版本时提醒，由用户决定是否安装 |
 | 自动下载并安装 | 在后台下载并安装新版本 |
 
-新版本在下次启动 foobar2000 时生效。下载内容都会校验签名与哈希；新版本连续三次未能启动时，自动回退到上一版。主题不会自行重启 foobar2000，也不会更新 foobar2000 本体。组件的新版在 **设置 > 关于** 的「组件更新」中安装，确认后 foobar2000 会退出并重新启动。
+新版本在下次启动 foobar2000 时生效。所有下载内容均校验签名与哈希；新版本连续三次未能启动时，自动回退至上一版。主题不会自行重启 foobar2000，也不会更新 foobar2000 本体。组件的新版本在 **设置 > 关于** 的「组件更新」中安装，确认后 foobar2000 会退出并重新启动。
 
-所有版本都无法启动时，在引导页点击 **重置启动计数并重试**；仍无法恢复时，把完整安装包解压到一个新目录，再在首选项中改选该目录。
+在线音乐的各个模块单独更新，无需等待主题发布新版本。模块的新版本在重启 foobar2000 后生效。
+
+所有版本都无法启动时，请在引导页点击 **重置启动计数并重试**；仍无法恢复时，请将完整安装包解压到新的目录，再在首选项中选择该目录。
 
 ## 反馈问题
 
-在 **设置 > 关于** 复制「运行日志」，贴进问题报告。步骤见[使用教程](GUIDE.zh-CN.md#反馈问题)。
+在 **设置 > 关于** 中复制「运行日志」，并粘贴到问题报告中。步骤见[使用教程](GUIDE.zh-CN.md#反馈问题)。
 
 ---
 
 ## 从源码构建
 
-> 仅开发主题本身时需要本节。普通用户直接安装发行包即可 —— 见上方「安装」。
+> 本节仅面向主题的开发者。普通用户请直接安装发行包，见上方「安装」。
 
 ### 环境要求
 
@@ -188,6 +222,7 @@ foo-webview-default-theme/
 - [foobar2000](https://www.foobar2000.org/)
 - [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2)
 - [Fluent UI React](https://github.com/microsoft/fluentui)
+- [three.js](https://threejs.org/)
 - [Apple Music-like Lyrics](https://github.com/amll-dev/applemusic-like-lyrics)
 - [Material Color Utilities](https://github.com/material-foundation/material-color-utilities)
 - [OpenCC](https://github.com/BYVoid/OpenCC)

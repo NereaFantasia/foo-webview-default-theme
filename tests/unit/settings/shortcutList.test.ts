@@ -4,15 +4,15 @@ import { en } from '../../../src/i18n/en.ts';
 import { BROWSER_KEYS } from '../../../src/nav/browserPanel.ts';
 import { startCommandRegistry } from '../../../src/nav/commandRegistry.ts';
 import { registerFullscreenCommand } from '../../../src/nav/fullscreenCommand.ts';
+import { COVERFLOW_KEYS, IMMERSIVE_KEYS } from '../../../src/nav/immersiveViewKeys.ts';
+import { SEARCH_KEYS } from '../../../src/nav/searchKeys.ts';
 import { registerNavCommands } from '../../../src/nav/navCommands.ts';
 import { startNavHistory } from '../../../src/nav/navHistory.ts';
+import { LOCATE_PLAYING_KEYS, REDO_KEYS, UNDO_KEYS } from '../../../src/nav/trackTableKeys.ts';
 import { QUEUE_KEYS } from '../../../src/nav/queueKeys.ts';
 import { registerPlayPauseCommand } from '../../../src/playback/playPauseCommand.ts';
-import {
-  chordKeys,
-  SHORTCUT_SECTIONS,
-  type ShortcutInput,
-} from '../../../src/settings/shortcutList.ts';
+import { chordKeys } from '../../../src/nav/commandRegistry.ts';
+import { SHORTCUT_SECTIONS, type ShortcutInput } from '../../../src/settings/shortcutList.ts';
 
 /** 一览里某一条列的键盘按法 */
 function chordsOf(label: string) {
@@ -24,32 +24,24 @@ function chordsOf(label: string) {
   );
 }
 
-describe('chordKeys', () => {
-  it('修饰键在前，方向键写成箭头', () => {
-    expect(chordKeys({ key: 'ArrowLeft', alt: true })).toEqual(['Alt', '←']);
-    expect(chordKeys({ key: 'ArrowDown', alt: true, shift: true })).toEqual(['Alt', 'Shift', '↓']);
-  });
-
-  it('单个字母写成大写，空格与 Esc 写成键帽上的字，功能键原样', () => {
-    expect(chordKeys({ key: 'f', ctrl: true })).toEqual(['Ctrl', 'F']);
-    expect(chordKeys({ key: ' ' })).toEqual(['Space']);
-    expect(chordKeys({ key: 'Escape' })).toEqual(['Esc']);
-    expect(chordKeys({ key: 'F2' })).toEqual(['F2']);
-    expect(chordKeys({ key: 'p', ctrl: true, shift: true, meta: true })).toEqual([
-      'Ctrl',
-      'Shift',
-      'Win',
-      'P',
-    ]);
-  });
-});
-
 describe('SHORTCUT_SECTIONS', () => {
   it('队列一览与实际按键共用声明，包含重做的两种按法', () => {
     expect(chordsOf('queue.menu.playNow')).toEqual(QUEUE_KEYS.play);
     expect(chordsOf('queue.menu.remove')).toEqual(QUEUE_KEYS.remove);
     expect(chordsOf('queue.undo')).toEqual(QUEUE_KEYS.undo);
     expect(chordsOf('queue.redo')).toEqual(QUEUE_KEYS.redo);
+  });
+  it('播放列表页一节与页面登记的按键共用声明', () => {
+    expect(chordsOf('table.locatePlaying')).toEqual(LOCATE_PLAYING_KEYS);
+    expect(chordsOf('settings.shortcutUndo')).toEqual(UNDO_KEYS);
+    expect(chordsOf('settings.shortcutRedo')).toEqual(REDO_KEYS);
+  });
+  it('搜索、沉浸视图与 Coverflow 列的按键与实际按键共用声明', () => {
+    expect(chordsOf('settings.shortcutSearch')).toEqual(SEARCH_KEYS);
+    expect(chordsOf('immersive.exit')).toEqual(IMMERSIVE_KEYS.exit);
+    expect(chordsOf('settings.immersivePerfOverlay')).toEqual(IMMERSIVE_KEYS.perfOverlay);
+    expect(chordsOf('settings.shortcutCoverOpen')).toEqual(COVERFLOW_KEYS.open);
+    expect(chordsOf('settings.shortcutCoverNextGroup')).toEqual(COVERFLOW_KEYS.nextGroup);
   });
   it('沉浸视图一节里的浏览键与实际按键共用声明', () => {
     expect(chordsOf('immersive.browse')).toEqual(BROWSER_KEYS.toggle);

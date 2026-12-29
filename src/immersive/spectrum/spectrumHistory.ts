@@ -3,12 +3,12 @@ import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../../host/hostCall.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import type { Store } from '../../kit/store.ts';
-import { barAxisFor, type BarAxis } from './barAxis.ts';
+import { barAxisFor, type BarAxis } from '../../playback/spectrum/barAxis.ts';
 import type { FrameClock } from '../frame/frameScheduler.ts';
 import { createPageVisibility, type PageVisibility } from '../frame/pageVisibility.ts';
 import { HZ_MAX, HZ_MIN } from '../paper/paperScale.ts';
-import { levelsOfDb, SPECTRUM_BARS } from './spectrumBars.ts';
-import { barsOfBins, binsFrameOf, type BinsFrame } from './spectrumBins.ts';
+import { levelsOfDb, SPECTRUM_BARS } from '../../playback/spectrum/spectrumBars.ts';
+import { barsOfBins, binsFrameOf, type BinsFrame } from '../../playback/spectrum/spectrumBins.ts';
 import {
   BARS_FFT_SIZE,
   openSpectrumFeed,

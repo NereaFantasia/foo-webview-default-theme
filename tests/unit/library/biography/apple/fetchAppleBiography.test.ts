@@ -196,4 +196,113 @@ describe('取 Apple 简介', () => {
     await fetchAppleBiography(client, SUBJECT, 'zh', false, alive);
     expect(seen).toEqual([alive]);
   });
+
+  it('艺人页没有简介时用另取的介绍，图片与曲风仍取艺人页；有简介时不另取', async () => {
+    const asked: unknown[] = [];
+    const introduction = async (...input: unknown[]) => {
+      asked.push(input);
+      return '第一段介绍\n第二段介绍';
+    };
+    const filled = await fetchAppleBiography(
+      { ...pages(() => barePage).client, introduction },
+      SUBJECT,
+      'zh',
+    );
+    if (!filled.ok) throw new Error('expected a result');
+    expect(asked).toEqual([[APPLE_ID, 'zh']]);
+    expect(filled.entry.document).toMatchObject({
+      paragraphs: ['第一段介绍', '第二段介绍'],
+      textLanguage: 'zh',
+      url: APPLE_PAGE_URL,
+    });
+    expect(filled.entry.details?.tags).toEqual(['Pop']);
+    await fetchAppleBiography({ ...pages(() => bioPage).client, introduction }, SUBJECT, 'zh');
+    expect(asked).toHaveLength(1);
+  });
+
+  it('确认没有介绍时记满有效期，另取失败时只短暂记住', async () => {
+    const lifetime = async (introduction: () => Promise<string | null>) => {
+      const result = await fetchAppleBiography(
+        { ...pages(() => barePage).client, introduction },
+        SUBJECT,
+        'zh',
+      );
+      if (!result.ok) throw new Error('expected a result');
+      expect(result.entry.document).toBeNull();
+      return result.entry.expiresAt - result.entry.fetchedAt;
+    };
+    expect(await lifetime(() => Promise.resolve(null))).toBe(BIOGRAPHY_DEFAULT_TTL);
+    expect(await lifetime(() => Promise.reject(new Error('断网')))).toBe(60 * 60_000);
+  });
+
+  it('页面 404 时用账号地区的资料；补查失败只短暂记住', async () => {
+    const missing = pages(() => ({ kind: 'missing' })).client;
+    const url = `https://music.apple.com/hk/artist/queen/${APPLE_ID}`;
+    const found = await fetchAppleBiography(
+      {
+        ...missing,
+        regional: async () => ({
+          id: APPLE_ID,
+          name: 'Queen',
+          url,
+          paragraphs: ['樂隊'],
+          textLanguage: 'zh',
+          genres: ['Rock'],
+          image: APPLE_THUMB,
+          logo: null,
+          motion: null,
+          wide: { url: APPLE_THUMB, crop: 'vf' },
+        }),
+      },
+      SUBJECT,
+      'zh',
+    );
+    if (!found.ok) throw new Error('expected a result');
+    expect(found.entry.document).toMatchObject({
+      paragraphs: ['樂隊'],
+      url,
+      photo: { wide: { url: APPLE_THUMB, crop: 'vf' } },
+    });
+
+    const broken = await fetchAppleBiography(
+      { ...missing, regional: () => Promise.reject(new Error('断网')) },
+      SUBJECT,
+      'zh',
+    );
+    if (!broken.ok) throw new Error('expected a result');
+    expect(broken.entry.document).toBeNull();
+    expect(broken.entry.expiresAt - broken.entry.fetchedAt).toBe(60 * 60_000);
+  });
+
+  it('跨地区补查到相似艺人时并入附加资料并排除自身；补查失败不影响简介结果', async () => {
+    const withSimilar = await fetchAppleBiography(
+      {
+        ...pages(() => bioPage).client,
+        similar: async () => [
+          { artist: 'Queen', url: APPLE_PAGE_URL },
+          { artist: 'David Bowie', url: 'https://music.apple.com/hk/artist/david-bowie/551695' },
+        ],
+      },
+      SUBJECT,
+      'zh',
+    );
+    if (!withSimilar.ok) throw new Error('expected a result');
+    expect(withSimilar.entry.details?.similar).toEqual([
+      { artist: 'David Bowie', url: 'https://music.apple.com/hk/artist/david-bowie/551695' },
+    ]);
+
+    const broken = await fetchAppleBiography(
+      {
+        ...pages(() => bioPage).client,
+        similar: async () => {
+          throw new Error('断网');
+        },
+      },
+      SUBJECT,
+      'zh',
+    );
+    if (!broken.ok) throw new Error('expected a result');
+    expect(broken.entry.document?.paragraphs).toEqual([APPLE_EN_BIO]);
+    expect(broken.entry.details?.similar).toEqual([]);
+  });
 });

@@ -16,6 +16,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* 自成层叠上下文：里面带 `z-index` 的件不会盖住控制层与编辑面板 */
+  isolation: isolate;
   background: var(--paper-tint);
   color: var(--colorNeutralForeground1);
   /* 主题根带的是正文排印的绝对行高；舞台上的字按基线落位、盒子高由字号定，行高要回到随字号走 */
@@ -41,6 +43,12 @@
   translate: -50% 0;
 }
 
+/* 关掉山脊图后淡出 */
+.paper .leaving {
+  opacity: 0;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
 /* 深色档染得淡一点、垫纸盖得厚一点 */
 .paper[data-dark] {
   --paper-tint: color-mix(
@@ -49,4 +57,11 @@
     var(--colorNeutralBackground2)
   );
   --paper-pad: color-mix(in srgb, var(--paper-tint) 78%, transparent);
+}
+
+/* 浏览面板开着时只有这一层退后（`immerseTransition.ts`），以底边为轴 */
+.front {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom;
 }

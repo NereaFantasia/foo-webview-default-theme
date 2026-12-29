@@ -13,22 +13,37 @@ export function useSceneActions(): SceneActions {
 /**
  * 控制层常驻挂载插槽
  *
- * 为预设场景提供顶栏中心页签区与左侧附加功能键插槽；元素通过 Portal 挂载至控制层以保持 DOM 顺序与焦点序列一致，
- * 并共享控制层的交互淡出遮罩；挂载点未就绪时保持空状态以避免原地闪烁。`edit` 是编辑时编辑条的位置，
- * 与页签同在顶部正中，编辑时页签藏起
+ * 为预设场景提供左侧附加功能键插槽；元素通过 Portal 挂载至控制层以保持 DOM 顺序与焦点序列一致，
+ * 并共享控制层的交互淡出遮罩；挂载点未就绪时保持空状态以避免原地闪烁。`edit` 铺满整层，放编辑面板。
+ * `corner` 在右上角设置键的左边
  */
 export interface ControlSlots {
-  readonly tabs: HTMLElement | null;
   readonly views: HTMLElement | null;
   readonly edit: HTMLElement | null;
+  readonly corner: HTMLElement | null;
 }
 
 /** 控制层插槽上下文；缺省时降级为原地渲染 */
 export const ControlSlotsContext = createContext<ControlSlots | null>(null);
 
+/**
+ * 场景临时接管右上角的退出键：点它执行 `run`，不再离开这一页；`label` 是这时的读屏名称与悬停提示。
+ * 按 Esc 键由场景自己登记的命令处理，与退出键的含义保持一致
+ */
+export interface EscapeClaim {
+  readonly label: string;
+  readonly run: () => void;
+}
+
+/** 交出或收回退出键：传 null 收回，退出键回到离开这一页；不在沉浸视图里时为 null */
+export const EscapeClaimContext = createContext<((claim: EscapeClaim | null) => void) | null>(null);
+
 export function useControlSlots(): ControlSlots | null {
   return useContext(ControlSlotsContext);
 }
+
+/** 封面列此刻居中、侧栏收着时为真；由预设场景按推导出的版式给，不在预设场景里时为假 */
+export const SceneCenteredContext = createContext(false);
 
 /** 场景外框规格与渲染条件；预设布局仅依据此帧规格排版，不直接查询窗口尺寸 */
 export interface SceneFrame {

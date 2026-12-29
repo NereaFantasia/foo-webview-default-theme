@@ -24,7 +24,6 @@ export const songsEn = {
   'songs.facetEmpty': 'No options available',
   'songs.decade': '{decade}s',
   'songs.decadeUnknown': 'Unknown',
-  'songs.more': 'More options',
   'songs.density': 'Row density',
   'songs.densityCompact': 'Compact',
   'songs.densityStandard': 'Standard',
@@ -50,4 +49,9 @@ export const songsEn = {
   'songs.readFailed': 'Could not read the songs',
   'songs.playFailed': 'Could not start playback',
   'songs.commandFailed': 'The action failed',
+  'songs.sortCustom': 'Custom pattern',
+  'songs.patternEdit': 'Edit sort pattern…',
+  'songs.patternTitle': 'Sort by custom pattern',
+  'songs.patternLabel': 'Sort pattern',
+  'songs.patternSave': 'Save',
 };

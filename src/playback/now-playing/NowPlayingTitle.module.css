@@ -1,0 +1,10 @@
+/* 曲名放不下时先截它，标记不让位 */
+.line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacingHorizontalSNudge);
+}
+
+.text {
+  min-width: 0;
+}

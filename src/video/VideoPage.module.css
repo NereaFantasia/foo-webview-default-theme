@@ -3,8 +3,15 @@
    全窗口时同一层改成盖住整个窗口 */
 .page {
   position: absolute;
-  inset: var(--strokeWidthThin);
-  border-radius: calc(var(--radius-card) - 2 * var(--strokeWidthThin));
+  inset: var(--page-inset, var(--frame-stroke, var(--strokeWidthThin)));
+  border-radius: var(
+    --page-corners,
+    max(
+      0px,
+      var(--frame-radius, var(--radius-card)) - var(--strokeWidthThin) -
+        var(--frame-stroke, var(--strokeWidthThin))
+    )
+  );
   display: flex;
   flex-direction: column;
   container: video-stage / inline-size;
@@ -16,6 +23,10 @@
   inset: 0;
   z-index: 100;
   border-radius: 0;
+}
+/* 页面的宿主节点与它的两个落脚处，不占版面 */
+.slot {
+  display: contents;
 }
 .body {
   position: relative;
@@ -47,12 +58,19 @@
   min-height: 48px;
   padding-left: var(--spacingHorizontalL);
   background: var(--colorNeutralBackground1);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+/* 标题条随控件藏起时撤掉拖动区，看不见的地方不能拖窗口；全屏时窗口不能拖，也撤掉。
+   恢复成没有声明用 initial：写 none 算作 no-drag */
+.stage:not([data-controls]) .overlay,
+.page[data-fullscreen] .overlay {
+  -webkit-app-region: initial;
+  app-region: initial;
 }
 .overlayTitle {
+  display: flex;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .controls {
   position: absolute;
@@ -74,8 +92,15 @@
 .page[data-expanded] .controls {
   bottom: var(--spacingVerticalL);
 }
+/* 内嵌时的工具条盖满画面区来定位，本层不接指针 */
+.toolbar {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .overlay,
-.controls {
+.controls,
+.toolbar {
   opacity: 1;
   transform: translateY(0);
   transition:
@@ -84,7 +109,8 @@
     visibility 0s;
 }
 .stage:not([data-controls]) .overlay,
-.stage:not([data-controls]) .controls {
+.stage:not([data-controls]) .controls,
+.stage:not([data-controls]) .toolbar {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

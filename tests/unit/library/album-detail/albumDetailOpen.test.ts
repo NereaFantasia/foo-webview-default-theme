@@ -5,12 +5,13 @@ import { historyAtom, startNavHistory } from '../../../../src/nav/navHistory.ts'
 import {
   albumDetailPendingAtom,
   albumKind,
+  listedAlbum,
   type AlbumOpenOrigin,
 } from '../../../../src/library/album-detail/albumDetailOpen.ts';
 import { OPEN_SPINNER_DELAY_MS, startObjectOpener } from '../../../../src/nav/objectOpener.ts';
 import { READY_KINDS } from '../../../fixtures/objectKinds.ts';
 import { fetchAlbumTracks } from '../../../../src/library/albumTracks.ts';
-import { albumKeyOf, type Album } from '../../../../src/host/libraryContract.ts';
+import { albumKeyOf, type Album, type AlbumKey } from '../../../../src/host/libraryContract.ts';
 import { albumTracksAnswer } from '../../../fixtures/albumLibrary.ts';
 import type { HostParams } from '../../../fixtures/fakeHost.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
@@ -172,5 +173,26 @@ describe('进详情页', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(place()).toEqual({ id: 'songs' });
     expect(seeded).toEqual([]);
+  });
+});
+
+describe('按键找清单里的专辑', () => {
+  it('存档与链接里的宿主规则键经分组表换到合并后的专辑；没有分组表时找不到', () => {
+    const merged = { ...albumRow('Blue', 'Joni'), key: '\0Blue' };
+    const state = {
+      status: 'ready',
+      enabled: true,
+      albums: [merged],
+      total: 1,
+      truncated: false,
+    } as const;
+    const groups = {
+      byTrack: new Map<string, AlbumKey>(),
+      byBuiltin: new Map([['Blue\0Guest', '\0Blue' as AlbumKey]]),
+      builtinsByAlbum: new Map<AlbumKey, readonly AlbumKey[]>(),
+    };
+    expect(listedAlbum(state, '\0Blue', groups)).toBe(merged);
+    expect(listedAlbum(state, 'Blue\0Guest', groups)).toBe(merged);
+    expect(listedAlbum(state, 'Blue\0Guest', null)).toBeNull();
   });
 });

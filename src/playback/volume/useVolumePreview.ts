@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 
+/** 音量键与滑条的提示写的是数值，比别处的提示出得快，毫秒 */
+export const VOLUME_TIP_DELAY_MS = 250;
 /** 滚轮调音量后，停下这么久没再滚就收起预览，毫秒 */
 export const VOLUME_PREVIEW_MS = 1000;
 

@@ -7,6 +7,7 @@ import { zhCN } from '../../../src/i18n/zhCN.ts';
 import { bindService } from '../../../src/kit/serviceKey.ts';
 import { serviceMap, ServicesContext } from '../../../src/kit/useService.ts';
 import { objectOpenerKey, type ObjectOpener } from '../../../src/nav/objectOpener.ts';
+import { playbackKey, type PlaybackService } from '../../../src/playback/playbackContract.ts';
 import { TrackTableRow, type TrackTableRowProps } from '../../../src/table/TrackTableRow.tsx';
 import { PlayingMark } from '../../../src/track/PlayingMark.tsx';
 import type { TableTrack } from '../../../src/table/tableItems.ts';
@@ -32,7 +33,12 @@ function rowMarkup(
   state: Partial<Pick<TrackTableRowProps, 'cells' | 'selected' | 'playing'>> = {},
 ) {
   return renderToStaticMarkup(
-    <ServicesContext value={serviceMap([bindService(objectOpenerKey, opener)])}>
+    <ServicesContext
+      value={serviceMap([
+        bindService(objectOpenerKey, opener),
+        bindService(playbackKey, {} as PlaybackService),
+      ])}
+    >
       <FluentProvider theme={webLightTheme}>
         <Table noNativeElements>
           <TableBody>
@@ -55,7 +61,7 @@ function rowMarkup(
 
               artwork={undefined}
               artSize={40}
-              handlers={{ click() {}, play() {}, menu() {}, rate() {} }}
+              handlers={{ click() {}, play() {}, menu() {}, drag() {}, rate() {} }}
               t={createTranslate(zhCN, {})}
               {...state}
             />
@@ -66,7 +72,7 @@ function rowMarkup(
   );
 }
 
-function cellOf(column: 'artist' | 'album', track: TableTrack, opener?: ObjectOpener) {
+function cellOf(column: 'artist' | 'album' | 'title', track: TableTrack, opener?: ObjectOpener) {
   const html = rowMarkup(track, opener, { cells: [column] });
   const pattern = new RegExp(`data-column-id="${column}"[^>]*>(.*?)</div>`, 's');
   const cell = pattern.exec(html)?.[1] ?? '';
@@ -91,6 +97,18 @@ describe('曲目行的选中标记', () => {
       else expect(html).toContain('aria-label="正在播放"');
     },
   );
+});
+
+describe('曲目行的曲名列', () => {
+  it('可点、不进 Tab 次序；没有单曲页的网络流只显示', () => {
+    const track = makeTrack({ title: 'Feather' });
+    const linked = cellOf('title', track);
+    expect(linked.text).toBe('Feather');
+    expect(linked.buttons).toHaveLength(1);
+    expect(linked.buttons[0]).toContain('tabindex="-1"');
+    const radio = makeTrack({ title: '电台', path: 'http://radio.example/live' });
+    expect(cellOf('title', radio)).toEqual({ text: '电台', buttons: [] });
+  });
 });
 
 describe('曲目行的艺人列', () => {

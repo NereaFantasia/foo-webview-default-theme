@@ -2,6 +2,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { FOLD_CLOSE, FOLD_OPEN } from './foldMotion.ts';
 import { reducedMotionAtom } from './reducedMotion.ts';
+import { STEADY_SCALE } from './steadyText.ts';
 import type { MotionCurve } from './timing.ts';
 
 /** 记录单组展开状态下的结构范围：包含主体条目集合与下方条目集合（均存条目键） */
@@ -313,94 +314,108 @@ export function useVirtualFold(options: VirtualFoldOptions): VirtualFold {
         shown = options.version;
         if (expires !== null) cancelAnimationFrame(expires);
         expires = null;
-        const after = viewOf(options, request.key);
-        if (!after) {
+        // 刚挂上的行在布局阶段里还会再渲染一次：封面拿到名额才换上 <img>。那次渲染在绘制之前同步提交，
+        // 等它提交了再拍镜像，镜像里画的才是封面而不是占位
+        const queued = generation;
+        queueMicrotask(() => {
+          if (queued === generation) play(request, open);
+        });
+      },
+      stop: () => stop(),
+    };
+    const play = (request: Pending, open: boolean) => {
+      const { options } = latest.current;
+      const root = options.root.current;
+      if (!root) return;
+      const after = viewOf(options, request.key);
+      if (!after) {
+        stop();
+        return;
+      }
+      let from = request.open ? 1 : 0;
+      let frame: HTMLElement;
+      let body: HTMLElement;
+      let below: HTMLElement;
+      let travel: number;
+      let view: View;
+      if (playing?.key === request.key) {
+        from = valueAt(playing);
+        ({ frame, body, below, travel, view } = playing);
+        playing.animations.forEach((animation) => animation.cancel());
+      } else {
+        const expanded = open ? after : request.before;
+        view = expanded;
+        travel = Math.min(expanded.extent, expanded.height);
+        if (travel < 1) {
           stop();
           return;
         }
-        let from = request.open ? 1 : 0;
-        let frame: HTMLElement;
-        let body: HTMLElement;
-        let below: HTMLElement;
-        let travel: number;
-        let view: View;
-        if (playing?.key === request.key) {
-          from = valueAt(playing);
-          ({ frame, body, below, travel, view } = playing);
-          playing.animations.forEach((animation) => animation.cancel());
-        } else {
-          const expanded = open ? after : request.before;
-          view = expanded;
-          travel = Math.min(expanded.extent, expanded.height);
-          if (travel < 1) {
-            stop();
-            return;
-          }
-          frame = root.ownerDocument.createElement('div');
-          frame.setAttribute(options.markAttribute, request.key);
-          frame.inert = true;
-          frame.setAttribute('aria-hidden', 'true');
-          Object.assign(frame.style, {
-            position: 'absolute',
-            overflow: 'hidden',
-            pointerEvents: 'none',
-            zIndex: '1',
-            left: `${expanded.left}px`,
-            top: `${expanded.top}px`,
-            width: `${expanded.width}px`,
-            height: `${expanded.height}px`,
-          });
-          body = layer(root.ownerDocument);
-          below = layer(root.ownerDocument);
-          for (const shot of expanded.body) if (shot.top < travel) put(body, shot);
-          const following = new Map([...request.before.below, ...after.below]);
-          for (const shot of following.values()) put(below, shot);
-          frame.append(body, below);
-          root.append(frame);
-        }
-        hide(request.key);
-        const to = open ? 1 : 0;
-        const spec = to === 1 ? FOLD_OPEN : FOLD_CLOSE;
-        const duration = spec.duration * Math.abs(to - from);
-        const timing = { duration, easing: spec.curve.timing, fill: 'both' } as const;
-        const animations = [
-          body.animate(
-            [
-              { translate: `0 ${-(1 - from) * travel}px` },
-              { translate: `0 ${-(1 - to) * travel}px` },
-            ],
-            timing,
-          ),
-          below.animate(
-            [{ translate: `0 ${from * travel}px` }, { translate: `0 ${to * travel}px` }],
-            timing,
-          ),
-        ];
-        playing = {
-          key: request.key,
-          frame,
-          body,
-          below,
-          travel,
-          animations,
-          from,
-          to,
-          duration,
-          curve: spec.curve,
-          view,
-        };
-        const mine = ++generation;
-        void Promise.all(animations.map((animation) => animation.finished)).then(
-          () => {
-            if (mine !== generation) return;
-            stop(false);
-            const box = options.scroller.current;
-            if (floor && box) floor.node.style.minHeight = `${box.scrollTop + box.clientHeight}px`;
-          },
-          () => {},
-        );
-      },
-      stop: () => stop(),
+        frame = root.ownerDocument.createElement('div');
+        frame.setAttribute(options.markAttribute, request.key);
+        frame.inert = true;
+        frame.setAttribute('aria-hidden', 'true');
+        Object.assign(frame.style, {
+          position: 'absolute',
+          overflow: 'hidden',
+          pointerEvents: 'none',
+          zIndex: '1',
+          left: `${expanded.left}px`,
+          top: `${expanded.top}px`,
+          width: `${expanded.width}px`,
+          height: `${expanded.height}px`,
+        });
+        body = layer(root.ownerDocument);
+        below = layer(root.ownerDocument);
+        for (const shot of expanded.body) if (shot.top < travel) put(body, shot);
+        const following = new Map([...request.before.below, ...after.below]);
+        for (const shot of following.values()) put(below, shot);
+        frame.append(body, below);
+        root.append(frame);
+      }
+      hide(request.key);
+      const to = open ? 1 : 0;
+      const spec = to === 1 ? FOLD_OPEN : FOLD_CLOSE;
+      const duration = spec.duration * Math.abs(to - from);
+      const timing = { duration, easing: spec.curve.timing, fill: 'both' } as const;
+      const animations = [
+        body.animate(
+          [
+            { translate: `0 ${-(1 - from) * travel}px`, scale: STEADY_SCALE },
+            { translate: `0 ${-(1 - to) * travel}px`, scale: STEADY_SCALE },
+          ],
+          timing,
+        ),
+        below.animate(
+          [
+            { translate: `0 ${from * travel}px`, scale: STEADY_SCALE },
+            { translate: `0 ${to * travel}px`, scale: STEADY_SCALE },
+          ],
+          timing,
+        ),
+      ];
+      playing = {
+        key: request.key,
+        frame,
+        body,
+        below,
+        travel,
+        animations,
+        from,
+        to,
+        duration,
+        curve: spec.curve,
+        view,
+      };
+      const mine = ++generation;
+      void Promise.all(animations.map((animation) => animation.finished)).then(
+        () => {
+          if (mine !== generation) return;
+          stop(false);
+          const box = options.scroller.current;
+          if (floor && box) floor.node.style.minHeight = `${box.scrollTop + box.clientHeight}px`;
+        },
+        () => {},
+      );
     };
     return fold;
   });

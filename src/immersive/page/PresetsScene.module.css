@@ -1,5 +1,14 @@
+/* 自成层叠上下文：场景里粘住的节头、悬浮条带 `z-index`，不隔开就会盖住控制层与编辑面板 */
 .scene {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   background: var(--colorNeutralBackground1);
+}
+
+/* 浏览面板开着时只有这一层退后（`immerseTransition.ts`），以底边为轴 */
+.front {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom;
 }

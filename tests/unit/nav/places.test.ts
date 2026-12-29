@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { createTranslate } from '../../../src/i18n/translate.ts';
 import { zhCN } from '../../../src/i18n/zhCN.ts';
 import {
+  categorySubject,
   defaultTransition,
+  favoritesSubject,
   onlineAlbumsSubject,
   onlineListSubject,
   placeName,
+  readCategorySubject,
+  readFavoritesSubject,
   readOnlineAlbumsSubject,
   readOnlineListSubject,
   samePlace,
+  readSearchSubject,
+  searchSubject,
 } from '../../../src/nav/places.ts';
 
 describe('places', () => {
@@ -33,10 +39,44 @@ describe('places', () => {
     const t = createTranslate(zhCN, {});
     const albumKey = ['Modal Soul', 'Nujabes'].join(String.fromCharCode(0));
     expect(placeName({ id: 'albums' }, t)).toBe('专辑');
+    expect(placeName({ id: 'song', subject: '["E:/a.flac","Feather"]' }, t)).toBe('Feather');
+    expect(placeName({ id: 'song', subject: '损坏' }, t)).toBe('单曲');
     expect(placeName({ id: 'album', subject: albumKey }, t)).toBe('Modal Soul');
+    // 按归并字符串归并的专辑键是 NUL 加求出的值
+    expect(placeName({ id: 'album', subject: `${String.fromCharCode(0)}Modal Soul` }, t)).toBe(
+      'Modal Soul',
+    );
     expect(placeName({ id: 'artists', subject: 'Nujabes' }, t)).toBe('Nujabes');
     expect(placeName({ id: 'search', subject: 'feather' }, t)).toBe('feather');
+    const albums = searchSubject({ text: 'feather', category: 'albums', scope: 'online' });
+    expect(placeName({ id: 'search', subject: albums }, t)).toBe('feather · 专辑');
     expect(placeName({ id: 'playlist', subject: '0:Rock' }, t)).toBe('播放列表');
+  });
+
+  it('收藏主体带来源与页签；没有主体、认不出或多出一段时答 null，名字仍写「收藏」', () => {
+    const NUL = String.fromCharCode(0);
+    const albums = { source: 'wy', tab: 'albums' } as const;
+    const subject = favoritesSubject(albums);
+    expect(readFavoritesSubject(subject)).toEqual(albums);
+    for (const bad of [undefined, '', 'wy', `wy${NUL}mvs`, `spotify${NUL}albums`, subject + NUL])
+      expect(readFavoritesSubject(bad)).toBeNull();
+    expect(placeName({ id: 'favorites', subject }, createTranslate(zhCN, {}))).toBe('收藏');
+  });
+
+  it('搜索主体带分类与范围，都是「全部」时只写查询词；写着不认识的范围时按「全部」读', () => {
+    const NUL = String.fromCharCode(0);
+    const all = { text: 'feather', category: 'all', scope: 'all' } as const;
+    expect(searchSubject(all)).toBe('feather');
+    expect(readSearchSubject('feather')).toEqual(all);
+    for (const scope of ['all', 'library', 'online'] as const) {
+      const mvs = { text: 'feather', category: 'mvs', scope } as const;
+      expect(readSearchSubject(searchSubject(mvs))).toEqual(mvs);
+    }
+    expect(readSearchSubject(`feather${NUL}albums${NUL}elsewhere`)).toEqual({
+      text: 'feather',
+      category: 'albums',
+      scope: 'all',
+    });
   });
 
   it('在线列表的主体带平台、种类、ID 与名字，读回时形状不对的不认；名字只给人看', () => {
@@ -61,8 +101,52 @@ describe('places', () => {
       JSON.stringify(['wy', 'album', '', 'x']),
       JSON.stringify(['wy', 'album', '1']),
       JSON.stringify(['wy', 'album', '1', 2]),
+      JSON.stringify(['wy', 'album', '1', 'x', '']),
+      JSON.stringify(['wy', 'album', '1', 'x', 3]),
     ])
       expect(readOnlineListSubject(bad)).toBeNull();
+  });
+
+  it('在线列表可以带进来时要定位的曲目，读回时一并带上', () => {
+    const list = {
+      kind: 'playlist',
+      ref: { platform: 'bl', id: 'season_6142581' },
+      title: 'C师傅直播回放',
+      focus: 'BV1xx_123',
+    } as const;
+    expect(readOnlineListSubject(onlineListSubject(list))).toEqual(list);
+  });
+
+  it('在线列表可以记下是从资料库打开的，读回时一并带上；没有这一项的不受影响', () => {
+    const list = {
+      kind: 'album',
+      ref: { platform: 'am', id: '1517833075' },
+      title: 'Gnossiennes',
+      library: true,
+    } as const;
+    expect(readOnlineListSubject(onlineListSubject(list))).toEqual(list);
+    expect(readOnlineListSubject(onlineListSubject({ ...list, focus: '1' }))).toEqual({
+      ...list,
+      focus: '1',
+    });
+    for (const bad of [
+      ['am', 'album', '1', 'x', null],
+      ['am', 'album', '1', 'x', null, false],
+      ['am', 'album', '1', 'x', null, true, 1],
+    ])
+      expect(readOnlineListSubject(JSON.stringify(bad))).toBeNull();
+  });
+
+  it('类别的主体带平台、类别与名字，读回时形状不对的不认', () => {
+    const t = createTranslate(zhCN, {});
+    const category = { ref: { platform: 'am', id: '1019400042' }, title: '国语流行' } as const;
+    const subject = categorySubject(category);
+    expect(readCategorySubject(subject)).toEqual(category);
+    expect(placeName({ id: 'category', subject }, t)).toBe('国语流行');
+    expect(placeName({ id: 'category', subject: 'x' }, t)).toBe('类别');
+    expect(defaultTransition('category')).toBe('drill');
+    for (const bad of ['', '[]', '["am","1"]', '["??","1","国语流行"]', '["am","1",2]'])
+      expect(readCategorySubject(bad)).toBeNull();
   });
 
   it('艺人专辑墙的主体带艺人、哪一节与概览里的查找、排序、版本筛选，读回时形状不对的不认', () => {

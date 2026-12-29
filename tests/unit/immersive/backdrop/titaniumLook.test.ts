@@ -203,6 +203,38 @@ describe('createTitaniumBackdrop', () => {
     expect(memory.look).toBe(kept);
   });
 
+  it('与满幅封面搭配时锋线固定：不随封面与每次的随机数变，封面移走后照上游重掷', async () => {
+    const BESIDE = [{ role: 'bleed' as const, x: 0, y: 0, width: 742, height: 800 }];
+    /** 画面上的锋线：两个相位以整圈为周期，第三项是纵向偏移 */
+    const pose = ({ seed, crestTo }: ReturnType<typeof fakeTitanium>['fields']) => [
+      Math.sin((seed[0] ?? 0) + (crestTo[0] ?? 0)),
+      Math.sin((seed[1] ?? 0) + (crestTo[1] ?? 0)),
+      crestTo[2] ?? 0,
+    ];
+    const expectSame = (one: number[], other: number[]) =>
+      one.forEach((value, index) => expect(value).toBeCloseTo(other[index]!, 5));
+    const { open } = session();
+    const [first, second] = [open(), open()];
+    first.backdrop.setRegions?.(BESIDE);
+    void first.backdrop.setAlbum('cover-a');
+    await first.settle();
+    expect(first.fields.crestShiftElapsed, '首张封面直接到位').toBe(Number.POSITIVE_INFINITY);
+    const fixed = pose(first.fields);
+    void first.backdrop.setAlbum('cover-b');
+    await first.settle();
+    expectSame(pose(first.fields), fixed);
+
+    void second.backdrop.setAlbum('cover-c');
+    await second.settle();
+    second.backdrop.setRegions?.(BESIDE);
+    expect(second.fields.crestShiftElapsed, '已有封面时逐渐移过去').toBe(0);
+    expectSame(pose(second.fields), fixed);
+    second.backdrop.setRegions?.([]);
+    void second.backdrop.setAlbum('cover-d');
+    await second.settle();
+    expect(pose(second.fields)[2]).not.toBeCloseTo(fixed[2]!, 5);
+  });
+
   it('上游的成员对不上时原样返回，不包也不记', () => {
     const memory: LookMemory = { look: null };
     const canvas = document.createElement('canvas');

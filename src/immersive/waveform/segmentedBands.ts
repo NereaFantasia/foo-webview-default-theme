@@ -11,6 +11,9 @@ export const SEGMENT_SECONDS = 120;
 /** 最低的一节是 A 计权 20.6 Hz 的双极点高通，时间常数约 8 ms；半秒远超它的稳定时间 */
 export const PREROLL_SECONDS = 0.5;
 
+/** 让出主线程 */
+export const yieldToMain = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 const BAND_KEYS = ['low', 'mid', 'high', 'weighted'] as const;
 
 export interface BandSegment {
@@ -36,11 +39,18 @@ export interface SegmentOptions {
   /** 每段取回、分频之后各问一次；假就停下、给 `null`（换曲、销毁） */
   isCurrent?: () => boolean;
   render?: (audio: AudioBuffer) => Promise<BandSignals>;
+  /** 让出主线程，缺省为 `setTimeout(0)`。一条频带的一段约两百万个样本，算完一条让出一次 */
+  pause?: () => Promise<void>;
   /**
    * 每段分频之后、按窗求 RMS 之前交给调用方一次：节拍跟踪在同一份分频输出上取能量，不必再解一遍
    * `from` / `to` 是这一段负责的区间（秒，不含预滚）
    */
-  onSegment?: (signals: BandSignals, piece: PcmPiece, from: number, to: number) => void;
+  onSegment?: (
+    signals: BandSignals,
+    piece: PcmPiece,
+    from: number,
+    to: number,
+  ) => void | Promise<void>;
 }
 
 export function planSegments(
@@ -104,6 +114,7 @@ export async function analyseSegments(
   const segments = planSegments(duration, windows, options.segmentSeconds, options.prerollSeconds);
   if (segments.length === 0) return null;
   const render = options.render ?? renderBands;
+  const pause = options.pause ?? yieldToMain;
   const stale = (): boolean => options.isCurrent?.() === false;
   const windowSeconds = duration / windows;
   const out: WaveformBands = {
@@ -117,7 +128,15 @@ export async function analyseSegments(
     if (stale() || !piece) return null;
     const signals = await render(piece.audio);
     if (stale()) return null;
-    options.onSegment?.(signals, piece, segment.firstWindow * windowSeconds, segment.end);
+    // 等本段的后台分析接收完再读下一段，避免解码快时积压整首的 PCM
+    const pending = options.onSegment?.(
+      signals,
+      piece,
+      segment.firstWindow * windowSeconds,
+      segment.end,
+    );
+    if (pending) await pending;
+    if (stale()) return null;
     for (const key of BAND_KEYS) {
       windowRmsAt(
         signals[key],
@@ -128,6 +147,8 @@ export async function analyseSegments(
         segment.windowCount,
         out[key],
       );
+      await pause();
+      if (stale()) return null;
     }
   }
   return out;

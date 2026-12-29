@@ -366,6 +366,31 @@ describe('歌词字体', () => {
     expect(lyricsFontStyle('Inter', 700).fontFamily).toBe(weighted.fontFamily);
   });
 
+  it('迷你播放器有自己的一份：改它不影响主视图，译文字号选自动后不再是缺省值，恢复默认后回来', async () => {
+    const host = installFakeHost();
+    const store = createStore();
+    const service = startLyricsDisplay(store, host.fb, createMemoryConfigWriter(host.fb));
+    onTestFinished(service.dispose);
+    await service.ready;
+    await service.update({ fontFamily: 'Georgia', fontSize: 28 });
+    expect(store.get(service.displays.mini)).toMatchObject({
+      fontFamily: 'Georgia',
+      fontSize: 20,
+      translationFontSize: 13,
+    });
+    await service.update({ showTranslation: false, translationFontSize: null }, 'mini');
+    expect(store.get(service.displays.mini)).toMatchObject({
+      showTranslation: false,
+      translationFontSize: null,
+    });
+    expect(store.get(service.display)).toMatchObject({ fontSize: 28, showTranslation: true });
+    await service.reset('mini');
+    expect(store.get(service.displays.mini)).toMatchObject({
+      showTranslation: true,
+      translationFontSize: 13,
+    });
+  });
+
   it('两处字体分别保存，保留旧版字体存档', async () => {
     const host = installFakeHost();
     const store = createStore();

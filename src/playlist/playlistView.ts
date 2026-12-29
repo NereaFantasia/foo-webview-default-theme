@@ -5,6 +5,7 @@ import {
   type SelectionRanges,
 } from '../table/rangeSelection.ts';
 import type { TableItem, TableRowItem } from '../table/tableItems.ts';
+import type { Translate } from '../i18n/translate.ts';
 import { buildGroupLayout, type GroupRun } from './groups/groupLayout.ts';
 import type { PlaylistHit } from './filter/playlistFilter.ts';
 import type { PlaylistRow } from './playlistRow.ts';
@@ -26,6 +27,15 @@ export interface PlaylistGroupHead {
 }
 
 export type PlaylistItem = TableItem<PlaylistGroupHead>;
+
+/** 组头写的名字：按专辑分组时一级组写专辑名，其余写组键，空组键写成「未知」 */
+export function groupLabelOf(
+  { level, row, key }: PlaylistGroupHead,
+  albumMode: boolean,
+  t: Translate,
+): string {
+  return (albumMode && level === 1 ? row?.album || key : key) || t('playlistPage.unknownGroup');
+}
 
 /**
  * `flat` 扁平；`grouped` 组头与行混排；`filtered` 只有过滤命中；`waiting` 分组开着、第一份游程还没到，

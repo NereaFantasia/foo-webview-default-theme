@@ -4,6 +4,7 @@ import {
   FAST_SCROLL_SPEED,
   SCROLL_IDLE_MS,
   watchFastScroll,
+  type FastScrollLimits,
 } from '../../../src/covers/fastScroll.ts';
 
 afterEach(() => {
@@ -11,7 +12,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function setup() {
+function setup(limits?: FastScrollLimits) {
   vi.useFakeTimers();
   let clock = 0;
   const changes: boolean[] = [];
@@ -19,6 +20,7 @@ function setup() {
     document,
     (fast) => changes.push(fast),
     () => clock,
+    limits,
   );
   const container = () => {
     const element = document.createElement('div');
@@ -87,6 +89,16 @@ describe('watchFastScroll', () => {
     scrollTo(list, 0, 0);
     scrollTo(list, 9000, SCROLL_IDLE_MS + 400);
     expect(changes).toEqual([]);
+  });
+
+  it('另设门槛：主线程忙、两次滚动隔得久时，仍按移动的速度判断', () => {
+    const { changes, container, scrollTo } = setup({ fast: 6, slowed: 3, within: 1000 });
+    const list = container();
+    scrollTo(list, 0, 0);
+    scrollTo(list, 2000, 500);
+    expect(changes).toEqual([]);
+    scrollTo(list, 12_000, 1000);
+    expect(changes).toEqual([true]);
   });
 
   it('停止监视：还在「快」时先报「不快」，之后的滚动不再理会', () => {

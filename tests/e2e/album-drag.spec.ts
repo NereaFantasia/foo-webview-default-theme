@@ -3,8 +3,8 @@ import { libraryAnswers, SAMPLE_ALBUMS } from '../fixtures/albumLibrary.ts';
 import { listParam } from '../fixtures/hostAnswers.ts';
 import { collectPageErrors, installPageHost } from '../fixtures/pageHost.ts';
 
-// 拖动封面：页面里的落点收到专辑键；宿主支持拖出时，按下那一刻换好的凭证写进 text/plain。
-// 侧边栏的播放列表落点还没有，这里在页面上临时放一个落点，记下它收到了什么。
+// 把封面拖出窗口：宿主支持拖出时，按下那一刻换好的凭证写进 text/plain。测试里拖不出窗口，在页面上临时放一个落点，
+// 记下这次拖动带着什么。拖到页面里的落点见 track-drag.spec.ts
 
 const tile = (page: Page, name: string) =>
   page.locator('[data-album-tile]').filter({ hasText: name });
@@ -21,18 +21,22 @@ async function addDropZone(page: Page): Promise<void> {
       height: '120px',
       zIndex: '10000',
     });
-    zone.addEventListener('dragover', (event) => event.preventDefault());
+    // 页面不接没有明确落点的拖动，这里自己接下，不往上冒
+    for (const type of ['dragenter', 'dragover'])
+      zone.addEventListener(type, (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
     zone.addEventListener('drop', (event) => {
       event.preventDefault();
       const data = event.dataTransfer;
-      zone.dataset['albums'] = data?.getData('application/x-album-keys') ?? '';
       zone.dataset['text'] = data?.getData('text/plain') ?? '';
     });
     document.body.append(zone);
   });
 }
 
-test('拖多选里的一张：页面里的落点收到整个选择的专辑键；换好的凭证交给宿主', async ({ page }) => {
+test('拖多选里的一张：为整个选择换好的凭证交给宿主', async ({ page }) => {
   const errors = collectPageErrors(page);
   const host = await installPageHost(page, {
     answers: {
@@ -74,9 +78,6 @@ test('拖多选里的一张：页面里的落点收到整个选择的专辑键�
   await page.mouse.up();
 
   const zone = page.locator('#drop-zone');
-  await expect(zone).toHaveAttribute('data-albums', /Abbey Road/);
-  const keys: unknown = JSON.parse((await zone.getAttribute('data-albums')) ?? 'null');
-  expect(keys).toEqual(['Abbey Road\0The Beatles', 'Revolver\0The Beatles']);
-  expect(await zone.getAttribute('data-text')).toContain('token4');
+  await expect(zone).toHaveAttribute('data-text', /token4/);
   expect(errors).toEqual([]);
 });

@@ -1,16 +1,15 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import { playbackAtom } from '../playback/playback.ts';
-import { trackAlbumKeyOf, type AlbumKey } from '../host/libraryContract.ts';
+import { albumGroupsAtom, groupedAlbumKeyOf, type AlbumKey } from '../host/libraryContract.ts';
 
 /**
- * 装载着的曲目属于哪张专辑（暂停时照样算）；停止或没有专辑名时为 null。专辑艺术家的取法与宿主折叠
- * 专辑、过滤词的曲目级命中同一口径（见 `trackAlbumArtistOf`）。答的是字符串，播放进度每秒变也不惊动
- * 读它的组件
+ * 装载着的曲目属于专辑清单里的哪张专辑（暂停时照样算）；停止或没有专辑名时为 null。与专辑清单、过滤词的
+ * 曲目级命中同一口径（见 `groupedAlbumKeyOf`）。答的是字符串，播放进度每秒变也不惊动读它的组件
  */
 export const playingAlbumKeyAtom: Atom<AlbumKey | null> = atom((get) => {
   const { track, state } = get(playbackAtom);
   if (!track || state === 'stopped') return null;
-  return trackAlbumKeyOf(track);
+  return groupedAlbumKeyOf(track, get(albumGroupsAtom));
 });
 
 export const playbackPausedAtom: Atom<boolean> = atom(

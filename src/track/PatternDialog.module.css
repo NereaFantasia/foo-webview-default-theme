@@ -1,0 +1,115 @@
+/* 对话框用 Fluent 自带的不透明表面，左边是字段与示例，右边是语法参考栏；窄窗收成一栏。表面的宽度在组件的
+   makeStyles 里。参考栏的宽度同时是底部按钮组的总宽上限 */
+.surface {
+  --reference-width: 320px;
+}
+.content {
+  min-height: 0;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--reference-width);
+  column-gap: var(--spacingHorizontalL);
+  height: min(420px, calc(100vh - 240px));
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--spacingVerticalL);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  /* `overflow-y: auto` 使横向同样裁切，左右留出编辑框焦点环的位置 */
+  padding-inline: var(--spacingHorizontalXS);
+}
+/* 参考栏里分组标题粘顶的底色换成对话框的实底，不用浮层的底 */
+.column {
+  --bg-panel-overlay: var(--colorNeutralBackground1);
+  min-height: 0;
+  overflow: hidden;
+  border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+  border-radius: var(--borderRadiusMedium);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--spacingVerticalXXS);
+  min-width: 0;
+}
+.fieldHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalS);
+}
+.headTools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+}
+.preview {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--spacingVerticalXS);
+  min-width: 0;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+.previewHead {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--spacingVerticalXXS);
+  margin: 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--spacingHorizontalM);
+}
+.name,
+.value {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name {
+  color: var(--colorNeutralForeground2);
+}
+.error {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  color: var(--colorPaletteRedForeground1);
+}
+/* 没保存成的说明：在按钮组左边，与按钮组垂直居中 */
+.failure {
+  flex: 1 1 auto;
+  align-self: center;
+  min-width: 0;
+  color: var(--colorPaletteRedForeground1);
+  font-size: var(--fontSizeBase300);
+}
+.buttons {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: var(--spacingHorizontalS);
+  width: min(var(--reference-width), 100%);
+}
+@media (max-width: 760px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .column {
+    display: none;
+  }
+}

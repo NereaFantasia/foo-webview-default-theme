@@ -28,6 +28,54 @@
   backdrop-filter: var(--surface-filter);
 }
 
+/* 主视图的圆角与边线由用户选（MainWindow 的 --frame-radius、--frame-stroke），边线关掉时宽为 0。
+   外层让出卡片的透明边框，填充层再让出边线。卡片贴住窗口的几边由 --frame-bleed 伸出卡外 */
+.root[data-frame] {
+  inset: var(--frame-bleed, 0);
+  border-radius: max(0px, var(--frame-radius) - var(--strokeWidthThin));
+}
+
+/* 主视图的投影画在阅读面上，分栏开合时随它的边移动 */
+.root[data-frame]:not([data-feather])::before {
+  position: absolute;
+  inset: calc(-1 * var(--strokeWidthThin));
+  border-radius: var(--frame-radius);
+  box-shadow: var(--frame-shadow);
+  content: '';
+}
+
+.root[data-frame] .edge {
+  border-width: var(--frame-stroke);
+}
+
+/* 硬边只画暗色细线、不提亮窗口背景，边缘因此不比两侧亮
+   投影色的浓度随深浅不同，混到四成后深色约黑 10%、浅色约黑 5% */
+.root[data-frame]:not([data-feather]) .edge {
+  border-color: color-mix(in srgb, var(--colorNeutralShadowAmbient) 40%, transparent);
+  backdrop-filter: none;
+}
+
+.root[data-frame] .fill {
+  inset: var(--frame-stroke);
+  border-radius: max(0px, var(--frame-radius) - var(--strokeWidthThin) - var(--frame-stroke));
+}
+
+/* 主视图没有边框时羽化边缘，位置与宽度由 MainWindow 的 --feather-* 给。遮罩挂在填充层自己身上，挂到外层会让背景
+   模糊取不到窗口画面
+   两侧的渐变是图片而不用 linear-gradient：浏览器画遮罩时不抖动，两边颜色相近时能看出竖条；图里的曲线叠了噪点，把竖条打散
+   图宽 44，末尾 4 全实，中间的实底与它重叠 2，避免缩放不是整数时接缝处露出细线 */
+.root[data-feather] .fill {
+  mask:
+    var(--feather-top) intersect,
+    linear-gradient(var(--colorNeutralForeground1) 0 0)
+      calc(var(--feather-start-at) + 1.05 * var(--feather)) 0 /
+      calc(100% - var(--feather-start-at) - var(--feather-end-at) - 2.1 * var(--feather)) 100%
+      no-repeat,
+    url('/feather-start.png') var(--feather-start-at) 0 / calc(1.1 * var(--feather)) 256px repeat-y,
+    url('/feather-end.png') calc(100% - var(--feather-end-at)) 0 / calc(1.1 * var(--feather)) 256px
+      repeat-y;
+}
+
 .fill::before {
   position: absolute;
   inset: 0;

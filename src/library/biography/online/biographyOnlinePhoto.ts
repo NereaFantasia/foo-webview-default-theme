@@ -170,6 +170,12 @@ export function startBiographyOnlinePhoto(
     const attempted = new Set<string>();
     let problem: BiographyPhotoProblem | null = null;
     let detail: string | null = null;
+    let loaded = false;
+    // 本轮取到过照片时，失败的那张只略过、不报错；限流与被拒访问会停掉后续请求，仍要报出
+    const report = (shown: readonly BiographyPhoto[], loading: boolean) => {
+      const quiet = loaded && !blocked;
+      publish(shown, loading, quiet ? null : problem, quiet ? null : detail);
+    };
     const read = async (source: SourcePhoto) => {
       if (!current()) return;
       attempted.add(source.pageUrl);
@@ -189,8 +195,11 @@ export function startBiographyOnlinePhoto(
         if (['blocked', 'rateLimited'].includes(entry.problem)) blocked = entry;
         const previous = old.find((item) => item.sourceUrl === source.pageUrl);
         if (previous) photos.push(previous);
-      } else photos.push(photo(source, entry));
-      publish(photos, true, problem, detail);
+      } else {
+        photos.push(photo(source, entry));
+        loaded = true;
+      }
+      report(photos, true);
     };
     if (list[0]) await read(list[0]);
     if (!current()) return;
@@ -209,7 +218,7 @@ export function startBiographyOnlinePhoto(
       if (!current() || blocked) break;
       if (!attempted.has(source.pageUrl)) await read(source);
     }
-    if (current()) publish(photos.length ? photos : old, false, problem, detail);
+    if (current()) report(photos.length ? photos : old, false);
   }
   async function pump() {
     if (disposed || running) return;

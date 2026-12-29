@@ -35,6 +35,19 @@ export function paintFpsCap(): number | null {
   return paintCap;
 }
 
+let paintHeld = false;
+/** 停住期间排下的重画，每个调度至多一次 */
+const heldPaints = new Set<() => void>();
+
+/** 视图藏起而没有卸载时停住全部重画，放开时补上期间排下的那一次。取数循环（`fixed`）由各自的服务停，不受影响 */
+export function holdPaint(held: boolean): void {
+  paintHeld = held;
+  if (held) return;
+  const requests = [...heldPaints];
+  heldPaints.clear();
+  for (const request of requests) request();
+}
+
 export interface FrameClock {
   request(callback: (now: number) => void): number;
   cancel(handle: number): void;
@@ -75,8 +88,14 @@ export function createFrameScheduler(
   let handle: number | undefined;
   let deadline = Number.NEGATIVE_INFINITY;
 
+  function request(): void {
+    if (paintHeld && limit.fixed === undefined) heldPaints.add(request);
+    else handle = clock.request(tick);
+  }
+
   function tick(now: number): void {
     handle = undefined;
+    if (paintHeld && limit.fixed === undefined) return request();
     const fps = limitOf(limit);
     if (fps === null) {
       // 不记截止时刻：之后换成有上限时从那一拍重新数
@@ -86,7 +105,7 @@ export function createFrameScheduler(
     }
     const frameMs = 1000 / fps;
     if (now < deadline - JITTER_MS) {
-      handle = clock.request(tick);
+      request();
       return;
     }
     // 停画过一阵（截止时刻早已过去）就从现在重新数，不补画欠下的帧
@@ -96,11 +115,12 @@ export function createFrameScheduler(
 
   return {
     schedule() {
-      if (handle === undefined) handle = clock.request(tick);
+      if (handle === undefined) request();
     },
     cancel() {
       if (handle !== undefined) clock.cancel(handle);
       handle = undefined;
+      heldPaints.delete(request);
     },
   };
 }

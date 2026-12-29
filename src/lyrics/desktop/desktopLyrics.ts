@@ -7,9 +7,9 @@ import {
   type ConfigPersistence,
   type ConfigPrefFace,
 } from '../../host/configPref.ts';
-import { log } from '../../diagnostics/eventLog.ts';
 import type { ConfigWriter } from '../../host/configWrite.ts';
 import { hostCommand, settle } from '../../host/hostCall.ts';
+import { createHotkeyRegistrar, type HotkeyFace } from '../../host/hotkeys.ts';
 import { readScreen } from '../../host/miniPlacement.ts';
 import type { Translate } from '../../i18n/translate.ts';
 import { serviceKey } from '../../kit/serviceKey.ts';
@@ -43,11 +43,10 @@ import {
 } from './desktopLyricsPrefs.ts';
 import { desktopLyricsViewOf } from './desktopLyricsView.ts';
 
-export interface DesktopLyricsFace extends ConfigPrefFace {
+export interface DesktopLyricsFace extends ConfigPrefFace, HotkeyFace {
   on: typeof fb.on;
   ui: Pick<typeof fb.ui, 'createPopup' | 'closePopup' | 'getAllWindows' | 'sendMessage' | 'focus'>;
   sharedState: Pick<typeof fb.sharedState, 'set'>;
-  keyboard: Pick<typeof fb.keyboard, 'registerHotkey' | 'unregisterHotkey'>;
 }
 
 export interface DesktopLyricsDeps {
@@ -57,7 +56,7 @@ export interface DesktopLyricsDeps {
   readonly track: Atom<{ readonly title: string; readonly artist: string } | null>;
   /** 跟随主题与封面的强调色 ramp */
   readonly ramp: Atom<BrandVariants>;
-  /** 主窗口在前台，且右侧卡或沉浸视图正显示歌词 */
+  /** 主窗口在前台，且右侧卡、沉浸视图或播放栏下正显示歌词 */
   readonly shown: Atom<boolean>;
   /** 主窗口歌词设置里的内容整理与屏蔽，桌面上同样生效 */
   readonly process: Atom<DesktopLyricsProcess>;
@@ -70,12 +69,12 @@ export interface DesktopLyricsDeps {
 }
 
 export interface DesktopLyricsState {
-  /** 弹窗状态：`opening` 为异步创建往返途中 */
+  /** 弹窗状态：`opening` 为异步创建往返途中。`open` 时窗口可能暂时关着，见 `HIDDEN_RELEASE_MS` */
   readonly status: 'closed' | 'opening' | 'open';
   /** 标记上一次窗口创建是否失败 */
   readonly failed: boolean;
-  /** 快捷键注册冲突标记（若为 true 说明对应全局组合键已被系统其他进程占用） */
-  readonly hotkeyTaken: Readonly<Record<DesktopLyricsHotkey, boolean>>;
+  /** 没能登记的快捷键，组合可能已被其他程序占用 */
+  readonly hotkeyTaken: ReadonlySet<DesktopLyricsHotkey>;
 }
 
 export interface DesktopLyricsService {
@@ -105,12 +104,16 @@ export const desktopLyricsKey = serviceKey<DesktopLyricsService>('desktopLyrics'
 const DEFAULT_SIZE = { width: 640, height: 472 };
 /** 窗口底边与工作区底部的边距（CSS 像素） */
 const BOTTOM_GAP = 48;
+/**
+ * 因主窗口正在显示歌词而隐藏满这么久，就关掉窗口，毫秒。窗口独占一个渲染进程，隐藏着也占数十 MB 内存；
+ * 要显示时重新建窗，到歌词画出来约 0.1 秒。短暂切到主窗口时不关，免得来回重建
+ */
+const HIDDEN_RELEASE_MS = 10_000;
 export { DESKTOP_LYRICS_SUNG_STEP, DESKTOP_LYRICS_TINT_STEP } from './desktopLyricsView.ts';
 const HOTKEY_ACTIONS: Readonly<Record<DesktopLyricsHotkey, string>> = {
   toggle: 'defaultTheme.desktopLyrics.toggle',
   lock: 'defaultTheme.desktopLyrics.lock',
 };
-const NO_HOTKEY_FAILURE = { toggle: false, lock: false };
 
 function pagePath(): string {
   return new URL('desktop-lyrics.html', location.href).pathname.replace(/^\/+/, '');
@@ -152,26 +155,31 @@ export function startDesktopLyrics(
   host: DesktopLyricsFace = fb,
 ): DesktopLyricsService {
   const prefs = startConfigPrefs(store, [DESKTOP_LYRICS_PREF], host, deps.writer);
-  const state = atom<DesktopLyricsState>({
-    status: 'closed',
-    failed: false,
-    hotkeyTaken: NO_HOTKEY_FAILURE,
-  });
+  const state = atom<Omit<DesktopLyricsState, 'hotkeyTaken'>>({ status: 'closed', failed: false });
   const settingsRequests = atom(0);
   let disposed = false;
   let popup: string | null = null;
   let opening = 0;
+  let creating = false;
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   let pushQueued = false;
   let sentView = '';
   let sentLines: readonly LyricLine[] | null | undefined;
-  const registered: Record<DesktopLyricsHotkey, string> = { toggle: '', lock: '' };
-  let hotkeys = Promise.resolve();
   const offs: (() => void)[] = [];
 
   const pref = () => store.get(desktopLyricsPrefAtom);
-  const patchState = (patch: Partial<DesktopLyricsState>) => {
+  const patchState = (patch: Partial<Omit<DesktopLyricsState, 'hotkeyTaken'>>) => {
     if (!disposed) store.set(state, { ...store.get(state), ...patch });
   };
+  const hotkeys = createHotkeyRegistrar(
+    store,
+    {
+      names: DESKTOP_LYRICS_HOTKEYS,
+      action: (name) => HOTKEY_ACTIONS[name],
+      chord: (name) => pref().hotkeys[name],
+    },
+    host,
+  );
   function save(patch: Partial<DesktopLyricsPref>): void {
     if (disposed) return;
     void prefs.set(DESKTOP_LYRICS_PREF, desktopLyricsConfig({ ...pref(), ...patch }));
@@ -207,7 +215,8 @@ export function startDesktopLyrics(
   /** 合并同一事件循环内的多处变更，内容无变动时跳过更新 */
   function push(): void {
     pushQueued = false;
-    if (disposed || store.get(state).status === 'closed') return;
+    // 窗口关着时不写，建窗前会整份重写
+    if (disposed || (popup === null && !creating)) return;
     const next = view();
     const text = JSON.stringify(next);
     if (text !== sentView) {
@@ -235,8 +244,13 @@ export function startDesktopLyrics(
 
   async function open(): Promise<void> {
     if (disposed || store.get(state).status !== 'closed') return;
-    const mine = ++opening;
     patchState({ status: 'opening', failed: false });
+    await create();
+  }
+
+  async function create(): Promise<void> {
+    const mine = ++opening;
+    creating = true;
     // 弹窗创建前预先写入共享状态，确保新窗口初始化时即可同步最新歌词数据
     sentView = '';
     sentLines = undefined;
@@ -255,6 +269,7 @@ export function startDesktopLyrics(
         ...(bounds ?? {}),
       }),
     );
+    if (mine === opening) creating = false;
     if (disposed || mine !== opening) {
       if (answer?.success) void hostCommand(() => host.ui.closePopup(answer.windowId));
       return;
@@ -267,10 +282,31 @@ export function startDesktopLyrics(
     popup = answer.windowId;
     patchState({ status: 'open' });
     if (!pref().open) save({ open: true });
+    followHidden();
+  }
+
+  /** 隐藏满 `HIDDEN_RELEASE_MS` 就关掉窗口，不再隐藏时重新建窗。两种情形下桌面歌词都仍算开着 */
+  function followHidden(): void {
+    if (disposed || store.get(state).status !== 'open') return;
+    if (!view().hidden) {
+      clearTimeout(releaseTimer);
+      releaseTimer = undefined;
+      if (popup === null && !creating) void create();
+    } else if (popup !== null && releaseTimer === undefined) {
+      releaseTimer = setTimeout(() => {
+        releaseTimer = undefined;
+        const id = popup;
+        popup = null;
+        if (id) void hostCommand(() => host.ui.closePopup(id));
+      }, HIDDEN_RELEASE_MS);
+    }
   }
 
   function close(): void {
     opening += 1;
+    creating = false;
+    clearTimeout(releaseTimer);
+    releaseTimer = undefined;
     const id = popup;
     popup = null;
     patchState({ status: 'closed' });
@@ -340,37 +376,8 @@ export function startDesktopLyrics(
     }
   }
 
-  /** 注册或注销全局快捷键；若存在已绑定的组合键先注销，以清空上个实例可能残留的宿主登记 */
-  async function applyHotkey(name: DesktopLyricsHotkey): Promise<boolean> {
-    const chord = disposed ? '' : pref().hotkeys[name];
-    if (registered[name] === chord) return !store.get(state).hotkeyTaken[name];
-    if (registered[name]) {
-      const old = registered[name];
-      registered[name] = '';
-      await settle(() => host.keyboard.unregisterHotkey({ key: old }));
-    }
-    let ok = true;
-    if (chord) {
-      await settle(() => host.keyboard.unregisterHotkey({ key: chord }));
-      ok = await hostCommand(() => host.keyboard.registerHotkey(chord, HOTKEY_ACTIONS[name]));
-      if (ok) registered[name] = chord;
-      // 宿主调用的失败已按方法名与错误码记下；两个热键的失败折成一条就分不出是哪个
-      else log.warn('host', 'hotkey.failed', { name });
-    }
-    patchState({ hotkeyTaken: { ...store.get(state).hotkeyTaken, [name]: !ok } });
-    return ok;
-  }
-  function queueHotkey(name: DesktopLyricsHotkey): Promise<boolean> {
-    const task = hotkeys.then(() => applyHotkey(name));
-    hotkeys = task.then(
-      () => {},
-      () => {},
-    );
-    return task;
-  }
-
   const service: DesktopLyricsService = {
-    state: atom((get) => get(state)),
+    state: atom((get) => ({ ...get(state), hotkeyTaken: get(hotkeys.taken) })),
     pref: desktopLyricsPrefAtom,
     persistence: prefs,
     settingsRequests: atom((get) => get(settingsRequests)),
@@ -385,6 +392,8 @@ export function startDesktopLyrics(
         host.on('window:popupClosed', ({ windowId }) => {
           if (windowId !== popup) return;
           popup = null;
+          clearTimeout(releaseTimer);
+          releaseTimer = undefined;
           patchState({ status: 'closed' });
           if (pref().open) save({ open: false });
         }),
@@ -398,7 +407,7 @@ export function startDesktopLyrics(
             setLocked(!pref().locked);
         }),
       );
-      for (const name of DESKTOP_LYRICS_HOTKEYS) void queueHotkey(name);
+      for (const name of DESKTOP_LYRICS_HOTKEYS) void hotkeys.apply(name);
       if (!pref().open) return;
       // 主窗口重载时不销毁弹窗，直接认领已存在的弹窗实例并同步共享状态，避免弹窗闪烁；超出单个的冗余窗口关闭
       const windows = await settle(() => host.ui.getAllWindows());
@@ -416,6 +425,7 @@ export function startDesktopLyrics(
       sentView = '';
       sentLines = undefined;
       push();
+      followHidden();
     }),
     setOpen,
     toggle: () => setOpen(store.get(state).status === 'closed'),
@@ -444,7 +454,7 @@ export function startDesktopLyrics(
     },
     async setHotkey(name, chord) {
       save({ hotkeys: { ...pref().hotkeys, [name]: chord } });
-      return queueHotkey(name);
+      return hotkeys.apply(name);
     },
     openSettings() {
       if (disposed) return;
@@ -454,11 +464,9 @@ export function startDesktopLyrics(
     dispose() {
       disposed = true;
       opening += 1;
+      clearTimeout(releaseTimer);
       for (const off of offs.splice(0)) off();
-      for (const name of DESKTOP_LYRICS_HOTKEYS) {
-        const key = registered[name];
-        if (key) void settle(() => host.keyboard.unregisterHotkey({ key }));
-      }
+      hotkeys.dispose();
       prefs.dispose();
     },
   };
@@ -475,6 +483,7 @@ export function startDesktopLyrics(
       deps.font,
       deps.translate,
     ].map((input) => store.sub(input, schedulePush)),
+    ...[desktopLyricsPrefAtom, deps.shown].map((input) => store.sub(input, followHidden)),
   );
   return service;
 }

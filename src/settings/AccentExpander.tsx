@@ -1,4 +1,5 @@
-import { Button, Switch, Tooltip, tokens } from '@fluentui/react-components';
+import { Button, Switch, tokens } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { ArrowClockwise20Regular, Color20Regular } from '@fluentui/react-icons';
 import { hexFromArgb, TonalPalette } from '@material/material-color-utilities';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
@@ -9,6 +10,7 @@ import {
   COVER_ACCENT_STORAGE_KEY,
   coverAccentEnabledAtom,
   coverProfileAtom,
+  resetCoverAccentEnabled,
 } from '../theme/accentState.ts';
 import {
   BASE_ACCENT_MODES,
@@ -19,18 +21,22 @@ import {
   chooseCustomAccent,
   customAccentAtom,
   refreshWindowsAccent,
+  resetBaseAccent,
   windowsAccentFailedAtom,
   type BaseAccentMode,
 } from '../theme/baseAccent.ts';
 import { tealBrand } from '../theme/brand.ts';
+import { coverAccentOf } from '../theme/coverPalette.ts';
 import { PLAY_BUTTON_STYLES, type PlayButtonStyle } from '../theme/playButtonColors.ts';
 import {
   choosePlayButtonStyle,
   PLAY_BUTTON_STYLE_KEY,
   playButtonStyleAtom,
+  resetPlayButtonStyle,
 } from '../theme/playButtonStyle.ts';
 import styles from './AccentExpander.module.css';
 import { ColorPicker } from './ColorPicker.tsx';
+import { RestoreRow } from './RestoreRow.tsx';
 import { SettingsExpander } from './SettingsExpander.tsx';
 import { SettingsRow } from './SettingsRow.tsx';
 import { LocalSaveNotice } from './SettingsSaveNotice.tsx';
@@ -59,15 +65,16 @@ const PLAY_BUTTON_LABELS: Readonly<Record<PlayButtonStyle, MessageKey>> = {
   raw: 'settings.playButtonRaw',
   tonal: 'settings.playButtonTonal',
   neutral: 'settings.playButtonNeutral',
+  inverse: 'settings.playButtonInverse',
 };
 
-/** 强调色此刻取自哪里：跟随封面且这张封面取得出颜色时是封面，否则是基础色的来源 */
+/** 当前强调色的来源：跟随封面且封面已读取时为封面，否则为基础强调色的来源 */
 export function useAccentSourceName(): string {
   const t = useAtomValueRawSync(translateAtom);
   const enabled = useAtomValueRawSync(coverAccentEnabledAtom);
   const profile = useAtomValueRawSync(coverProfileAtom);
   const base = useAtomValueRawSync(baseAccentSourceAtom);
-  return t(enabled && profile?.accent ? 'settings.accentCover' : BASE_ACCENT_LABELS[base]);
+  return t(enabled && coverAccentOf(profile) ? 'settings.accentCover' : BASE_ACCENT_LABELS[base]);
 }
 
 /** Windows 强调色读不到时的错误文案；没选 Windows 强调色或读到了时是 undefined */
@@ -190,6 +197,7 @@ function PlayButtonRow() {
  */
 export function AccentExpander() {
   const t = useAtomValueRawSync(translateAtom);
+  const store = useStore();
   const source = useAccentSourceName();
   const failure = useWindowsAccentError();
   return (
@@ -199,11 +207,17 @@ export function AccentExpander() {
       description={failure ?? t('settings.current', { name: source })}
       error={failure !== undefined}
       preview={<span className={styles.swatch} />}
-      defaultOpen={false}
     >
       <CoverAccentRow />
       <BaseAccentRow />
       <PlayButtonRow />
+      <RestoreRow
+        onRestore={() => {
+          resetCoverAccentEnabled(store);
+          resetBaseAccent(store);
+          resetPlayButtonStyle(store);
+        }}
+      />
     </SettingsExpander>
   );
 }

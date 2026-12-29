@@ -9,6 +9,7 @@ test('文章页脚按来源署名：Apple 来源写 Apple Music 并链回艺人�
   const html = renderToStaticMarkup(
     <FluentProvider theme={webLightTheme}>
       <BiographyArticle
+        name="Queen"
         document={{
           source: 'apple',
           sourceId: '3296287',
@@ -27,7 +28,7 @@ test('文章页脚按来源署名：Apple 来源写 Apple Music 并链回艺人�
   );
   expect(html).toContain('Apple Music');
   expect(html).not.toContain('CC BY-SA');
-  expect(html).not.toContain('biography.source');
+  expect(html).not.toContain('>biography.source<');
 });
 
 test('共享展示和简介使用同一规则，HTML 仍转义，链接保留编码地址', () => {
@@ -37,6 +38,7 @@ test('共享展示和简介使用同一规则，HTML 仍转义，链接保留编
   for (const content of [
     <ReadableText text={text} onOpen={onOpen} />,
     <BiographyArticle
+      name="Artist"
       document={{
         source: 'lastfm',
         sourceId: 'Artist',
@@ -60,7 +62,7 @@ test('共享展示和简介使用同一规则，HTML 仍转义，链接保留编
       <FluentProvider theme={webLightTheme}>{content}</FluentProvider>,
     );
     expect(html).toContain(`href="${url}"`);
-    expect(html).toContain(`title="${url}"`);
+    expect(html).toContain(`data-tip="${url}"`);
     expect(html).toContain('https://example.com/中</a>');
     expect(html).toContain('&lt;img src=x&gt;');
     expect(html).not.toContain('<img');

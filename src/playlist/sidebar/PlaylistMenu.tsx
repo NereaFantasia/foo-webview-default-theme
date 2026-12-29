@@ -1,4 +1,4 @@
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import {
   Button,
   DialogActions,
@@ -9,22 +9,23 @@ import {
   MenuDivider,
   MenuItem,
   MenuList,
-  type PositioningVirtualElement,
 } from '@fluentui/react-components';
 import { Dialog, Menu } from '../../motion/Surfaces.tsx';
+import { ReasonTooltip } from '../../kit/ReasonTooltip.tsx';
 import {
-  Add20Regular,
-  Broom20Regular,
-  Copy20Regular,
-  Delete20Regular,
-  Edit20Regular,
-  FolderOpen20Regular,
-  LinkDismiss20Regular,
-  List20Regular,
-  Play20Regular,
-  Rename20Regular,
-  Save20Regular,
-  SaveMultiple20Regular,
+  Add16Regular,
+  Broom16Regular,
+  Copy16Regular,
+  Delete16Regular,
+  Edit16Regular,
+  FolderOpen16Regular,
+  LinkDismiss16Regular,
+  List16Regular,
+  Play16Regular,
+  Rename16Regular,
+  Save16Regular,
+  SaveMultiple16Regular,
+  SquareMultiple16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
@@ -35,6 +36,9 @@ import { useRetained } from '../../kit/useRetained.ts';
 import { useService } from '../../kit/useService.ts';
 import { autoplaylistEditKey } from '../autoplaylistEdit.ts';
 import { playlistActionsKey } from '../playlistActions.ts';
+import { keyHint } from '../../nav/commandRegistry.ts';
+import { RENAME_KEYS } from './usePlaylistKeys.ts';
+import { useViewControlStyles } from '../../theme/controlStyles.ts';
 
 /** 右键落在哪、针对哪一张（GUID）；落在清单空白处时 `guid` 为 null */
 export interface PlaylistMenuTarget {
@@ -61,10 +65,6 @@ interface Confirming {
   readonly returnFocus: HTMLElement | null;
 }
 
-function pointAt(x: number, y: number): PositioningVirtualElement {
-  return { getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) };
-}
-
 /**
  * 播放列表节的右键菜单与删除前的确认。菜单针对右键落在的那一张，不切换活动列表：右键一张列表本没打算
  * 去那里。落在清单空白处时换成新建、载入、保存全部三项
@@ -76,6 +76,7 @@ function pointAt(x: number, y: number): PositioningVirtualElement {
  * 目标按 GUID 记：菜单开着时那张被删了，菜单直接收起；确认框开着时被删了，确认也不会删到别的列表上
  */
 export function PlaylistMenu({ target, onClose, onRename, onCreate }: PlaylistMenuProps) {
+  const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const { items, activeGuid } = useAtomValueRawSync(playlistsAtom);
@@ -89,7 +90,8 @@ export function PlaylistMenu({ target, onClose, onRename, onCreate }: PlaylistMe
   const gone = target !== null && target.guid !== null && entry === undefined;
   const locked = entry?.isLocked ?? false;
   const inactive = entry !== undefined && entry.guid !== activeGuid;
-  const activeHint = inactive ? t('playlist.activeOnly') : undefined;
+  const lockedReason = locked ? t('playlist.lockedReason') : undefined;
+  const activeReason = inactive ? t('playlist.activeOnly') : undefined;
 
   /** 先把焦点交还，再跑动作：动作可能弹宿主的对话框，焦点得先落回原处 */
   const run = (action: () => unknown) => () => {
@@ -116,101 +118,110 @@ export function PlaylistMenu({ target, onClose, onRename, onCreate }: PlaylistMe
           onClose();
           if (document.activeElement === document.body) target?.returnFocus?.focus();
         }}
-        positioning={{
-          target: pointAt(shown?.x ?? 0, shown?.y ?? 0),
-          position: 'below',
-          align: 'start',
-        }}
+        origin={shown ?? null}
       >
-        <MenuPopover onContextMenu={(event) => event.preventDefault()}>
+        <MenuSurface onContextMenu={(event) => event.preventDefault()}>
           <MenuList aria-label={t('playlist.menu')}>
             {entry ? (
               <>
                 <MenuItem
-                  icon={<Play20Regular />}
+                  icon={<Play16Regular />}
                   disabled={entry.trackCount === 0}
                   onClick={run(() => actions.play(entry.guid))}
                 >
                   {t('playlist.play')}
                 </MenuItem>
-                <MenuItem icon={<Add20Regular />} onClick={run(onCreate)}>
-                  {t('playlist.create')}
-                </MenuItem>
-                <MenuItem icon={<Rename20Regular />} onClick={run(() => onRename(entry.guid))}>
+                <MenuDivider />
+                <MenuItem
+                  icon={<Rename16Regular />}
+                  secondaryContent={keyHint(RENAME_KEYS)}
+                  onClick={run(() => onRename(entry.guid))}
+                >
                   {t('playlist.rename')}
                 </MenuItem>
                 <MenuItem
-                  icon={<Copy20Regular />}
+                  icon={<Copy16Regular />}
                   onClick={run(() => actions.duplicate(entry.guid))}
                 >
                   {t('playlist.duplicate')}
                 </MenuItem>
-                <MenuItem
-                  icon={<Delete20Regular />}
-                  onClick={run(() => remove(entry.guid, entry.name, entry.trackCount))}
-                >
-                  {t('playlist.remove')}
-                </MenuItem>
-                <MenuItem
-                  icon={<Broom20Regular />}
-                  disabled={locked}
-                  onClick={run(() => actions.clear(entry.guid))}
-                >
-                  {t('playlist.clear')}
-                </MenuItem>
-                <MenuDivider />
-                <MenuItem
-                  disabled={locked || inactive}
-                  title={activeHint}
-                  onClick={run(() => actions.removeDuplicates(entry.guid))}
-                >
-                  {t('playlist.removeDuplicates')}
-                </MenuItem>
-                <MenuItem
-                  icon={<LinkDismiss20Regular />}
-                  disabled={locked || inactive}
-                  title={activeHint}
-                  onClick={run(() => actions.removeDeadEntries(entry.guid))}
-                >
-                  {t('playlist.removeDeadEntries')}
-                </MenuItem>
-                <MenuItem
-                  icon={<Save20Regular />}
-                  disabled={inactive}
-                  title={activeHint}
-                  onClick={run(() => actions.savePlaylist(entry.guid))}
-                >
-                  {t('playlist.save')}
-                </MenuItem>
                 {entry.isAutoplaylist && (
                   <>
-                    <MenuItem icon={<Edit20Regular />} onClick={run(() => edit.open(entry.guid))}>
+                    <MenuItem icon={<Edit16Regular />} onClick={run(() => edit.open(entry.guid))}>
                       {t('playlistPage.editAutoplaylist')}
                     </MenuItem>
                     <MenuItem
-                      icon={<List20Regular />}
+                      icon={<List16Regular />}
                       onClick={run(() => actions.convertToPlain(entry.guid))}
                     >
                       {t('playlist.convertToPlain')}
                     </MenuItem>
                   </>
                 )}
+                <ReasonTooltip reason={activeReason}>
+                  <MenuItem
+                    icon={<Save16Regular />}
+                    disabled={inactive}
+                    onClick={run(() => actions.savePlaylist(entry.guid))}
+                  >
+                    {t('playlist.save')}
+                  </MenuItem>
+                </ReasonTooltip>
+                <MenuDivider />
+                <ReasonTooltip reason={lockedReason ?? activeReason}>
+                  <MenuItem
+                    icon={<SquareMultiple16Regular />}
+                    disabled={locked || inactive}
+                    onClick={run(() => actions.removeDuplicates(entry.guid))}
+                  >
+                    {t('playlist.removeDuplicates')}
+                  </MenuItem>
+                </ReasonTooltip>
+                <ReasonTooltip reason={lockedReason ?? activeReason}>
+                  <MenuItem
+                    icon={<LinkDismiss16Regular />}
+                    disabled={locked || inactive}
+                    onClick={run(() => actions.removeDeadEntries(entry.guid))}
+                  >
+                    {t('playlist.removeDeadEntries')}
+                  </MenuItem>
+                </ReasonTooltip>
+                <MenuDivider />
+                <MenuItem icon={<Add16Regular />} onClick={run(onCreate)}>
+                  {t('playlist.create')}
+                </MenuItem>
+                <MenuDivider />
+                <ReasonTooltip reason={lockedReason}>
+                  <MenuItem
+                    icon={<Broom16Regular />}
+                    disabled={locked}
+                    onClick={run(() => actions.clear(entry.guid))}
+                  >
+                    {t('playlist.clear')}
+                  </MenuItem>
+                </ReasonTooltip>
+                <MenuItem
+                  icon={<Delete16Regular />}
+                  onClick={run(() => remove(entry.guid, entry.name, entry.trackCount))}
+                >
+                  {t('playlist.remove')}
+                </MenuItem>
               </>
             ) : (
               <>
-                <MenuItem icon={<Add20Regular />} onClick={run(onCreate)}>
+                <MenuItem icon={<Add16Regular />} onClick={run(onCreate)}>
                   {t('playlist.create')}
                 </MenuItem>
-                <MenuItem icon={<FolderOpen20Regular />} onClick={run(actions.loadPlaylist)}>
+                <MenuItem icon={<FolderOpen16Regular />} onClick={run(actions.loadPlaylist)}>
                   {t('playlist.load')}
                 </MenuItem>
-                <MenuItem icon={<SaveMultiple20Regular />} onClick={run(actions.saveAllPlaylists)}>
+                <MenuItem icon={<SaveMultiple16Regular />} onClick={run(actions.saveAllPlaylists)}>
                   {t('playlist.saveAll')}
                 </MenuItem>
               </>
             )}
           </MenuList>
-        </MenuPopover>
+        </MenuSurface>
       </Menu>
       <Dialog
         open={confirming !== undefined}
@@ -239,7 +250,13 @@ export function PlaylistMenu({ target, onClose, onRename, onCreate }: PlaylistMe
               <Button appearance="primary" onClick={() => closeConfirm(true)}>
                 {t('playlist.removeConfirm')}
               </Button>
-              <Button onClick={() => closeConfirm(false)}>{t('common.cancel')}</Button>
+              <Button
+                className={controls.field}
+                data-dialog-focus
+                onClick={() => closeConfirm(false)}
+              >
+                {t('common.cancel')}
+              </Button>
             </DialogActions>
           </DialogBody>
         </DialogSurface>

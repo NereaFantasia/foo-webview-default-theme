@@ -7,6 +7,7 @@ import {
   stepTileSize,
 } from '../../../../src/library/album-wall/albumGridLayout.ts';
 import type { AlbumSection } from '../../../../src/library/albumSections.ts';
+import { tilesPerRow } from '../../../../src/library/cover-tile/tileGeometry.ts';
 import { albumKeyOf } from '../../../../src/host/libraryContract.ts';
 import { albumRow } from '../../../fixtures/libraryRows.ts';
 
@@ -18,12 +19,21 @@ const d = albumRow('D', 'X');
 const e = albumRow('E', 'X');
 
 describe('stepTileSize', () => {
-  it('一格一步、夹在区间内；到头或零格不动', () => {
-    expect(stepTileSize(160, 1, 8, BOUNDS)).toBe(168);
-    expect(stepTileSize(160, -2, 8, BOUNDS)).toBe(144);
-    expect(stepTileSize(252, 1, 8, BOUNDS)).toBe(256);
-    expect(stepTileSize(256, 1, 8, BOUNDS)).toBeUndefined();
-    expect(stepTileSize(160, 0, 8, BOUNDS)).toBeUndefined();
+  // 内宽 947、间距 16：128 排 7 列，136～152 排 6 列，160～192 排 5 列，200 以上排 4 列
+  const step = (current: number, notches: number) =>
+    stepTileSize(current, notches, 8, BOUNDS, (size) => tilesPerRow(947, size, 16));
+
+  it('一格换一档列数，跳过列数不变的值', () => {
+    expect(step(160, 1)).toBe(200);
+    expect(step(160, -1)).toBe(152);
+    expect(step(160, -2)).toBe(128);
+  });
+
+  it('到极值也换不了列时不动，多出的格数不算；零格不动', () => {
+    expect(step(200, 1)).toBeUndefined();
+    expect(step(160, 6)).toBe(200);
+    expect(step(128, -1)).toBeUndefined();
+    expect(step(160, 0)).toBeUndefined();
   });
 });
 
@@ -59,15 +69,15 @@ describe('条目流', () => {
   it('列数变了行跟着重切，图块跨行用同一个键', () => {
     const narrow = buildGridItems(sections, new Set(), 2, { headers: true, repeats: false });
     const wide = buildGridItems(sections, new Set(), 3, { headers: true, repeats: false });
-    const layout = { tileSize: 100, spacing: 10, offset: 5 };
+    const layout = { tileSize: 100, spacing: 10 };
     const rowsOf = (items: typeof narrow) =>
       items.map((_, index) => ({ index, start: index * 50 }));
     const before = placeVisible(narrow, rowsOf(narrow), layout);
     const after = placeVisible(wide, rowsOf(wide), layout);
     const cBefore = before.find((tile) => tile.album === c);
     const cAfter = after.find((tile) => tile.album === c);
-    expect(cBefore).toMatchObject({ key: albumKeyOf(c), index: 2, column: 0, x: 5 });
-    expect(cAfter).toMatchObject({ key: albumKeyOf(c), index: 1, column: 2, x: 225 });
+    expect(cBefore).toMatchObject({ key: albumKeyOf(c), index: 2, column: 0, x: 0 });
+    expect(cAfter).toMatchObject({ key: albumKeyOf(c), index: 1, column: 2, x: 220 });
   });
 
   it('艺术家档的副本带上节键，两块不撞键', () => {
@@ -79,7 +89,7 @@ describe('条目流', () => {
     const tiles = placeVisible(
       items,
       items.map((_, index) => ({ index, start: 0 })),
-      { tileSize: 100, spacing: 0, offset: 0 },
+      { tileSize: 100, spacing: 0 },
     );
     expect(tiles.map((tile) => tile.key)).toEqual([`A\0${albumKeyOf(a)}`, `B\0${albumKeyOf(a)}`]);
   });

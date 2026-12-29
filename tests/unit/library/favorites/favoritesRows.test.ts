@@ -5,8 +5,10 @@ import {
   artistText,
   keepRemoved,
   queryWords,
+  recentlyAdded,
   trackRows,
   trackText,
+  videoRows,
   wallRows,
   withKept,
 } from '../../../../src/library/favorites/favoritesRows.ts';
@@ -60,6 +62,19 @@ describe('收藏页的查找与排序', () => {
     ]);
   });
 
+  it('按平台排：同一平台的排在一起，平台内按收藏时间新到旧', () => {
+    const mixed = [
+      entry('1', 100),
+      entry('2', 400, { ref: { platform: 'bl', id: '2' } }),
+      entry('3', 300),
+    ];
+    expect(ids(trackRows(mixed, '', { field: 'platform', descending: false }, collator))).toEqual([
+      '3',
+      '1',
+      '2',
+    ]);
+  });
+
   it('查找：不分大小写，每个词都要出现；标题、别名、署名及其别名、专辑名都算', () => {
     const named = [
       entry('1', 3, {
@@ -107,6 +122,47 @@ describe('收藏页的查找与排序', () => {
     const albums = [{ kind: 'album' as const, item: musicAlbum('9'), addedAt: 1 }];
     expect(albumText(albums[0]!.item)).toContain('Nujabes');
   });
+
+  it('平台不给收藏时间时，按平台列出的次序当作新到旧，升序反过来', () => {
+    const artists = ['C', 'A', 'B'].map((name, index) => ({
+      kind: 'artist' as const,
+      item: musicArtist(String(index), { name }),
+      addedAt: null,
+    }));
+    const names = (list: readonly { item: { name: string } }[]) => list.map((row) => row.item.name);
+    const wall = (descending: boolean) =>
+      names(
+        wallRows(artists, '', { field: 'added', descending }, collator, artistText, (a) => a.name),
+      );
+    expect(wall(true)).toEqual(['C', 'A', 'B']);
+    expect(wall(false)).toEqual(['B', 'A', 'C']);
+  });
+});
+
+describe('收藏夹视图里视频的查找与排序', () => {
+  const videos = [
+    musicTrack('1', { title: '第一个', playCount: 500, releaseDate: '2024-05-01' }),
+    musicTrack('2', { title: '第二个', artists: [{ ref: null, name: '某 UP 主' }] }),
+    musicTrack('3', { title: '第三个', playCount: 9000, releaseDate: '2025-01-20' }),
+  ];
+  const order = (field: 'order' | 'plays' | 'published', descending: boolean) =>
+    videoRows(videos, '', { field, descending }, collator).map((track) => track.ref.id);
+
+  it('按播放次数、发布时间排；缺这一项的排在升序的最前，本来的顺序是缺省', () => {
+    expect(order('order', false)).toEqual(['1', '2', '3']);
+    expect(order('plays', true)).toEqual(['3', '1', '2']);
+    expect(order('plays', false)).toEqual(['2', '1', '3']);
+    expect(order('published', true)).toEqual(['3', '1', '2']);
+  });
+
+  it('查找按标题与 UP 主，不分大小写', () => {
+    const found = (query: string) =>
+      videoRows(videos, query, { field: 'order', descending: false }, collator).map(
+        (track) => track.ref.id,
+      );
+    expect(found('第三')).toEqual(['3']);
+    expect(found('up 主')).toEqual(['2']);
+  });
 });
 
 describe('本页取消过收藏的条目留在页里', () => {
@@ -140,4 +196,11 @@ describe('本页取消过收藏的条目留在页里', () => {
     expect(keepRemoved(live, live, new Map()).size).toBe(0);
     expect(withKept(live, new Map()).rows).toBe(live);
   });
+});
+
+it('几类条目按添加时间合成一列，没有时间的排在最后、保持原来的次序', () => {
+  const row = (item: string, addedAt: number | null) => ({ item, addedAt });
+  expect(
+    recentlyAdded([row('a', 1), row('b', null), row('c', 5)], [row('d', 3), row('e', null)]),
+  ).toEqual(['c', 'd', 'a', 'b', 'e']);
 });

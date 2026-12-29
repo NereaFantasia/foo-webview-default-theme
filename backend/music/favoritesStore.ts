@@ -14,13 +14,20 @@ import {
   type FavoriteList,
   type FavoriteStamp,
 } from '../../src/server/musicFavorites.ts';
-import type { MusicRef } from '../../src/server/musicObjects.ts';
-import { isRecord } from './lxSource.ts';
-import { MusicError } from './musicError.ts';
+import type { MusicPlatform, MusicRef } from '../../src/server/musicObjects.ts';
+import { isRecord } from '../../src/server/musicObjects.ts';
+import { MusicError } from '../../src/server/musicError.ts';
 import { writeStateFile } from './stateFile.ts';
 
 /** 文件最大字节数：读到更大的当作坏文件，不整个读进内存 */
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
+
+/**
+ * 旧版本读 v1 时只要有一条读不出就整份不用，而旧版本不认后来加的平台与档位。所以只写 v2：
+ * 没有 v2 时从 v1 读，第一次写入时连同改动一起写成 v2，v1 原样留给回滚的旧版本
+ */
+const FILE_V1 = { name: 'music-favorites.v1.json', schema: 1 } as const;
+const FILE_V2 = { name: 'music-favorites.v2.json', schema: 2 } as const;
 
 type Entries = Map<string, FavoriteEntry>;
 
@@ -35,18 +42,18 @@ function readEntry(value: unknown): FavoriteEntry | null {
   return item ? { kind, item, addedAt } : null;
 }
 
-/** 读文件；没有文件是空，读不出来（坏文件、版本不认得、超大）是 null，由调用方决定怎么办 */
-async function load(path: string): Promise<Entries | null> {
+/** 读文件；没有文件是 undefined，读不出来（坏文件、版本不认得、超大）是 null，由调用方决定怎么办 */
+async function load(path: string, schema: number): Promise<Entries | null | undefined> {
   let text: string;
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    return isRecord(error) && error.code === 'ENOENT' ? new Map() : null;
+    return isRecord(error) && error.code === 'ENOENT' ? undefined : null;
   }
   if (text.length > MAX_FILE_BYTES) return null;
   try {
     const value: unknown = JSON.parse(text);
-    if (!isRecord(value) || value.schema !== 1 || !Array.isArray(value.entries)) return null;
+    if (!isRecord(value) || value.schema !== schema || !Array.isArray(value.entries)) return null;
     const entries: Entries = new Map();
     for (const raw of value.entries) {
       const entry = readEntry(raw);
@@ -61,11 +68,14 @@ async function load(path: string): Promise<Entries | null> {
 
 /**
  * 本地收藏：状态目录里一个 JSON 文件，写进去才生效，同时到达的修改依次写。读不出来时所有操作都报设置不可用，
- * 也不动原文件，免得一次误写把还救得回来的收藏覆盖掉
+ * 也不动原文件，免得一次误写把还救得回来的收藏覆盖掉。v2 读不出来时不退回 v1
  */
 export async function startFavoritesStore(directory: string, now: () => number = Date.now) {
-  const path = join(directory, 'music-favorites.v1.json');
-  let current: Entries | null = await load(path);
+  const path = join(directory, FILE_V2.name);
+  const stored = await load(path, FILE_V2.schema);
+  const loaded =
+    stored === undefined ? await load(join(directory, FILE_V1.name), FILE_V1.schema) : stored;
+  let current: Entries | null = loaded === undefined ? new Map() : loaded;
   let writes: Promise<unknown> = Promise.resolve();
 
   /** 先在副本上改，写进文件后才换成新的；没改动就不写 */
@@ -79,7 +89,7 @@ export async function startFavoritesStore(directory: string, now: () => number =
         const draft: Entries = new Map(current);
         const { result, changed } = change(draft);
         if (changed) {
-          await writeStateFile(path, { schema: 1, entries: [...draft.values()] });
+          await writeStateFile(path, { schema: FILE_V2.schema, entries: [...draft.values()] });
           current = draft;
         }
         return result;
@@ -149,6 +159,15 @@ export async function startFavoritesStore(directory: string, now: () => number =
       return commit((draft) => {
         let removed = 0;
         for (const ref of refs) if (draft.delete(favoriteKeyOf(kind, ref))) removed += 1;
+        return { result: removed, changed: removed > 0 };
+      });
+    },
+    /** 删掉这些平台的全部收藏，返回删了几项 */
+    removePlatforms(platforms: readonly MusicPlatform[]) {
+      return commit((draft) => {
+        let removed = 0;
+        for (const [key, entry] of draft)
+          if (platforms.includes(entry.item.ref.platform) && draft.delete(key)) removed += 1;
         return { result: removed, changed: removed > 0 };
       });
     },

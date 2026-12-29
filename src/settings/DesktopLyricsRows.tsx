@@ -12,9 +12,8 @@ import {
   type DesktopLyricsPref,
 } from '../lyrics/desktop/desktopLyricsPrefs.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
-import styles from './DesktopLyricsExpander.module.css';
+import styles from './DesktopLyricsSubpage.module.css';
 import { SettingsRow } from './SettingsRow.tsx';
-import { SettingsSegmented } from './SettingsSegmented.tsx';
 import { SettingsSelect } from './SettingsSelect.tsx';
 import { useSettingsLayout } from './useSettingsLayout.ts';
 
@@ -147,18 +146,13 @@ export function DesktopSizeRows({ pref, update }: RowsProps) {
   return (
     <>
       <SettingsRow title={t('desktopLyrics.size')} field>
-        {() => (
-          <SettingsSegmented
-            label={t('desktopLyrics.size')}
+        {(ids) => (
+          <SettingsSelect
+            {...ids}
             value={pref.size}
             options={DESKTOP_LYRICS_SIZES.map((value) => ({
               value,
               label: t(`desktopLyrics.size.${value}`),
-              icon: (
-                <span className={`${styles.aa} ${styles[value]}`} aria-hidden>
-                  Aa
-                </span>
-              ),
             }))}
             onChange={(size) => update({ size })}
           />

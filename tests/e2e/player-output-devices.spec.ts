@@ -174,8 +174,8 @@ test('设备列表开着按 Esc 收起整个浮层、焦点回到音量键', asy
   await choosePlayerBar(page, 'titlebar');
   const { errors } = await openPlayer(page);
   const square = page.locator('header [data-player-key="volume"]');
-  // 键盘走进音量键（在下一首键之后）按 Enter 打开浮层，焦点进到浮层里，再到设备栏
-  await page.locator('header [data-player-key="next"]').focus();
+  // 键盘走进音量键（在循环键之后）按 Enter 打开浮层，焦点进到浮层里，再到设备栏
+  await page.locator('header [data-player-key="repeat"]').focus();
   await page.keyboard.press('Tab');
   await expect(square).toBeFocused();
   await page.keyboard.press('Enter');
@@ -196,7 +196,8 @@ test('设备列表开着按 Esc 收起整个浮层、焦点回到音量键', asy
 
 test('胶囊浮层的设备栏在原地展开成列表，再点收起；收起浮层再打开时是收着的', async ({ page }) => {
   await choosePlayerBar(page, 'capsule');
-  const player = await openPlayer(page);
+  // 窄窗里胶囊是药丸，音量收进音量键
+  const player = await openPlayer(page, { width: 900 });
   switchableDevices(player);
   const key = page.locator('[data-player-capsule] [data-player-key="volume"]');
   await key.click();
@@ -228,6 +229,39 @@ test('胶囊浮层的设备栏在原地展开成列表，再点收起；收起�
     'aria-expanded',
     'false',
   );
+  expect(player.errors).toEqual([]);
+});
+
+test('设备栏的提示开着时收起列表：浮层贴着音量键的一边一直露着，不会整块消失', async ({ page }) => {
+  await choosePlayerBar(page, 'capsule');
+  const player = await openPlayer(page, { width: 900 });
+  switchableDevices(player);
+  await page.locator('[data-player-capsule] [data-player-key="volume"]').click();
+  const flyout = page.locator('[data-volume-popover]');
+  const device = flyout.locator('[data-player-key="output"]');
+  await device.click();
+  // 指针停在设备栏上，提示挂上页面，在设备栏后面留一个不占位的锚点。浮层外的部分对读屏隐藏，提示按属性找
+  await expect(page.locator('[role="tooltip"]')).toHaveCount(1);
+  await settled(flyout);
+  const misses = await device.evaluate(async (button) => {
+    const surface = button.closest('[data-volume-popover]');
+    if (!surface || !(button instanceof HTMLElement)) throw new Error('没有浮层');
+    const box = surface.getBoundingClientRect();
+    // 浮层朝上开，下沿贴着音量键；逐帧看下沿里侧那一点还是不是浮层
+    const x = box.left + box.width / 2;
+    const y = box.bottom - 4;
+    const missed: number[] = [];
+    button.click();
+    for (let frame = 0; frame < 60; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      if (!surface.querySelector('[data-output-device]')) break;
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !surface.contains(hit)) missed.push(frame);
+    }
+    return missed;
+  });
+  expect(misses).toEqual([]);
+  await expect(device).toHaveAttribute('aria-expanded', 'false');
   expect(player.errors).toEqual([]);
 });
 

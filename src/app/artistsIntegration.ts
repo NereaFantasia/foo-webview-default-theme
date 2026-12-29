@@ -1,7 +1,7 @@
 import { atom } from 'jotai/vanilla';
 import { localeAtom } from '../i18n/locale.ts';
 import { sidebarViewAtom } from '../nav/sidebar/sidebarView.ts';
-import { playerBarStyleAtom, playerShellOf } from '../theme/playerBarStyle.ts';
+import { playerBarStyleAtom, playerShellOf, titlebarHeightOf } from '../theme/playerBarStyle.ts';
 import { probeCover } from '../covers/coverIdentity.ts';
 import { sameBiographyPhotoPixels } from '../library/biography/biographyPhotoSimilarity.ts';
 import { startAlbumArtistPhoto } from '../library/album-detail/albumArtistPhoto.ts';
@@ -17,11 +17,10 @@ function biographyShared(biography: BiographyIntegration) {
   return {
     ...biography,
     locale: atom((get) => get(localeAtom).active),
-    viewerTop: atom((get) =>
-      playerShellOf(get(playerBarStyleAtom), get(sidebarViewAtom).tier === 'wide').inTitlebar
-        ? 56
-        : 48,
-    ),
+    viewerTop: atom((get) => {
+      const { tier, singleRow } = get(sidebarViewAtom);
+      return titlebarHeightOf(playerShellOf(get(playerBarStyleAtom), tier === 'wide', singleRow));
+    }),
     probe: probeCover,
     same: sameBiographyPhotoPixels,
   };

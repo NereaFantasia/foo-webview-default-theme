@@ -1,0 +1,33 @@
+/** 标签编辑的英文文案 */
+export const tagEditEn = {
+  'tagEdit.edit': 'Edit tags',
+  'tagEdit.addValue': 'Add a value to {name}',
+  'tagEdit.removeField': 'Delete {name}',
+  'tagEdit.fieldName': 'Field name',
+  'tagEdit.addField': 'Add field',
+  'tagEdit.badName': 'Use only English letters, digits and common symbols, without an equals sign',
+  'tagEdit.cancel': 'Cancel',
+  'tagEdit.discard': 'Discard changes',
+  'tagEdit.save': 'Save',
+  'tagEdit.review': 'Review changes ({count})',
+  'tagEdit.reviewTitle': 'Save tag changes',
+  'tagEdit.field': 'Field',
+  'tagEdit.before': 'Before',
+  'tagEdit.after': 'After',
+  'tagEdit.none': 'None',
+  'tagEdit.removed': 'Deleted',
+  'tagEdit.back': 'Keep editing',
+  'tagEdit.write': 'Write to file',
+  'tagEdit.saving': 'Writing to file',
+  'tagEdit.saved': 'Tags written to the file',
+  'tagEdit.undo': 'Undo',
+  'tagEdit.undone': 'The previous tags are back in the file',
+  'tagEdit.unread': 'Can’t read the tags in the file',
+  'tagEdit.changed':
+    'The file’s tags changed while you were editing, so nothing was written. Unedited fields are up to date. Review your changes again.',
+  'tagEdit.ascii':
+    'WAV files can only store English letters, digits and common symbols in tags. Nothing was written.',
+  'tagEdit.failed': 'Some fields weren’t written as entered. Those changes are still above.',
+  'tagEdit.undoChanged': 'The tags changed after they were written, so nothing was undone',
+  'tagEdit.undoFailed': 'The undo wasn’t written to the file',
+} as const;

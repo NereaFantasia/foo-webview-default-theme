@@ -3,11 +3,17 @@ import {
   albumArtistOf,
   albumKeyOf,
   albumYearOf,
+  builtinAlbumKeyOf,
+  builtinKeysOf,
+  groupedAlbumKeyOf,
   onLibraryChanged,
   onLibraryStatsRefresh,
   openLibraryPreferences,
+  resolveAlbumKey,
   trackAlbumKeyOf,
+  trackCreditOf,
   trackPathOf,
+  type AlbumKey,
 } from '../../../src/host/libraryContract.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { albumRow, trackRow } from '../../fixtures/libraryRows.ts';
@@ -54,6 +60,29 @@ describe('专辑身份与专辑艺术家', () => {
     );
   });
 
+  it('媒体库镜像按归并字符串归并的专辑行带键，名字相同也认它带的键；写存档用的键不看它', () => {
+    const merged = { ...albumRow('Blue', 'Joni Mitchell'), key: '\0Blue' };
+    expect(albumKeyOf(merged)).toBe('\0Blue');
+    expect(albumKeyOf({ ...merged, albumId: 'album1:b90058' })).toBe('\0Blue');
+    expect(builtinAlbumKeyOf(merged)).toBe('Blue\0Joni Mitchell');
+  });
+
+  it('按归并字符串归并时曲目按分组表认专辑，表里没有的按宿主规则算再换算；没有分组表时按宿主规则', () => {
+    const listed = trackRow('Blue', 'One', { albumArtist: 'Joni' });
+    const outside = trackRow('Blue', 'Live', { albumArtist: 'Guest' });
+    const groups = {
+      byTrack: new Map([[listed.handle, '\0Blue' as AlbumKey]]),
+      byBuiltin: new Map([['Blue\0Guest', '\0Blue' as AlbumKey]]),
+      builtinsByAlbum: new Map([['\0Blue' as AlbumKey, ['Blue\0Joni' as AlbumKey]]]),
+    };
+    expect(groupedAlbumKeyOf(listed, groups)).toBe('\0Blue');
+    expect(groupedAlbumKeyOf(outside, groups)).toBe('\0Blue');
+    expect(groupedAlbumKeyOf(listed, null)).toBe('Blue\0Joni');
+    expect(resolveAlbumKey('Court\0Joni' as AlbumKey, groups)).toBe('Court\0Joni');
+    expect(builtinKeysOf('\0Blue' as AlbumKey, groups)).toEqual(['Blue\0Joni']);
+    expect(builtinKeysOf('Court\0Joni' as AlbumKey, null)).toEqual(['Court\0Joni']);
+  });
+
   it('显示名称相同的异常专辑按 albumId 分开，合法替换字符仍用原键', () => {
     const first = { ...albumRow('\uFFFD', 'X'), albumId: 'album1:b90058' };
     const second = { ...first, albumId: 'album1:ba0058' };
@@ -70,6 +99,15 @@ describe('专辑身份与专辑艺术家', () => {
     };
     expect(trackAlbumKeyOf(track)).toBe(track.albumId);
     expect(trackAlbumKeyOf({ ...track, album: '' })).toBeNull();
+  });
+});
+
+describe('曲目自己的署名', () => {
+  it('与专辑艺术家不同才答；相同或没写时答空串', () => {
+    const album = albumRow('Compilation', 'Various');
+    expect(trackCreditOf({ artist: ' DJ A ' }, album)).toBe('DJ A');
+    expect(trackCreditOf({ artist: 'Various' }, album)).toBe('');
+    expect(trackCreditOf({ artist: ' ' }, album)).toBe('');
   });
 });
 

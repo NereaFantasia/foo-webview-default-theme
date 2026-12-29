@@ -1,0 +1,79 @@
+/* 外圈留 8 给悬停底，里面的内容与卡片的内边距对齐 */
+.root {
+  position: absolute;
+  top: var(--spacingVerticalS);
+  right: var(--spacingHorizontalXS);
+  display: grid;
+  grid-template: auto 48px / 48px minmax(0, 1fr);
+  align-content: center;
+  gap: var(--spacingVerticalS) var(--spacingHorizontalM);
+  box-sizing: border-box;
+  width: var(--next-width);
+  height: 92px;
+  padding: 0 var(--spacingHorizontalS);
+  border: 0;
+  border-radius: var(--borderRadiusXLarge);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition-property: background-color, opacity, filter;
+  transition-duration: var(--motion-faster);
+  transition-timing-function: var(--curveLinear);
+}
+
+.root:hover {
+  background: var(--key-hover);
+}
+
+.root:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.label {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.cover {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 20px;
+}
+
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.text {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+}
+
+.title,
+.artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.artist {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}

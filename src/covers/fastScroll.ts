@@ -14,6 +14,14 @@ interface Sample {
   readonly at: number;
 }
 
+export interface FastScrollLimits {
+  /** 达到它算「快」、降到它以下算「不快」的速度，像素每毫秒 */
+  readonly fast: number;
+  readonly slowed: number;
+  /** 两次 scroll 事件相隔不超过这么久才据以计算速度，毫秒 */
+  readonly within: number;
+}
+
 export interface ScrollEvents {
   addEventListener(
     type: 'scroll',
@@ -37,12 +45,17 @@ function topOf(target: EventTarget | null): number | null {
 /**
  * 监视 `source` 上所有滚动容器的纵向速度。`onChange(true)` 在速度达到 `FAST_SCROLL_SPEED` 时报一次，
  * `onChange(false)` 在速度降到 `SLOWED_SPEED` 以下、或 `SCROLL_IDLE_MS` 内没有新事件时报一次。答停止监视的函数，
- * 停止时还在「快」就先报「不快」。`now` 取毫秒时间，缺省用 `performance.now`
+ * 停止时还在「快」就先报「不快」。`now` 取毫秒时间，缺省用 `performance.now`。`limits` 另设门槛
  */
 export function watchFastScroll(
   source: ScrollEvents,
   onChange: (fast: boolean) => void,
   now: () => number = () => performance.now(),
+  limits: FastScrollLimits = {
+    fast: FAST_SCROLL_SPEED,
+    slowed: SLOWED_SPEED,
+    within: SCROLL_IDLE_MS,
+  },
 ): () => void {
   const samples = new WeakMap<object, Sample>();
   let fast = false;
@@ -60,10 +73,10 @@ export function watchFastScroll(
     const at = now();
     const before = samples.get(event.target);
     samples.set(event.target, { top, at });
-    if (before && at - before.at <= SCROLL_IDLE_MS) {
+    if (before && at - before.at <= limits.within) {
       const speed = Math.abs(top - before.top) / Math.max(at - before.at, 1);
-      if (speed >= FAST_SCROLL_SPEED) set(true);
-      else if (speed < SLOWED_SPEED) set(false);
+      if (speed >= limits.fast) set(true);
+      else if (speed < limits.slowed) set(false);
     }
     clearTimeout(idle);
     idle = setTimeout(() => set(false), SCROLL_IDLE_MS);

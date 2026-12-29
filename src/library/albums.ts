@@ -5,11 +5,19 @@ import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import type { Store } from '../kit/store.ts';
 import {
   LIBRARY_COALESCE_MS,
+  albumGroupsAtom,
   onLibraryChanged,
+  publishAlbumGroups,
   type Album,
   type LibraryEventsFace,
 } from '../host/libraryContract.ts';
 import type { LibraryMirrorSource } from './mirror/mirrorSource.ts';
+import type { MirrorSyncState } from './mirror/mirrorSync.ts';
+
+/** 专辑清单读镜像要的：读取，以及同步状态（每写入一次 `generation` 加一） */
+export type AlbumsMirror = Pick<LibraryMirrorSource, 'albums'> & {
+  readonly syncState?: Atom<MirrorSyncState>;
+};
 
 /**
  * 一次取全的上限。宿主不夹 `limit`，库大过它时答 `hasMore`，界面据此提示「只显示前 N 张」，
@@ -43,7 +51,7 @@ const stateAtom = atom<AlbumsState>(INITIAL);
 
 export const albumsAtom: Atom<AlbumsState> = atom((get) => get(stateAtom));
 
-/** 宿主答了媒体库没开：信息中心据此提醒用户去配置。还在读的时候不算 */
+/** 宿主答了媒体库没开：消息中心据此提醒用户去配置。还在读的时候不算 */
 export const libraryNotConfiguredAtom: Atom<boolean> = atom((get) => {
   const albums = get(stateAtom);
   return albums.status === 'ready' && !albums.enabled;
@@ -71,20 +79,31 @@ export interface AlbumsService {
 }
 
 /**
- * 启动专辑清单服务：先订库变更，再初读，两者之间的变化才不会漏；变更按 1 s 合并后整份重拉
+ * 启动专辑清单服务：先订库变更，再初读，两者之间的变化才不会漏；变更与镜像的写入按 1 s 合并后整份重拉
  * 重拉期间旧清单留着、状态不退回 loading，否则每次库变更网格都闪一次骨架；晚到的旧应答丢掉
+ * 每次读回清单时一并发布分组表（`albumGroupsAtom`）：读镜像时取同一份快照的，读宿主时为 null
  */
 export function startAlbums(
   store: Store,
   host: AlbumsFace = fb,
-  mirror?: Pick<LibraryMirrorSource, 'albums'>,
+  mirror?: AlbumsMirror,
 ): AlbumsService {
   store.set(stateAtom, INITIAL);
+  publishAlbumGroups(store, null);
   let disposed = false;
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let offLibrary: (() => void) | undefined;
   const waiter = waitForHost(host);
+  const syncState = mirror?.syncState;
+  const offWrites = syncState
+    ? store.sub(
+        atom((get) => get(syncState).generation),
+        () => {
+          if (offLibrary) schedule();
+        },
+      )
+    : undefined;
 
   const update = (change: (state: AlbumsState) => AlbumsState) =>
     store.set(stateAtom, change(store.get(stateAtom)));
@@ -102,19 +121,24 @@ export function startAlbums(
     }
     if (!enabled.enabled) {
       store.set(stateAtom, { ...INITIAL, status: 'ready', enabled: false });
+      publishAlbumGroups(store, null);
       return;
     }
     // 镜像追平了宿主就由镜像分组给出，不占宿主主线程；读不到（没建好、落后、后端没连）退回宿主
     const mirrored = mirror ? await mirror.albums() : null;
     if (stale()) return;
-    if (mirrored) {
+    // 当前清单按归并字符串分好而镜像暂时落后时，改用宿主的清单会让专辑墙在两种归并之间切换。
+    // 这时保留当前清单，镜像写入后再读
+    if (mirrored === 'behind' && store.get(albumGroupsAtom) !== null) return;
+    if (mirrored && mirrored !== 'behind') {
       store.set(stateAtom, {
         status: 'ready',
         enabled: true,
-        albums: mirrored,
-        total: mirrored.length,
+        albums: mirrored.albums,
+        total: mirrored.albums.length,
         truncated: false,
       });
+      publishAlbumGroups(store, mirrored.groups);
       return;
     }
     // 宿主只在 offset 为 0、不带 includeTracks、query / sort / includeCover 都相同且上次取的是整份时
@@ -134,6 +158,7 @@ export function startAlbums(
       total: answer.total,
       truncated: answer.hasMore,
     });
+    publishAlbumGroups(store, null);
   }
 
   function cancelTimer(): void {
@@ -169,6 +194,7 @@ export function startAlbums(
       waiter.cancel();
       cancelTimer();
       offLibrary?.();
+      offWrites?.();
     },
   };
 }

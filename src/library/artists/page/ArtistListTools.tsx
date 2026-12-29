@@ -1,5 +1,4 @@
 import {
-  Input,
   MenuButton,
   MenuDivider,
   MenuGroup,
@@ -8,21 +7,16 @@ import {
   MenuList,
   MenuTrigger,
   ToggleButton,
-  Tooltip,
   makeStyles,
   mergeClasses,
 } from '@fluentui/react-components';
-import {
-  ArrowSortDownLines20Regular,
-  Broom20Regular,
-  Filter16Regular,
-} from '@fluentui/react-icons';
+import { Tooltip } from '../../../kit/Tooltip.tsx';
+import { ArrowSortDownLines20Regular, Broom20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../../i18n/locale.ts';
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../../theme/MenuSurface.tsx';
+import { Menu } from '../../../motion/Surfaces.tsx';
+import { FindBox } from '../../../kit/FindBox.tsx';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import { useArtists } from '../artistsContext.ts';
 import styles from './ArtistListTools.module.css';
@@ -46,13 +40,11 @@ export function ArtistListTools({ text, tidy, onText, onTidy }: ArtistListToolsP
   return (
     <div className={styles.root}>
       <div className={styles.filter}>
-        <Input
-          className={mergeClasses(classes.input, controls.field)}
-          contentBefore={<Filter16Regular />}
+        <FindBox
+          className={classes.input}
           value={text}
-          aria-label={t('artists.filter')}
-          placeholder={t('artists.filter')}
-          onChange={(_, data) => onText(data.value)}
+          label={t('artists.filter')}
+          onText={onText}
         />
         <Menu
           checkedValues={{
@@ -76,7 +68,7 @@ export function ArtistListTools({ text, tidy, onText, onTidy }: ArtistListToolsP
               </MenuButton>
             </Tooltip>
           </MenuTrigger>
-          <MenuPopover>
+          <MenuSurface>
             <MenuList>
               {(['name', 'albums', 'tracks'] as const).map((sort) => (
                 <MenuItemRadio
@@ -118,7 +110,7 @@ export function ArtistListTools({ text, tidy, onText, onTidy }: ArtistListToolsP
                 ))}
               </MenuGroup>
             </MenuList>
-          </MenuPopover>
+          </MenuSurface>
         </Menu>
       </div>
       {(tidy || catalog.issues.size > 0) && (

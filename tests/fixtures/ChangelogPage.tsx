@@ -5,7 +5,7 @@ import { atom, createStore } from 'jotai/vanilla';
 import { use } from 'react';
 import { createRoot } from 'react-dom/client';
 import { UpdateRoot } from '../../src/app/UpdateRoot.tsx';
-import { updateNotice } from '../../src/app/updateIntegration.ts';
+import { updateFailure, updateNotice } from '../../src/app/updateIntegration.ts';
 import { startInfoCenter, infoCenterKey } from '../../src/host/infoCenter.ts';
 import { startLocale } from '../../src/i18n/locale.ts';
 import { startExternalLinkGate } from '../../src/kit/external-link/externalLinkGate.ts';
@@ -13,10 +13,13 @@ import { ExternalLinkProvider } from '../../src/kit/external-link/ExternalLinkPr
 import { bindService } from '../../src/kit/serviceKey.ts';
 import { ServicesContext, serviceMap } from '../../src/kit/useService.ts';
 import { startCommandRegistry, commandsKey } from '../../src/nav/commandRegistry.ts';
+import { historyKey, startNavHistory } from '../../src/nav/navHistory.ts';
 import { CommandsContext } from '../../src/nav/useCommand.ts';
 import { InfoCenterButton } from '../../src/shell/info-center/InfoCenterButton.tsx';
-import { onboardingKey, type OnboardingService } from '../../src/settings/onboarding/onboarding.ts';
-import { OnboardingUpdateContext } from '../../src/settings/onboarding/onboardingSlots.ts';
+import { startMusicClient } from '../../src/playback/musicClient.ts';
+import { musicComponentsKey, startMusicComponents } from '../../src/playback/musicComponents.ts';
+import { musicStatusKey, startMusicStatus } from '../../src/playback/musicStatus.ts';
+import { OnboardingModulesContext } from '../../src/settings/onboarding/onboardingSlots.ts';
 import { UpdateSettingsContext } from '../../src/settings/updateSettingsContext.ts';
 import { startChangelogView, changelogViewKey } from '../../src/update/changelogView.ts';
 import type { PublishedKey } from '../../src/update/contract.ts';
@@ -35,22 +38,10 @@ function Settings() {
 }
 
 function OnboardingStep() {
-  return use(OnboardingUpdateContext);
+  return use(OnboardingModulesContext);
 }
 
-/** 引导的第 4 步只用到 `save`，其余成员是接口要求的空实现 */
-const ONBOARDING: OnboardingService = {
-  state: atom({ open: true, step: 'update', direction: 'forward' }),
-  library: atom({ phase: 'reading' }),
-  refreshLibrary: () => {},
-  next: () => {},
-  back: () => {},
-  finish: async () => true,
-  save: async () => true,
-  dispose: () => {},
-};
-
-/** `page` 选择挂载设置页里的更新设置，还是引导第 4 步里的更新与本地服务卡 */
+/** `page` 选择挂载设置页里的更新设置，还是引导第 4 步里的本地服务与在线音乐模块卡 */
 export function mountChangelogPage(
   keys: readonly PublishedKey[],
   startup: ConfirmedStartup,
@@ -62,6 +53,14 @@ export function mountChangelogPage(
   const connection = startBackendConnection(store);
   const backend = startBackendBootstrap(store, connection);
   const plugin = startPluginUpdater(store, updater, backend, connection, { keys });
+  const client = startMusicClient(connection);
+  const music = startMusicStatus(store, client, connection.port, async () => {}, null);
+  const components = startMusicComponents(store, {
+    client,
+    status: music,
+    updates: { root: atom<string | null>(null), auto: atom(false) },
+  });
+  const history = startNavHistory(store);
   const view = startChangelogView(store, updater, writer);
   const commands = startCommandRegistry(window);
   const locale = startLocale(store, fb, 'zh-CN');
@@ -75,10 +74,13 @@ export function mountChangelogPage(
     undefined,
     {
       notice: updateNotice(updater),
+      failure: updateFailure(updater),
       restart: updater.restart,
       check: updater.check,
       install: updater.install,
+      reset: updater.reset,
       showChangelog: view.show,
+      showModules: () => {},
       backend: {
         failed: atom((get) => get(backend.status).phase === 'failed'),
         retry: backend.retry,
@@ -92,7 +94,9 @@ export function mountChangelogPage(
     bindService(changelogViewKey, view),
     bindService(commandsKey, commands),
     bindService(infoCenterKey, info),
-    bindService(onboardingKey, ONBOARDING),
+    bindService(historyKey, history),
+    bindService(musicStatusKey, music),
+    bindService(musicComponentsKey, components),
   ]);
   const element = document.createElement('div');
   document.body.append(element);
@@ -126,6 +130,8 @@ export function mountChangelogPage(
       links.dispose();
       view.dispose();
       plugin.dispose();
+      components.dispose();
+      music.dispose();
       updater.dispose();
       backend.dispose();
       connection.dispose();

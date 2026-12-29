@@ -9,7 +9,6 @@ import {
   PLAYING_TRACK,
   switchPreference,
 } from '../fixtures/playerPage.ts';
-import { pressOn } from '../fixtures/pressOn.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 
 const command = (label: string, commandId: number): MenuCommand => ({
@@ -36,6 +35,7 @@ for (const [style, width, surface] of [
   ['bottom', 1280, '[data-player-bar]'],
   ['titlebar', 1280, '[data-now-playing]'],
   ['capsule', 390, '[data-player-capsule]'],
+  ['overhead', 1440, '[data-overhead-player]'],
 ] as const) {
   test(`${style} 右键和键盘菜单绑定当前分轨；Escape 还焦点，停止时随播放栏收掉`, async ({
     page,
@@ -50,10 +50,7 @@ for (const [style, width, surface] of [
     await cover.click({ button: 'right' });
     const menu = page.locator('[data-now-playing-menu]');
     await expect(menu).toBeVisible();
-    await expect(menu.locator('[data-action="stop-after"]')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await expect(menu.locator('[data-action="stop-menu"]')).toContainText('播完停止');
     const box = await menu.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -79,10 +76,27 @@ for (const [style, width, surface] of [
     state.track = null;
     state.state = 'stopped';
     await host.emit('playback:stopped', { reason: 'user' });
-    await expect(root).toHaveCount(0);
+    // 顶部悬浮栏停止后留在原位，只收菜单
+    await expect(root).toHaveCount(style === 'overhead' ? 1 : 0);
     await expect(menu).toHaveCount(0);
   });
 }
+
+test('菜单开着时换个位置再右键，新菜单拿到焦点，按 Esc 关掉', async ({ page }) => {
+  await choosePlayerBar(page, 'overhead');
+  await openPlayer(page, { width: 1440 });
+  const cover = page.locator('[data-overhead-player] [data-player-key="cover"]');
+  const menu = page.locator('[data-now-playing-menu]');
+  const box = (await cover.boundingBox())!;
+  // 菜单开着时页面不接指针，`click` 会一直等它可点，改按坐标
+  for (const x of [box.x + 8, box.x + 4]) {
+    await page.mouse.click(x, box.y + 8, { button: 'right' });
+    await expect(menu).toBeVisible();
+  }
+  await expect(menu.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+});
 
 test('更多按钮执行停止选项，枚举只禁用接管的项；换曲关闭并丢弃迟到树', async ({ page }) => {
   await choosePlayerBar(page, 'titlebar');
@@ -93,7 +107,8 @@ test('更多按钮执行停止选项，枚举只禁用接管的项；换曲关�
   const more = page.locator('[data-now-playing] [data-player-key="more"]');
   const menu = page.locator('[data-now-playing-menu]');
   await more.click();
-  await menu.locator('[data-action="stop-after"]').click();
+  await menu.locator('[data-action="stop-menu"]').click();
+  await page.locator('[data-action="stop-after"]').click();
   await expect
     .poll(() => host.callsTo('playback.setStopAfterCurrent'))
     .toEqual([{ enabled: true }]);
@@ -139,8 +154,8 @@ test('扩展失败可重试，评分写完重开保持新值；播放栏换形�
   await expect(page.getByRole('menuitem', { name: '转换格式', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  // 菜单还开着，页面此刻不接指针：按它的键收起，再点一次重开
-  await pressOn(page, more);
+  // 菜单还开着，页面此刻不接指针：点菜单外面收起，再点 ⋯ 键重开
+  await page.mouse.click(640, 150);
   await expect(menu).toHaveCount(0);
   await more.click();
   await menu.locator('[data-action="rating"]').click();

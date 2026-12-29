@@ -1,137 +1,153 @@
 /* 盖满整个窗口。不设 CSS 拖动区，拖动经宿主接口，指针一直归页面，窗口键才能跟着悬停浮现
-   底色比封面占位深一档，模糊的封面往下渐隐到它。 */
+   底色与背景光的起点相同：深色纯黑，浅色纯白 */
 .root {
+  --player-rail: color-mix(in srgb, var(--text-primary) 20%, transparent);
+  --rating-empty-color: var(--text-secondary);
+  --key-glyph: var(--colorNeutralForeground2);
+  /* 文字压在光上，次要文字比平时亮一档 */
+  --text-secondary: color-mix(in srgb, var(--colorNeutralForeground1) 90%, transparent);
+  /* 封面朝光的下沿亮起一圈细线 */
+  --cover-line: color-mix(in srgb, var(--accent) 80%, transparent);
   position: fixed;
   inset: 0;
   isolation: isolate;
-  box-sizing: border-box;
-  display: grid;
-  align-content: start;
   overflow: hidden;
   outline: none;
   color: var(--text-primary);
-  background: var(--colorNeutralBackground3);
+  background: var(--colorNeutralBackground5);
 }
 
-/* 紧凑态 380 × 152：封面 100 见方，跨标题与控制两行；标题顶齐封面上沿，控制底齐下沿，进度通栏在底 */
-.root[data-layout='compact'] {
-  grid-template:
-    'cover meta' minmax(0, 1fr)
-    'cover controls' 40px
-    'seek seek' 28px
-    / 100px minmax(0, 1fr);
-  gap: var(--spacingVerticalXS) var(--spacingHorizontalM);
-  height: 100%;
-  padding: var(--spacingVerticalM) var(--spacingHorizontalM) var(--spacingVerticalS);
+.root[data-scheme='light'] {
+  --cover-line: color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 85%, transparent);
+  background: var(--colorNeutralBackground1);
 }
 
-/* 封面态 320 × 456：封面 288 见方，下面依次是标题、控制与进度。菜单打开时占封面那一格 */
-.root[data-layout='cover'] {
-  grid-template:
-    'cover' minmax(0, 1fr)
-    'meta' 44px
-    'controls' 40px
-    'seek' 28px
-    / minmax(0, 1fr);
-  row-gap: var(--spacingVerticalS);
-  height: 100%;
-  padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+/* 进出途中窗口还大，底色由背景光那一层画，它淡入时底下的完整界面才透得出来 */
+.root[data-moving] {
+  background: transparent;
 }
 
-/* 紧凑态的菜单 380 × 292：菜单在上，下面一条 64 高的当前曲目，进度仍在底 */
-.root[data-layout='strip'] {
-  grid-template:
-    'menu menu menu' minmax(0, 1fr)
-    'cover meta controls' 64px
-    'seek seek seek' 28px
-    / 40px minmax(0, 1fr) auto;
-  column-gap: var(--spacingHorizontalM);
-  height: 100%;
-  padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
-}
-
-.backdrop {
+/* 内容放在这一层里，封面与三行贴着它的边：停稳时与窗口同大；进出与换形态途中写定为这一种形态的尺寸，贴着窗口左上角 */
+.frame {
   position: absolute;
   inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  mask-image: linear-gradient(to bottom, var(--colorNeutralForeground1) 20%, transparent);
 }
 
-/* 外扩一个模糊半径，边缘不透出底色。深色压暗，浅色提亮后半透，正文在两档上都读得清 */
-.blur {
+.root[data-pinned] .frame {
+  inset: 0 auto auto 0;
+  width: 348px;
+  height: 480px;
+}
+
+.root[data-pinned][data-mini-player='compact'] .frame {
+  height: 124px;
+}
+
+.root[data-pinned][data-mini-player='framed'] .frame {
+  width: 288px;
+  height: 404px;
+}
+
+/* 进出途中铺满形态的封面仍铺满窗口 */
+.root[data-pinned][data-mini-player='bleed']:not([data-moving]) .frame {
+  width: 300px;
+  height: 300px;
+}
+
+.root[data-moving][data-mini-player='bleed'] .frame {
+  inset: 0;
+  width: auto;
+  height: auto;
+}
+
+/* 窗口键与展开后的换页键平时透明，指针在播放器上、菜单开着或焦点进来时 83 ms 淡入 */
+.captions,
+.pages {
+  /* 底取光的采样色，留四成透明，底边亮起时透得上来；下面是纯白的封面时，图标的对比度仍有 3 */
+  --caption-fill: color-mix(in srgb, var(--mini-tint) 60%, transparent);
+
   position: absolute;
-  inset: -64px;
-  filter: blur(64px) saturate(2.8) brightness(0.5);
-}
-
-.root[data-scheme='light'] .blur {
-  opacity: 0.6;
-  filter: blur(64px) saturate(2.2) brightness(1.1);
-}
-
-/* 窗口键平时透明，指针在播放器上或焦点进来时 83 ms 淡入。底是半透明的中性色，透出后面模糊过的画面 */
-.captions {
-  position: absolute;
-  top: var(--spacingVerticalXS);
-  right: var(--spacingHorizontalXS);
   z-index: 2;
   display: flex;
-  overflow: hidden;
-  border: var(--strokeWidthThin) solid var(--colorNeutralStrokeAlpha);
-  border-radius: var(--borderRadiusLarge);
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 45%, transparent);
-  backdrop-filter: blur(24px) saturate(1.6);
-  box-shadow: var(--shadow8);
+  box-sizing: border-box;
+  align-items: center;
+  height: 28px;
+  padding: 0 calc(var(--spacingHorizontalXXS) + var(--strokeWidthThin));
+  border-radius: var(--borderRadiusCircular);
+  backdrop-filter: var(--capsule-filter, blur(24px));
   opacity: 0;
   transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
-.root:hover .captions,
-.captions:focus-within {
+.captions {
+  top: var(--spacingVerticalSNudge);
+  right: var(--spacingHorizontalSNudge);
+}
+
+/* 内容区的下沿正中，三枚键比窗口键大一档，之间留缝 */
+.pages {
+  --caption-key: 32px;
+
+  bottom: calc(124px + var(--spacingVerticalXS));
+  left: 50%;
+  gap: var(--spacingHorizontalXS);
+  height: 32px;
+  translate: -50% 0;
+}
+
+.root:not([data-moving]):is(:hover, [data-menu]) :is(.captions, .pages),
+.root:not([data-moving]) :is(.captions, .pages):has(:focus-visible) {
   opacity: 1;
 }
 
-@media (hover: none) {
-  .captions {
-    opacity: 1;
-  }
+.split {
+  width: var(--strokeWidthThin);
+  height: 12px;
+  margin-inline: var(--spacingHorizontalXXS);
+  background: color-mix(in srgb, currentcolor 22%, transparent);
 }
 
-/* 菜单的框：不动，裁掉滑进滑出的内容 */
-.menu {
-  display: flex;
-  grid-area: menu;
-  min-height: 0;
-  overflow: hidden;
+/* 紧凑态多一个展开键，每个键收窄，整组不比原来宽多少 */
+.root[data-mini-player='compact'] .captions {
+  --caption-key: 24px;
 }
 
-.root[data-layout='cover'] .menu {
-  grid-area: cover;
+/* 封面上的窗口键深浅两档同一套：深色半透明底，白图标 */
+.root:is([data-mini-player='framed'], [data-mini-player='bleed']) .captions {
+  --white: var(--colorNeutralForegroundStaticInverted);
+  --caption-fill: color(from var(--colorBackgroundOverlay) srgb r g b / 42%);
+  --text-primary: var(--white);
+  --text-secondary: var(--white);
+  --colorNeutralForeground2: var(--white);
+  --key-glyph: var(--white);
+  --key-stroke: color-mix(in srgb, var(--white) 14%, transparent);
+  --key-stroke-top: color-mix(in srgb, var(--white) 22%, transparent);
+  --key-highlight: color-mix(in srgb, var(--white) 30%, transparent);
+  color: var(--white);
 }
 
-/* 菜单与下面那条当前曲目之间的分隔线，贯穿整个窗口宽 */
-.divider {
-  grid-row: 2;
-  grid-column: 1 / -1;
-  align-self: start;
-  margin-inline: calc(-1 * var(--spacingHorizontalM));
-  border-top: var(--strokeWidthThin) solid var(--line);
-  pointer-events: none;
+.root[data-mini-player='framed'] .captions {
+  top: calc(var(--spacingHorizontalM) + var(--spacingVerticalS));
+  right: calc(var(--spacingHorizontalM) + var(--spacingHorizontalS));
 }
 
+.root[data-mini-player='bleed'] .captions {
+  top: var(--spacingVerticalS);
+  right: var(--spacingHorizontalS);
+}
+
+/* 各形态里的位置与 `useMiniForm.ts` 的 `COVER_BOX` 一致 */
 .cover {
+  position: absolute;
+  inset: auto auto var(--spacingHorizontalM) var(--spacingHorizontalM);
   display: grid;
-  grid-area: cover;
   place-items: center;
-  align-self: center;
-  width: 100%;
-  aspect-ratio: 1;
+  width: 100px;
+  height: 100px;
   overflow: hidden;
-  border-radius: var(--borderRadiusMedium);
-  background: var(--bg-elevated);
+  border-radius: var(--borderRadiusXLarge);
   color: var(--text-muted);
+  background: color-mix(in srgb, var(--colorNeutralForeground1) 8%, transparent);
 }
 
 .cover img {
@@ -145,36 +161,126 @@
   height: 28px;
 }
 
-.root[data-layout='cover'] .cover {
-  justify-self: center;
-  width: auto;
-  height: 100%;
+.root:not([data-mini-player='bleed']) .cover::after {
+  position: absolute;
+  inset: 0;
+  padding: var(--strokeWidthThin);
+  border-radius: inherit;
+  background: linear-gradient(to top, var(--cover-line), transparent 80%);
+  mask:
+    linear-gradient(var(--colorNeutralForeground1) 0 0) content-box exclude,
+    linear-gradient(var(--colorNeutralForeground1) 0 0);
+  pointer-events: none;
+  content: '';
 }
 
-.root[data-layout='strip'] .cover > svg {
-  width: 20px;
-  height: 20px;
+.root[data-mini-player='framed'] .cover {
+  inset: var(--spacingHorizontalM) auto auto var(--spacingHorizontalM);
+  width: 264px;
+  height: 264px;
+}
+
+.root[data-mini-player='bleed'] .cover {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.root[data-mini-player='bleed'] .cover > svg {
+  width: 40px;
+  height: 40px;
+}
+
+/* 曲名与署名、控制、进度三行。进度在最下面，控制离开最亮的底边 */
+.panel {
+  position: absolute;
+  bottom: var(--spacingHorizontalM);
+  display: grid;
+  align-content: space-between;
+  min-width: 0;
+}
+
+.root:is([data-mini-player='compact'], [data-mini-player='panel']) .panel {
+  left: 124px;
+  grid-template: 38px 30px 22px / 212px;
+  height: 100px;
+}
+
+.root[data-mini-player='framed'] .panel {
+  left: var(--spacingHorizontalM);
+  width: 264px;
+  height: 106px;
+}
+
+.root:is([data-mini-player='framed'], [data-mini-player='bleed']) .panel {
+  grid-template-rows: 40px 36px 22px;
+}
+
+/* 铺满时三行叠在封面下部，深浅两档都是白字 */
+.root[data-mini-player='bleed'] .panel {
+  --white: var(--colorNeutralForegroundStaticInverted);
+  --text-primary: var(--white);
+  --text-secondary: color-mix(in srgb, var(--white) 82%, transparent);
+  --rating-empty-color: var(--text-secondary);
+  --key-glyph: color-mix(in srgb, var(--white) 88%, transparent);
+  --colorNeutralForeground2: var(--white);
+  position: absolute;
+  inset: auto 0 0;
+  row-gap: var(--spacingVerticalXS);
+  padding: 0 var(--spacingHorizontalM) var(--spacingVerticalS);
+  color: var(--white);
+}
+
+/* 三行底下由下往上淡掉的暗底与模糊。不能放进面板里：外层带着透明度淡入时，里面的背景模糊取不到封面，
+   要等外层完全不透明才突然出现 */
+.scrim {
+  position: absolute;
+  inset: auto 0 0;
+  height: 170px;
+  background: color(from var(--colorBackgroundOverlay) srgb r g b / 50%);
+  backdrop-filter: blur(24px) saturate(1.4);
+  mask-image: linear-gradient(to top, var(--colorNeutralForeground1) 45%, transparent);
+  pointer-events: none;
+}
+
+.root[data-mini-player='bleed'] :is(.panel, .scrim) {
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+.root[data-mini-player='bleed']:not([data-moving]):is(:hover, [data-menu], :has(:focus-visible))
+  :is(.panel, .scrim) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .captions,
+  .pages,
+  .root[data-mini-player='bleed'] :is(.panel, .scrim) {
+    opacity: 1;
+  }
 }
 
 .meta {
   display: grid;
-  grid-area: meta;
-  grid-template-rows: 20px 20px;
-  row-gap: var(--spacingVerticalXXS);
-  align-content: center;
+  gap: var(--spacingVerticalXXS);
+  align-content: start;
   min-width: 0;
 }
 
-.root[data-layout='compact'] .meta {
-  align-content: start;
+.heading {
+  display: grid;
+  min-width: 0;
 }
 
-.root[data-layout='cover'] .meta {
-  grid-template-rows: 22px 20px;
-}
-
-.root[data-layout='strip'] .meta {
-  grid-template-rows: 16px 20px;
+/* 紧凑态的窗口键浮现时，曲名在它左边淡掉 */
+.root[data-mini-player='compact']:is(:hover, [data-menu], :has(.captions :focus-visible)) .heading {
+  mask-image: linear-gradient(
+    to right,
+    var(--colorNeutralForeground1) calc(100% - 150px),
+    transparent calc(100% - 126px)
+  );
 }
 
 .title {
@@ -184,74 +290,115 @@
   line-height: var(--lineHeightBase300);
 }
 
-.root[data-layout='cover'] .title {
+.root:is([data-mini-player='framed'], [data-mini-player='bleed']) .title {
   font-size: var(--fontSizeBase400);
   line-height: var(--lineHeightBase400);
 }
 
-.root[data-layout='strip'] .title {
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
-}
-
-/* 副标题与评分一行；评分 104 宽、右对齐，与下面工具组的右缘对齐。不能评分时这一格空着，字不挪位 */
 .byline {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 104px;
-  column-gap: var(--spacingHorizontalS);
+  position: relative;
+  display: flex;
   align-items: center;
   min-width: 0;
 }
 
-.subtitle {
+.credits {
+  /* 评分浮现时让出的宽 */
+  --mark-room: calc(50px + var(--spacingHorizontalS));
+
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.byline:has(.mark > button) .credits {
+  --mark-room: calc(16px + var(--spacingHorizontalS));
+}
+
+.byline:has(.mark > button + button) .credits {
+  --mark-room: calc(36px + var(--spacingHorizontalS));
+}
+
+.names {
+  min-width: 0;
   color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
 
-.root[data-layout='strip'] .subtitle {
-  font-size: 11px;
+/* 曲名与署名可聚焦（聚焦时暂停滚动，读全文），焦点环画在行内 */
+.title:focus-visible,
+.names:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
 }
 
-.rating {
+/* 本地曲目是星级，在线曲目是收藏键，两者不会同时出现。平时不显示、不占位置，署名铺满整行；与窗口键同时浮现，
+   这时署名在它左边淡掉，字不挪动 */
+.mark {
+  position: absolute;
+  right: 0;
   display: flex;
-  grid-column: 2;
-  justify-content: flex-end;
+  opacity: 0;
+  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
+/* 收藏键比图标宽出的一圈让到外面，图标与星级同一条右缘 */
+.mark:has(> button) {
+  right: calc(-1 * var(--spacingHorizontalXXS));
+}
+
+.root:is(:hover, [data-menu], :has(.mark :focus-visible)) .mark {
+  opacity: 1;
+}
+
+.root:is(:hover, [data-menu], :has(.mark :focus-visible)) .byline:has(.mark:not(:empty)) .credits {
+  mask-image: linear-gradient(
+    to right,
+    var(--colorNeutralForeground1) calc(100% - var(--mark-room) - 24px),
+    transparent calc(100% - var(--mark-room))
+  );
+}
+
+/* 没有悬停的设备上一直显示，占住自己的位置 */
+@media (hover: none) {
+  .mark {
+    position: static;
+    margin-inline-start: var(--spacingHorizontalS);
+    opacity: 1;
+  }
+}
+
+/* 键比图标宽出的一圈让到外面，两端的图标与文字、进度条的边缘对齐 */
 .controls {
   display: flex;
-  grid-area: controls;
   align-items: center;
   justify-content: space-between;
-  min-width: 0;
+  margin-inline: calc(-1 * var(--spacingHorizontalXS));
 }
 
-.transport,
-.tools {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalXS);
-}
-
-/* 音量滑条按它定位：右缘对齐工具组，贴在上方 */
-.tools {
-  position: relative;
+.root:is([data-mini-player='framed'], [data-mini-player='bleed']) .controls {
+  margin-inline: calc(-1 * var(--spacingHorizontalS));
 }
 
 .seek {
-  display: flex;
-  grid-area: seek;
-  align-items: center;
-  min-width: 0;
+  align-self: center;
 }
 
-.seek > * {
-  flex: 1 1 auto;
+/* 深色下与封面上，进度条是白色，前端带一点光；浅底上看不清白色，用封面的强调色 */
+.root:is([data-scheme='dark'], [data-mini-player='bleed']) .seek {
+  --accent: var(--colorNeutralForegroundStaticInverted);
+  --player-rail: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-.seek .seek-line {
-  gap: var(--spacingHorizontalS);
+.seek [data-seek-thumb] {
+  width: 5px;
+  height: 5px;
+  background: transparent;
+}
+
+.root:is([data-scheme='dark'], [data-mini-player='bleed']) .seek [data-seek-thumb] {
+  box-shadow: -2px 0 8px 2px color-mix(in srgb, var(--accent) 80%, transparent);
 }
 
 /* 网络流没有时长，进度那一行换成直播标记 */
@@ -260,12 +407,30 @@
   align-items: center;
   gap: var(--spacingHorizontalSNudge);
   color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
 }
 
 .live > svg {
   width: 12px;
   height: 12px;
-  color: var(--accent);
+}
+
+.notice {
+  position: absolute;
+  z-index: 3;
+  right: var(--spacingHorizontalS);
+  bottom: var(--spacingVerticalS);
+  left: var(--spacingHorizontalS);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--bg-menu);
+  box-shadow: var(--shadow8);
+}
+
+/* 描边画在阴影里、不占边框；高对比模式下给透明边框，由系统上色 */
+@media (forced-colors: active) {
+  .captions,
+  .pages {
+    border: var(--strokeWidthThin) solid transparent;
+  }
 }

@@ -1,15 +1,25 @@
-import { conditionQuery, conditionKey, type TrackCondition } from './trackConditions.ts';
-import { presetOf, type PresetId } from './queryPresets.ts';
-import { EMPTY_QUERY_INPUT, type QueryInput } from './queryInput.ts';
+import { choice, choiceSet, textSet } from '../kit/jsonRead.ts';
+import { recordOf } from '../kit/localPref.ts';
+import {
+  CONDITION_FIELDS,
+  CONDITION_OPERATORS,
+  conditionQuery,
+  conditionKey,
+  type ConditionField,
+  type TrackCondition,
+} from './trackConditions.ts';
+import { presetOf, QUERY_PRESETS, type PresetId } from './queryPresets.ts';
+import { EMPTY_QUERY_INPUT, readQueryInput, type QueryInput } from './queryInput.ts';
 import { allOf, queryWords, wordsQuery, type QueryScope } from './trackQuery.ts';
 import {
   EMPTY_TRACK_FACETS,
+  TRACK_FACETS,
   trackFacetCount,
   trackFacetQueries,
   type TrackFacetSelection,
 } from './trackFacets.ts';
 
-/** 曲目集合的综合筛选条件（搜索词、预设芯片、分面选择与自定义条件）；仅在内存或页面快照中暂存，不持久化落盘 */
+/** 曲目集合的综合筛选条件（搜索词、预设芯片、分面选择与自定义条件）；随页面快照暂存，刷新后由快照交还 */
 export interface TrackFilter extends QueryInput {
   readonly presets: ReadonlySet<PresetId>;
   readonly facets: TrackFacetSelection;
@@ -70,3 +80,52 @@ export function sameTrackFilter(a: TrackFilter, b: TrackFilter): boolean {
     sameSet(a.facets.album, b.facets.album)
   );
 }
+
+function isConditionField(value: unknown): value is ConditionField {
+  return typeof value === 'string' && Object.hasOwn(CONDITION_FIELDS, value);
+}
+
+function readCondition(value: unknown): TrackCondition | undefined {
+  const { field, operator, value: text, end } = recordOf(value);
+  if (!isConditionField(field) || typeof text !== 'string' || typeof end !== 'string')
+    return undefined;
+  const known = choice(CONDITION_OPERATORS[CONDITION_FIELDS[field].kind], operator);
+  return known ? { field, operator: known, value: text, end } : undefined;
+}
+
+/**
+ * 页面快照里的筛选条件写进刷新记录与读回：集合写成数组。认不出的预设、分面值与条件逐项丢掉，
+ * 搜索框输入认不出时整份不要
+ */
+export const TRACK_FILTER_CODEC = {
+  encode: (filter: TrackFilter): unknown => ({
+    mode: filter.mode,
+    text: filter.text,
+    advancedText: filter.advancedText,
+    presets: [...filter.presets],
+    facets: Object.fromEntries(TRACK_FACETS.map((facet) => [facet, [...filter.facets[facet]]])),
+    conditions: filter.conditions,
+  }),
+  decode(value: unknown): TrackFilter | undefined {
+    const saved = recordOf(value);
+    const input = readQueryInput(saved);
+    const presets = choiceSet(
+      QUERY_PRESETS.map((preset) => preset.id),
+      saved.presets,
+    );
+    if (!input || !presets || !Array.isArray(saved.conditions)) return undefined;
+    const facets = recordOf(saved.facets);
+    const facet = (name: keyof TrackFacetSelection) => textSet(facets[name]) ?? new Set<string>();
+    return {
+      ...input,
+      presets,
+      facets: {
+        genre: facet('genre'),
+        decade: facet('decade'),
+        artist: facet('artist'),
+        album: facet('album'),
+      },
+      conditions: saved.conditions.flatMap((item: unknown) => readCondition(item) ?? []),
+    };
+  },
+};

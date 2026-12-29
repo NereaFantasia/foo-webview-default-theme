@@ -1,10 +1,28 @@
 .root {
-  display: grid;
-  gap: var(--spacingVerticalL) var(--spacingHorizontalL);
   padding-bottom: var(--spacingVerticalL);
 }
+/* 封面与封面网格同一套圆角与内缘细线 */
 .card {
+  --tile-radius: var(--radius-card);
+  --tile-rim: inset 0 0 0 var(--strokeWidthThin) var(--line);
+
+  position: relative;
   min-width: 0;
+}
+/* 封面左下角的播放键，停在卡片上时露出；`32px` 是键的边长 */
+.play {
+  position: absolute;
+  top: calc(var(--tile-size) - 32px - var(--spacingVerticalS));
+  left: var(--spacingHorizontalS);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility var(--motion-faster);
+}
+.card:hover .play {
+  opacity: 1;
+  visibility: visible;
 }
 .open {
   display: flex;

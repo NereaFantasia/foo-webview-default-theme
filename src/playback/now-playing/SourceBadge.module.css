@@ -1,0 +1,233 @@
+/* 播放栏与菜单里高 20，沉浸视图里高 24。图形占满高度，文字小一些，规格再小一些 */
+.badge,
+.tier {
+  --badge-height: 20px;
+  --stripe-height: 18px;
+  --stripe-width: 2px;
+  --stripe-gap: 2px;
+  --name-size: 15px;
+  --apple-size: 13px;
+  --glyph-height: 16px;
+  --spec-size: 12px;
+  --slash-before: 2.8px;
+  --slash-after: 3.2px;
+  /* Bahnschrift 与 Segoe UI 的大写字母高都约是字号的 0.71 */
+  --cap: 0.71;
+  /* 斜条与斜体字同一斜度：浏览器给没有斜体的字体合成斜体时正好倾斜 14 度，这是它的正切 */
+  --slant: 0.25;
+  --mark-text: var(--text-primary);
+}
+
+/* 曲名放不下时先收规格，再截曲名：规格放不下就换到第二行，被固定的高度裁掉 */
+.badge {
+  display: inline-flex;
+  flex: 0 9999 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: min-content;
+  height: var(--badge-height);
+  overflow: hidden;
+  column-gap: var(--spacingHorizontalSNudge);
+  white-space: nowrap;
+}
+
+.badge[data-size='medium'] {
+  --badge-height: 24px;
+  --stripe-height: 22px;
+  --stripe-width: 2.5px;
+  --stripe-gap: 2.4px;
+  --name-size: 18px;
+  --apple-size: 15px;
+  --glyph-height: 18px;
+  --spec-size: 14px;
+  flex: none;
+  column-gap: var(--spacingHorizontalS);
+}
+
+.anchor {
+  display: inline-flex;
+  flex: none;
+}
+
+.mark,
+.apple {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--badge-height);
+}
+
+/* 三道从左到右按 1:2:3 增厚，档位越高亮到越粗的一道。以底边为轴倾斜，左边不会越出徽章；右上角伸出去的部分与斜体字平行 */
+.stripes {
+  display: inline-flex;
+  column-gap: var(--stripe-gap);
+  transform: skewX(-14deg);
+  transform-origin: 0 100%;
+}
+
+.stripe {
+  width: var(--stripe-width);
+  height: var(--stripe-height);
+  background: var(--stripe-color);
+  opacity: 0.22;
+  forced-color-adjust: none;
+}
+
+.stripe:nth-child(2) {
+  width: calc(var(--stripe-width) * 2);
+}
+
+.stripe:nth-child(3) {
+  width: calc(var(--stripe-width) * 3);
+}
+
+.stripe[data-lit] {
+  opacity: 1;
+}
+
+/* 行框只留大写字母的高度，字与图形才能居中对齐：Bahnschrift 的大写字母在行框里偏上 */
+.name,
+.appleName,
+.spec > * {
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
+}
+
+.name,
+.apple {
+  color: var(--format-badge-text, var(--mark-text));
+}
+
+/* 字的基线比斜条的底边高，左边补上斜条在这段高度里斜出去的宽度，间隔才与斜条之间一致。右边让出斜出去的角 */
+.name {
+  margin-inline-start: calc(
+    var(--stripe-gap) + (var(--stripe-height) - var(--name-size) * var(--cap)) / 2 * var(--slant)
+  );
+  padding-inline-end: calc(var(--name-size) * var(--cap) * var(--slant));
+  font-family: Bahnschrift, var(--fontFamilyBase);
+  font-size: var(--name-size);
+  font-style: italic;
+  font-weight: var(--fontWeightBold);
+}
+
+.mark[data-tier='128k'] .name {
+  color: var(--format-badge-text, var(--text-secondary));
+}
+
+/* 金色只给 Hi-Res，与本地曲目的格式标记一致 */
+.mark[data-tier='flac24bit'] .name {
+  color: var(
+    --format-badge-text,
+    color-mix(
+      in srgb,
+      var(--colorPaletteMarigoldForeground1) 45%,
+      var(--colorPaletteMarigoldForeground2)
+    )
+  );
+}
+
+.apple {
+  column-gap: var(--spacingHorizontalSNudge);
+}
+
+.appleName {
+  font-size: var(--apple-size);
+  font-weight: var(--fontWeightSemibold);
+}
+
+/* 与名称的大写字母高之比约 1.7，同斜条的徽章。标识的两端很细，再小会看不清 */
+.glyph {
+  width: auto;
+  height: var(--glyph-height);
+  fill: currentColor;
+}
+
+/* 信息块里的图标：波形比线条图标满，画得矮一些 */
+.icon {
+  --glyph-height: 13px;
+
+  display: inline-flex;
+}
+
+.edition {
+  display: inline-flex;
+  align-items: center;
+}
+
+.edition svg {
+  width: auto;
+  height: 11px;
+  overflow: visible;
+  fill: currentColor;
+}
+
+/* 与名称同高、贴着同一条基线 */
+.spec {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-end;
+  height: calc(var(--name-size) * var(--cap));
+  padding-inline-end: calc(var(--spec-size) * var(--cap) * var(--slant));
+  color: var(--text-secondary);
+  font-family: Bahnschrift, var(--fontFamilyBase);
+  font-size: var(--spec-size);
+  font-style: italic;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 斜杠自带的斜度与斜条不同，藏起字形，画一道同斜度的细线 */
+.slash {
+  width: var(--strokeWidthThin);
+  height: calc(var(--spec-size) * var(--cap));
+  margin-inline: var(--slash-before) var(--slash-after);
+  overflow: hidden;
+  background: currentColor;
+  color: var(--text-muted);
+  text-indent: 100%;
+  transform: skewX(-14deg);
+  transform-origin: 0 100%;
+}
+
+/* Apple 的一枚是正体，规格跟着用正体；斜杠向右斜，右边多让一些 */
+.badge[data-upright] .spec {
+  --spec-size: 12px;
+  --slash-before: 1.8px;
+  --slash-after: 4.4px;
+  height: calc(var(--apple-size) * var(--cap));
+  padding-inline-end: 0;
+  font-family: inherit;
+  font-style: normal;
+}
+
+.badge[data-upright][data-size='medium'] .spec {
+  --spec-size: 13px;
+}
+
+/* 自成一块，不进行框：按基线排会把菜单行撑高，与右边的规格错开 */
+.tier {
+  display: flex;
+}
+
+/* 列表里整列都是徽章，小一号，文字退到次级色；宽度放得进列表的音质列 */
+.tier[data-size='small'] {
+  --badge-height: 16px;
+  --stripe-height: 14px;
+  --stripe-width: 1.5px;
+  --stripe-gap: 1.5px;
+  --name-size: 12px;
+  --apple-size: 12px;
+  --glyph-height: 13px;
+  --mark-text: var(--text-secondary);
+}
+
+/* 各档排成一列时，两枚标识占同样的宽度，后面的字才对得齐 */
+.tier .glyph {
+  width: calc(var(--glyph-height) * 1.583);
+}
+
+/* 菜单项置灰、列表行淡掉都只改文字颜色，徽章自带颜色，另外淡下去 */
+[aria-disabled='true'] .tier,
+[data-dimmed] .tier {
+  opacity: 0.4;
+}

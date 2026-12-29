@@ -3,8 +3,10 @@ import { useState } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
 import { useService } from '../../kit/useService.ts';
-import { platformName } from '../../playback/musicPlatforms.ts';
 import { onlineListsKey } from '../../playback/onlineLists.ts';
+import { onlineKey } from '../../playback/onlineTracks.ts';
+import { playingOnlineKeyAtom } from '../../playback/playback.ts';
+import { playingAudibleAtom } from '../../playback/playingTrack.ts';
 import type { MusicChart, MusicChartEntry } from '../../server/musicDiscover.ts';
 import type { MusicTrack } from '../../server/musicObjects.ts';
 import { OnlineObjectMenu } from '../search/online/OnlineObjectMenu.tsx';
@@ -12,11 +14,16 @@ import { Cover } from '../search/online/OnlineItems.tsx';
 import { onlineListSource, onlinePlayKey } from '../search/online/onlinePlay.ts';
 import { useOnlineTileActions } from '../search/online/useOnlineTileActions.ts';
 import { useHomeServices } from './homeContext.ts';
+import { chartsAsCovers } from './homeOnline.ts';
+import { HomeChartCovers } from './HomeOnlineTiles.tsx';
 import { HomeRankCard, RANK_CARD_SHAPE } from './HomeRankCard.tsx';
 import { HomeRail } from './HomeRail.tsx';
 import { HomeRow } from './HomeRow.tsx';
 import { RankSkeleton } from './HomeSkeleton.tsx';
+import { PlatformInline, useRowMarks, useRowSource } from './HomeSourceMenu.tsx';
 import { HomeTrackMenu, type HomeTrackMenuState } from './HomeTrackMenu.tsx';
+import { useOpenDiscover } from './useOpenDiscover.ts';
+import { FavoriteStarMark } from '../../track/TitleMarks.tsx';
 import styles from './HomeCharts.module.css';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -25,9 +32,13 @@ const SLOPE_LIMIT = 8;
 /** 平台写在「刚刚更新」的榜上；说明是平台原文，只认这一种写法 */
 const JUST_UPDATED = '刚刚更新';
 
-/** 名次变化：正数是上升了几位，0 是持平，null 是新上榜 */
+/** 名次变化：正数是上升了几位，0 是持平，null 是新上榜；上游不给名次变化时为 undefined，不画标签 */
 const deltaOf = (entry: MusicChartEntry, index: number) =>
-  entry.previous === null ? null : entry.previous - (index + 1);
+  entry.previous === undefined
+    ? undefined
+    : entry.previous === null
+      ? null
+      : entry.previous - (index + 1);
 
 /** 名次变化的标签：▲3、▼1、—、新；方向另有箭头与数字，不只靠颜色 */
 function Delta({
@@ -95,27 +106,49 @@ function Slope({ delta }: { readonly delta: number | null }) {
   );
 }
 
-/**
- * 榜单：官方榜后接各国家与地区的榜，每张卡写第一名与其下两名的名次变化。点榜名或卡片空白处进榜单页，点曲目
- * 从这一首起播整榜。涨跌色按界面语言：中文红涨绿跌，其余绿涨红跌。读取中先占三张，没有在线内容时整行不出
- */
-export function HomeCharts({
-  rowWidth,
-  charts,
-  loading,
-}: {
+interface HomeChartsProps {
   readonly rowWidth: number;
   readonly charts: readonly MusicChart[];
   readonly loading: boolean;
-}) {
+}
+
+/** 榜单：在首页时点标题进发现页。Apple Music 的榜有自己的封面与动态图，只有这一家时用封面图块；有别家时整行用写着前三名的榜单卡 */
+export function HomeCharts(props: HomeChartsProps) {
+  const chosen = useAtomValueRawSync(useHomeServices().online.source);
+  const covers = props.charts.length ? chartsAsCovers(props.charts) : chosen === 'am';
+  const onOpen = useOpenDiscover();
+  return covers ? (
+    <HomeChartCovers {...props} onOpen={onOpen} />
+  ) : (
+    <RankCharts {...props} onOpen={onOpen} />
+  );
+}
+
+/**
+ * 榜单卡的一行：官方榜后接各国家与地区的榜，每张卡写第一名与其下两名的名次变化。点榜名或卡片空白处进榜单页，点曲目
+ * 从这一首起播整榜。涨跌色按界面语言：中文红涨绿跌，其余绿涨红跌。读取中先占三张，没有在线内容时整行不出
+ */
+function RankCharts({
+  rowWidth,
+  charts: all,
+  loading,
+  onOpen,
+}: HomeChartsProps & { readonly onOpen?: () => void }) {
   const t = useAtomValueRawSync(translateAtom);
   const locale = useAtomValueRawSync(localeAtom).active;
   const plural = useAtomValueRawSync(pluralAtom);
   const home = useHomeServices();
   const lists = useService(onlineListsKey);
   const player = useService(onlinePlayKey);
+  const playingKey = useAtomValueRawSync(playingOnlineKeyAtom);
+  const audible = useAtomValueRawSync(playingAudibleAtom);
   const { tileActions, menu, closeMenu } = useOnlineTileActions(home.notify);
   const [trackMenu, setTrackMenu] = useState<HomeTrackMenuState | null>(null);
+  // 前三名没取到的榜画不出卡片
+  const charts = all.filter((chart) => chart.entries.length > 0);
+  const platforms = charts.map(({ chart }) => chart.ref.platform);
+  const source = useRowSource(platforms);
+  const marks = useRowMarks(platforms);
   if (!loading && !charts.length) return null;
   const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
   const number = new Intl.NumberFormat(locale);
@@ -154,7 +187,7 @@ export function HomeCharts({
   };
 
   return (
-    <HomeRow section="charts" title={title} source={platformName(t, 'wy')} loading={loading}>
+    <HomeRow section="charts" title={title} source={source} loading={loading} onOpen={onOpen}>
       <div className={styles.scope} data-rise={locale.startsWith('zh') ? 'red' : 'green'}>
         <HomeRail
           id="charts"
@@ -187,14 +220,20 @@ export function HomeCharts({
                   )
                 }
                 meta={metaOf(chart)}
+                titleMark={<FavoriteStarMark kind="playlist" target={chart.chart.ref} />}
+                mark={marks && <PlatformInline mark={marks(chart.chart.ref.platform)} />}
                 onOpen={actions.onOpen}
                 onMenu={actions.onMenu}
                 entries={chart.entries.map((entry, index) => {
                   const play = () => void playFrom(chart, entry.track);
                   const delta = deltaOf(entry, index);
+                  const current = onlineKey(entry.track.ref) === playingKey;
                   return {
+                    playing: !current ? 'none' : audible ? 'active' : 'paused',
+                    opens: onlineKey(entry.track.ref),
                     key: entry.track.ref.id,
                     title: entry.track.title,
+                    titleMark: <FavoriteStarMark kind="track" target={entry.track.ref} />,
                     detail: entry.track.artists
                       .map((artist) => artist.name)
                       .join(t('album.nameSeparator')),
@@ -203,7 +242,7 @@ export function HomeCharts({
                     menu: (at) => setTrackMenu({ at, tracks: [entry.track], play }),
                     ...(index === 0
                       ? {
-                          aside: <Delta delta={delta} large />,
+                          aside: delta === undefined ? undefined : <Delta delta={delta} large />,
                           caption:
                             days === null
                               ? undefined
@@ -212,12 +251,13 @@ export function HomeCharts({
                                 }),
                         }
                       : {
-                          aside: (
-                            <span className={styles.trend}>
-                              <Slope delta={delta} />
-                              <Delta delta={delta} />
-                            </span>
-                          ),
+                          aside:
+                            delta === undefined ? undefined : (
+                              <span className={styles.trend}>
+                                <Slope delta={delta} />
+                                <Delta delta={delta} />
+                              </span>
+                            ),
                         }),
                   };
                 })}

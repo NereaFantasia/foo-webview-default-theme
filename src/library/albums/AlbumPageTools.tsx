@@ -1,11 +1,10 @@
-import { Slider } from '@fluentui/react-components';
 import {
   ChevronDownUp20Regular,
   ChevronUpDown20Regular,
   TextCollapse20Regular,
   TextExpand20Regular,
 } from '@fluentui/react-icons';
-import { useAtomValueRawSync } from 'jotai/react';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import { SegmentedTabs } from '../../kit/SegmentedTabs.tsx';
@@ -26,16 +25,12 @@ import { listPrefsAtom } from '../album-list/listPrefs.ts';
 import { SECTION_ORDERS } from '../album-list/listSort.ts';
 import { SECTION_DIMENSIONS, type SectionDimension } from '../albumSections.ts';
 import { albumsKey } from '../albumServices.ts';
+import { albumPatternsAtom, patternUsable } from '../albumPatterns.ts';
 import { playStatsAtom } from '../playStats.ts';
 import { albumSortOptions } from './albumSortOptions.ts';
-import {
-  ALBUM_FORMS,
-  browserPrefsAtom,
-  wallSortAtom,
-  TILE_SIZE_MAX,
-  TILE_SIZE_MIN,
-  TILE_SIZE_STEP,
-} from './browserPrefs.ts';
+import { patternDialogAtom, useCustomSortField } from './AlbumPatternDialog.tsx';
+import { ALBUM_FORMS, browserPrefsAtom, wallSortAtom } from './browserPrefs.ts';
+import { TileSizeSection } from './TileSizeSection.tsx';
 
 export const DIMENSION_LABELS: Readonly<Record<SectionDimension, MessageKey>> = {
   album: 'album.dimAlbum',
@@ -44,6 +39,7 @@ export const DIMENSION_LABELS: Readonly<Record<SectionDimension, MessageKey>> = 
   genre: 'album.dimGenre',
   folder: 'album.dimFolder',
   libraryRoot: 'album.dimLibraryRoot',
+  custom: 'album.dimCustom',
 };
 
 const STYLE_LABELS: Readonly<Record<GridStyle, MessageKey>> = {
@@ -59,14 +55,15 @@ export function SortMenu({ labelled }: { readonly labelled: boolean }) {
   const { sort } = useAtomValueRawSync(wallSortAtom);
   const { available } = useAtomValueRawSync(playStatsAtom);
   const albums = useService(albumsKey);
+  const custom = useCustomSortField(sort.field, albums.prefs.setWallField);
   return (
     <SharedSortMenu
       buttonAttributes={{ 'data-album-tool': 'sort' }}
       tool={{ labelled }}
-      groups={albumSortOptions(t, available)}
+      groups={albumSortOptions(t, available, custom.command)}
       field={sort.field}
       descending={sort.descending}
-      onField={albums.prefs.setWallField}
+      onField={custom.onField}
       onDescending={(descending) => albums.prefs.setWallSort({ ...sort, descending })}
       shuffle={{
         value: 'random',
@@ -83,12 +80,15 @@ export function SortMenu({ labelled }: { readonly labelled: boolean }) {
  */
 export function AlbumViewPanel({ labelled }: { readonly labelled: boolean }) {
   const t = useAtomValueRawSync(translateAtom);
-  const { form, dimension, style, tileSize } = useAtomValueRawSync(browserPrefsAtom);
+  const { form, dimension, style } = useAtomValueRawSync(browserPrefsAtom);
   const { sectionOrder, sectionDescending, albumGroups } = useAtomValueRawSync(listPrefsAtom);
+  const sectionPattern = patternUsable(useAtomValueRawSync(albumPatternsAtom).section);
+  const store = useStore();
   const albums = useService(albumsKey);
   const albumList = useService(albumListKey);
   const listForm = form === 'list';
   const sectioned = dimension !== 'album';
+  const editSection = () => store.set(patternDialogAtom, 'section');
   return (
     <ViewPanel
       labelled={labelled}
@@ -114,7 +114,15 @@ export function AlbumViewPanel({ labelled }: { readonly labelled: boolean }) {
           value,
           label: t(DIMENSION_LABELS[value]),
         }))}
-        onChange={albums.prefs.setDimension}
+        // 分节串不能用时选「自定义字符串」先打开对话框，保存后才切过去
+        onChange={(value) =>
+          value === 'custom' && !sectionPattern ? editSection() : albums.prefs.setDimension(value)
+        }
+        edit={
+          dimension === 'custom'
+            ? { label: t('album.patternEditSection'), run: editSection }
+            : undefined
+        }
       />
       {listForm && sectioned && (
         <ViewSection label={t('albumList.sectionOrder')}>
@@ -149,19 +157,7 @@ export function AlbumViewPanel({ labelled }: { readonly labelled: boolean }) {
       )}
       {!listForm && (
         <>
-          <ViewSection
-            label={t('album.tileSize')}
-            value={t('album.tileSizeValue', { size: tileSize })}
-          >
-            <Slider
-              aria-label={t('album.tileSize')}
-              min={TILE_SIZE_MIN}
-              max={TILE_SIZE_MAX}
-              step={TILE_SIZE_STEP}
-              value={tileSize}
-              onChange={(_, data) => albums.prefs.setTileSize(data.value)}
-            />
-          </ViewSection>
+          <TileSizeSection />
           <ViewSection label={t('album.style')}>
             <SegmentedTabs
               label={t('album.style')}

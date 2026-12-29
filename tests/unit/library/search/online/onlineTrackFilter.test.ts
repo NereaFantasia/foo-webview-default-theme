@@ -117,4 +117,13 @@ describe('在线曲目的字段与筛选', () => {
       { value: 'flac24bit', count: 1 },
     ]);
   });
+
+  it('档位以当前账号能取到的为顶：平台有 Hi-Res 而账号只到 320k 的，记作 320k、不算无损', () => {
+    const capped = [
+      musicTrack('4', { qualities: ['128k', '320k', 'flac', 'flac24bit'], playable: '320k' }),
+    ];
+    const lossless = toggleOnlinePreset(EMPTY_ONLINE_FILTER, 'lossless');
+    expect(filterOnlineTracks(capped, '', 'any', lossless, playable)).toEqual([]);
+    expect(onlineFacetOptions(capped).quality).toEqual([{ value: '320k', count: 1 }]);
+  });
 });

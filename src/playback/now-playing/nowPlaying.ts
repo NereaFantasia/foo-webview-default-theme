@@ -3,6 +3,7 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { artworkRequestSize } from '../../host/artworkSize.ts';
 import { settle } from '../../host/hostCall.ts';
+import { readMixAddress } from '../../server/onlineAddress.ts';
 import type { Store } from '../../kit/store.ts';
 import { trackDisplayTitle } from '../../track/trackDisplayTitle.ts';
 import { currentTrackAtom, playbackAtom } from '../playback.ts';
@@ -27,6 +28,8 @@ export interface NowPlayingState {
    */
   readonly cover: string | null;
   readonly format: FormatReading;
+  /** 宿主读到的曲目增益标签。null 表示本次没有标签，未确认时省略 */
+  readonly trackGain?: string | null;
 }
 
 const INITIAL: NowPlayingState = { key: '', cover: null, format: 'failed' };
@@ -84,11 +87,21 @@ export function startNowPlaying(
 
   async function readFormat(): Promise<void> {
     const mine = ++formats;
-    const answer = await settle(() => host.titleformat.eval(FORMAT_PATTERN));
+    const withGain = readMixAddress(path)?.loudness;
+    const pattern = withGain ? FORMAT_PATTERN + '|[%replaygain_track_gain%]' : FORMAT_PATTERN;
+    const answer = await settle(() => host.titleformat.eval(pattern));
     if (disposed || mine !== formats) return;
     const usable = answer !== null && answer.success !== false && answer.infoAvailable;
     const format = usable ? parseFormatDetail(answer.result) : 'failed';
-    store.set(stateAtom, { ...store.get(stateAtom), format });
+    const gain =
+      withGain && usable && answer.path === path ? answer.result.split('|')[2]?.trim() : undefined;
+    const { key, cover } = store.get(stateAtom);
+    store.set(stateAtom, {
+      key,
+      cover,
+      format,
+      ...(gain !== undefined && { trackGain: gain || null }),
+    });
   }
 
   function follow(): void {
@@ -99,7 +112,7 @@ export function startNowPlaying(
       if (next === path) return;
       path = next;
       // 同一首换了地址（在线曲目换音质、换端口）：封面照旧，格式按新的一路流重读
-      store.set(stateAtom, { ...store.get(stateAtom), format: 'pending' });
+      store.set(stateAtom, { key, cover: store.get(stateAtom).cover, format: 'pending' });
       void readFormat();
       return;
     }
@@ -116,6 +129,18 @@ export function startNowPlaying(
   }
 
   const off = store.sub(currentTrackAtom, follow);
+  // 同一地址重播时，后台测量可能已有结果。等本轮换曲事件派发完，地址已变则沿用新曲目的读取
+  const opened = atom((get) => get(playbackAtom).opened);
+  const offOpened = store.sub(opened, () => {
+    if (!readMixAddress(path)?.loudness) return;
+    const previous = formats;
+    queueMicrotask(() => {
+      if (disposed || formats !== previous) return;
+      const { key, cover } = store.get(stateAtom);
+      store.set(stateAtom, { key, cover, format: 'pending' });
+      void readFormat();
+    });
+  });
   follow();
   const neighbors = createSwapNeighbors(store);
   const swaps = startTrackSwap(store, {
@@ -129,6 +154,7 @@ export function startNowPlaying(
       disposed = true;
       generation += 1;
       off();
+      offOpened();
       swaps.dispose();
       neighbors.dispose();
     },

@@ -1,0 +1,64 @@
+.root {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  /* 筛选栏滑入滑出时不越过页面的左右缘 */
+  overflow-x: clip;
+}
+.side {
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+/* 收起时列表已排到终位，栏脱离文档流、在原位滑出 */
+.side[data-leaving] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+}
+/* 栏里的文字自带 8 的左内边距，外面留 16，左缘与页面标题对齐；底部让出悬浮的播放栏 */
+.pane {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 0 var(--player-inset, 0px) var(--spacingHorizontalL);
+}
+.drawer {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding-inline-start: var(--spacingHorizontalS);
+}
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.content[data-beside] {
+  --beside-inset: var(--spacingHorizontalM);
+}
+/* 与曲目表的列头同高，下面的线接在同一条水平线上 */
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalS);
+  height: 32px;
+  padding-inline-start: var(--spacingHorizontalS);
+  border-bottom: var(--strokeWidthThin) solid var(--line);
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+}
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

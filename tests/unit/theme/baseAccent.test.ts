@@ -5,6 +5,7 @@ import {
   baseAccentColorAtom,
   baseAccentModeAtom,
   baseAccentRampAtom,
+  baseAccentToneAtom,
   chooseBaseAccent,
   chooseCustomAccent,
   initializeBaseAccent,
@@ -15,6 +16,7 @@ import {
 import {
   accentRampAtom,
   chooseCoverAccentEnabled,
+  coverAccentToneAtom,
   coverRampAtom,
   publishCoverProfile,
 } from '../../../src/theme/accentState.ts';
@@ -118,7 +120,7 @@ test('Windows 迟到应答在换模式或释放后不写入', async () => {
   expect(store.get(baseAccentColorAtom)).toBe(tealBrand[100]);
 });
 
-test('封面优先；关闭全局跟随只让外壳使用基础色，灰图回基础色', () => {
+test('封面优先；关闭全局跟随只让外壳使用基础色；灰色封面为中性灰，没有封面或图像透明时为基础色', () => {
   const store = createStore();
   chooseBaseAccent(store, 'custom', null);
   chooseCustomAccent(store, '#cc2255', null);
@@ -129,5 +131,11 @@ test('封面优先；关闭全局跟随只让外壳使用基础色，灰图回�
   expect(store.get(accentRampAtom)).toBe(store.get(baseAccentRampAtom));
   expect(store.get(coverRampAtom)).toBe(immersive);
   publishCoverProfile(store, profileFromPixels(new Uint8ClampedArray([128, 128, 128, 255])));
-  expect(store.get(coverRampAtom)).toBe(store.get(baseAccentRampAtom));
+  expect(store.get(coverRampAtom)[80]).toMatch(/^#([0-9a-f]{2})\1\1$/);
+  expect(store.get(coverAccentToneAtom).chroma).toBe(0);
+  for (const empty of [null, profileFromPixels(new Uint8ClampedArray(4))]) {
+    publishCoverProfile(store, empty);
+    expect(store.get(coverRampAtom)).toBe(store.get(baseAccentRampAtom));
+    expect(store.get(coverAccentToneAtom)).toBe(store.get(baseAccentToneAtom));
+  }
 });

@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DRILL_FAR_SCALE,
-  DRILL_NEAR_SCALE,
+  DRILL_BEHIND,
+  DRILL_NEAR,
+  ENTER_LAG_MS,
   pageTransition,
   REFRESH_DISTANCE_PX,
+  VIEW_DISTANCE_PX,
+  viewSwitch,
   type LayerMotion,
 } from '../../../src/motion/pageTransition.ts';
-import { CURVE, REDUCED_MOTION_MS } from '../../../src/motion/timing.ts';
+import { REDUCED_MOTION_MS } from '../../../src/motion/timing.ts';
 
 /** 一组动画里改 `property` 的那一段。 */
 function track(motions: readonly LayerMotion[], property: 'opacity' | 'transform'): LayerMotion {
@@ -23,50 +26,72 @@ function edges(motion: LayerMotion): [unknown, unknown] {
 }
 
 describe('pageTransition', () => {
-  it('页面刷新：新内容从下方上移并淡入，旧内容只淡出', () => {
-    const { enter, exit } = pageTransition('refresh', 'forward', false);
-    const slide = track(enter, 'transform');
-    expect(edges(slide)).toEqual([`translateY(${REFRESH_DISTANCE_PX}px)`, 'none']);
-    expect(slide.options).toMatchObject({ duration: 333, easing: CURVE.decelerateMid.timing });
-    expect(track(enter, 'opacity').options).toMatchObject({
-      duration: 83,
-      easing: CURVE.linear.timing,
-    });
-    expect(exit).toHaveLength(1);
-    expect(edges(track(exit, 'opacity'))).toEqual([1, 0]);
-    expect(track(exit, 'opacity').options).toMatchObject({ duration: 83, fill: 'forwards' });
+  it('切侧边栏项：两页朝同一个方向移动，后退时反过来', () => {
+    const forward = pageTransition('refresh', 'forward', false);
+    const up = [`translateY(${REFRESH_DISTANCE_PX}px)`, 'none'];
+    expect(edges(track(forward.enter, 'transform'))).toEqual(up);
+    const above = ['none', `translateY(${-REFRESH_DISTANCE_PX / 2}px)`];
+    expect(edges(track(forward.exit, 'transform'))).toEqual(above);
+
+    const back = pageTransition('refresh', 'back', false);
+    const down = [`translateY(${-REFRESH_DISTANCE_PX}px)`, 'none'];
+    expect(edges(track(back.enter, 'transform'))).toEqual(down);
+    const below = ['none', `translateY(${REFRESH_DISTANCE_PX / 2}px)`];
+    expect(edges(track(back.exit, 'transform'))).toEqual(below);
+    expect(track(back.enter, 'transform').options.duration).toBeLessThan(
+      track(forward.enter, 'transform').options.duration,
+    );
   });
 
-  it('后退时方向反过来，位移更快', () => {
-    const slide = track(pageTransition('refresh', 'back', false).enter, 'transform');
-    expect(edges(slide)).toEqual([`translateY(${-REFRESH_DISTANCE_PX}px)`, 'none']);
-    expect(slide.options.duration).toBe(250);
-  });
-
-  it('深入：新内容由小放大，旧内容放大淡出；后退反过来', () => {
+  it('深入：新内容从近处落到原位，旧内容退到后面；后退两者对调', () => {
+    const near = `scale(${DRILL_NEAR})`;
+    const behind = `scale(${DRILL_BEHIND})`;
     const forward = pageTransition('drill', 'forward', false);
-    expect(edges(track(forward.enter, 'transform'))).toEqual([
-      `scale(${DRILL_NEAR_SCALE})`,
-      'none',
-    ]);
-    expect(edges(track(forward.exit, 'transform'))).toEqual(['none', `scale(${DRILL_FAR_SCALE})`]);
-    expect(track(forward.exit, 'transform').options).toMatchObject({
-      duration: 167,
-      fill: 'forwards',
-    });
+    expect(edges(track(forward.enter, 'transform'))).toEqual([near, 'none']);
+    expect(edges(track(forward.exit, 'transform'))).toEqual(['none', behind]);
 
     const back = pageTransition('drill', 'back', false);
-    expect(edges(track(back.enter, 'transform'))).toEqual([`scale(${DRILL_FAR_SCALE})`, 'none']);
-    expect(edges(track(back.exit, 'transform'))).toEqual(['none', `scale(${DRILL_NEAR_SCALE})`]);
-    expect(track(back.enter, 'transform').options.duration).toBe(250);
+    expect(edges(track(back.enter, 'transform'))).toEqual([behind, 'none']);
+    expect(edges(track(back.exit, 'transform'))).toEqual(['none', near]);
   });
 
-  it('进场的动画结束后回到样式本身，离场的停在终态等移走', () => {
+  it('只有前进深入的新内容从比原大还大的样子缩回来，期间按键不建图层；别的切换不拆图层，免得停稳时跳一格', () => {
+    const enlarged = (['refresh', 'drill'] as const).flatMap((kind) =>
+      (['forward', 'back'] as const).map(
+        (direction) => pageTransition(kind, direction, false).enlarged,
+      ),
+    );
+    expect(enlarged).toEqual([false, false, true, false]);
+  });
+
+  it('新内容在旧内容淡完之前起步：晚于它，中间会露出一段空白', () => {
     for (const kind of ['refresh', 'drill'] as const) {
       const { enter, exit } = pageTransition(kind, 'forward', false);
-      expect(enter.every((item) => item.options.fill === 'none')).toBe(true);
+      for (const item of enter) expect(item.options.delay).toBe(ENTER_LAG_MS);
+      expect(ENTER_LAG_MS).toBeLessThan(track(exit, 'opacity').options.duration);
+    }
+  });
+
+  it('页内换视图：新内容上移并淡入，不等待', () => {
+    const legs = viewSwitch(false);
+    expect(edges(track(legs, 'transform'))).toEqual([`translateY(${VIEW_DISTANCE_PX}px)`, 'none']);
+    expect(edges(track(legs, 'opacity'))).toEqual([0, 1]);
+    for (const item of legs) expect(item.options.delay).toBe(0);
+  });
+
+  it('进场的在等待期间停在起点、结束后回到样式本身，离场的停在终态等移走', () => {
+    for (const kind of ['refresh', 'drill'] as const) {
+      const { enter, exit } = pageTransition(kind, 'forward', false);
+      expect(enter.every((item) => item.options.fill === 'backwards')).toBe(true);
       expect(exit.every((item) => item.options.fill === 'forwards')).toBe(true);
     }
+  });
+
+  it('只有前进深入时页头错开淡入：后退、切侧边栏项与减弱动效时整页一起出现', () => {
+    expect(pageTransition('drill', 'forward', false).staged).toBe(true);
+    expect(pageTransition('drill', 'back', false).staged).toBe(false);
+    expect(pageTransition('refresh', 'forward', false).staged).toBe(false);
+    expect(pageTransition('drill', 'forward', true).staged).toBe(false);
   });
 
   it('减弱动效时每一段都缩到 1 ms', () => {
@@ -75,6 +100,7 @@ describe('pageTransition', () => {
         const { enter, exit } = pageTransition(kind, direction, true);
         for (const item of [...enter, ...exit]) {
           expect(item.options.duration).toBe(REDUCED_MOTION_MS);
+          expect(item.options.delay ?? 0).toBe(0);
         }
       }
     }

@@ -13,7 +13,7 @@ import {
   foldersResultsAtom,
   foldersScopeTracksAtom,
 } from './foldersResults.ts';
-import { foldersItems, foldersStructure } from './foldersStructure.ts';
+import { foldersGroupKeys, foldersItems, foldersStructure } from './foldersStructure.ts';
 import { useService } from '../../../kit/useService.ts';
 import { TRACK_STATS_COLUMNS } from '../../../track/trackSort.ts';
 import { useTrackStats } from '../../useTrackStats.ts';
@@ -100,6 +100,9 @@ export function useFoldersView(sort: TableSort | null) {
       return next;
     });
   }
+  function foldAll(collapse: boolean) {
+    setCollapsed(new Set(collapse ? foldersGroupKeys(structure.groups) : []));
+  }
   return {
     preview,
     results,
@@ -119,6 +122,7 @@ export function useFoldersView(sort: TableSort | null) {
     collapsed,
     setCollapsed,
     toggle,
+    foldAll,
     statsFailed: stats.failed,
     retryStats: stats.retry,
     playable: preview.status === 'ready' && results.status === 'ready' && results.tracks.length > 0,

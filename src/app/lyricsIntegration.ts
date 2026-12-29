@@ -1,22 +1,30 @@
+import type { Track } from 'foo-webview-sdk';
 import { fb, PlaybackClock } from 'foo-webview-sdk/bridge';
 import { atom } from 'jotai/vanilla';
 import { serviceKey } from '../kit/serviceKey.ts';
+import type { Store } from '../kit/store.ts';
+import { miniWindowAtom } from '../host/miniWindow.ts';
 import { trackAbilities } from '../host/trackOrigin.ts';
 import { startLyricLog } from '../immersive/lyrics/lyricLog.ts';
 import { mainHistoryAtom } from '../nav/navHistory.ts';
+import { currentLyricsShownAtom, miniLyricsShownAtom } from '../lyrics/currentLyricsShown.ts';
 import { startLocalLyrics } from '../lyrics/lyricsLocal.ts';
 import { startLyricsMotion } from '../lyrics/lyricsMotion.ts';
 import { startLyricsArchive } from '../lyrics/lyricsArchive.ts';
-import { startLyricsCache } from '../lyrics/lyricsCache.ts';
+import { startLyricsCache, type LyricsCacheService } from '../lyrics/lyricsCache.ts';
 import { startLyricsDisplay } from '../lyrics/lyricsDisplay.ts';
 import { startLyricsPrefs } from '../lyrics/lyricsPrefs.ts';
 import { startLyrics, type LyricsTarget } from '../lyrics/lyricsService.ts';
 import { desktopLyricsPrefAtom } from '../lyrics/desktop/desktopLyricsPrefs.ts';
 import { currentTrackAtom } from '../playback/playback.ts';
-import { onlineSourceOf } from '../playback/onlineTracks.ts';
+import { onlineInfoOf, onlineSourceOf, onlineTracksAtom } from '../playback/onlineTracks.ts';
 import { trackKeyOf } from '../playback/playbackContract.ts';
+import { isMvTrack, type MusicTrack } from '../server/musicObjects.ts';
+import type { AppleMusicService } from '../playback/appleMusic.ts';
+import { appleLyricsAccess } from './appleLyricsAccess.ts';
 import { playbackCanSeekAtom, playbackConnectedAtom } from '../playback/playerAtoms.ts';
 import type { AppServices } from './services.ts';
+import { shownPageOf } from '../shell/right-card/rightCard.ts';
 
 const NO_UNBLOCKED: ReadonlySet<string> = new Set();
 
@@ -26,6 +34,46 @@ const artistNames = (values: readonly string[] | undefined, fallback: string) =>
     .map((value) => value.trim())
     .filter(Boolean);
 
+/** `tracks` 是 `onlineTracksAtom` 的值 */
+export function lyricsTargetOf(
+  track: Track | null,
+  tracks: ReadonlyMap<string, MusicTrack | null>,
+): LyricsTarget | null {
+  if (!track) return null;
+  // 只需要平台与 ID，与曲目信息是否已补全无关
+  const online = onlineSourceOf(track.path, NO_UNBLOCKED)?.ref;
+  return {
+    key: trackKeyOf(track),
+    handle: track.handle,
+    local: trackAbilities(track.path).opensLocally,
+    ...(onlineInfoOf(track.path, tracks)?.instrumental ? { instrumental: true } : {}),
+    query: {
+      title: track.title,
+      artists: artistNames(track.artists, track.artist),
+      album: track.album,
+      albumArtists: artistNames(track.albumArtists, track.albumArtist),
+      durationMs: Math.max(0, track.duration * 1000),
+      // MV 的 ID 不是网易云的曲目 ID，按曲名与艺人搜
+      ...(online?.platform === 'wy' && !isMvTrack(online) ? { neteaseId: online.id } : {}),
+    },
+  };
+}
+
+/** 登录退出、过期或随模块删除后，不留用那个账号取到的歌词。缓存不分来源，整份清掉 */
+function clearOnSignOut(
+  store: Store,
+  account: AppleMusicService['account'],
+  cache: Pick<LyricsCacheService, 'clear'>,
+) {
+  let signedIn = store.get(account).status === 'signed-in';
+  return store.sub(account, () => {
+    const { status } = store.get(account);
+    if (status === 'unknown') return;
+    if (signedIn && status !== 'signed-in') void cache.clear();
+    signedIn = status === 'signed-in';
+  });
+}
+
 export function startLyricsIntegration(
   {
     store,
@@ -33,11 +81,14 @@ export function startLyricsIntegration(
     playback,
     configWriter,
     backend,
+    appleMusic,
   }: Pick<AppServices, 'store' | 'configWriter'> & {
     readonly rightCard: Pick<AppServices['rightCard'], 'card'>;
     readonly playback: Pick<AppServices['playback'], 'seek'>;
     /** 本地后端。未提供时歌词缓存不可用，取词照常进行 */
     readonly backend?: AppServices['backend'];
+    /** 未提供时没有 Apple Music 这个来源 */
+    readonly appleMusic?: Pick<AppleMusicService, 'installed' | 'account' | 'ask'>;
   },
   host: typeof fb = fb,
 ) {
@@ -45,37 +96,24 @@ export function startLyricsIntegration(
   const visible = atom(document.visibilityState !== 'hidden');
   const updateVisibility = () => store.set(visible, document.visibilityState !== 'hidden');
   document.addEventListener('visibilitychange', updateVisibility);
-  const track = atom<LyricsTarget | null>((get) => {
-    const current = get(currentTrackAtom);
-    if (!current) return null;
-    // 只需要平台与 ID，与曲目信息是否已补全无关
-    const online = onlineSourceOf(current.path, NO_UNBLOCKED)?.ref;
-    return {
-      key: trackKeyOf(current),
-      handle: current.handle,
-      local: trackAbilities(current.path).opensLocally,
-      query: {
-        title: current.title,
-        artists: artistNames(current.artists, current.artist),
-        album: current.album,
-        albumArtists: artistNames(current.albumArtists, current.albumArtist),
-        durationMs: Math.max(0, current.duration * 1000),
-        ...(online?.platform === 'wy' ? { neteaseId: online.id } : {}),
-      },
-    };
-  });
+  const track = atom((get) => lyricsTargetOf(get(currentTrackAtom), get(onlineTracksAtom)));
   const active = atom((get) => {
-    const view = get(rightCard.card.view);
     return (
       get(visible) &&
       get(playbackConnectedAtom) &&
       get(mainHistoryAtom).place.id !== 'nowPlaying' &&
-      view.form !== 'none' &&
-      view.prefs.page === 'lyrics'
+      shownPageOf(get(rightCard.card.view)) === 'lyrics'
     );
   });
   const immersiveActive = atom(
     (get) => get(visible) && get(mainHistoryAtom).place.id === 'nowPlaying',
+  );
+  // ponytail: 沉浸视图开着就当它在显示歌词；有的场景没有歌词，要分场景时改看沉浸视图的歌词部件
+  const shown = atom((get) =>
+    // 迷你播放器与完整界面是同一个窗口。它开着时完整界面没有画出来，停在歌词页也看不到歌词
+    get(miniWindowAtom).active
+      ? get(miniLyricsShownAtom)
+      : get(active) || get(immersiveActive) || get(currentLyricsShownAtom),
   );
   // 取词需求包括沉浸视图与已打开的桌面歌词。被沉浸视图遮住的预览播放器仍使用自身的可见状态
   const wanted = atom(
@@ -86,19 +124,22 @@ export function startLyricsIntegration(
   const prefs = startLyricsPrefs(store, host, configWriter);
   const display = startLyricsDisplay(store, host, configWriter);
   const motion = startLyricsMotion(store, host, configWriter, display.views);
+  const apple = appleMusic && appleLyricsAccess(store, appleMusic, prefs);
   const local = startLocalLyrics(store, { host, track, connected: playbackConnectedAtom });
   const archive = startLyricsArchive(store, track, host, configWriter);
   const cache = startLyricsCache(store, backend, host, configWriter);
+  const offAccount = appleMusic && clearOnSignOut(store, appleMusic.account, cache);
   const service = startLyrics(store, {
     host,
     track,
     active: wanted,
     visible,
     connected: playbackConnectedAtom,
-    prefs,
+    prefs: apple ? { pref: apple.pref } : prefs,
     local,
     archive,
     cache,
+    ...(apple ? { apple: apple.access } : {}),
   });
   const immersive = startLyricLog(store, {
     lyrics: service,
@@ -123,8 +164,8 @@ export function startLyricsIntegration(
     history.subjectsChanged();
   });
   const clock = new PlaybackClock();
-  // 进入沉浸视图时同样重新校准时钟：视图不可见期间没有任何一方校准时钟
-  const stopActive = [active, immersiveActive].map((viewActive) =>
+  // 沉浸视图与迷你播放器的歌词显示出来时同样重新校准时钟：不可见期间没有任何一方校准时钟
+  const stopActive = [active, immersiveActive, miniLyricsShownAtom].map((viewActive) =>
     store.sub(viewActive, () => {
       if (store.get(viewActive)) void clock.resync();
     }),
@@ -139,6 +180,7 @@ export function startLyricsIntegration(
     clock,
     active,
     immersiveActive,
+    shown,
     track,
     async seek(key: string, seconds: number) {
       if (
@@ -160,6 +202,7 @@ export function startLyricsIntegration(
       immersive.dispose();
       service.dispose();
       archive.dispose();
+      offAccount?.();
       cache.dispose();
       local.dispose();
       prefs.dispose();

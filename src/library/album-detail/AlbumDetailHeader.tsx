@@ -1,25 +1,13 @@
-import { Menu } from '../../motion/Surfaces.tsx';
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
+import { Button } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
-  Button,
-  MenuDivider,
-  MenuItem,
-  MenuList,
-  MenuTrigger,
-  Tooltip,
-  mergeClasses,
-} from '@fluentui/react-components';
-import {
-  AddSquare20Regular,
-  ArrowShuffle16Regular,
+  ArrowShuffle24Regular,
   CalendarLtr16Regular,
-  MoreHorizontal16Regular,
-  Pulse20Regular,
-  Pause16Regular,
-  Play16Regular,
-  Tag16Regular,
-  TextBulletListAddRegular,
-  TextNumberListLtr16Regular,
+  Guitar16Regular,
+  MoreHorizontal24Regular,
+  MusicNote216Regular,
+  Pause20Filled,
+  Play20Filled,
 } from '@fluentui/react-icons';
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -29,7 +17,6 @@ import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
 import { shuffled } from '../../kit/shuffle.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
 import type { Translate } from '../../i18n/translate.ts';
-import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { albumCoversVersionAtom } from '../albumCovers.ts';
 import {
   DETAIL_COVER,
@@ -39,7 +26,7 @@ import {
   useDetailHeaderStyles,
 } from '../detail/DetailHeader.tsx';
 import { formatFactOf, type AlbumFacts, type FormatFact } from './albumDetailFacts.ts';
-import { albumMenuAtom, type MenuPoint } from '../albumMenu.ts';
+import type { MenuPoint } from '../albumMenu.ts';
 import {
   albumArtistOf,
   albumKeyOf,
@@ -83,6 +70,7 @@ function formatText(fact: FormatFact | null, t: Translate): string {
       return t('albumDetail.formatRate', { codec: fact.codec, rate: fact.rate });
     case 'codec':
       return fact.codec;
+    case undefined:
     default:
       return '';
   }
@@ -101,64 +89,6 @@ function DetailCover({ album, size }: { readonly album: Album; readonly size: nu
   });
   return (
     <DetailCoverFrame size={size} src={image.src} onLoad={image.onLoad} onError={image.onError} />
-  );
-}
-
-/**
- * 「发送到…」：与专辑菜单里那一项同一份清单，外加「新播放列表」。打开时把这张专辑交给专辑菜单的服务，
- * 曲目与目标都从那里取；取到之前各项置灰
- */
-function SendToButton({ album }: { readonly album: Album }) {
-  const t = useAtomValueRawSync(translateAtom);
-  const menu = useAtomValueRawSync(albumMenuAtom);
-  const albums = useService(albumsKey);
-  const classes = useDetailHeaderStyles();
-  // 按专辑键判断：库变更后，详情页收到的是清单里新的那一行，对象已换，专辑仍是这一张
-  const only = menu.albums.length === 1 ? menu.albums[0] : undefined;
-  const mine = !!only && albumKeyOf(only) === albumKeyOf(album) && menu.trackIndex === null;
-  const usable = mine && !menu.loading && !menu.failed && menu.tracks.length > 0;
-  return (
-    <Menu
-      surfaceMotion={MENU_SURFACE_MOTION}
-      onOpenChange={(_, data) => {
-        if (data.open) void albums.menu.prepare([album]);
-      }}
-    >
-      <Tooltip content={t('albumDetail.sendTo')} relationship="label">
-        <MenuTrigger disableButtonEnhancement>
-          <Button
-            appearance="subtle"
-            shape="circular"
-            className={mergeClasses(classes.secondary, classes.icon)}
-            icon={<TextBulletListAddRegular className={classes.glyph} />}
-            aria-label={t('albumDetail.sendTo')}
-            data-detail-send
-          />
-        </MenuTrigger>
-      </Tooltip>
-      <MenuPopover data-detail-send-menu>
-        <MenuList>
-          {(mine ? menu.targets : []).map((playlist) => (
-            <MenuItem
-              key={playlist.guid}
-              disabled={!usable || playlist.locked}
-              onClick={() => void albums.actions.sendTo(playlist)}
-            >
-              {playlist.name}
-            </MenuItem>
-          ))}
-          {mine && menu.targets.length > 0 && <MenuDivider />}
-          <MenuItem
-            icon={<AddSquare20Regular />}
-            disabled={!usable}
-            data-action="send-to-new"
-            onClick={() => void albums.actions.sendToNew()}
-          >
-            {t('albumDetail.newPlaylist')}
-          </MenuItem>
-        </MenuList>
-      </MenuPopover>
-    </Menu>
   );
 }
 
@@ -191,11 +121,11 @@ export function AlbumDetailHeader(props: AlbumDetailHeaderProps) {
     minutes: Math.round(seconds / 60),
   });
   const chips = [
-    { text: album.genre, icon: <Tag16Regular />, to: albumGenreLink(album)?.ref },
+    { text: album.genre, icon: <Guitar16Regular />, to: albumGenreLink(album)?.ref },
     { text: albumYearOf(album), icon: <CalendarLtr16Regular /> },
     {
+      icon: <MusicNote216Regular />,
       text: t(plural(count, 'album.menuTracksOne', 'album.menuTracks'), { count }),
-      icon: <TextNumberListLtr16Regular />,
       tooltip: duration,
     },
     {
@@ -203,7 +133,6 @@ export function AlbumDetailHeader(props: AlbumDetailHeaderProps) {
         shownFormat?.kind === 'lossless'
           ? `${shownFormat.codec} ${shownFormat.bits}/${shownFormat.rate}`
           : formatText(shownFormat, t),
-      icon: <Pulse20Regular />,
       tooltip: formatText(shownFormat, t),
     },
   ];
@@ -226,22 +155,25 @@ export function AlbumDetailHeader(props: AlbumDetailHeaderProps) {
       }
       chips={chips}
       play={
+        <PrimaryPlayButton
+          raised
+          className={classes.action}
+          shape="circular"
+          icon={playing && !paused ? <Pause20Filled /> : <Play20Filled />}
+          data-detail-play
+          onClick={play}
+        >
+          {playLabel}
+        </PrimaryPlayButton>
+      }
+      more={
         <>
-          <PrimaryPlayButton
-            className={classes.action}
-            shape="circular"
-            icon={playing && !paused ? <Pause16Regular /> : <Play16Regular />}
-            data-detail-play
-            onClick={play}
-          >
-            {playLabel}
-          </PrimaryPlayButton>
           <Tooltip content={t('albumDetail.shuffle')} relationship="label">
             <Button
               appearance="subtle"
               shape="circular"
-              className={mergeClasses(classes.secondary, narrow && classes.icon)}
-              icon={<ArrowShuffle16Regular />}
+              className={classes.key}
+              icon={<ArrowShuffle24Regular />}
               aria-label={t('albumDetail.shuffle')}
               disabled={tracks.length === 0}
               data-detail-shuffle
@@ -252,23 +184,17 @@ export function AlbumDetailHeader(props: AlbumDetailHeaderProps) {
                   albumSource(album),
                 )
               }
-            >
-              {narrow ? undefined : t('albumDetail.shuffle')}
-            </Button>
+            />
           </Tooltip>
-        </>
-      }
-      more={
-        <>
-          <SendToButton album={album} />
-          <Tooltip content={t('album.tileMore')} relationship="label">
+          <Tooltip content={t('common.more')} relationship="label">
             <Button
               appearance="subtle"
               shape="circular"
-              className={mergeClasses(classes.secondary, classes.icon)}
-              icon={<MoreHorizontal16Regular />}
-              aria-label={t('album.tileMore')}
+              className={classes.key}
+              icon={<MoreHorizontal24Regular />}
+              aria-label={t('common.more')}
               data-detail-more
+              data-key-shell
               onClick={(event) => {
                 const box = event.currentTarget.getBoundingClientRect();
                 void albums.menu.prepare([album]);

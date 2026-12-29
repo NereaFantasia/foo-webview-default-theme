@@ -5,7 +5,9 @@ import type { HostReadyFace } from '../host/waitForHost.ts';
 import type { Store } from '../kit/store.ts';
 import type { PlaylistPlaces } from './playlistPlaces.ts';
 import type { PlaylistRowsService } from './playlistRows.ts';
+import { playbackSourceAtom } from '../playback/playbackSource.ts';
 import { playlistsAtom } from '../playback/playlists.ts';
+import { rowsOfTrack, type PlaySequenceFace } from '../playback/playSequence.ts';
 
 /** 去列表、等行到了再滚过去，最长等这么久，毫秒；过了算没定位成 */
 export const LOCATE_TIMEOUT_MS = 5000;
@@ -20,6 +22,7 @@ export interface LocateRequest {
 
 export interface PlaylistLocateFace extends HostReadyFace {
   player: Pick<typeof fb.player, 'getCurrentTrackIndex'>;
+  playlist: PlaySequenceFace['playlist'];
 }
 
 export interface PlaylistLocateDeps {
@@ -45,6 +48,9 @@ export interface PlaylistLocateService {
  * 定位正在播放：问宿主在播的是哪张列表的第几行，按此刻的清单换回 GUID，经 `playlistPlaces` 去那张列表的
  * 页（已经在那一页上就不动历史），再把「这一行」交给页面。页面等行与分组都到了再滚过去、聚焦，被过滤挡住
  * 先清过滤，在折起的组里先展开；不起播，也不改选中之外的东西
+ *
+ * 播放列表是复制进专用列表再播的：在播专用列表、来源是某张播放列表时，回那张列表按路径找这一首，同一首出现多次时
+ * 取离在播行号最近的一行；找不到就什么也不做
  *
  * 等待期间换了曲、那张列表的行增删重排过（行号已经不是那一首）、或又发起了一次，这次作废；
  * `LOCATE_TIMEOUT_MS` 内页面没交还算失败
@@ -103,25 +109,43 @@ export function startPlaylistLocate(
       if (disposed || key === '' || !host.isAvailable()) return;
       const mine = generation;
       const current = () => !disposed && mine === generation && store.get(deps.playingKey) === key;
-      const answer = await settle(() => host.player.getCurrentTrackIndex());
+      const answer = await settle(() => host.player.getCurrentTrackIndex(true));
       if (!current()) return;
       if (!answer || answer.success === false) {
         fail();
         return;
       }
       if (!answer.found || answer.playlist === null || answer.index === null) return;
-      const { playlist, index } = answer;
+      const { playlist, index, track } = answer;
       const lists = store.get(playlistsAtom);
-      // 在播的是宿主自己建的那几张：不在任何列出来的列表里，同没在播一样什么都不做
-      if (lists.hiddenIndices.includes(playlist)) return;
-      const guid = lists.items.find((item) => item.index === playlist)?.guid;
+      let guid = lists.items.find((item) => item.index === playlist)?.guid;
+      let row = index;
+      if (lists.hidden.some((item) => item.index === playlist)) {
+        const source = store.get(playbackSourceAtom);
+        if (source?.kind !== 'playlist' || !track) return;
+        const handle = track.subsong > 0 ? `${track.path}|subsong:${track.subsong}` : track.path;
+        const rows = await rowsOfTrack(host, source.subject, handle);
+        if (!current()) return;
+        if (rows === null) {
+          fail();
+          return;
+        }
+        const nearest = rows.reduce<number | null>(
+          (best, at) =>
+            best === null || Math.abs(at - index) < Math.abs(best - index) ? at : best,
+          null,
+        );
+        if (nearest === null) return;
+        guid = source.subject;
+        row = nearest;
+      }
       if (guid === undefined) {
         fail();
         return;
       }
       deps.places.open(guid);
       tick += 1;
-      store.set(request, { guid, row: index, tick });
+      store.set(request, { guid, row, tick });
       watch(guid, key);
       const pending = tick;
       timer = setTimeout(() => {

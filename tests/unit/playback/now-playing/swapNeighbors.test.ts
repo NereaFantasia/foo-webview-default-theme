@@ -54,6 +54,7 @@ function setup(order: string | null = 'default', queueHeads: readonly Track[] = 
   const store = createStore();
   const queue = atom<QueueView>({
     status: 'ready',
+    starting: false,
     entries: entriesOf(
       queueHeads.map((track) => ({ ...track, playlist: null, playlistItem: null })),
     ),
@@ -98,7 +99,7 @@ describe('createSwapNeighbors', () => {
     const page = setup('random', [d]);
     page.neighbors.advance(a);
     expect(page.neighbors.guess(d.handle)).toBe('next');
-    page.store.set(page.queue, { status: 'ready', entries: [] });
+    page.store.set(page.queue, { status: 'ready', entries: [], starting: false });
     expect(page.neighbors.guess(d.handle)).toBe('next');
     page.neighbors.advance(d);
     expect(page.neighbors.guess(d.handle)).toBeNull();

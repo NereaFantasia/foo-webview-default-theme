@@ -1,14 +1,17 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { CSSProperties } from 'react';
-import { albumArtistOf, type Album } from '../../host/libraryContract.ts';
+import { albumArtistOf, albumKeyOf, type Album } from '../../host/libraryContract.ts';
 import type { MessageKey } from '../../i18n/en.ts';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
 import { historyKey } from '../../nav/navHistory.ts';
 import { useService } from '../../kit/useService.ts';
+import { trackKeyOf } from '../../playback/playbackContract.ts';
+import { playingAudibleAtom, playingTrackKeyAtom } from '../../playback/playingTrack.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
 import { albumDetailKey } from '../album-detail/albumDetail.ts';
+import { playingAlbumKeyAtom } from '../playingAlbum.ts';
 import { SongArt } from '../SongArt.tsx';
 import { useHomeServices } from './homeContext.ts';
 import { feedLoading } from './homeFeed.ts';
@@ -25,6 +28,8 @@ interface LocalEntry {
   readonly detail: string;
   readonly cover: Album | undefined;
   readonly plays: number;
+  /** 正在播放的就是这一条 */
+  readonly current?: boolean;
   readonly play: () => void;
   readonly menu?: (at: TablePoint) => void;
 }
@@ -61,6 +66,9 @@ export function HomeMostPlayed({
   const feed = useAtomValueRawSync(home.feed.state);
   const { mostPlayed } = feed.statistics;
   const busy = useAtomValueRawSync(home.busy);
+  const playingTrack = useAtomValueRawSync(playingTrackKeyAtom);
+  const playingAlbum = useAtomValueRawSync(playingAlbumKeyAtom);
+  const audible = useAtomValueRawSync(playingAudibleAtom);
   const number = new Intl.NumberFormat(locale);
   const albumCount = (value: number) =>
     t(plural(value, 'home.albumCountOne', 'home.albumCount'), { count: number.format(value) });
@@ -82,6 +90,7 @@ export function HomeMostPlayed({
         detail: (item.artists ?? []).join(t('album.nameSeparator')) || (item.artist ?? ''),
         cover: albumDetail.findAlbum(item) ?? undefined,
         plays,
+        current: trackKeyOf(item) === playingTrack,
         play: () => void home.playTop(topTracks, index),
         menu: (at) => onTrackMenu(item, at),
       })),
@@ -114,6 +123,7 @@ export function HomeMostPlayed({
         detail: albumArtistOf(item),
         cover: item,
         plays,
+        current: albumKeyOf(item) === playingAlbum,
         play: () => void home.playAlbum(item),
         menu: (at) => onAlbumMenu(item, at, 'most-played'),
       })),
@@ -165,6 +175,7 @@ export function HomeMostPlayed({
                 detail: entry.detail,
                 art: (size) => <SongArt album={entry.cover} size={size} />,
                 play: entry.play,
+                playing: !entry.current ? 'none' : audible ? 'active' : 'paused',
                 menu: entry.menu,
                 ...(index === 0
                   ? {

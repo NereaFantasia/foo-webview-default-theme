@@ -16,7 +16,7 @@
   width: var(--bleed-capsule-width);
   padding: var(--spacingVerticalMNudge) var(--spacingHorizontalM);
   translate: var(--bleed-capsule-left) 0;
-  border-radius: var(--borderRadius3XLarge);
+  border-radius: var(--radius-card);
   isolation: isolate;
 }
 

@@ -1,0 +1,175 @@
+/* 照片与信息页的封面同位置：右侧少留 8，由滚动条的占位补上 */
+.root {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--spacingVerticalM) var(--spacingHorizontalS) var(--spacingVerticalXXL)
+    var(--spacingHorizontalL);
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  margin: 0;
+  padding-block: var(--spacingVerticalXXL);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  text-align: center;
+}
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--spacingHorizontalS);
+}
+
+.names {
+  min-width: 0;
+}
+
+.title {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--spacingHorizontalXXS);
+}
+
+.title h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+
+/* 名字就是去艺人页的链接，悬停时才显示下划线 */
+.title h2 > button {
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.title h2 > button:hover {
+  text-decoration: underline;
+}
+
+.title h2 > button:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+  border-radius: var(--borderRadiusSmall);
+}
+
+.switch {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+}
+
+.genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--spacingHorizontalM);
+  margin-top: var(--spacingVerticalXXS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.genres-waiting {
+  height: var(--lineHeightBase200);
+  margin-top: var(--spacingVerticalXXS);
+}
+
+.action {
+  width: 32px;
+  min-width: 32px;
+  height: 28px;
+}
+
+/* 六行正文的高度 */
+.text-waiting {
+  height: calc(6 * var(--lineHeightBase400));
+}
+
+.choice {
+  margin-top: var(--spacingVerticalXL);
+}
+
+.choice > :first-child,
+.identity > :first-child {
+  margin-top: 0;
+}
+
+/* 说明在左，能做的一件事在右 */
+.notes {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalL);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase300);
+}
+
+.notes button {
+  color: var(--accent);
+}
+
+.sources {
+  display: flex;
+  gap: var(--spacingHorizontalM);
+}
+
+/* 停在可见范围的下缘。图层建在整行上，各键不另建，见 `TrackInfoPanel.module.css` 的 `.pinned` */
+.pinned {
+  --press-layer: auto;
+
+  will-change: transform;
+  position: sticky;
+  bottom: var(--spacingVerticalS);
+  display: flex;
+  margin: auto calc(-1 * var(--spacingHorizontalS))
+    calc(var(--spacingVerticalS) - var(--spacingVerticalXXL));
+  padding-top: var(--spacingVerticalL);
+}
+
+/* 底与描边见 `useFloatKeyStyles` */
+.key {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacingHorizontalS);
+  height: 36px;
+  padding: 0 var(--spacingHorizontalM);
+  border: none;
+  border-radius: var(--borderRadiusCircular);
+  backdrop-filter: var(--capsule-filter, none);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.key:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+@media (forced-colors: active) {
+  .key {
+    border: var(--strokeWidthThin) solid ButtonBorder;
+  }
+}

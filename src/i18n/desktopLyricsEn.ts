@@ -45,7 +45,6 @@ export const desktopLyricsEn = {
   'desktopLyrics.shortcuts': 'Desktop lyrics (system-wide)',
   'desktopLyrics.shortcutToggle': 'Show or hide desktop lyrics',
   'desktopLyrics.shortcutLock': 'Lock or unlock desktop lyrics',
-  'desktopLyrics.hotkeyUnset': 'Not set',
   'desktopLyrics.hotkeySet': 'Set keys',
   'desktopLyrics.hotkeyChange': 'Change',
   'desktopLyrics.hotkeyClear': 'Clear keys',

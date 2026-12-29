@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { MoreKey } from '../../../../src/immersive/playback-keys/MoreKey.tsx';
-import { OrderKey } from '../../../../src/immersive/playback-keys/OrderKey.tsx';
+import {
+  OrderRepeatKey,
+  OrderShuffleKey,
+} from '../../../../src/immersive/playback-keys/OrderKey.tsx';
 import { Transport } from '../../../../src/immersive/playback-keys/Transport.tsx';
 import { VolumeKey } from '../../../../src/immersive/playback-keys/VolumeKey.tsx';
 import { flush } from '../../../fixtures/playingTrack.ts';
@@ -43,10 +46,11 @@ describe('Transport', () => {
   });
 });
 
-describe('其余三个键', () => {
+describe('其余的键', () => {
   it('各自带元素标记，没有曲目时更多键置灰', async () => {
     const env = await startSceneEnv();
-    expect(env.render(<OrderKey />)).toContain('data-scene-element="order"');
+    expect(env.render(<OrderShuffleKey />)).toContain('data-scene-element="shuffle"');
+    expect(env.render(<OrderRepeatKey />)).toContain('data-scene-element="repeat"');
     expect(env.render(<VolumeKey />)).toContain('data-scene-element="volume"');
     const more = env.render(<MoreKey />);
     expect(more).toContain('data-scene-element="more"');

@@ -181,7 +181,7 @@ for (const [area, label] of [['genres', '流派列表']] as const) {
     const trigger = env.view.getByRole('button', { name: label, exact: true });
     await trigger.click();
     const drawer = page.locator('[data-library-drawer]');
-    await drawer.getByRole('textbox').first().focus();
+    await drawer.getByRole('searchbox').first().focus();
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
     await expect(trigger).toBeFocused();

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BIOGRAPHY_PREFS_KEY } from '../../src/library/biography/biographyPrefs.ts';
 import { BIOGRAPHY_SOURCE_KEY } from '../../src/library/biography/biographySourcePrefs.ts';
 import { PLAYER_BAR_STORAGE_KEY } from '../../src/theme/playerBarStyle.ts';
@@ -154,15 +154,22 @@ async function start(
   return { ...env, about: env.view.locator('[data-artist-about]') };
 }
 
-test('自动认定：来源是 Apple Music，来源行末有「不是该艺人」，点后改列候选', async ({ page }) => {
+async function notThis(about: Locator) {
+  await about.getByRole('button', { name: '更多', exact: true }).click();
+  await about.page().getByRole('menuitem', { name: '不是该艺人' }).click();
+}
+
+test('自动认定：来源是 Apple Music，「更多」菜单里有「不是该艺人」，点后改列候选', async ({
+  page,
+}) => {
   const env = await start(page, { Nujabes: [FIRST] }, [FIRST]);
   await expect(env.about.getByText(FIRST.bio)).toBeVisible();
   const sources = env.about.locator('[data-biography-sources]');
   await expect(sources.getByText('Apple Music', { exact: true })).toBeVisible();
   await expect(sources).not.toContainText('Last.fm');
-  // Apple 来源下工具栏没有重新确认键，入口只有来源行末这一个
+  // Apple 来源下工具栏没有重新确认键，入口只有菜单里这一项
   await expect(env.about.getByRole('button', { name: '重新确认艺人' })).toHaveCount(0);
-  await sources.getByRole('button', { name: '不是该艺人' }).click();
+  await notThis(env.about);
   await expect(env.about.locator('[data-apple-candidate="111"]')).toBeVisible();
   await expect(env.about.getByText(FIRST.bio)).toHaveCount(0);
   expect(env.errors).toEqual([]);
@@ -174,16 +181,13 @@ test('同名两位：直接认证据多的那位，不列候选；点「不是�
   const env = await start(page, { Nujabes: [FIRST, SECOND] }, [FIRST, SECOND]);
   await expect(env.about.getByText(FIRST.bio)).toBeVisible();
   await expect(env.about.locator('[data-apple-candidate]')).toHaveCount(0);
-  await env.about
-    .locator('[data-biography-sources]')
-    .getByRole('button', { name: '不是该艺人' })
-    .click();
+  await notThis(env.about);
   const rows = env.about.locator('[data-apple-candidate]');
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveAttribute('data-apple-candidate', '222');
   await expect(rows.last()).toHaveAttribute('data-apple-candidate', '111');
   await expect(rows.last()).toContainText('Hip-Hop');
-  await expect(rows.last()).toContainText('与本地重合：Modal Soul');
+  await expect(rows.last()).toContainText('媒体库中也有 Modal Soul');
   await env.about.locator('[data-apple-candidate="222"]').click();
   await expect(env.about.getByText(SECOND.bio)).toBeVisible();
   await expect
@@ -203,10 +207,7 @@ test('搜索其他艺人：预填本地艺人名，按 Enter 才搜，没有结�
     SECOND,
     SEARCHED,
   ]);
-  await env.about
-    .locator('[data-biography-sources]')
-    .getByRole('button', { name: '不是该艺人' })
-    .click();
+  await notThis(env.about);
   await expect(env.about.locator('[data-apple-candidate]')).toHaveCount(2);
   await env.about.getByRole('button', { name: '搜索其他艺人' }).click();
   const box = env.about.getByRole('textbox', { name: '艺人名' });
@@ -223,8 +224,8 @@ test('搜索其他艺人：预填本地艺人名，按 Enter 才搜，没有结�
   await box.press('Enter');
   const found = env.about.locator('[data-apple-search] [data-apple-candidate="333"]');
   await expect(found).toBeVisible();
-  // 手动搜的不比对本地专辑，没有「与本地重合」
-  await expect(found).not.toContainText('与本地重合');
+  // 手动搜的不比对本地专辑
+  await expect(found).not.toContainText('媒体库中也有');
   await found.click();
   await expect(env.about.getByText(SEARCHED.bio)).toBeVisible();
   expect(env.errors).toEqual([]);
@@ -234,10 +235,7 @@ test('不关联任何艺人：简介不再出，留下搜索与粘贴链接两�
   page,
 }) => {
   const env = await start(page, { Nujabes: [FIRST, SECOND] }, [FIRST, SECOND]);
-  await env.about
-    .locator('[data-biography-sources]')
-    .getByRole('button', { name: '不是该艺人' })
-    .click();
+  await notThis(env.about);
   await env.about.getByRole('button', { name: '不关联任何艺人' }).click();
   const identity = env.about.locator('[data-apple-identity="declined"]');
   await expect(identity.getByRole('button', { name: '搜索其他艺人' })).toBeVisible();
@@ -280,6 +278,8 @@ test('有宽幅图：整幅铺满头部、画在外框的背景层，不画圆�
   await expect(hero).toBeVisible();
   await expect(env.view.locator('[data-artist-header]')).toHaveAttribute('data-shape', 'wide');
   await expect(env.view.locator('[data-artist-header] button[data-away]')).toHaveCount(1);
+  // 圆形头像让位后，照片由头图上的键打开
+  await expect(env.view.getByRole('button', { name: '艺人照片', exact: true })).toBeVisible();
   // 图在滚动区外面：滚动条叠在图上，图不为它让位
   await expect(env.view.locator('[data-detail-scroller] [data-artist-hero]')).toHaveCount(0);
   await expect(env.view.locator('[data-detail-backdrop] [data-artist-hero]')).toHaveCount(1);
@@ -602,7 +602,7 @@ test('Apple 没有简介时改用 Last.fm：开关关着照旧没有简介、不
   await expect(env.about).toContainText('曲风');
   await expect(env.about).not.toContainText('标签');
 
-  await sources.getByRole('button', { name: '不是该艺人' }).click();
+  await notThis(env.about);
   await expect(env.about.getByText('未找到可用简介')).toBeVisible();
   await expect(env.about.getByText(LASTFM_BIO)).toHaveCount(0);
   await expect

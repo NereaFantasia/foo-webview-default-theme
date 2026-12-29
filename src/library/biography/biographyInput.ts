@@ -3,7 +3,7 @@ import { albumYearOf } from '../../host/libraryContract.ts';
 import type { AlbumsState } from '../albums.ts';
 import type { AppleLanguage } from './apple/appleClient.ts';
 import { startAppleIdentity } from './apple/appleIdentity.ts';
-import type { AppleManualIdentity } from './apple/appleIdentityRecord.ts';
+import type { AppleGivenArtist, AppleManualIdentity } from './apple/appleIdentityRecord.ts';
 import type { LocalAlbum } from './apple/appleMatch.ts';
 import { appleFirstPageUrl } from './apple/fetchAppleBiography.ts';
 import {
@@ -38,6 +38,8 @@ export interface BiographyInputDeps {
   readonly active: Atom<boolean>;
   readonly lastfmManual: Atom<BiographyIdentity | null>;
   readonly appleManual: Atom<AppleManualIdentity | null>;
+  /** 来源已经给出 Apple 艺人 ID 的那位，不必按名字认定 */
+  readonly appleGiven?: Atom<AppleGivenArtist | null>;
   readonly resources: BiographyResources;
 }
 
@@ -112,6 +114,7 @@ export function startBiographyInput(
       active: deps.active,
       enabled: on('apple'),
       manual: deps.appleManual,
+      ...(deps.appleGiven ? { given: deps.appleGiven } : {}),
       resources,
       albums: deps.albums,
       language: atom((get) => appleLanguage(get(deps.language))),

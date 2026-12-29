@@ -17,7 +17,7 @@ import { setPaintFpsCap } from '../frame/frameScheduler.ts';
 import { isWaveformMode, type WaveformMode } from '../waveform/waveformModes.ts';
 
 /**
- * 沉浸视图的几项偏好：背景山脊图、封面底色、进视图时宿主全屏、重画帧率上限、整轨波形画法、场景与在线曲目的整轨分析
+ * 沉浸视图的几项偏好：背景山脊图、封面底色、进视图时宿主全屏、播放时屏幕常亮、重画帧率上限、整轨波形画法、场景与在线曲目的整轨分析
  * 整页一份，设置页与沉浸视图读写同一组 atom。存 localStorage、不进宿主 config：进视图之前同步读得到，
  * 不等宿主。性能小窗的开关另在 `perfOverlay.ts`
  *
@@ -46,6 +46,7 @@ export const IMMERSIVE_PREF_KEYS = {
   terrain: 'default-theme.immersive.terrain.v1',
   wash: 'default-theme.immersive.wash.v1',
   hostFullscreen: 'default-theme.immersive.hostFullscreen.v1',
+  keepAwake: 'default-theme.immersive.keepAwake.v1',
   fpsCap: 'default-theme.immersive.fpsCap.v1',
   waveformMode: 'default-theme.immersive.waveformMode.v1',
   scene: 'default-theme.immersive.scene.v1',
@@ -64,6 +65,11 @@ const wash = defineLocalPref<WashChoice>({
 });
 const hostFullscreen = defineLocalPref({
   key: IMMERSIVE_PREF_KEYS.hostFullscreen,
+  fallback: false,
+  ...ON_OFF,
+});
+const keepAwake = defineLocalPref({
+  key: IMMERSIVE_PREF_KEYS.keepAwake,
   fallback: false,
   ...ON_OFF,
 });
@@ -106,6 +112,10 @@ export const chooseImmersiveWash = wash.set;
 export const immersiveHostFullscreenAtom: Atom<boolean> = hostFullscreen.atom;
 export const readImmersiveHostFullscreen = hostFullscreen.read;
 export const chooseImmersiveHostFullscreen = hostFullscreen.set;
+
+/** 沉浸视图打开、正在播放时保持屏幕常亮，缺省关 */
+export const immersiveKeepAwakeAtom: Atom<boolean> = keepAwake.atom;
+export const chooseImmersiveKeepAwake = keepAwake.set;
 
 /** 重画的帧率上限，缺省 0（不封顶）；交给重画调度时 0 换成 `null` */
 export const immersiveFpsCapAtom: Atom<FpsCap> = fpsCap.atom;
@@ -152,6 +162,7 @@ export function loadImmersivePrefs(
   terrain.load(store, storage);
   wash.load(store, storage);
   hostFullscreen.load(store, storage);
+  keepAwake.load(store, storage);
   applyFpsCap(fpsCap.load(store, storage));
   waveformMode.load(store, storage);
   scene.load(store, storage);

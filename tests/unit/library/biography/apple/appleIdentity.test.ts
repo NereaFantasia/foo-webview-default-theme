@@ -8,6 +8,7 @@ import type { AppleArtistHit } from '../../../../../src/library/biography/apple/
 import { startAppleIdentity } from '../../../../../src/library/biography/apple/appleIdentity.ts';
 import {
   APPLE_IDENTITY_CACHE_FILE,
+  type AppleGivenArtist,
   type AppleManualIdentity,
 } from '../../../../../src/library/biography/apple/appleIdentityRecord.ts';
 import type { LocalAlbum } from '../../../../../src/library/biography/apple/appleMatch.ts';
@@ -40,6 +41,7 @@ function setup(
   files: Readonly<Record<string, string>> = {},
   term?: Atom<string | null>,
   language?: Atom<'zh' | 'en'>,
+  given?: Atom<AppleGivenArtist | null>,
 ) {
   const { host, files: stored } = installArtistFiles(files);
   const store = createStore();
@@ -71,6 +73,7 @@ function setup(
     active,
     ...(term ? { term } : {}),
     ...(language ? { language } : {}),
+    ...(given ? { given } : {}),
   };
   const service = startAppleIdentity(store, deps, client, host.fb);
   onTestFinished(() => service.dispose());
@@ -85,6 +88,39 @@ function setup(
     state: () => store.get(service.state),
   };
 }
+
+describe('来源给出了艺人 ID', () => {
+  const GIVEN: AppleGivenArtist = {
+    sourceId: String(OTHER.id),
+    sourceArtist: 'Nirvana',
+    url: `https://music.apple.com/cn/artist/-/${OTHER.id}`,
+  };
+  const opened = (files?: Readonly<Record<string, string>>) =>
+    setup(files, undefined, undefined, atom<AppleGivenArtist | null>(GIVEN));
+
+  it('直接采用，不搜索；按名字认定过别人的旧记录不影响它', async () => {
+    const before = setup();
+    await tick();
+    expect(before.state()).toMatchObject({ status: 'resolved', sourceId: String(NIRVANA.id) });
+
+    const env = opened(Object.fromEntries(before.stored));
+    await tick();
+    expect(env.state()).toMatchObject({ status: 'resolved', ...GIVEN, manual: false });
+    expect(env.search).not.toHaveBeenCalled();
+  });
+
+  it('用户说过「不是这位」后列出同名候选，重开也不再采用', async () => {
+    const env = opened();
+    await tick();
+    env.service.reject();
+    await tick();
+    expect(env.state().status).toBe('ambiguous');
+
+    const again = opened(Object.fromEntries(env.stored));
+    await tick();
+    expect(again.state().status).toBe('ambiguous');
+  });
+});
 
 describe('Apple 身份认定服务', () => {
   it('自动认定后写进缓存；重开时直接用缓存，不再请求', async () => {

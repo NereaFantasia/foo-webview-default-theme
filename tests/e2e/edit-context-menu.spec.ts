@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectPageErrors, installPageHost } from '../fixtures/pageHost.ts';
 
 // 文本框的右键菜单。WebView2 自带的右键菜单被宿主关了，文本框里没有剪切、粘贴的出口
-// 这里在 document 的冒泡阶段挂一个监听，记下没被页面接住的右键：文本框里的由编辑菜单接住，其余的不拦
+// 这里在 body 的冒泡阶段挂一个监听，记下没被页面组件接住的右键：文本框里的由编辑菜单接住，其余的不拦。
+// 整页拦下宿主原生菜单的那一层挂在根元素上，比 body 晚收到事件，不影响这里的计数
 
 test.use({ screenshot: 'off' });
 
@@ -10,14 +11,15 @@ async function openApp(page: Page, clipboardText = '') {
   const errors = collectPageErrors(page);
   await page.addInitScript(() => {
     Reflect.set(window, '__unhandledMenuCount', 0);
-    document.addEventListener('contextmenu', (event) => {
-      if (event.defaultPrevented) return;
-      event.preventDefault();
-      Reflect.set(
-        window,
-        '__unhandledMenuCount',
-        Number(Reflect.get(window, '__unhandledMenuCount')) + 1,
-      );
+    document.addEventListener('DOMContentLoaded', () => {
+      document.body.addEventListener('contextmenu', (event) => {
+        if (event.defaultPrevented) return;
+        Reflect.set(
+          window,
+          '__unhandledMenuCount',
+          Number(Reflect.get(window, '__unhandledMenuCount')) + 1,
+        );
+      });
     });
   });
   const host = await installPageHost(page, {

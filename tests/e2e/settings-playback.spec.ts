@@ -3,7 +3,7 @@ import { positionOf, type VolumeScale } from '../../src/playback/volumeScale.ts'
 import { enterSettings, openSettings } from '../fixtures/settingsPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 
-// 「播放」一组：音量刻度。换档只改音量条上的位置怎么换算，不动 foobar2000 的音量。
+// 「播放」一组：睡眠定时与音量刻度。换档只改音量条上的位置怎么换算，不动 foobar2000 的音量。
 
 const VOLUME_SCALE_KEY = 'default-theme.volume-scale.v1';
 
@@ -15,6 +15,19 @@ const stored = (page: Page) =>
 
 /** 这个音量在某种刻度下，音量条的 `aria-valuenow`。 */
 const positionText = (scale: VolumeScale) => String(Math.round(positionOf(VOLUME_DB, scale)));
+
+test('睡眠定时：选了时长写出停止的时刻，关闭后收走', async ({ page }) => {
+  const settings = await openSettings(page, {}, '播放');
+  const card = settings.expander('睡眠定时');
+  await settings.choose('睡眠定时', '30 分钟');
+  await expect(card).toContainText(/\d{2}:\d{2} 后播完当前曲目再停止/);
+  await settings.expand('睡眠定时');
+  await page.getByRole('switch', { name: '到时间后播完当前曲目' }).click();
+  await expect(card).toContainText(/\d{2}:\d{2} 暂停播放/);
+  await settings.choose('睡眠定时', '关闭');
+  await expect(card).not.toContainText('暂停播放');
+  expect(settings.errors).toEqual([]);
+});
 
 test('音量刻度：换到按分贝，音量条即时按新刻度重算并记住，不往宿主发音量；刷新后还在', async ({
   page,

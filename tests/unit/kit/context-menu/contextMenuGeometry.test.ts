@@ -5,10 +5,10 @@ import {
 } from '../../../../src/kit/context-menu/contextMenuGeometry.ts';
 
 describe('菜单可用区域', () => {
-  it('按完整客户区限制长宽，不只取落点下方', () => {
+  it('高度用满可用区域，宽度另有上限', () => {
     expect(contextMenuBounds({ width: 1280, height: 800, left: 0, top: 0 }, 12)).toEqual({
       width: 420,
-      height: 600,
+      height: 776,
     });
     expect(contextMenuBounds({ width: 390, height: 320, left: 0, top: 0 }, 12)).toEqual({
       width: 366,

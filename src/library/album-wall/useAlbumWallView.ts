@@ -1,30 +1,68 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { focusLost } from '../../kit/focusLost.ts';
+import { finite, textOrNull } from '../../kit/jsonRead.ts';
+import { recordOf } from '../../kit/localPref.ts';
 import { createSnapshotSlot } from '../../nav/navHistory.ts';
 import { usePageSnapshot } from '../../nav/usePageSnapshot.ts';
 import { rowHolding } from './albumDropdown.ts';
 import type { GridItem } from './albumGridLayout.ts';
-import { albumKeyOf, type Album } from '../../host/libraryContract.ts';
+import { albumKeyOf, type Album, type AlbumKey } from '../../host/libraryContract.ts';
 import { createScrollRestore } from '../../kit/scrollRestore.ts';
 import type { WallFocus } from './useAlbumWallInput.ts';
+import type { TracksView } from './dropdown/useTracksMemory.ts';
 
 /**
- * 封面墙离开时记下、回来时交还的样子：滚到哪、焦点在哪一块、下拉开着哪一张（在哪一节里的那一块）。
- * 选中不在里面，回来不恢复。
+ * 封面墙离开时记下、回来时交还的样子：滚到哪、焦点在哪一块、下拉开着哪一张（在哪一节里的那一块）与它的
+ * 曲目区是什么样子。
+ * 选中不在里面，由专辑页的快照记
  */
 export interface WallView {
   readonly scrollTop: number;
   readonly focus: WallFocus | null;
-  readonly dropdown: WallFocus | null;
+  readonly dropdown: (WallFocus & { readonly tracks: TracksView | null }) | null;
 }
 
 /** 下拉那一侧要的：此刻开着哪一张，与不播动画、不自动滚地直接开到位。 */
 export interface WallDropdownView {
-  current(): { readonly album: Album; readonly sectionKey: string | null } | null;
-  restore(album: Album, sectionKey: string | null): void;
+  current(): {
+    readonly album: Album;
+    readonly sectionKey: string | null;
+    readonly tracks: TracksView | null;
+  } | null;
+  restore(album: Album, sectionKey: string | null, tracks: TracksView | null): void;
 }
 
-const WALL_SLOT = createSnapshotSlot<WallView>();
+/** 读回墙上的一块；认不出时答 null，当没有焦点或没有下拉 */
+function readFocus(value: unknown): WallFocus | null {
+  const { key, section } = recordOf(value);
+  const known = textOrNull(section);
+  return typeof key === 'string' && known !== undefined
+    ? { key: key as AlbumKey, section: known }
+    : null;
+}
+
+/** 下拉的曲目区（选中、焦点与滚动）只在后退、前进时带着，刷新的记录里不写 */
+const WALL_SLOT = createSnapshotSlot<WallView>({
+  name: 'albumWall',
+  codec: {
+    encode: ({ scrollTop, focus, dropdown }) => ({
+      scrollTop,
+      focus,
+      dropdown: dropdown && { key: dropdown.key, section: dropdown.section },
+    }),
+    decode(value) {
+      const saved = recordOf(value);
+      const scrollTop = finite(saved.scrollTop);
+      if (scrollTop === undefined) return undefined;
+      const open = readFocus(saved.dropdown);
+      return {
+        scrollTop,
+        focus: readFocus(saved.focus),
+        dropdown: open && { ...open, tracks: null },
+      };
+    },
+  },
+});
 
 /** 这几种输入是用户在网格上动了；捕获阶段听，节头按钮与图块上的也算。 */
 const USER_INPUT = ['keydown', 'pointerdown', 'wheel'] as const;
@@ -64,13 +102,21 @@ export function useAlbumWallView(options: AlbumWallViewOptions): void {
   const waiting = useRef<WallView | null>(null);
   /** 连同下拉一起交还时，滚动等下拉插进条目流的那次提交再落：落在没有下拉的条目流上会差一截。 */
   const deferred = useRef<{ top: number; before: readonly GridItem[] } | null>(null);
+  /** 离开这条历史记录时记下的一份。 */
+  const left = useRef<WallView | null>(null);
   const capture = (): WallView => {
     if (waiting.current) return waiting.current;
+    // 页面离场后焦点已经不在里面，用离开那一刻记下的。
+    if (left.current && scroller.current?.closest('[inert]')) return left.current;
     const open = dropdown.current();
     return {
       scrollTop: deferred.current?.top ?? scroller.current?.scrollTop ?? 0,
       focus: focusNow.current,
-      dropdown: open && { key: albumKeyOf(open.album), section: open.sectionKey },
+      dropdown: open && {
+        key: albumKeyOf(open.album),
+        section: open.sectionKey,
+        tracks: open.tracks,
+      },
     };
   };
 
@@ -82,7 +128,7 @@ export function useAlbumWallView(options: AlbumWallViewOptions): void {
   usePageSnapshot(
     WALL_SLOT,
     {
-      capture,
+      capture: () => (left.current = capture()),
       restore: (view) => {
         waiting.current = view;
       },
@@ -133,7 +179,7 @@ export function useAlbumWallView(options: AlbumWallViewOptions): void {
       const hit = open && rowHolding(items, open.key, open.section);
       const album = hit?.row.albums[hit.column];
       if (open && album) {
-        dropdown.restore(album, open.section);
+        dropdown.restore(album, open.section, open.tracks);
         deferred.current = { top: view.scrollTop, before: items };
       } else {
         restore.hold(view.scrollTop, items);

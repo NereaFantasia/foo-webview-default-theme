@@ -69,6 +69,6 @@
   bottom: 12px;
   translate: none;
   font-family: var(--fontFamilyMonospace);
-  font-size: 13px;
+  font-size: var(--fontSizeBase200);
   color: var(--colorNeutralForeground3);
 }

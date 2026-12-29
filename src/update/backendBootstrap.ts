@@ -65,6 +65,8 @@ export function startBackendBootstrap(
   const lifetime = new AbortController();
   let running: Promise<void> | null = null;
   let attempted: ConfirmedStartup | null = null;
+  // 判定中断前的就绪状态：巡检恢复后原样换回
+  let interrupted: BackendStatus | null = null;
   const show = (value: BackendStatus) => {
     if (!lifetime.signal.aborted) store.set(state, value);
   };
@@ -207,8 +209,14 @@ export function startBackendBootstrap(
   const offs = [
     store.sub(confirmedStartupAtom, sync),
     store.sub(connection.failed, () => {
-      if (store.get(connection.failed) && store.get(state).phase === 'ready')
+      const now = store.get(state);
+      if (store.get(connection.failed)) {
+        if (now.phase !== 'ready') return;
+        interrupted = now;
         show({ phase: 'failed', reason: 'stopped', detail: '本地后端连接已中断' });
+      } else if (interrupted && now.phase === 'failed' && now.reason === 'stopped') {
+        show(interrupted);
+      }
     }),
   ];
   sync();

@@ -1,18 +1,19 @@
 import {
   Checkbox,
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
   DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
+import { Dialog } from '../../motion/Surfaces.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import type { ExternalLinkGate } from './externalLinkGate.ts';
 import styles from './ExternalLinkProvider.module.css';
+import { useViewControlStyles } from '../../theme/controlStyles.ts';
 
 const CONTEXT = createContext<ExternalLinkGate | null>(null);
 export function useExternalLinks(): ExternalLinkGate {
@@ -22,6 +23,7 @@ export function useExternalLinks(): ExternalLinkGate {
 }
 
 function ExternalLinkDialog({ service }: { readonly service: ExternalLinkGate }) {
+  const controls = useViewControlStyles();
   const prompt = useAtomValueRawSync(service.prompt);
   const t = useAtomValueRawSync(translateAtom);
   const [remember, setRemember] = useState(false);
@@ -50,15 +52,15 @@ function ExternalLinkDialog({ service }: { readonly service: ExternalLinkGate })
             {prompt?.failed && <p role="alert">{t('links.failed')}</p>}
           </DialogContent>
           <DialogActions>
-            <Button disabled={prompt?.busy} onClick={service.cancel}>
-              {t('links.cancel')}
-            </Button>
             <Button
               appearance="primary"
               disabled={prompt?.busy}
               onClick={() => service.confirm(remember)}
             >
               {t('links.open')}
+            </Button>
+            <Button className={controls.field} disabled={prompt?.busy} onClick={service.cancel}>
+              {t('links.cancel')}
             </Button>
           </DialogActions>
         </DialogBody>

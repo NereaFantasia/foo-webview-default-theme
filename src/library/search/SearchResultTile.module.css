@@ -1,0 +1,16 @@
+/* 图块的版式同对象图块：封面在上、两行字在下，悬停键盖在封面上；整块不铺底，选中与焦点画在封面外圈 */
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXS);
+  min-width: 0;
+  cursor: pointer;
+}
+
+/* 艺人：圆形封面框、名字居中 */
+.round {
+  --tile-radius: var(--borderRadiusCircular);
+  align-items: center;
+  text-align: center;
+}

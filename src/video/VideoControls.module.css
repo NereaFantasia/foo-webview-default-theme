@@ -1,12 +1,11 @@
+/* 底是条栏的亚克力与上沿高光（`useCapsuleBarStyles`），与沉浸视图 Coverflow 的播放栏同一份 */
 .root {
+  position: relative;
   padding: var(--spacingVerticalM) var(--spacingHorizontalL);
-  border-radius: var(--borderRadiusMedium);
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 80%, transparent);
-  backdrop-filter: blur(24px);
-  border: none;
-  box-shadow: var(--shadow16);
+  border-radius: var(--radius-card);
   color: var(--colorNeutralForeground1);
 }
+
 .seek {
   min-height: 34px;
 }

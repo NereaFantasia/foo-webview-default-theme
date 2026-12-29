@@ -42,7 +42,7 @@ describe('anchoredScrollTop', () => {
 });
 
 describe('reflowPlaces', () => {
-  it('图块按自己的坐标，节头贴左，下拉与图块行同一个起点', () => {
+  it('图块按自己的坐标，节头与下拉从行首起', () => {
     const first = ALBUMS[0] ?? albumRow('?', '?');
     const items = withDropdowns(
       buildGridItems(SECTION, new Set(), 4, { headers: true, repeats: false }),
@@ -68,12 +68,11 @@ describe('reflowPlaces', () => {
           y: 40,
         },
       ],
-      12.4,
     );
     expect([...places]).toEqual([
       [tileReflowKey('k'), { x: 12, y: 40 }],
       ['h:x', { x: 0, y: 0 }],
-      ['d:7', { x: 12, y: 140 }],
+      ['d:7', { x: 0, y: 140 }],
     ]);
   });
 });

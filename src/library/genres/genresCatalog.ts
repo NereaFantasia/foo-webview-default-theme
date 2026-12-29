@@ -1,5 +1,6 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import type { Store } from '../../kit/store.ts';
+import { albumGroupsAtom } from '../../host/libraryContract.ts';
 import { albumsAtom } from '../albums.ts';
 import { genreValuesAtom, type GenreValuesService } from '../genreValues.ts';
 import { libraryTracksAtom } from '../libraryTracks.ts';
@@ -40,7 +41,11 @@ export function startGenresCatalog(
 ): GenresCatalogService {
   store.set(stateAtom, INITIAL);
   let wanted = false;
-  let built: { readonly values: unknown; readonly albums: unknown } | null = null;
+  let built: {
+    readonly values: unknown;
+    readonly albums: unknown;
+    readonly groups: unknown;
+  } | null = null;
   const update = (change: Partial<GenresCatalogState>) =>
     store.set(stateAtom, { ...store.get(stateAtom), ...change });
   const issuesOf = (entries: readonly GenreEntry[]) =>
@@ -65,10 +70,12 @@ export function startGenresCatalog(
       read.generation === library.generation
     ) {
       const { albums } = store.get(albumsAtom);
-      if (built?.values === read.values && built.albums === albums) mark('ready');
+      const groups = store.get(albumGroupsAtom);
+      if (built?.values === read.values && built.albums === albums && built.groups === groups)
+        mark('ready');
       else {
-        built = { values: read.values, albums };
-        const entries = buildGenres([...library.byHandle.values()], read.values, albums);
+        built = { values: read.values, albums, groups };
+        const entries = buildGenres([...library.byHandle.values()], read.values, albums, groups);
         update({
           status: 'ready',
           entries,

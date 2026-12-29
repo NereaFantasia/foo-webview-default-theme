@@ -23,7 +23,7 @@ describe('createTranslate', () => {
   it('覆盖层有的键用覆盖层，缺的回落基准包', () => {
     const t = createTranslate(en, { 'host.unavailable': 'Pas connecté' });
     expect(t('host.unavailable')).toBe('Pas connecté');
-    expect(t('host.readFailed')).toBe(en['host.readFailed']);
+    expect(t('common.cancel')).toBe(en['common.cancel']);
   });
 
   it('按参数替换占位，没给的占位原样留着', () => {
@@ -36,7 +36,7 @@ describe('createTranslate', () => {
 
 describe('sanitizeMessages', () => {
   it('只留已知的键且值是字符串的条目', () => {
-    const input = { 'host.unavailable': '接続なし', 'host.readFailed': 42, 'no.such.key': 'x' };
+    const input = { 'host.unavailable': '接続なし', 'common.cancel': 42, 'no.such.key': 'x' };
     expect(sanitizeMessages(input)).toEqual({ 'host.unavailable': '接続なし' });
   });
 

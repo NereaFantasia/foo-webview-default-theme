@@ -7,6 +7,8 @@ import { startTrackFilter, type TrackFilterService } from '../../../track/trackF
 import { ALL_QUERY, allOf } from '../../../track/trackQuery.ts';
 import type { ColumnId } from '../../../table/columns/columns.ts';
 import { nextTrackSort, startsDescending, trackSortPattern } from '../../../track/trackSort.ts';
+import { EMPTY_TRACK_FACETS, trackFacetCount } from '../../../track/trackFacets.ts';
+import { startFacetBase } from '../../songs/facetBase.ts';
 import {
   EMPTY_SONGS_ROWS,
   startSongsRows,
@@ -27,6 +29,8 @@ export function cycleSearchSort(now: TableSort | null, column: ColumnId): TableS
 export interface SearchTracksService {
   /** 命中当前搜索词的全部曲目（按相关度排布），用于计算分面统计分布 */
   readonly matches: Atom<SongsRowsState>;
+  /** 命中里满足预设与自定义条件的曲目，分面在它们里面计数；null 是全部命中 */
+  readonly facetBase: Atom<readonly string[] | null>;
   /** 叠加过滤与显式排序后的最终表格曲目集合（未显式排序时回退为相关度） */
   readonly rows: Atom<SongsRowsState>;
   readonly filter: TrackFilterService;
@@ -54,9 +58,11 @@ export function startSearchTracks(
   const matchesAtom = atom<SongsRowsState>(EMPTY_SONGS_ROWS);
   const rowsAtom = atom<SongsRowsState>(EMPTY_SONGS_ROWS);
   const filterAtom = atom<TrackFilter>(EMPTY_TRACK_FILTER);
+  const facetBaseAtom = atom<readonly string[] | null>(null);
   const sort = atom<TableSort | null>(null);
   const matches = startSongsRows(store, host, matchesAtom);
   const rows = startSongsRows(store, host, rowsAtom);
+  const facetBase = startFacetBase(store, host, rowsAtom, facetBaseAtom);
   let scope: SearchScope = 'any';
 
   const sync = () => {
@@ -64,19 +70,29 @@ export function startSearchTracks(
     if (!compiled) return;
     matches.request({ query: compiled.query, sort: compiled.sort, descending: false });
     // 过滤条件排除局部文本检索，仅提取预设、分面与高级条件
-    const narrowed = trackQueryOf({ ...store.get(filterAtom), mode: 'text', text: '' }, 'all');
+    const conditions: TrackFilter = { ...store.get(filterAtom), mode: 'text', text: '' };
+    const within = (narrowed: TrackFilter) => {
+      const { query } = trackQueryOf(narrowed, 'all');
+      return allOf([compiled.query, query === ALL_QUERY ? '' : query]);
+    };
     const order = store.get(sort);
     rows.request({
-      query: allOf([compiled.query, narrowed.query === ALL_QUERY ? '' : narrowed.query]),
+      query: within(conditions),
       sort: order ? trackSortPattern(order.column) : compiled.sort,
       descending: order?.descending ?? false,
     });
+    const base = within({ ...conditions, facets: EMPTY_TRACK_FACETS });
+    facetBase.request(
+      base === compiled.query ? null : base,
+      trackFacetCount(conditions.facets) > 0,
+    );
   };
   const filter = startTrackFilter(store, filterAtom, sync);
   sync();
 
   return {
     matches: atom((get) => get(matchesAtom)),
+    facetBase: atom((get) => get(facetBaseAtom)),
     rows: atom((get) => get(rowsAtom)),
     filter,
     sort: atom((get) => get(sort)),
@@ -92,7 +108,9 @@ export function startSearchTracks(
     acquire() {
       const releaseMatches = matches.acquire();
       const releaseRows = rows.acquire();
+      const releaseBase = facetBase.acquire();
       return () => {
+        releaseBase();
         releaseMatches();
         releaseRows();
       };
@@ -102,6 +120,7 @@ export function startSearchTracks(
     },
     dispose() {
       filter.dispose();
+      facetBase.dispose();
       matches.dispose();
       rows.dispose();
     },

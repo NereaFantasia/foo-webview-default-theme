@@ -2,8 +2,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import metadata from './package.json' with { type: 'json' };
 import { versionRef } from './src/boot/loader.ts';
 import { changelogJson, parseChangelogSource } from './src/update/changelogSource.ts';
@@ -28,7 +28,11 @@ const DEV_BACKEND_SOURCES = [
   resolve('src/update/zipArchive.ts'),
 ];
 
-/** 后端源码的构建哈希，页面据此判断已启动的进程是否对应当前源码 */
+/** 源码直跑的后端从这里加载构建好的来源包（`<包名>/index.cjs` 与包说明），包重建后也须重启后端 */
+const DEV_BACKEND_PACKAGES = resolve('release/sources');
+/** 只计入各包的入口与包说明；依赖目录体积大，不计入，只换依赖时要手动重启后端 */
+const PACKAGE_FILES = ['index.cjs', 'source.json'];
+/** 后端源码与构建好的来源包的哈希，页面据此判断已启动的进程是否对应当前源码与包 */
 function devBackendHash(): string {
   const digest = createHash('sha256');
   function visit(directory: string, prefix = ''): void {
@@ -52,6 +56,14 @@ function devBackendHash(): string {
     digest.update(source);
     digest.update(readFileSync(source));
   }
+  if (existsSync(DEV_BACKEND_PACKAGES))
+    for (const name of readdirSync(DEV_BACKEND_PACKAGES).sort())
+      for (const file of PACKAGE_FILES) {
+        const path = join(DEV_BACKEND_PACKAGES, name, file);
+        if (!existsSync(path)) continue;
+        digest.update(`${name}/${file}`);
+        digest.update(readFileSync(path));
+      }
   return digest.digest('hex').slice(0, 16);
 }
 
@@ -87,10 +99,12 @@ function devBackendWatch(): Plugin {
         return (
           DEV_BACKEND_SOURCES.includes(path) ||
           path === DEV_BACKEND_DIR ||
-          path.startsWith(`${DEV_BACKEND_DIR}\\`)
+          path.startsWith(`${DEV_BACKEND_DIR}\\`) ||
+          (dirname(dirname(path)) === DEV_BACKEND_PACKAGES &&
+            PACKAGE_FILES.includes(basename(path)))
         );
       };
-      server.watcher.add([DEV_BACKEND_DIR, ...DEV_BACKEND_SOURCES]);
+      server.watcher.add([DEV_BACKEND_DIR, ...DEV_BACKEND_SOURCES, DEV_BACKEND_PACKAGES]);
       server.watcher.on('all', (_event, file) => {
         if (!inside(file)) return;
         if (timer) clearTimeout(timer);
@@ -118,10 +132,35 @@ const TREE_SHAKE = {
     ),
 };
 
+const DRACO_DEFAULT_URL =
+  /new URL\(\s*'\.\.\/libs\/draco\/[^']+',\s*import\.meta\.url\s*\)\.toString\(\)/g;
+
+/**
+ * 构建时把 three 的 DRACOLoader 里 5 个缺省解码器地址换成空串，Vite 因此不再把这些文件复制进产物。
+ * CD 盒经 `setDecoderPath` 从 `public/jewel-case/draco/` 取解码器（`immersive/jewel-case/caseModel.ts` 的
+ * `loadCaseModel`），不读取缺省地址。DRACOLoader 改了写法、一处也找不到时构建失败，不会静默带回这些文件
+ */
+function dropDracoDefaults(): Plugin {
+  return {
+    name: 'theme-drop-draco-defaults',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]three[\\/]examples[\\/]jsm[\\/]loaders[\\/]DRACOLoader\.js$/.test(id)) return;
+      const stripped = code.replace(DRACO_DEFAULT_URL, "''");
+      if (stripped === code)
+        throw new Error('DRACOLoader 的缺省解码器地址改了写法，须同步修改 dropDracoDefaults');
+      return stripped;
+    },
+  };
+}
+
 /** 最后生成安装标记。发行清单的哈希在打包发行物时提供，普通构建不伪造发行身份 */
 function writeInstallation(): void {
   const root = resolve(FRONTEND_DIR);
   copyFileSync(resolve('dist/index.html'), join(root, 'loader.html'));
+  // 源码改写自第三方项目的部分，其版权与许可声明随编译产物一并分发
+  copyFileSync(resolve('THIRD_PARTY_NOTICES.md'), join(root, 'THIRD_PARTY_NOTICES.md'));
   // 更新日志也计入安装哈希，须先写出。只收录截至本版的条目
   const changelog = parseChangelogSource(readFileSync(resolve('CHANGELOG.md'), 'utf8'));
   writeFileSync(join(root, 'changelog.json'), changelogJson(changelog, VERSION));
@@ -186,6 +225,7 @@ export default defineConfig({
   // 宿主从本地目录加载页面，资源路径必须是相对路径
   base: './',
   plugins: [
+    dropDracoDefaults(),
     react(),
     devBackendWatch(),
     { name: 'theme-installation', apply: 'build', writeBundle: writeInstallation },
@@ -195,10 +235,17 @@ export default defineConfig({
   // 同一张实例表，却各自从 k1 开始编号，编号冲突时会互相注销，键盘导航的焦点判断随之失效。因此只打包一份
   resolve: { dedupe: ['keyborg'] },
   // 端口固定：宿主的开发服务器地址按此端口填写。strictPort 使端口被占用时直接失败，不静默更换端口
-  server: { port: 5190, strictPort: true },
+  server: {
+    port: 5190,
+    strictPort: true,
+    // 来源包自带的程序不监听：重建时文件被占用，监听它会报 EBUSY，开发服务器随之退出
+    watch: { ignored: ['**/release/{apps,toolchains}/**', '**/release/sources/*/app/**'] },
+  },
   worker: { rolldownOptions: { treeshake: TREE_SHAKE } },
   build: {
     outDir: FRONTEND_DIR,
+    // 打进产物的 npm 包，其版权与许可文本随产物一并分发
+    license: { fileName: 'THIRD_PARTY_LICENSES.md' },
     // 桌面歌词弹窗是第二个页面，与主页面位于同一个版本目录，主窗口按自身地址定位它
     rolldownOptions: {
       input: { main: resolve('index.html'), desktopLyrics: resolve('desktop-lyrics.html') },

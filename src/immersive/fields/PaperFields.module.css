@@ -88,7 +88,7 @@
   --info-key-top: auto;
   --info-key-font: 10px;
   --info-value-top: auto;
-  --info-value-font: 13px;
+  --info-value-font: var(--fontSizeBase200);
   --info-value-width: none;
   --info-value-wrap: normal;
   --info-value-margin: 3px 0 0;

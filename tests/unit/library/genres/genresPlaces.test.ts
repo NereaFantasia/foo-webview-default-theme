@@ -66,7 +66,7 @@ it('宽窗当前流派移除后仍能另选；历史不锁在失效主体上', a
 
 it('首次加载未结束就离开，晚到目录不改离开时的主体，返回后再默认选择', async () => {
   const env = genresLibrary();
-  const held = env.host.hold('library.search');
+  const held = env.host.hold('library.createList');
   const history = startNavHistory(env.store, { id: 'albums' });
   const places = startGenresPlaces(env.store, history);
   onTestFinished(() => places.dispose());

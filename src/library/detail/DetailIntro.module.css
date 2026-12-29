@@ -1,0 +1,122 @@
+.root {
+  position: relative;
+  max-width: 38em;
+  margin-top: var(--spacingVerticalXS);
+  font-size: var(--fontSizeBase400);
+  line-height: var(--lineHeightBase500);
+}
+
+.root[data-compact] {
+  margin-top: 0;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase400);
+}
+
+.text {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.text[data-clamped] {
+  display: -webkit-box;
+  overflow: hidden;
+  line-clamp: var(--intro-lines);
+  -webkit-line-clamp: var(--intro-lines);
+  -webkit-box-orient: vertical;
+}
+
+/* 末行右端淡出，给「更多」让位 */
+.text[data-cut] {
+  --opaque: var(--colorNeutralForeground1);
+  mask:
+    linear-gradient(var(--opaque) 0 0) top / 100% calc(100% - 1lh) no-repeat,
+    linear-gradient(to left, transparent 3em, var(--opaque) 7em) bottom / 100% 1lh no-repeat;
+}
+
+.more {
+  margin-inline-start: var(--spacingHorizontalS);
+  border: 0;
+  border-radius: var(--borderRadiusSmall);
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: var(--fontWeightSemibold);
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.text + .more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+
+.more:hover {
+  color: var(--accent-strong);
+}
+
+.more:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: var(--strokeWidthThin);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalL);
+  min-width: 0;
+}
+
+.cover {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--borderRadiusMedium);
+  object-fit: cover;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXS);
+  min-width: 0;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.credit {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightRegular);
+  line-height: var(--lineHeightBase300);
+}
+
+.reading {
+  padding-top: var(--spacingVerticalM);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase400);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.reading p {
+  margin: 0 0 var(--spacingVerticalL);
+}
+
+.lead {
+  font-weight: var(--fontWeightSemibold);
+}
+
+.cover[data-round] {
+  border-radius: var(--borderRadiusCircular);
+}
+
+.foot {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+}

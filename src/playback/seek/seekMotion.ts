@@ -32,7 +32,11 @@ interface Travel {
 }
 
 export interface SeekMotion {
+  /** 缓动还没播完 */
+  readonly moving: boolean;
   update(input: SeekMotionInput): void;
+  /** 位置另由动画推进时，记下画面此刻的比例，之后的缓动从这里接续。缓动播放中不起作用 */
+  place(fraction: number): void;
   dispose(): void;
 }
 
@@ -122,6 +126,9 @@ export function createSeekMotion(
   }
 
   return {
+    get moving() {
+      return travel !== null;
+    },
     update(next) {
       const previous = input;
       input = next;
@@ -153,6 +160,9 @@ export function createSeekMotion(
         return;
       }
       if (!travel) draw(next.fraction);
+    },
+    place(fraction) {
+      if (!travel) draw(fraction);
     },
     dispose() {
       stop();

@@ -1,5 +1,5 @@
-import { appleArtistPageUrl } from '../apple/appleCatalog.ts';
-import { readApplePhoto } from '../apple/appleMedia.ts';
+import { appleAnyArtistPageUrl, appleArtistPageUrl } from '../apple/appleCatalog.ts';
+import { appleAvatarUrl, appleImageBase, readApplePhoto } from '../apple/appleMedia.ts';
 import {
   BIOGRAPHY_DEFAULT_TTL,
   biographyArtist,
@@ -41,6 +41,8 @@ export interface BiographyCounter {
 export interface BiographyRelatedArtist {
   readonly artist: string;
   readonly url: string;
+  /** 头像的地址，末段是尺寸；来源没给时省略 */
+  readonly image?: string;
 }
 
 export interface BiographyDetails {
@@ -54,7 +56,7 @@ export interface BiographyDetails {
   readonly tags: readonly string[];
   /** Apple 来源没有听众数、播放数，恒为空 */
   readonly counters: readonly BiographyCounter[];
-  /** Apple 来源没有相似艺人，恒为空 */
+  /** 相似艺人；Apple 来源装了模块时跨地区补查，最多 6 位 */
   readonly similar: readonly BiographyRelatedArtist[];
   readonly photo?: BiographyPhoto | null;
 }
@@ -81,7 +83,7 @@ export function readBiographyFacts(value: unknown): readonly BiographyFact[] {
 
 /**
  * 读回缓存里的附加资料。`subject` 缺省按 Last.fm（身份就是 `artist`）；Apple 来源的页面地址
- * 要对上 `subject.id` 这位艺人，而且没有听众数与相似艺人，读回时一律为空
+ * 要对上 `subject.id` 这位艺人，没有听众数，相似艺人只收合法的 Apple 艺人页地址
  */
 export function readBiographyDetails(
   value: unknown,
@@ -149,14 +151,28 @@ export function readBiographyDetails(
           ]
         : [],
     ),
-    similar: (apple ? [] : value['similar'].slice(0, 6)).flatMap((item: unknown) =>
-      record(item) &&
-      typeof item['artist'] === 'string' &&
-      biographyArtist(item['artist']) === item['artist'] &&
-      item['artist'].toLowerCase() !== artist.toLowerCase() &&
-      item['url'] === lastfmArtistUrl(item['artist'], language)
-        ? [{ artist: item['artist'], url: lastfmArtistUrl(item['artist'], language) }]
-        : [],
-    ),
+    similar: value['similar'].slice(0, 6).flatMap((item: unknown) => {
+      if (
+        !record(item) ||
+        typeof item['artist'] !== 'string' ||
+        biographyArtist(item['artist']) !== item['artist'] ||
+        item['artist'].toLowerCase() === artist.toLowerCase()
+      )
+        return [];
+      if (apple) {
+        const similarUrl = appleAnyArtistPageUrl(item['url']);
+        if (!similarUrl || appleArtistPageUrl(similarUrl, subject.id)) return [];
+        const base = appleImageBase(item['image']);
+        return [
+          {
+            artist: item['artist'],
+            url: similarUrl,
+            ...(base ? { image: appleAvatarUrl(base) } : {}),
+          },
+        ];
+      }
+      const expected = lastfmArtistUrl(item['artist'], language);
+      return item['url'] === expected ? [{ artist: item['artist'], url: expected }] : [];
+    }),
   };
 }

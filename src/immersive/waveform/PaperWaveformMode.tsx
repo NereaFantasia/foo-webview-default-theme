@@ -1,14 +1,14 @@
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import {
   MenuDivider,
   MenuItem,
   MenuItemRadio,
   MenuList,
   MenuTrigger,
-  Tooltip,
   type MenuProps,
   type PositioningVirtualElement,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { Menu } from '../../motion/Surfaces.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useImperativeHandle, useRef, useState, type Ref } from 'react';
@@ -193,7 +193,7 @@ export function PaperWaveformMode({
             </button>
           </Tooltip>
         </MenuTrigger>
-        <MenuPopover ref={popover}>
+        <MenuSurface ref={popover}>
           <MenuList aria-label={t('immersive.waveformMode')} data-waveform-mode-menu>
             {WAVEFORM_MODES.map((item) => (
               <MenuItemRadio key={item} name={GROUP} value={item} data-waveform-mode={item}>
@@ -209,7 +209,7 @@ export function PaperWaveformMode({
               </>
             )}
           </MenuList>
-        </MenuPopover>
+        </MenuSurface>
       </Menu>
     </div>
   );

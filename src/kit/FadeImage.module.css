@@ -2,6 +2,12 @@
   transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
+.image[data-instant] {
+  transition: none;
+}
+
+/* 使用方自带的入场动画也等到齐再播：动画里的 opacity 优先于这里的 0 */
 .image[data-loading] {
   opacity: 0;
+  animation: none;
 }

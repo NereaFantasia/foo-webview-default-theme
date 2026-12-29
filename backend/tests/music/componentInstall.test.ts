@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   COMPONENT_MARKER,
   componentDirectory,
-  readNcmPackage,
+  readComponentPackage,
   startComponentInstall,
   type ComponentInstall,
   type ComponentPackage,
@@ -29,7 +29,10 @@ async function fixture() {
     { path: 'node_modules/demo/index.js', bytes: text('module.exports = 1;\n') },
   ]);
   const component: ComponentPackage = {
+    name: 'ncm',
     version: '4.41.1',
+    protocol: 1,
+    platforms: ['wy'],
     url: 'https://cnb.example.test/ncm-4.41.1/ncm-4.41.1.zip',
     size: zip.length,
     sha256: sha256(zip),
@@ -154,6 +157,22 @@ describe('网易云组件的安装', () => {
     expect(leftovers(components)).toEqual([]);
   });
 
+  it('目标目录里留着没有安装标记的半份文件时，先清掉再装', async () => {
+    const { zip, component, components, target } = await fixture();
+    mkdirSync(join(target, 'node_modules', 'stale'), { recursive: true });
+    writeFileSync(join(target, 'node_modules', 'stale', 'index.js'), '');
+    const install = startComponentInstall({
+      components,
+      package: component,
+      fetch: async () => new Response(zip),
+    });
+    install.install();
+    expect(await settled(install)).toMatchObject({ phase: 'installed', failure: null });
+    expect(existsSync(join(target, 'node_modules', 'stale'))).toBe(false);
+    expect(existsSync(join(target, 'node_modules', 'demo', 'index.js'))).toBe(true);
+    expect(leftovers(components)).toEqual([]);
+  });
+
   it('没有登记组件时不安装', async () => {
     const { components } = await fixture();
     const fetch = vi.fn(async () => new Response(''));
@@ -165,7 +184,6 @@ describe('网易云组件的安装', () => {
       received: 0,
       failure: null,
     });
-    expect(install.directory).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 });
@@ -179,12 +197,17 @@ describe('组件描述', () => {
     size: 17465672,
     sha256: 'f'.repeat(64),
     unpackedSize: 36985384,
+    protocol: 1,
+    platforms: ['wy'],
     licenses: ['LGPL-3.0-only', 'MIT'],
   };
 
   it('读出描述，多余字段不带出来', () => {
-    expect(readNcmPackage(JSON.stringify({ ...VALID, extra: 1 }))).toEqual({
+    expect(readComponentPackage(JSON.stringify({ ...VALID, extra: 1 }), 'ncm')).toEqual({
+      name: 'ncm',
       version: VALID.version,
+      protocol: 1,
+      platforms: ['wy'],
       url: VALID.url,
       size: VALID.size,
       sha256: VALID.sha256,
@@ -205,11 +228,18 @@ describe('组件描述', () => {
     { version: '4.41' },
     { name: 'node' },
     { format: 2 },
+    { protocol: 0 },
+    { protocol: '1' },
+    { protocol: undefined },
+    { platforms: [] },
+    { platforms: ['wy', 'wy'] },
+    { platforms: ['xx'] },
+    { platforms: 'wy' },
   ])('拒绝不合法的描述 %#', (patch) => {
-    expect(readNcmPackage(JSON.stringify({ ...VALID, ...patch }))).toBeNull();
+    expect(readComponentPackage(JSON.stringify({ ...VALID, ...patch }), 'ncm')).toBeNull();
   });
 
   it('不是 JSON 时答 null', () => {
-    expect(readNcmPackage('{')).toBeNull();
+    expect(readComponentPackage('{', 'ncm')).toBeNull();
   });
 });

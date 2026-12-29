@@ -90,13 +90,13 @@ export type TableItem<G = unknown> = TableRowItem | TableGroupItem<G> | TableFil
 export interface TableAriaRows {
   /** 条目流里有几行（不算空位），不含列头 */
   readonly count: number;
-  /** 各显示位的 `aria-rowindex`：列头是 1，行从 2 数起；空位是 0 */
+  /** 各显示位的 `aria-rowindex`，从 `firstRow` 数起（有列头时列头占 1，行从 2 起）；空位是 0 */
   readonly rowIndex: readonly number[];
   /** 各显示位的 `aria-level`：分组头是它的层级加 1，曲目行比它上面最近的分组头深一层，不在分组里的是 1 */
   readonly level: readonly number[];
 }
 
-export function ariaRowsOf<G>(items: readonly TableItem<G>[]): TableAriaRows {
+export function ariaRowsOf<G>(items: readonly TableItem<G>[], firstRow = 2): TableAriaRows {
   const rowIndex: number[] = [];
   const level: number[] = [];
   let count = 0;
@@ -108,7 +108,7 @@ export function ariaRowsOf<G>(items: readonly TableItem<G>[]): TableAriaRows {
       continue;
     }
     count += 1;
-    rowIndex.push(count + 1);
+    rowIndex.push(count + firstRow - 1);
     if (item.kind === 'group') groupLevel = item.level;
     level.push(item.kind === 'group' ? item.level + 1 : groupLevel + 2);
   }

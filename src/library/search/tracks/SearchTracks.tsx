@@ -1,7 +1,8 @@
-import { Body1, Button, Subtitle2 } from '@fluentui/react-components';
-import { ArrowReset20Regular, Search32Regular } from '@fluentui/react-icons';
+import { Button } from '@fluentui/react-components';
+import { ArrowReset20Regular, Search48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useCallback, type ReactNode } from 'react';
+import { EmptyState } from '../../../kit/EmptyState.tsx';
 import { trackPathOf } from '../../../host/libraryContract.ts';
 import type { MessageKey } from '../../../i18n/en.ts';
 import { translateAtom } from '../../../i18n/locale.ts';
@@ -39,6 +40,7 @@ import { TrackSortMenu } from '../../../track/TrackSortMenu.tsx';
 import { playStatsAtom } from '../../playStats.ts';
 import { SONGS_DENSITIES, type SongsDensity } from '../../songs/songsPrefs.ts';
 import { SongArt } from '../../SongArt.tsx';
+import { dragTracks } from '../../trackDrag.ts';
 import { batchNameOf, TrackMenu } from '../../TrackMenu.tsx';
 import { searchKey } from '../searchServices.ts';
 import styles from './SearchTracks.module.css';
@@ -161,6 +163,24 @@ export function SearchTracksBar({
   );
 }
 
+/** 筛选浮层打开时才挂上，命中曲目的取值这时才算 */
+function SearchFacets({
+  model,
+  tabs,
+}: {
+  readonly model: SearchTracksModel;
+  readonly tabs: boolean;
+}) {
+  return (
+    <TrackFacets
+      service={model.service.filter}
+      index={model.facetIndex()}
+      base={model.facetBase}
+      tabs={tabs}
+    />
+  );
+}
+
 /**
  * 检索结果曲目筛选浮层与已选条件标签
  * 弹出式承载预设芯片、分面选项与自定义条件编辑，底部展示过滤后命中数统计与快捷清空操作
@@ -211,12 +231,7 @@ export function SearchTracksFilter({
           playcount={available}
           onToggle={service.filter.togglePreset}
         />
-        <TrackFacets
-          filter={filter}
-          options={model.facets}
-          onToggle={service.filter.toggleFacet}
-          tabs={surface.narrow}
-        />
+        <SearchFacets model={model} tabs={surface.narrow} />
       </FilterSurface>
       <FilterConditions
         filter={filter}
@@ -275,16 +290,15 @@ export function SearchTracksTable({
         empty={
           !model.settled ? undefined : filtered && model.matches.handles.length > 0 ? (
             <div className={styles.empty} data-search-empty="filtered">
-              <Search32Regular className={styles.emptyIcon} aria-hidden />
-              <Subtitle2>{t('search.filterNoMatch')}</Subtitle2>
-              <Body1 className={styles.detail}>{noMatchText(filter, t)}</Body1>
-              <Button
-                appearance="primary"
-                size="small"
-                onClick={() => model.service.filter.clearConditions()}
-              >
-                {t('songs.clearAll')}
-              </Button>
+              <EmptyState
+                icon={<Search48Regular />}
+                title={t('search.filterNoMatch')}
+                detail={noMatchText(filter, t)}
+                action={{
+                  label: t('songs.clearAll'),
+                  run: () => model.service.filter.clearConditions(),
+                }}
+              />
             </div>
           ) : (
             empty
@@ -299,6 +313,15 @@ export function SearchTracksTable({
           const track = view.trackAt(index);
           if (track) void search.play({ kind: 'track', track });
         }}
+        onDrag={(target) =>
+          target.kind === 'rows'
+            ? dragTracks(
+                rowsOf(target.rows).flatMap((row) => view.trackAt(row) ?? []),
+                t,
+                view.trackAt(target.index),
+              )
+            : null
+        }
         onMenu={(target, at) =>
           model.menu.open(target, at, (track) => void search.play({ kind: 'track', track }))
         }

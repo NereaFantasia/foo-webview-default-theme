@@ -3,8 +3,8 @@ import { createStore } from 'jotai/vanilla';
 import { describe, expect, it } from 'vitest';
 import {
   browserPrefsAtom,
-  albumsFilterDockedAtom,
-  ALBUMS_FILTER_KEY,
+  ALBUMS_PANE,
+  albumsFilterOpenAtom,
   startBrowserPrefs,
   TILE_SIZE_DEFAULT,
   TILE_SIZE_MAX,
@@ -33,7 +33,7 @@ function saved(entries: Record<string, ConfigValue>) {
 }
 
 describe('形态记忆', () => {
-  it('筛选形态只写自己的浏览器键，重建服务读回，坏值回弹出', async () => {
+  it('筛选栏的开合、次序与折叠只写浏览器偏好，重建服务读回，坏值回缺省', async () => {
     const host = installFakeHost();
     const saved = new Map<string, string>();
     const storage: PrefStorage = {
@@ -42,31 +42,31 @@ describe('形态记忆', () => {
         saved.set(key, value);
       },
     };
-    const store = createStore();
-    const first = startBrowserPrefs(store, host.fb, createMemoryConfigWriter(host.fb), storage);
-    await first.ready;
-    expect(store.get(albumsFilterDockedAtom)).toBe(false);
-    first.setFilterDocked(true);
-    expect([...saved]).toEqual([[ALBUMS_FILTER_KEY, 'docked']]);
-    first.dispose();
-    first.setFilterDocked(false);
-    expect(saved.get(ALBUMS_FILTER_KEY)).toBe('docked');
-    const secondStore = createStore();
-    const second = startBrowserPrefs(
-      secondStore,
-      host.fb,
-      createMemoryConfigWriter(host.fb),
-      storage,
-    );
-    await second.ready;
-    expect(secondStore.get(albumsFilterDockedAtom)).toBe(true);
+    const start = async () => {
+      const store = createStore();
+      const prefs = startBrowserPrefs(store, host.fb, createMemoryConfigWriter(host.fb), storage);
+      await prefs.ready;
+      return { store, prefs };
+    };
+    const first = await start();
+    expect(first.store.get(albumsFilterOpenAtom)).toBe(false);
+    first.prefs.setFilterOpen(true);
+    first.prefs.setFacetOrder(['albumArtist', 'genre', 'decade']);
+    first.prefs.toggleFolded('genre');
+    first.prefs.dispose();
+    first.prefs.setFilterOpen(false);
+    const second = await start();
+    expect(second.store.get(albumsFilterOpenAtom)).toBe(true);
+    expect(second.store.get(ALBUMS_PANE.order)).toEqual(['albumArtist', 'genre', 'decade']);
+    expect([...second.store.get(ALBUMS_PANE.folded)]).toEqual(['genre']);
     expect(host.callsTo('config.set')).toEqual([]);
-    second.dispose();
-    saved.set(ALBUMS_FILTER_KEY, 'invalid');
-    const third = startBrowserPrefs(store, host.fb, createMemoryConfigWriter(host.fb), storage);
-    await third.ready;
-    expect(store.get(albumsFilterDockedAtom)).toBe(false);
-    third.dispose();
+    second.prefs.dispose();
+    for (const key of saved.keys()) saved.set(key, 'invalid');
+    const third = await start();
+    expect(third.store.get(albumsFilterOpenAtom)).toBe(false);
+    expect(third.store.get(ALBUMS_PANE.order)).toEqual(['decade', 'genre', 'albumArtist']);
+    expect(third.store.get(ALBUMS_PANE.folded).size).toBe(0);
+    third.prefs.dispose();
   });
 
   it('上次选的形态读回来；换形态记进 config，下次启动照样读回', async () => {

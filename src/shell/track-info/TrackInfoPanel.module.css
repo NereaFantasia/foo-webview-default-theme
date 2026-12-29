@@ -1,230 +1,211 @@
 .root {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  min-width: 0;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--spacingVerticalM) var(--spacingHorizontalL) var(--spacingVerticalXXL);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--spacingHorizontalS);
+}
+
+/* 窗口矮时封面让出高度，下面的内容露得出来 */
+.cover {
+  display: grid;
+  grid-column: 1 / -1;
+  place-items: center;
   overflow: hidden;
-  color: var(--colorNeutralForeground1);
+  width: min(100%, 52dvh);
+  aspect-ratio: 1;
+  margin-bottom: var(--spacingVerticalM);
+  border-radius: var(--radius-card);
+  background: var(--bg-view-control);
+  /* 投影两侧各出 8，与页边距相同。再宽就被滚动区的边缘切断，主视图渐隐到右侧卡时露出一条竖缝 */
+  box-shadow: var(--shadow8);
+  color: var(--text-muted);
+}
+
+.artwork {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+}
+
+.cover :global(svg) {
+  width: 48px;
+  height: 48px;
+}
+
+/* 只剩一层时露出外框的底，没有封面的曲目与别处的占位一致 */
+.cover [data-layer]:only-child {
+  background: none;
+}
+
+.cover img {
+  display: block;
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.names {
+  min-width: 0;
+}
+
+/* 曲名与它后面的标记，标记对准曲名的最后一行 */
+.heading {
+  --title-mark-size: 0.7em;
+
+  display: flex;
+  align-items: last baseline;
+  gap: var(--spacingHorizontalS);
+  font-size: var(--fontSizeBase500);
+  line-height: var(--lineHeightBase500);
+}
+
+.title {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+
+/* 曲名就是去单曲页的链接，悬停才露下划线。这里不裁切，焦点环画在键外 */
+.title > button {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.title > button:hover {
+  text-decoration: underline;
+}
+
+.title > button:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  border-radius: var(--borderRadiusSmall);
+}
+
+.artist {
+  color: var(--accent);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  overflow-wrap: anywhere;
+}
+
+.album {
+  display: flex;
+  gap: var(--spacingHorizontalM);
+  margin-top: var(--spacingVerticalXXS);
+  color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
 
-.fold {
-  overflow: clip;
-  flex-shrink: 0;
-  border-bottom: var(--strokeWidthThin) solid var(--line-subtle);
-}
-
-.identity {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 28px;
-  align-items: start;
-  gap: var(--spacingHorizontalS);
-  padding: var(--spacingVerticalM) var(--spacingHorizontalM);
-}
-
-.artwork {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--borderRadiusSmall);
+.album-name {
   overflow: hidden;
-  display: grid;
-  place-items: center;
-  color: var(--colorNeutralForeground3);
-  background: var(--colorNeutralBackground3);
-  cursor: pointer;
-}
-
-.artwork img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.artwork > svg {
-  width: 24px;
-  height: 24px;
-}
-
-.artwork:focus-visible {
-  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
-  outline-offset: 2px;
-}
-
-.identity[data-expanded] {
-  grid-template-columns: minmax(0, 1fr) 28px;
-}
-
-.identity[data-expanded] .artwork {
-  grid-column: 1 / -1;
-  width: min(100%, 288px, 36dvh);
-  height: auto;
-  aspect-ratio: 1;
-  justify-self: center;
-}
-
-.identity-text {
-  min-width: 0;
-}
-
-.identity-actions {
-  display: grid;
-  grid-template-rows: repeat(2, 28px);
-}
-
-.section-label {
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-
-.title {
-  font-weight: var(--fontWeightSemibold);
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
-.subtitle {
-  color: var(--colorNeutralForeground3);
-  white-space: nowrap;
   text-overflow: ellipsis;
-  overflow: hidden;
+  white-space: nowrap;
 }
 
-.scroll {
-  min-height: 0;
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-gutter: stable;
-  /* 滚动区上下留出内边距，使首末项的焦点环不被裁切：折叠头的焦点环画在控件外 2px */
-  padding-block: var(--spacingVerticalXXS);
-  scroll-padding-block: var(--spacingVerticalXXS);
+.year {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.rows {
-  margin: 0;
+.rating {
+  margin-top: var(--spacingVerticalSNudge);
 }
 
-.row,
-.tag-row {
-  display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 28px;
-  gap: var(--spacingHorizontalS);
-  padding-block: var(--spacingVerticalXS);
-  align-items: start;
+.actions {
+  display: flex;
 }
 
-.row dt,
-.tag-row dt {
-  color: var(--colorNeutralForeground3);
-  overflow-wrap: anywhere;
-}
-
-.row dd,
-.tag-row dd {
-  min-width: 0;
-  margin: 0;
-}
-
-.value {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.copy {
-  width: 28px;
+.action {
+  width: 32px;
+  min-width: 32px;
   height: 28px;
-  opacity: 0;
-  pointer-events: none;
 }
 
-.row:hover .copy,
-.tag-row:hover .copy,
-.row:focus-within .copy,
-.tag-row:focus-within .copy {
-  opacity: 1;
-  pointer-events: auto;
+.on {
+  color: var(--colorPaletteRedForeground1);
 }
 
-@media (hover: none) {
-  .copy {
-    opacity: 1;
-    pointer-events: auto;
+.empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-block: var(--spacingVerticalXXL);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  text-align: center;
+}
+
+/* 返回键与去单曲页的键停在可见范围的下缘，都在时并排。下边距抵掉页脚的一部分，内容长短变化时键不移动。
+   滚动区的高度常常不是整设备像素，贴着下缘的键便停在小数位置上。图层建在整行上，各键不另建：键自己常驻一层文字会发虚，
+   按下时才建图标会跳一格 */
+.pinned {
+  --press-layer: auto;
+
+  will-change: transform;
+  display: flex;
+  gap: var(--spacingHorizontalS);
+  position: sticky;
+  bottom: var(--spacingVerticalS);
+  margin: auto calc(-1 * var(--spacingHorizontalS))
+    calc(var(--spacingVerticalS) - var(--spacingVerticalXXL));
+  padding-top: var(--spacingVerticalL);
+}
+
+/* 底与描边见 `useFloatKeyStyles` */
+/* 按文字分宽度，放不下时一起收窄 */
+.key {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: var(--spacingHorizontalS);
+  height: 36px;
+  padding: 0 var(--spacingHorizontalM);
+  border: none;
+  border-radius: var(--borderRadiusCircular);
+  backdrop-filter: var(--capsule-filter, none);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.key:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+@media (forced-colors: active) {
+  .key {
+    border: var(--strokeWidthThin) solid ButtonBorder;
   }
 }
 
-.missing,
-.notice,
-.provenance {
-  color: var(--colorNeutralForeground3);
-}
-
-.notice {
-  margin-block: var(--spacingVerticalS);
-  overflow-wrap: anywhere;
-}
-
-.tags {
-  display: grid;
-  gap: var(--spacingVerticalS);
-}
-
-.tools {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalXS);
-  min-width: 0;
-}
-
-.provenance {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--spacingHorizontalS);
-  font-size: var(--fontSizeBase100);
-}
-
-.tag-row {
-  grid-template-columns: 80px minmax(0, 1fr) 28px;
-  border-bottom: 1px solid var(--line-subtle);
-}
-
-.tag-name {
-  font-family: var(--fontFamilyMonospace);
-  font-size: var(--fontSizeBase100);
-}
-
-.status {
-  flex-shrink: 0;
-  min-height: 20px;
-  padding-inline: var(--spacingHorizontalM);
-  color: var(--colorNeutralForeground3);
-}
-
-.return {
-  flex-shrink: 0;
-  border-top: 1px solid var(--line);
-  padding: var(--spacingVerticalS) var(--spacingHorizontalS);
-}
-
-.return-text {
-  display: grid;
-  text-align: start;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.return-title {
-  color: var(--colorNeutralForeground3);
-  white-space: nowrap;
+.label {
   overflow: hidden;
+  min-width: 0;
   text-overflow: ellipsis;
-  font-size: var(--fontSizeBase100);
+}
+
+.key > :global(svg) {
+  flex: none;
 }

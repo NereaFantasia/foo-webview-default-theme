@@ -1,0 +1,54 @@
+/* 高度是一个大写字高，底边落在标题的基线上；`contain` 使组里的文字不参与基线，标记超出的部分上下对称 */
+.marks {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  height: 1cap;
+  contain: layout;
+}
+
+.marks:empty {
+  display: none;
+}
+
+/* 圆形图块居中排名字，由它设 `--title-line-align` */
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: var(--title-line-align, flex-start);
+  gap: var(--spacingHorizontalXS);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.line > :first-child {
+  width: auto;
+  min-width: 0;
+}
+
+.mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* 大标题旁的标记占字号的比例小，由标题设 `--title-mark-size` */
+.glyph {
+  display: block;
+  height: var(--title-mark-size, 0.9em);
+  /* 图形顶满视框，高度是小数像素时 SVG 缺省的裁剪会切掉边上那行抗锯齿 */
+  overflow: visible;
+  fill: currentColor;
+}
+
+/* 图标自带 16 的宽度属性，宽要跟着高一起设 */
+.mark[data-favorite-mark] .glyph,
+.mark[data-instrumental-mark] .glyph {
+  width: var(--title-mark-size, 0.9em);
+}
+
+/* 已下载比别的标记醒目一档 */
+.mark[data-downloaded] {
+  color: var(--colorBrandForeground1);
+}

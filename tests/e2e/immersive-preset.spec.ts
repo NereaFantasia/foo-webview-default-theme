@@ -1,9 +1,15 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { LIBRARY_VIEW_PLAYLIST } from '../../src/playback/libraryView.ts';
 import { openPlayer, type PlayerPage } from '../fixtures/playerPage.ts';
-import { answerLargeQueue, QUEUE_LIST_GUID, queueScroller } from '../fixtures/rightCardPage.ts';
+import {
+  answerLargeQueue,
+  playingAt,
+  QUEUE_LIST_GUID,
+  queueScroller,
+} from '../fixtures/rightCardPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 
-// 预设场景中预设 1「分栏」的几何：封面列与侧栏的位置、封面边长、侧栏收起时的居中、页签与「更多」菜单中的侧栏开关，
+// 预设场景中预设 1「分栏」的几何：封面列与侧栏的位置、封面边长、侧栏收起时的居中、右上角的侧栏键与「更多」菜单中的侧栏开关，
 // 以及当前封面的共享名称只有一个。用例只测量元素框的位置与大小，不检查观感
 
 const SCENE_KEY = 'default-theme.immersive.scene.v1';
@@ -17,8 +23,6 @@ async function openPresets(
     readonly width?: number;
     readonly height?: number;
     readonly lyrics?: boolean;
-    /** 宿主支持全屏，视图中显示全屏键 */
-    readonly fullscreen?: boolean;
   } = {},
 ): Promise<PlayerPage> {
   // 本文件中「没有歌词时自动居中」的几条用例依赖「无歌词时收起侧栏」开启，该偏好缺省为关
@@ -48,20 +52,6 @@ async function openPresets(
           synced: true,
         },
   );
-  if (options.fullscreen) {
-    player.host.answer('window.getMode', {
-      success: true,
-      mode: 'standalone',
-      panelMode: false,
-      windowId: 'main',
-    });
-    player.host.answer('window.isFullscreen', {
-      success: true,
-      fullscreen: false,
-      isFullscreen: false,
-      windowId: 'main',
-    });
-  }
   // 启动时那次读取歌词返回缺省的失败应答，换曲后才会重新读取
   const next = makeTrack({ path: 'file://E:/Music/Other/02 Other.flac', title: 'Other' });
   player.state.track = next;
@@ -85,6 +75,10 @@ async function openPresets(
 
 const element = (page: Page, name: string): Locator =>
   page.locator(`[data-scene-element="${name}"]`);
+
+/** 右上角的侧栏键：没亮的点了展开侧栏并切到那一页，亮着的点了收起侧栏 */
+const sidebarKey = (page: Page, name: '歌词' | '队列' | '历史'): Locator =>
+  element(page, 'sidebar-keys').getByRole('button', { name, exact: true });
 
 async function box(locator: Locator) {
   const rect = await locator.boundingBox();
@@ -110,11 +104,11 @@ test('封面列整组的上沿与高度是算出来的：封面上沿、传输�
   page,
 }) => {
   await openPresets(page);
-  await page.getByRole('tab', { name: /队列/ }).click();
+  await sidebarKey(page, '队列').click();
   const sizes = [
     { width: 1280, height: 800, top: 103, stack: 594 },
     { width: 960, height: 600, top: 65, stack: 471 },
-    { width: 800, height: 440, top: 68, stack: 304 },
+    { width: 800, height: 440, top: 69, stack: 302 },
   ] as const;
   for (const { width, height, top, stack } of sizes) {
     await page.setViewportSize({ width, height });
@@ -153,24 +147,25 @@ async function toggleSidebar(page: Page, name: '展开侧栏' | '收起侧栏') 
   await page.getByRole('menuitem', { name }).click();
 }
 
-test('没有歌词时自动居中：侧栏收起，封面列在整宽里居中，页签仍在，更多菜单里是「展开侧栏」', async ({
+test('没有歌词时自动居中：侧栏收起，封面列在整宽里居中，侧栏的键仍在、都没亮，更多菜单里是「展开侧栏」', async ({
   page,
 }) => {
   await openPresets(page, { lyrics: false });
   await expect(element(page, 'lyrics')).toHaveCount(0);
   const cover = await box(element(page, 'cover'));
   expect(cover.x + cover.width / 2).toBeCloseTo(640, 0);
-  await expect(element(page, 'tabs')).toBeVisible();
+  await expect(element(page, 'sidebar-keys')).toBeVisible();
+  await expect(element(page, 'sidebar-keys').locator('[aria-pressed="true"]')).toHaveCount(0);
   await element(page, 'more').getByRole('button').click();
   await expect(page.getByRole('menuitem', { name: '展开侧栏' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '收起侧栏' })).toHaveCount(0);
 });
 
-test('点队列页签：侧栏换成队列页，歌词栏撤掉；更多菜单里点「收起侧栏」：侧栏收起', async ({
+test('点队列键：侧栏换成队列页，歌词栏撤掉；再点亮着的键：侧栏收起，再点又展开', async ({
   page,
 }) => {
   await openPresets(page);
-  await page.getByRole('tab', { name: /队列/ }).click();
+  await sidebarKey(page, '队列').click();
   await expect(element(page, 'queue')).toBeVisible();
   // 沉浸视图中的滚动区不显示滚动条
   for (const name of ['queue']) {
@@ -180,19 +175,29 @@ test('点队列页签：侧栏换成队列页，歌词栏撤掉；更多菜单�
     expect(width).toBe('none');
   }
   await expect(element(page, 'lyrics')).toHaveCount(0);
-  await page.getByRole('tab', { name: /历史/ }).click();
+  await sidebarKey(page, '历史').click();
   await expect(element(page, 'history')).toBeVisible();
   expect(
     await element(page, 'history').evaluate((node) => getComputedStyle(node).scrollbarWidth),
   ).toBe('none');
-  await toggleSidebar(page, '收起侧栏');
+  const history = sidebarKey(page, '历史');
+  await expect(history).toHaveAttribute('aria-pressed', 'true');
+  await history.click();
   await expect(element(page, 'history')).toHaveCount(0);
+  await expect(history).toHaveAttribute('aria-pressed', 'false');
+  await history.click();
+  await expect(element(page, 'history')).toBeVisible();
 });
 
-/** 打开队列页：正在播放的是 `total` 首列表中的第 `index` 首（缺省为第 30 首），侧栏切换为队列页 */
-async function openQueueAtCurrent(page: Page, total = 200, index = 30): Promise<PlayerPage> {
+/** 打开队列页：正在播放的是名为 `name` 的 `total` 首列表中的第 `index` 首（缺省为第 30 首），侧栏切换为队列页 */
+async function openQueueAtCurrent(
+  page: Page,
+  total = 200,
+  index = 30,
+  name?: string,
+): Promise<PlayerPage> {
   const player = await openPresets(page);
-  answerLargeQueue(player.host, total);
+  answerLargeQueue(player.host, total, 0, name);
   player.host.answer('playback.getCurrentTrackIndex', {
     success: true,
     found: true,
@@ -207,28 +212,69 @@ async function openQueueAtCurrent(page: Page, total = 200, index = 30): Promise<
     path: `file://E:/Music/queue/${index}.flac`,
     title: `曲目 ${index}`,
   });
-  await player.host.emit('playback:trackChanged', player.state.track);
-  await page.getByRole('tab', { name: /队列/ }).click();
+  await player.host.emit('playback:trackChanged', playingAt(player.state.track, index));
+  await sidebarKey(page, '队列').click();
   return player;
 }
 
-test('队列页往下滚：「接下来」的节头与行一样随位置淡出，不是在滚动区边缘被切平', async ({
-  page,
-}) => {
-  await openQueueAtCurrent(page);
-  const head = page.locator('[data-scene-element="queue"] [data-queue-head="upnext"]');
-  const opacity = () => head.evaluate((node) => Number(getComputedStyle(node).opacity));
-  await expect(head).toBeVisible();
-  await expect.poll(opacity).toBe(1);
-  // 节头卡高 48，向上滚动半张卡，使它有一半超出整组的上沿，不透明度随之降到一半左右
-  await queueScroller(page).evaluate((box) => {
-    box.scrollTop += 24;
-  });
-  await expect.poll(opacity).toBeLessThan(0.9);
-  await expect.poll(opacity).toBeGreaterThan(0.1);
+// 键在粘住的节头里，拿到焦点时浏览器不能把列表滚走。不用 `click()`：它点之前会自己把元素滚到可见处
+test('「接下来」节头里的「更多」用键盘打开菜单，队列不滚动', async ({ page }) => {
+  await openQueueAtCurrent(page, 200, 30, LIBRARY_VIEW_PLAYLIST);
+  const scroller = queueScroller(page);
+  const key = page.locator('[data-queue-head="upnext"]').getByRole('button', { name: '更多' });
+  await expect(key).toBeVisible();
+  const before = await scroller.evaluate((box) => box.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  await key.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: '清空接下来的曲目' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(key).toBeFocused();
+  expect(await scroller.evaluate((box) => box.scrollTop)).toBe(before);
 });
 
-// 队列只有几首且都能放进列中时，列表下方不应留有可滚动的空白。前面还有已播放的曲目时，可滚动的距离等于那一段的高度
+// 节头粘住时的位置是被测行为：滚过它原来的位置后，它停在渐隐带下沿不动
+test('队列页往下滚：「接下来」的节头粘在渐隐带下沿，自己不淡出', async ({ page }) => {
+  await openQueueAtCurrent(page);
+  const head = page.locator('[data-scene-element="queue"] [data-queue-head="upnext"]');
+  const top = async () => (await head.boundingBox())?.y;
+  await expect(head).toBeVisible();
+  await queueScroller(page).evaluate((box) => {
+    box.scrollTop += 2000;
+  });
+  await expect.poll(top).toBeDefined();
+  const stuck = await top();
+  await queueScroller(page).evaluate((box) => {
+    box.scrollTop += 300;
+  });
+  await expect.poll(top).toBe(stuck);
+  expect(await head.evaluate((node) => Number(getComputedStyle(node).opacity))).toBe(1);
+});
+
+// 节头粘住时自带层级，编辑面板与它重叠的那一块仍要由面板接指针
+test('队列页上打开编辑面板：粘住的「接下来」节头不盖住面板', async ({ page }) => {
+  await openQueueAtCurrent(page);
+  const head = page.locator('[data-scene-element="queue"] [data-queue-head="upnext"]');
+  await expect(head).toBeVisible();
+  await page.locator('[data-settings-key]').click();
+  const panel = page.locator('[data-edit-panel]');
+  await expect(panel).toBeVisible();
+  const [under, over] = [await box(head), await box(panel)];
+  const at = { x: under.x + under.width - 8, y: under.y + under.height / 2 };
+  expect(at.x, '节头的右端在面板底下').toBeGreaterThan(over.x);
+  expect(at.y, '节头的右端在面板底下').toBeLessThan(over.y + over.height);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-edit-panel]') != null,
+        at,
+      ),
+    )
+    .toBe(true);
+});
+
+// 队列只有几首且都能放进列中时，「接下来」的节头已在顶上就不能再滚。前面还有已播放的曲目时，可滚动的距离等于那一段的高度
 test('队列页内容比列短：没有前面的曲目时不能滚动', async ({ page }) => {
   await openQueueAtCurrent(page, 4, 0);
   const scroller = queueScroller(page);
@@ -315,8 +361,11 @@ test('队列页上下渐隐：滚动容器是合成滚动，每张卡的 opacity
     .toBe(true);
 });
 
-test('队列页往上滚后点「定位当前」：滚回前面的曲目整段藏在上方的位置', async ({ page }) => {
+test('队列页往上滚后出现定位键，点它滚回前面的曲目整段藏在上方的位置，键随即藏起', async ({
+  page,
+}) => {
   const player = await openQueueAtCurrent(page);
+  const locate = page.locator('[data-scene-element="queue"] [data-queue-locate]');
   // 前面一段整体位于上方时，滚动位置等于这一段的高度。这一段平时不可见，不渲染任何行，只由高度撑开
   const earlierHeight = () =>
     page.evaluate(
@@ -328,13 +377,16 @@ test('队列页往上滚后点「定位当前」：滚回前面的曲目整段�
   };
   await expect.poll(earlierHeight).toBeGreaterThan(0);
   await expect.poll(gap).toBe(0);
+  await expect(locate).toHaveAttribute('data-queue-locate', 'hidden');
 
   await queueScroller(page).evaluate((box) => {
     box.scrollTop -= 300;
   });
   await expect.poll(gap).toBe(-300);
-  await page.getByRole('button', { name: '定位当前' }).click();
+  await expect(locate).toHaveAttribute('data-queue-locate', 'shown');
+  await locate.locator('button').click();
   await expect.poll(gap).toBe(0);
+  await expect(locate).toHaveAttribute('data-queue-locate', 'hidden');
   expect(player.errors).toEqual([]);
 });
 
@@ -380,9 +432,9 @@ async function stepHistory(page: Page, direction: 'back' | 'forward') {
   }, direction);
 }
 
-test('后退离开视图再前进回来：页签与侧栏展开方式回到离开前的样子', async ({ page }) => {
+test('后退离开视图再前进回来：侧栏的页与展开方式回到离开前的样子', async ({ page }) => {
   await openPresets(page);
-  await page.getByRole('tab', { name: /队列/ }).click();
+  await sidebarKey(page, '队列').click();
   await expect(element(page, 'queue')).toBeVisible();
   await stepHistory(page, 'back');
   await expect(page.locator('[data-scene="presets"]')).toBeHidden();
@@ -394,7 +446,7 @@ test('后退离开视图再前进回来：页签与侧栏展开方式回到离�
   await stepHistory(page, 'back');
   await expect(page.locator('[data-scene="presets"]')).toBeHidden();
   await stepHistory(page, 'forward');
-  await expect(element(page, 'tabs')).toBeVisible();
+  await expect(element(page, 'sidebar-keys')).toBeVisible();
   await expect(element(page, 'queue')).toHaveCount(0);
   await element(page, 'more').getByRole('button').click();
   await expect(page.getByRole('menuitem', { name: '展开侧栏' })).toBeVisible();
@@ -414,11 +466,11 @@ test('没有歌词时从更多菜单展开侧栏：歌词栏出来，画说明�
   await expect(element(page, 'lyrics')).toHaveCount(0);
 });
 
-test('窗宽不到 700 退居中：没有歌词栏与页签，菜单里也没有侧栏开关', async ({ page }) => {
+test('窗宽不到 700 退居中：没有歌词栏与侧栏的键，菜单里也没有侧栏开关', async ({ page }) => {
   await openPresets(page, { width: 960, height: 600 });
   await page.setViewportSize({ width: 640, height: 600 });
   await expect(element(page, 'lyrics')).toHaveCount(0);
-  await expect(element(page, 'tabs')).toHaveCount(0);
+  await expect(element(page, 'sidebar-keys')).toHaveCount(0);
   await element(page, 'more').getByRole('button').click();
   await expect(page.getByRole('menuitem', { name: /侧栏/ })).toHaveCount(0);
 });
@@ -434,19 +486,38 @@ test('当前封面的共享名字整页只有一个', async ({ page }) => {
   expect(holders).toBe(1);
 });
 
-test('控制层的键：全屏键是 44 的正圆，Esc 胶囊也是 44 高，没有被挤扁；键与页签的中线同在 y = 42', async ({
+test('控制层的键：设置键与退出键是 36 的正圆，侧栏键的托盘也是 36 高，没有被挤扁；中线同在 y = 38', async ({
   page,
 }) => {
-  await openPresets(page, { fullscreen: true });
-  const keys = [page.locator('[data-fullscreen]'), page.getByRole('button', { name: '退出沉浸' })];
+  await openPresets(page);
+  const tray = page.locator('[data-key-tray]');
+  const keys = [
+    tray.filter({ has: page.locator('[data-settings-key]') }),
+    element(page, 'sidebar-keys'),
+    tray.filter({ has: page.getByRole('button', { name: '退出沉浸' }) }),
+  ];
   for (const key of keys) await expect(key).toBeVisible();
-  const [fullscreen, esc] = await Promise.all(keys.map((key) => box(key)));
-  expect(fullscreen?.width).toBe(44);
-  expect(fullscreen?.height).toBe(44);
-  expect(esc?.height).toBe(44);
-  const tabs = await box(element(page, 'tabs'));
-  for (const rect of [fullscreen, esc, tabs])
-    expect((rect?.y ?? 0) + (rect?.height ?? 0) / 2).toBeCloseTo(42, 0);
+  const rects = await Promise.all(keys.map((key) => box(key)));
+  expect(rects[0]?.width).toBe(36);
+  expect(rects[2]?.width).toBe(36);
+  for (const rect of rects) {
+    expect(rect.height).toBe(36);
+    expect(rect.y + rect.height / 2).toBeCloseTo(38, 0);
+  }
+});
+
+test('视图过渡进行时接着点别的页面键：每一下都有效，停在最后点的那一页', async ({ page }) => {
+  await openPresets(page);
+  const places = await Promise.all(
+    (['队列', '历史', '歌词'] as const).map((name) => box(sidebarKey(page, name))),
+  );
+  for (const [index, key] of places.entries()) {
+    // 后两下都要落在前一次过渡的途中
+    if (index > 0) await page.locator('html[data-scene-transition]').waitFor({ state: 'attached' });
+    await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2);
+  }
+  await expect(sidebarKey(page, '歌词')).toHaveAttribute('aria-pressed', 'true');
+  await expect(element(page, 'lyrics')).toBeVisible();
 });
 
 test('视图盖住标题栏时撤掉最大化键的矩形，右上角悬停不弹贴靠布局；退出后补报', async ({ page }) => {
@@ -474,7 +545,8 @@ test('悬停进度线：线上出竖标、线不变粗，上方弹出那一刻�
   // 曲目长 175 s，歌词分别从 1、5、9 s 开始：悬停在 7 s 处对应第二句
   const x = track.x + track.width * (7 / 175);
   await page.mouse.move(x, track.y + track.height / 2);
-  const popover = page.locator('[data-seek-lyrics]');
+  // 只找沉浸视图弹出的气泡：主窗口播放栏的预览为淡入淡出常驻页面，静止时不可见，同样带这个标记
+  const popover = page.getByRole('tooltip').locator('[data-seek-lyrics]');
   await expect(popover).toContainText('第二句');
   await expect(page.getByRole('tooltip')).toContainText('0:07');
   expect((await box(page.getByRole('tooltip'))).y, '弹在线的上方').toBeLessThan(track.y);
@@ -513,15 +585,63 @@ test('进度线的命中区只有线上下各 8：时间行不接指针，元素
   await expect(marker).not.toHaveAttribute('data-visible', 'true');
 });
 
+async function changeTitle(player: PlayerPage, title: string, n: number): Promise<void> {
+  const next = makeTrack({ path: `file://E:/Music/Other/0${n} Long.flac`, title });
+  player.state.track = next;
+  await player.host.emit('playback:trackChanged', next);
+}
+
+test('传送带的两份字：开头有空白或整条从右向左书写，次份仍接在首份后面、第一个字的位置恰差一圈', async ({
+  page,
+}) => {
+  const player = await openPresets(page);
+  const parts = element(page, 'info').locator('[data-conveyor] > span > span');
+  const sample = () =>
+    parts.evaluateAll((nodes) => {
+      // 第一个看得见的字的左缘；首份行首的空白不占位，次份在间隔之后的空白占位
+      const glyph = (node: Element) => {
+        const text = node.firstChild;
+        const at = text?.textContent?.search(/\S/) ?? 0;
+        if (!text || at < 0) return 0;
+        const range = document.createRange();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        return range.getBoundingClientRect().left;
+      };
+      const [lead, , tail] = nodes;
+      if (!lead || !tail) return null;
+      return {
+        loop: tail.getBoundingClientRect().left - lead.getBoundingClientRect().left,
+        leadWidth: lead.getBoundingClientRect().width,
+        shift: glyph(tail) - glyph(lead),
+      };
+    });
+  const filler =
+    'a very long track title that cannot possibly fit in the cover column of the preset';
+  const titles = [
+    `  ${filler}`,
+    'هذا عنوان طويل جدا لأغنية تستخدم لاختبار التمرير المتصل بين البداية والنهاية أيضا وأكثر',
+    '1. هذا عنوان طويل جدا لأغنية تستخدم لاختبار التمرير المتصل بين البداية والنهاية أيضا',
+  ];
+  for (const [index, title] of titles.entries()) {
+    await changeTitle(player, title, index + 3);
+    await expect(parts).toHaveCount(3);
+    // 换曲有文字交换的过渡，等首份换成这一首再量
+    await expect(parts.first()).toHaveText(title.trim());
+    const measured = await sample();
+    expect(measured, title).not.toBeNull();
+    // 一圈比一份字宽，才是首份、间隔、次份依次向右排
+    expect.soft(measured?.loop, title).toBeGreaterThan(measured?.leadWidth ?? Infinity);
+    // 两份的第一个字相距恰好是一圈，位移一圈后次份才落在首份的位置上
+    expect.soft(measured?.shift, title).toBeCloseTo(measured?.loop ?? Infinity, 1);
+  }
+});
+
 test('曲名放不下时按传送带滚：后面接一份相同的字，停顿后滚一圈回到原点；放得下时只有一份', async ({
   page,
 }) => {
   const player = await openPresets(page);
-  const change = async (title: string, n: number) => {
-    const next = makeTrack({ path: `file://E:/Music/Other/0${n} Long.flac`, title });
-    player.state.track = next;
-    await player.host.emit('playback:trackChanged', next);
-  };
+  const change = (title: string, n: number) => changeTitle(player, title, n);
   const clip = element(page, 'info').locator('[data-conveyor]');
   await change(
     'A very long track title that cannot possibly fit in the cover column of the preset',
@@ -554,6 +674,40 @@ test('曲名放不下时按传送带滚：后面接一份相同的字，停顿�
   expect(end.duration).toBeCloseTo((rest.loop / ((36 * 28) / 13)) * 1000, -2);
   await change('Short', 4);
   await expect(clip).toHaveCount(0);
+});
+
+test('窗口小于最小尺寸、分栏整幅缩小时，传送带滚完一圈第二份仍落在第一份原来的位置', async ({
+  page,
+}) => {
+  const player = await openPresets(page, { width: 320, height: 300 });
+  await changeTitle(
+    player,
+    'A very long track title that cannot possibly fit in the cover column of the preset',
+    3,
+  );
+  const clip = element(page, 'info').locator('[data-conveyor]');
+  await expect(clip).toHaveCount(1);
+  // 整幅缩放过：屏幕上量到的宽小于排版宽
+  const scale = await clip.evaluate(
+    (node) => node.getBoundingClientRect().width / node.clientWidth,
+  );
+  expect(scale).toBeLessThan(0.9);
+  const inner = clip.locator('> span');
+  const origin = await inner
+    .locator('> span')
+    .first()
+    .evaluate((node) => node.getBoundingClientRect().left);
+  await expect
+    .poll(() => inner.evaluate((node) => node.getAnimations().length), { timeout: 8000 })
+    .toBeGreaterThan(0);
+  const tail = await inner.evaluate((node) => {
+    const animation = node.getAnimations()[0];
+    animation?.pause();
+    const duration = Number(animation?.effect?.getComputedTiming().duration);
+    if (animation) animation.currentTime = duration - 0.01;
+    return node.children[2]?.getBoundingClientRect().left ?? 0;
+  });
+  expect(tail).toBeCloseTo(origin, 0);
 });
 
 test('收起侧栏：侧栏朝正中线缩着收起，播完再卸；再展开放大回来；侧栏不进视图过渡层', async ({
@@ -614,10 +768,27 @@ function seconds(durations: string): number[] {
   return durations.split(',').map((value) => Math.round(Number.parseFloat(value) * 1000) / 1000);
 }
 
-test('悬停着提示点 Coverflow 键：提示气泡中途被移除，视图过渡仍播满，不被提前结束', async ({
-  page,
-}) => {
-  // 记录每次视图过渡从就绪到结束的时长：具名元素在过渡进行中被移除时，浏览器会提前结束整次过渡
+test('居中时点另一页的键展开侧栏：只起一次视图过渡，封面列的滑动不被打断', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = document.startViewTransition.bind(document);
+    Reflect.set(window, '__transitionStarts', 0);
+    Reflect.set(document, 'startViewTransition', (update: () => void) => {
+      Reflect.set(window, '__transitionStarts', Reflect.get(window, '__transitionStarts') + 1);
+      return original(update);
+    });
+  });
+  const starts = () => page.evaluate(() => Number(Reflect.get(window, '__transitionStarts')));
+  await openPresets(page);
+  await sidebarKey(page, '歌词').click();
+  await expect(element(page, 'lyrics')).toHaveCount(0);
+  const before = await starts();
+  await sidebarKey(page, '队列').click();
+  await expect(element(page, 'queue')).toBeVisible();
+  expect(await starts()).toBe(before + 1);
+});
+
+/** 记录每次视图过渡从就绪到结束的时长：具名元素在过渡进行中被移除时，浏览器会提前结束整次过渡 */
+async function recordTransitions(page: Page): Promise<() => Promise<number[]>> {
   await page.addInitScript(() => {
     const original = document.startViewTransition.bind(document);
     const runs: number[] = [];
@@ -634,15 +805,48 @@ test('悬停着提示点 Coverflow 键：提示气泡中途被移除，视图过
       return transition;
     });
   });
+  return () => page.evaluate(() => Reflect.get(window, '__transitionRuns') as number[]);
+}
+
+test('悬停着提示点 Coverflow 键：提示气泡中途被移除，视图过渡仍播满，不被提前结束', async ({
+  page,
+}) => {
+  const runs = await recordTransitions(page);
   await openPresets(page);
   const key = page.locator('[data-coverflow-key]');
   await key.hover();
   await expect(page.getByRole('tooltip')).toBeVisible();
   await key.click();
-  const runs = () => page.evaluate(() => Reflect.get(window, '__transitionRuns') as number[]);
   await expect.poll(async () => (await runs()).length).toBe(1);
   // 过渡的位移时长为 500 ms，被提前结束时测得的时长远小于该值
   expect((await runs())[0]).toBeGreaterThan(400);
+});
+
+test('换了布局再按「取消」：编辑面板中途卸下，换回去的视图过渡仍播满', async ({ page }) => {
+  const runs = await recordTransitions(page);
+  await openPresets(page);
+  await page.locator('[data-settings-key]').click();
+  const panel = page.locator('[data-edit-panel]');
+  await panel.getByText('满幅封面').click();
+  await expect(page.locator('[data-preset="bleed"]').first()).toBeVisible();
+  await expect.poll(async () => (await runs()).length).toBe(1);
+  await panel.locator('[data-edit-cancel]').click();
+  await expect(panel).toHaveCount(0);
+  await expect.poll(async () => (await runs()).length).toBe(2);
+  expect((await runs()).every((ms) => ms > 400)).toBe(true);
+});
+
+test('浏览面板开着时换到没有歌词的曲目：侧栏直接收起，封面不从面板上滑过', async ({ page }) => {
+  const runs = await recordTransitions(page);
+  const player = await openPresets(page);
+  await page.keyboard.press('Control+B');
+  await expect(page.locator('[data-browser-panel]')).toBeVisible();
+  player.host.answer('lyrics.get', { success: true, available: false, path: '' });
+  const next = makeTrack({ path: 'file://E:/Music/Other/03 Plain.flac', title: 'Plain' });
+  player.state.track = next;
+  await player.host.emit('playback:trackChanged', next);
+  await expect(element(page, 'lyrics')).toHaveCount(0);
+  expect(await runs()).toEqual([]);
 });
 
 test('减弱动效：收起的侧栏当帧卸，不留退场', async ({ page }) => {
@@ -653,12 +857,12 @@ test('减弱动效：收起的侧栏当帧卸，不留退场', async ({ page }) 
   await expect(page.locator('[data-preset="split"] [data-phase]')).toHaveCount(0);
 });
 
-test('没有歌词时从队列页签切回歌词：退场的栏里还是队列，缩完才卸', async ({ page }) => {
+test('没有歌词时点亮着的队列键收起侧栏：退场的栏里还是队列，缩完才卸', async ({ page }) => {
   await openPresets(page, { lyrics: false });
   const phased = page.locator('[data-preset="split"] [data-phase]');
-  await page.locator('[data-sidebar-page="queue"]').click();
+  await sidebarKey(page, '队列').click();
   await expect(element(page, 'queue')).toBeVisible();
-  await page.locator('[data-sidebar-page="lyrics"]').click();
+  await sidebarKey(page, '队列').click();
   await expect(phased).toHaveAttribute('data-phase', 'leave');
   await expect(phased.locator('[data-scene-element="queue"]')).toHaveCount(1);
   await expect(element(page, 'lyrics')).toHaveCount(0);
@@ -762,7 +966,7 @@ test('歌词工具条：校正块的步进与恢复键', async ({ page }) => {
 test('歌词工具条：搜索展开成输入框，第一次 Esc 只收起搜索，第二次才离开视图', async ({ page }) => {
   await openPresets(page);
   await tool(page, 'search').click();
-  const query = toolbar(page).getByRole('textbox', { name: '搜索关键词' });
+  const query = toolbar(page).getByRole('searchbox', { name: '搜索关键词' });
   await expect(query).toBeFocused();
   await expect(page.locator('[data-lyrics-toolbar-results]')).toBeVisible();
   await page.keyboard.press('Escape');

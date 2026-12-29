@@ -1,32 +1,17 @@
 import { Menu } from '../../../motion/Surfaces.tsx';
-import { MenuSurface as MenuPopover } from '../../../theme/MenuSurface.tsx';
+import { MenuSurface } from '../../../theme/MenuSurface.tsx';
+import { Button, MenuItem, MenuList, MenuTrigger } from '@fluentui/react-components';
+import { Tooltip } from '../../../kit/Tooltip.tsx';
 import {
-  Button,
-  MenuItem,
-  MenuList,
-  MenuTrigger,
-  makeStyles,
-  tokens,
-} from '@fluentui/react-components';
-import {
-  ArrowCounterclockwise20Regular,
+  ArrowCounterclockwise16Regular,
   MoreHorizontal20Regular,
   PersonCircle20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../../i18n/locale.ts';
+import { usePhotoKeyStyles } from '../../biography/photoKeyStyles.ts';
 import { useArtists } from '../artistsContext.ts';
 
-const useStyles = makeStyles({
-  tool: {
-    color: tokens.colorNeutralForegroundStaticInverted,
-    backgroundColor: tokens.colorNeutralBackgroundStatic,
-    ':hover': {
-      color: tokens.colorNeutralForegroundStaticInverted,
-      backgroundColor: tokens.colorNeutralBackgroundStatic,
-    },
-  },
-});
 export function ArtistPhotoTools({
   artist,
   photo,
@@ -37,29 +22,34 @@ export function ArtistPhotoTools({
   const { prefs } = useArtists();
   const state = useAtomValueRawSync(prefs.state);
   const t = useAtomValueRawSync(translateAtom);
-  const styles = useStyles();
+  const keys = usePhotoKeyStyles();
   return (
     <>
       <Button
-        className={styles.tool}
+        appearance="subtle"
+        shape="circular"
+        className={keys.key}
         icon={<PersonCircle20Regular />}
         disabled={state.portraits[artist] === photo}
         onClick={() => prefs.update({ portraits: { ...state.portraits, [artist]: photo } })}
       >
         {t('artists.setPortrait')}
       </Button>
-      <Menu>
+      <Menu origin="trigger">
         <MenuTrigger disableButtonEnhancement>
-          <Button
-            className={styles.tool}
-            icon={<MoreHorizontal20Regular />}
-            aria-label={t('artists.more')}
-          />
+          <Tooltip content={t('common.more')} relationship="label">
+            <Button
+              appearance="subtle"
+              shape="circular"
+              className={keys.key}
+              icon={<MoreHorizontal20Regular />}
+            />
+          </Tooltip>
         </MenuTrigger>
-        <MenuPopover>
+        <MenuSurface>
           <MenuList>
             <MenuItem
-              icon={<ArrowCounterclockwise20Regular />}
+              icon={<ArrowCounterclockwise16Regular />}
               disabled={!state.portraits[artist]}
               onClick={() => {
                 const portraits = { ...state.portraits };
@@ -70,7 +60,7 @@ export function ArtistPhotoTools({
               {t('artists.resetPortrait')}
             </MenuItem>
           </MenuList>
-        </MenuPopover>
+        </MenuSurface>
       </Menu>
     </>
   );

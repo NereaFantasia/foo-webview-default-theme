@@ -10,14 +10,15 @@ export interface ContextMenuViewport {
   readonly top: number;
 }
 
-export const CONTEXT_MENU_WIDTH = 300;
+export const CONTEXT_MENU_WIDTH = 180;
 export const CONTEXT_MENU_MAX_WIDTH = 420;
-export const CONTEXT_MENU_MAX_HEIGHT = 600;
+/** 下拉列表的最大高度，CSS 像素。菜单不设上限，可用区域放不下时才滚动 */
+export const OPTION_LIST_MAX_HEIGHT = 600;
 
 export function contextMenuBounds(viewport: ContextMenuViewport, edge: number) {
   return {
     width: Math.max(0, Math.min(CONTEXT_MENU_MAX_WIDTH, viewport.width - edge * 2)),
-    height: Math.max(0, Math.min(CONTEXT_MENU_MAX_HEIGHT, viewport.height - edge * 2)),
+    height: Math.max(0, viewport.height - edge * 2),
   };
 }
 

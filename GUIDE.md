@@ -2,36 +2,49 @@ English | [中文](./GUIDE.zh-CN.md)
 
 # Default Theme User Guide
 
-Default Theme is the default theme for [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2), providing a standalone window interface for foobar2000. This guide covers theme version 0.4.1.
+Default Theme is the default theme for [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2), providing a standalone window interface for foobar2000. This guide covers theme version 0.5.0.
 
 ## Installation
 
 ### Install with the installer
 
-Download `foo-webview-default-theme-setup-0.4.1.exe` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases) and run it. Choose the foobar2000 folder. The installer adds the foo_ui_webview2 component and the theme without changing foobar2000's configuration. A component of the same or a newer version is kept, and an existing theme is left as it is.
+Download `foo-webview-default-theme-setup-0.5.0.exe` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases) and run it. Choose the foobar2000 folder. The installer adds the foo_ui_webview2 component and the theme without changing foobar2000's configuration. An installed component of the same or a newer version is kept, and the files of an existing theme are left unchanged.
 
 Start foobar2000 and, when it asks which user interface module to use, select `Webview2 UI`. If it does not ask and the interface does not change, select `Webview2 UI` as the user interface under `File > Preferences > Display`.
 
-The installer is unsigned, so Windows SmartScreen asks for confirmation: choose More info, then Run anyway. It needs x64 Windows and foobar2000 2.0 or later; 32-bit and 64-bit foobar2000 are both supported. If WebView2 Runtime is missing, the installer says so and can open the download page, and installation continues.
+The installer is unsigned, so Windows SmartScreen asks for confirmation; select More info, then Run anyway. The installer requires x64 Windows and foobar2000 2.0 or later, and supports both 32-bit and 64-bit foobar2000. If WebView2 Runtime is missing, the installer displays a notice and can open the download page, and installation continues.
 
 To install without the installer, follow the manual steps below.
 
 ### Install the component
 
-Requires foo_ui_webview2 **2.2.0 or later**. Older component versions cannot run this theme. Follow the [component installation guide](https://nereafantasia.github.io/foo_ui_webview2/how-to/install).
+Requires foo_ui_webview2 **2.4.0 or later**. Older component versions cannot run this theme. Follow the [component installation guide](https://nereafantasia.github.io/foo_ui_webview2/how-to/install).
 
 After installing the component, select `Webview2 UI` as the user interface in foobar2000's display preferences. The theme cannot run inside Default UI (DUI) or Columns UI (CUI) panels.
 
 ### Install the theme
 
-1. Download `foo-webview-default-theme-0.4.1.zip` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases).
+1. Download `foo-webview-default-theme-0.5.0.zip` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases).
 2. Open `File > Preferences > Display > WebView2 UI`. Use template management to create a new template for the theme, then open its folder.
 3. Extract the installation package into that folder, replacing the new template's placeholder page. Keep `index.html` directly inside the template folder, not an extra subfolder.
-4. Select that template in preferences, apply the settings and restart foobar2000.
+4. Select that template in preferences and apply the settings.
 
 Template folders are stored under `<profile>\webview-ui\<template>\`. Opening the folder from the component preferences helps avoid placing files in another foobar2000 installation's profile.
 
-`fe-0.4.1.zip` contains the frontend update, `be-0.4.1.zip` contains the local service, and runtime parts provide its execution environment. The updater handles these files; they are not first-install packages. GitHub's `Source code` archives are not installable themes either.
+`fe-0.5.0.zip` contains the frontend update, `be-0.5.0.zip` contains the local service, and runtime parts provide its execution environment. The updater handles these files; they are not first-install packages. GitHub's `Source code` archives are not installable themes either.
+
+### Update from an earlier version
+
+Update the component first, then the theme.
+
+1. Click **Restart and install** next to **Component update** under **Settings > About** to update the component to 2.4.0.
+2. After foobar2000 restarts, check for theme updates under **Settings > About**. Once the new version is downloaded, restart foobar2000 to apply it.
+
+The online update to component 2.4.0 is available only to theme version 0.4.1 and later. Theme versions 0.4.0 and earlier must first be updated to 0.4.1.
+
+To update manually, update the component to 2.4.0 or later and restart foobar2000, then extract the complete installation package over the existing template folder. Personal settings and history are retained.
+
+On the first start after updating, installed NetEase Cloud Music and lxserver components are replaced with the new modules automatically. The platform is unavailable while its module downloads. Account sign-ins, favorites and imported sources are retained.
 
 ## First Launch
 
@@ -41,49 +54,92 @@ The setup dialog has four steps:
 | --- | --- |
 | Library | Open foobar2000 preferences to add music folders |
 | Appearance | Choose the player bar position, color mode and whether to follow cover colors |
-| System tray | Choose whether minimizing or closing the window sends it to the tray |
-| Updates and online content | Choose the update mode and whether to enable online lyrics and online artist biographies; also shows the local service status |
+| Tray and updates | Choose whether minimizing or closing the window sends it to the tray, and choose the update mode |
+| Online content | Download online music modules, and choose whether to enable online lyrics and online artist biographies; also shows the local service status |
 
-You can skip setup and change these options later in Settings. Online lyrics and online artist biographies have separate switches.
+Setup can be skipped, and all of these options can be changed later in Settings. Online lyrics and online artist biographies have separate switches.
 
 ## Finding Your Way Around
 
 | Area | Common controls |
 | --- | --- |
 | Navigation area | Main menu, back, forward, sidebar toggle, lyrics and queue |
-| Sidebar | Global search, Home, Favorites, library pages, Video, playlists and Settings |
+| Sidebar | Global search, Home, Discover, Favorites, library pages, Video, playlists and Settings |
 | Right panel | Queue, lyrics, track information and artist biography |
 | Player bar | Playback, progress, volume, output device, mini player and immersive view |
 
 Navigation and right-panel controls may appear in the title bar or in a row above the content, depending on the player bar position and window width. In a narrow window, the right-panel controls collapse into a single menu button.
 
+**Find a setting** on the Settings page searches settings by name or option.
+
 Mouse side buttons navigate back and forward. See **Settings > Shortcuts** for the keyboard and mouse controls. When the theme and foobar2000 bind the same shortcut, the theme takes priority.
+
+Shortcuts for playback, volume, showing or minimizing the window, and the mini player can be recorded under **Playback and window (system-wide)** in **Settings > Shortcuts**. They remain effective while other programs are in front and must include Ctrl, Alt or Win. The actions for clicking, double-clicking and middle-clicking the tray icon are set under **Settings > General > System tray**.
 
 ## Browsing and Playback
 
-Choose Albums, Artists, Genres, Songs or Folders in the sidebar, or enter keywords in the search box to search the whole library.
+Choose Albums, Artists, Genres, Songs or Folders in the sidebar, or enter keywords in the search box to search the whole library. By default the results page lists results from both the library and online music; use the source menu in the top-right corner to show only the library or a single platform.
 
 Right-click an album to play it next or add it to the queue. A track's context menu includes ratings, navigation to its album and commands provided by foobar2000.
 
 To add or manage music folders, open **Settings > General > Media library folders**. This opens foobar2000's own media library preferences. After adding a folder, allow the scan to finish so its tracks can appear in the theme.
 
-Choose **Video** in the sidebar to browse videos and open their folder. In Folders, right-click a video and choose **Play and watch**. Some formats cannot be played yet; the interface says why.
-
 Adjust ReplayGain, the DSP preset and the output buffer under **Settings > Playback**.
+
+The **Sleep timer** under **Settings > Playback** stops playback at the set time, by default after the current track finishes. It can also be set from the context menu of the track information in the player bar. Reloading the interface or exiting foobar2000 cancels the timer. The timer does not stop a video that is playing.
+
+When **Deep-suspend the WebView while the main window is hidden** is turned on in the component preferences, global hotkeys and the sleep timer do not work while the window is hidden.
 
 ### Home
 
-Home gathers quick entries, local statistics and recommendations, plus NetEase banners, new songs, charts, playlists and new albums. Click **Edit Home** to drag rows into a new order or turn off the ones you do not want.
+Home gathers quick entries, local statistics and recommendations, plus personal recommendations and radio from online platforms. Personal recommendations and radio require signing in to the platform. The **Recently played** row lists what the account played recently. When modules for several platforms are installed, use the source menu in the page header to view a single platform or all of them combined. Click **Edit Home** to drag rows into a new order or turn off unwanted rows.
 
-The theme opens on Home at startup by default. Change this with **Open at startup** under **Settings > General**.
+**Discover** lists banners, new songs, new albums, charts and playlists from online platforms, depending on the installed modules. Without an online music source, the sidebar does not show Discover.
+
+The theme opens on Home at startup by default. Change this with **Open at startup** under **Settings > General**. Choose **Last page** to return to the page that was open when foobar2000 closed. Most pages also restore their scroll position and filters.
+
+The theme stores a listening history on this computer for the recommendations and statistics on Home. The history can be turned off or cleared under **Personal data** in **Settings > General**.
 
 ### Artists
 
 Artists appear as round portraits. Open an artist to see a page with a header image, top tracks and albums; **Singles & EPs** are listed separately.
 
+### Song page
+
+Choose **Go to song** in the context menu of a track, or click **Song page** on the Info page of the right panel. The song page displays the lyrics, waveform, loudness, spectrogram, tags and file details of the track.
+
+- For local tracks, tags can be edited and other versions in the library can be compared.
+- The spectrogram can be enlarged, recolored and saved as an image.
+
+### Queue and stations
+
+**Queue** in the right panel lists the upcoming tracks, which can be removed, dragged, and moved up or down. After foobar2000 restarts, the queue is restored to the last track and position in a paused state. The button at the top left of the queue page opens **Play history**, which can be searched by title, artist or album and supports multiple selection.
+
+The following features require signing in to NetEase Cloud Music, QQ Music or Apple Music:
+
+- **Create station**: Choose **Create station** in the context menu of a track to play similar songs. While the station is playing, choose **Restore previous queue** in the same menu to return.
+- **Autoplay**: When **Autoplay** on the queue page is turned on, similar songs are added to the end of the queue as it runs low, and the existing queue is kept. Turning it off removes the added songs that have not played yet. It is off by default and works only when the playback order is **Default**.
+- **Queue commands**: The **More** menu on the queue page can create a station or clear the tracks up next. Clearing can be undone and does not affect the current track.
+
+### Filters
+
+Click **Filter** on the Songs page or a playlist page, or **Filters** on the Albums page, to display the filter pane on the left. The available values update with each other.
+
+### Drag and drop
+
+Albums, tracks and external files can be dragged into a playlist in the sidebar or the queue in the right panel. Drag tracks within a playlist to reorder them. Removing tracks from a playlist or sending them to another one can be undone from the notification.
+
+### Video
+
+Choose **Video** in the sidebar to browse videos and open their folder. In Folders, right-click a video and choose **Play and watch** to open the video page. Some formats cannot be played yet; the interface states the reason.
+
+- **Subtitles**: SRT, VTT, ASS and SSA files with the same name as the video and text subtitles embedded in the video are listed automatically. Other files can be selected with **Load subtitle file…**. The subtitle style is set under **Settings > Video**.
+- **Playback controls**: Audio–video sync adjustment, frame stepping, and going to a specific time are supported.
+- **Quality**: Bilibili videos and Apple Music music videos start at the **Default quality** set under **Settings > Video**. A quality chosen on the video page applies to that video only.
+
 ### Autoplaylists and advanced queries
 
-Set the filter conditions on the Songs page, then open **More options** and choose **Create autoplaylist from these conditions**. To change the rules, choose **Edit autoplaylist** on the playlist page or in the sidebar context menu.
+Set the filter conditions on the Songs page, then open **More** and choose **Create autoplaylist from these conditions**. To change the rules, choose **Edit autoplaylist** on the playlist page or in the sidebar context menu.
 
 The query box offers syntax coloring and completion, and **Syntax reference** lists the available syntax. The search boxes on the Albums and playlist pages accept **Advanced query** too.
 
@@ -93,7 +149,13 @@ Open **Columns** in the **View** panel of Songs, playlists, Folders and search r
 
 ### Library cache
 
-Songs, albums and the whole-library track list are read from a local cache first, and from foobar2000 when the cache cannot answer. Under **Data** in **Settings > General**, turn the cache off, check its size or rebuild it. Lyrics lookups are cached locally as well and are managed in the same place.
+Songs, albums and the whole-library track list are read from a local cache first, and from foobar2000 when the cache is unavailable. Under **Cache** in **Settings > General**, turn the cache off, check its size or rebuild it. Lyrics lookups are cached locally as well and are managed in the same place.
+
+### Backing up settings
+
+Before moving to another computer or reinstalling foobar2000, export the settings under **Backup and restore** in **Settings > General**, then import them in the same place. The backup includes local favorites, but not account sign-ins, listening history, default lyrics, the background image or the Last.fm API key. Importing replaces the current settings with those in the backup; local favorites are only added, never removed. Before importing favorites, install the online music modules for the corresponding platforms.
+
+**Restore all default settings** is in the same place.
 
 ## Appearance and Player Bar
 
@@ -102,10 +164,12 @@ Open **Settings > Appearance**:
 - **Color mode**: Follow the system, or choose Light or Dark.
 - **Accent color**: Expand this section and enable **Follow the playing cover color**. When it is off, **Base accent color** supplies the color, with Default teal, Windows accent and Custom color options.
 - **Window background**: Choose **Playing cover** to follow the current cover, or use Mica, Acrylic, Flowing palette or Image.
-- **Player bar position**: Choose Bottom of the window, Title bar or Capsule.
+- **Player bar position**: Choose Bottom bar, Title bar, Floating bar or Top floating bar. Except with Title bar, the sidebar and the main view start at the top of the window. The two floating bars are located inside the main view; in a narrow window, the top floating bar moves to the bottom of the main view.
+- **Player bar**: The bottom, title bar and floating positions are available in Full, Standard and Compact sizes. Displayed content such as duration, rating and the glow that follows the beat can be set individually.
+- **Main view frame**: Adjust the corners, outline, shadow and margins. With the two floating bars, the main view is frameless and only the corners are adjustable.
 - **Fonts**: Customize the interface font and the CJK font. Lyrics fonts and font weight are under **Settings > Lyrics**.
 
-Cover-based accent colors and the window background are independent. When no cover color is available, the accent uses your selected base color.
+Cover-based accent colors and the window background are independent. When no cover color is available, the accent uses the selected base color.
 
 Background brightness, saturation and frosted effects can be adjusted separately for light and dark modes. On Windows 10 or when native materials are unavailable, material backgrounds use the theme color background. Covers, images and the flowing palette remain available.
 
@@ -121,47 +185,65 @@ Open **Lyrics** from the navigation area or select the right panel's lyrics tab.
 
 ### Online search
 
-**Online lyrics** is off by default. When enabled, automatic selection follows your lyric preferences. With the default local-first order, online sources are searched when local lyrics are missing. Giving an online type higher priority can trigger a search even when local lyrics are available.
+**Online lyrics** is off by default. When enabled, automatic selection follows the lyrics preferences. With the default local-first order, online sources are searched when local lyrics are missing. Giving an online type higher priority can trigger a search even when local lyrics are available.
 
-To choose a result manually, open **Search lyrics** from the lyrics page, enable online lyrics and enter keywords. Use a result directly or preview its text first. Select the option to save it as the track's default lyrics before using it to remember your choice. Use **Restore automatic selection** in the lyrics menu to return to automatic selection. Candidate cover art is shown when supplied by the source.
+To choose a result manually, open **Search lyrics** from the lyrics page, enable online lyrics and enter keywords. Use a result directly or preview its text first. To keep the choice, select the option to save it as the track's default lyrics before using it. Use **Restore automatic selection** in the lyrics menu to return to automatic selection. Candidate cover art is shown when supplied by the source.
 
-Online sources include NetEase Music, Kugou Music, AMLL TTML DB, LRCLIB and lrcmux. Searches use information such as the track title, artist, album and duration, not local file paths. Third-party services can see your IP address.
+Online sources include NetEase Music, Kugou Music, AMLL TTML DB, LRCLIB and lrcmux. With the Apple Music module installed, Apple Music can be added under **Sources** in **Settings > Lyrics**. Its official lyrics require a signed-in account with a subscription; otherwise it is used only to match AMLL TTML DB.
+
+Searches use information such as the track title, artist, album and duration, not local file paths. Third-party services can see the user's IP address.
+
+If lyrics are displayed incorrectly, choose **Reload lyrics** in the More menu of the lyrics page.
 
 ### Display and seeking
 
-For timed lyrics, switch to **Preview** to see the complete lyrics. When the track supports seeking, click a line to jump to its time. This is not available for lyrics without timestamps. You can also hover over or drag the progress bar to preview timed lyrics near the target position.
+With timed lyrics, click a line to jump to its time when the track supports seeking. This is not available for lyrics without timestamps. Hovering over or dragging the progress bar also previews timed lyrics near the target position.
 
 Use **Timing adjustment** to move lyrics earlier or later, replay the current line or restore the original timing. Fonts, sizes, translations, romanization, AMLL / WinUI 3 / Custom motion presets and lyric processing options are under **Settings > Lyrics**.
 
 ### Desktop lyrics
 
-Desktop lyrics show the current lyrics in a separate always-on-top window that you can lock, in single-line or multi-line layout. Turn them on or off from the player bar, the title bar menu or the tray menu. Record shortcuts for showing or hiding and for locking or unlocking under **Desktop lyrics (system-wide)** in **Settings > Shortcuts**; they work while other programs are in front and must include Ctrl, Alt or Win. Alignment, size, colors, background, translation and romanization, and window position are under **Desktop lyrics** in **Settings > Lyrics**. With **Hide while the main window shows lyrics** selected, the desktop window hides whenever the main window already shows lyrics.
+Desktop lyrics show the current lyrics in a separate always-on-top window, which can be locked and switched between single-line and multi-line layouts. Turn them on or off from the player bar, the title bar menu or the tray menu. Record shortcuts for showing or hiding and for locking or unlocking under **Desktop lyrics (system-wide)** in **Settings > Shortcuts**; they remain effective while other programs are in front and must include Ctrl, Alt or Win. Alignment, size, colors, background, translation and romanization, and window position are under **Desktop lyrics** in **Settings > Lyrics**. With **Hide while the main window shows lyrics** selected, the desktop window hides whenever the main window already shows lyrics.
 
 ## Immersive View
 
 Click **Immersive view** in the player bar to show it across the window. Use Back to return.
 
-The view has two styles. Choose one under **Settings > Immersive view > View style**, or switch with the view key at the top of the immersive view:
+The view has two styles. Choose one under **Settings > Immersive view > View style**, or click **Settings** in the top-right corner of the immersive view to switch:
 
 - **Blueprint**: album art, spectrum, stereo field, the full-track waveform and lyrics.
-- **Lyrics**: centered on the lyrics, with track information, the queue and history, in two presets, **Split** and **Cover bleed**. The Coverflow key at the top opens a cover flow: browse earlier tracks, the queue and upcoming tracks with the arrow keys, the mouse wheel or a click, press Enter or click the center cover to play the selected track, and press Esc to return to the playing track.
+- **Lyrics**: centered on the lyrics, with track information, the queue and history, in two presets, **Split** and **Cover bleed**.
 
-Click **Settings** in the immersive view to adjust the layout directly on screen; in the Lyrics style you can also switch presets there. Click **Done** when you finish.
+Click **Settings** in the top-right corner of the immersive view to open a panel for switching between Blueprint, Split and Cover bleed and adjusting the layout and background. In Cover bleed, the guide lines can also be dragged directly on screen. Click **Done** or an empty area of the view to keep the changes and close the panel, or click **Cancel** to restore the previous settings.
 
-Choose the background under **Settings > Immersive view > View background**. The options include Mesh gradient, Titanium and Flowing palette; Mesh gradient and Titanium can turn on **React to music**.
+Choose the background under **Settings > Immersive view > View background**. The options include Mesh gradient, Flowing palette, Glitter and Titanium. Mesh gradient, Glitter and Titanium support **React to music**.
+
+Turn on **Keep the screen on while playing** under **Settings > Immersive view** to stop the display from turning off while the immersive view is open and music is playing.
 
 Press Ctrl+B or click **Browse library** to open the browse panel and browse the library without leaving the immersive view.
 
-The immersive view and right panel share the current track's lyrics, the online lyrics switch and lyric settings.
+The immersive view and the right panel share the current track's lyrics and the online lyrics switch. The appearance of lyrics is set separately for each under **Settings > Lyrics**.
+
+### Coverflow
+
+In the Lyrics style, click the Coverflow key at the top to open Coverflow. Browse with the arrow keys, the mouse wheel or a click, and press Esc to return to the playing track. Click **Settings** for the following options:
+
+- **Style**: **Flat covers**, **CD cases · Staircase** or **CD cases · Shelf**.
+- **Coverflow content**: The queue or albums.
+
+With flat covers, press Enter or click the center cover to play the selected track. With CD cases, click the selected case or press Enter to open it; the case can be turned over, and the booklet can be taken out and read. Dragging an empty area horizontally moves through the cases.
 
 ## Mini Player
 
-Click **Mini player** in the player bar or open it from the main menu.
+Click **Mini player** in the player bar, or open it from the main menu or the tray menu.
 
-- **Expand album cover** switches to the cover layout; **Collapse album cover** returns to the compact layout.
+- **Expand album cover** switches to the cover layout; **Collapse album cover** returns to the compact layout. In the cover layout, **Collapse controls** leaves only the cover and shows the controls on hover; **Expand controls** restores them.
+- **Lyrics and queue** expands the window to show the lyrics, the queue or the play history; switch between them with the three buttons that appear on hover. Collapsing it restores the previous layout. In the queue, drag tracks to reorder them, right-click for more commands, and scroll up to see the tracks already played.
 - **Keep on top** keeps the mini player above other windows.
-- **Return to full window** restores the main window.
-- The More menu lets you change playback order and output device.
+- **Close mini player** returns to the full window.
+- Hovering over the player shows the rating next to the track details; online tracks show **Favorite** instead.
+- The More menu changes the playback order and output device, sends the current track to a playlist, or stops playback after the current track.
+- Under **Settings > Mini player**, choose the layout it opens with, whether it stays on top and whether it glows with the beat. Lyrics size, translations and motion are under **Settings > Lyrics > Mini player lyrics**.
 
 ## Artist Biographies
 
@@ -174,42 +256,80 @@ Who receives requests depends on the source:
 - **Apple Music**: Apple (iTunes search and Apple Music artist pages) and its image and video servers. Requests include the artist name or artist ID.
 - **Last.fm**: MusicBrainz, Last.fm and its image CDN. Requests include the artist name, MusicBrainz ID or image identifier.
 
-Requests never include track titles, album names or local paths. These services can see your IP address.
+Requests never include track titles, album names or local paths. These services can see the user's IP address.
 
-**Use Last.fm when Apple Music has no biography** is off by default. When on, artists without an Apple Music biography also send the artist name and MusicBrainz ID to MusicBrainz and Last.fm.
+**Use Last.fm when Apple Music has no biography** is off by default. When it is on, the artist name and MusicBrainz ID of artists without an Apple Music biography are also sent to MusicBrainz and Last.fm.
 
-A Last.fm API key is not required to read biographies from web pages. When Last.fm is in use, you can enter your own key in the online content settings; leaving it blank uses Last.fm web pages.
+A Last.fm API key is not required to read biographies from web pages. When Last.fm is in use, a key can be entered in the online content settings; if it is left blank, Last.fm web pages are used.
 
 ## Online Music
 
-Online music searches and plays through NetEase Cloud Music's interfaces and needs an internet connection.
+Online music supports Apple Music, NetEase Cloud Music, QQ Music, Kugou Music and Bilibili. Each platform is a separate module that can be downloaded, updated and uninstalled individually, and requires an internet connection.
 
 ### Getting started
 
-In global search, switch **Search in** to **Online music**. The components it needs are not in the install package: on first use you see "The online music component is not downloaded", with its size and licenses. Nothing downloads from CNB until you confirm; the component is then verified, installed and reused offline.
+Enter keywords in the search box; online results follow the results from the library. The required modules are not included in the installation package. On first use, the message "The online music module is not downloaded" appears with the size and licenses of the module. After confirmation, the module is downloaded from CNB, verified and installed, and can then be reused offline. Modules can also be downloaded from **Online music modules** under **Settings > About**.
 
-Search for tracks, albums, playlists and artists and play them directly. The player bar shows the audio quality and lets you switch levels; set the default quality under **Settings > Online music**. In the Tracks category you can narrow results by field, and by playable, lossless, hi-res, artist, album and quality; only the results already loaded are filtered.
+Tracks, albums, artists, playlists and music videos can be searched and played directly. The player bar displays the audio quality and offers other levels; the default quality is set under **Settings > Online music**. After a platform is chosen in the source menu, the Tracks category can be filtered by field, and by playable, lossless, hi-res, artist, album and quality. Only the results already loaded are filtered.
 
 ### Signing in
 
-Scan a QR code with the NetEase Cloud Music app under **Settings > Online music** to play with your account's benefits. You can search without signing in.
+Sign in to platform accounts under **Settings > Online music**. Playback then follows the entitlements of the account.
+
+- NetEase Cloud Music, QQ Music, Kugou Music and Bilibili use a QR code scanned with the mobile app of the platform. Kugou Music requires signing in for both search and playback; the other platforms can be searched without signing in.
+- Apple Music uses an Apple ID. See Apple Music below.
+
+**Sync plays to this account** is off by default and is available for NetEase Cloud Music, QQ Music and Apple Music. After signing in, turn it on in the account card of the platform.
+
+### Apple Music
+
+Searching and browsing charts, playlists and categories does not require signing in. When Apple Music is selected as the search source, categories are listed below the search box.
+
+Playing songs and music videos and using the official lyrics require a signed-in Apple account with a subscription. Enter the Apple ID and password in **Apple Music account** under **Settings > Online music**, and complete two-factor authentication when prompted. Song quality is available up to Hi-Res (192 kHz).
+
+- Credentials are encrypted with the key of the current Windows account and stored on this computer.
+- Signing in occupies one of the 10 authorized device slots of the Apple account. Devices can be viewed and removed in **Devices**; a device in its lock period cannot be removed until the period ends.
+- Apple may restrict the account.
+
+Tracks with a Dolby Atmos version can be played as a two-channel mix. Choose **Headphones** or **Speakers** for **Apple Music spatial audio** under **Settings > Online music**. This setting is off by default and applies to newly queued tracks; the mix of the current track is changed in the quality menu on the player bar. If the selected mix is not available for a track, the stereo version is played.
 
 ### Other platforms
 
-Under **Other platforms** in **Settings > Online music**, download the lxserver component, then import source scripts you trust (LX-format `.js` files, from a file or a URL). A source dropdown then appears at the right end of the category row in Online music: choose QQ Music, Kuwo, Kugou or Migu to search tracks and play them.
+Under **Other platforms** in **Settings > Online music**, download the lxserver module, then import trusted source scripts (LX-format `.js` files, from a file or a URL). The source menu in the top-right corner of the results page then also lists QQ Music, Kuwo, Kugou or Migu; choose one to search and play its tracks.
 
-- Which platforms work depends on the sources you import; these platforms only search tracks, and merged search across sources is not available yet.
-- If the address a source returns cannot be opened during playback, the next source is tried automatically. You can change source priority in the list.
-- **Check** and **Check all** show whether each source works on each platform and when it was last checked; a script that fails to load shows the reason.
-- Sources come from third parties and can stop working at any time; a source that has stopped working cannot play tracks. The theme ships no sources, so import only scripts you trust.
+- The available platforms depend on the imported sources. These platforms support track search only, and merged search across sources is not available yet.
+- If the address returned by a source cannot be opened during playback, the next source is tried automatically. The priority of sources can be changed in the list.
+- **Check** and **Check all** show whether each source works on each platform and when it was last checked. If a script fails to load, the reason is shown.
+- Sources are provided by third parties and may stop working at any time; a source that has stopped working cannot play tracks. The theme does not include any sources. Import trusted scripts only.
 
 ### Favorites
 
-NetEase tracks can be saved as local favorites. **Favorite** buttons appear in online track tables, the player bar, page headers and menus. Find saved tracks on the **Favorites** page in the sidebar.
+**Favorite** buttons are available in online track tables, the player bar, page headers and menus. After signing in to NetEase Cloud Music, QQ Music or Apple Music, use **Save favorites to** in the account card to choose between the platform account and local favorites.
+
+The source menu on the **Favorites** page in the sidebar switches between local favorites and the favorites in platform accounts. Account favorites from Kugou Music and Bilibili are read-only.
+
+With Apple Music selected, the page displays the library of the account. Songs and albums can be added to the library or removed from it, and loved tracks are marked with a star. Removing a song from the library also removes it from your own playlists and clears its loved state.
+
+### Downloads
+
+Turn on **Downloads** under **Settings > Online music** to add download commands to the context menu of online tracks and to album and playlist pages. Progress is shown on the **Downloads** page in the sidebar. This feature is off by default and supports NetEase Cloud Music, QQ Music, Kugou Music and Bilibili. Music videos and tracks from imported sources cannot be downloaded.
+
+- When a track is not available in the chosen quality, the next lower version is downloaded. Members-only tracks require signing in to an account with the corresponding entitlements.
+- The location, file names and folders are set in the same place. Tags and cover art are written to the files.
+- Downloaded tracks are marked, and playing them online reads the local file.
+- On the **Downloads** page, the context menu of a completed track offers **Upgrade quality** and **Move to Recycle Bin**.
 
 ### Privacy and limits
 
-Online music uses third-party interfaces: requests go to NetEase Cloud Music or to the service your imported sources point to, and those services can see your IP address. Signing in to a NetEase Cloud Music account carries a risk of restrictions, and availability depends on the upstream service. The origins and licenses of the components are listed in `THIRD_PARTY_NOTICES.md` in the repository.
+Online music uses third-party interfaces. Requests are sent to the platforms of the installed modules or to the services used by the imported sources, and these services can see the user's IP address. Platform accounts may be restricted, and availability depends on the platform. The origins and licenses of the modules are listed in `THIRD_PARTY_NOTICES.md` in the repository.
+
+The online music service uses the Windows proxy settings by default. Under **Settings > Online music > Network proxy**, the proxy can be turned off or replaced with the address of an HTTP proxy. Accounts and catalogs of NetEase Cloud Music, QQ Music and Kugou Music always connect directly.
+
+### Uninstalling
+
+If online music is not needed, uninstall each module from **Online music modules** under **Settings > About**. Uninstalling deletes the module files, the cache, and the sign-in for that platform or the lxserver connection settings. Online tracks from that platform are removed from the playback queue, and playback stops if one of them is playing. Favorites and imported sources are kept unless **Also delete favorites** or **Also delete imported sources** is selected.
+
+Once all modules are uninstalled, **Favorites** in the sidebar, online results in search, and **Settings > Online music** no longer appear. Online lyrics, biographies and artist images are not affected. To use online music again, download the modules from the same card.
 
 ## Online Updates
 
@@ -218,26 +338,28 @@ Open **Settings > About** and choose an update mode:
 | Mode | Behavior |
 | --- | --- |
 | Check manually | The default. No automatic checks; click **Check for updates**, then choose whether to download and install an available version |
-| Notify only | Check automatically and notify you about new versions, without downloading them |
+| Notify only | Check automatically and notify about new versions, without downloading them |
 | Install automatically | Check, download and install new versions in the background |
 
-A prepared update takes effect the next time foobar2000 starts. You can also click **Restart now**. The theme does not restart foobar2000 automatically and does not update foobar2000 itself. New component versions are installed from **Component update** in Settings after you confirm. With the update mode set to automatic download and install, the component files are downloaded and verified ahead of time and Settings shows that the component is downloaded; foobar2000 closes and the files are replaced only after you click **Restart and install**.
+A downloaded update takes effect the next time foobar2000 starts, or after clicking **Restart now**. The theme does not restart foobar2000 automatically and does not update foobar2000 itself. New component versions are installed from **Component update** in Settings and require confirmation. With the update mode set to **Install automatically**, the component files are downloaded and verified in advance and Settings shows that the component is ready to install; foobar2000 exits and the files are replaced only after **Restart and install** is clicked.
 
-Downloads are checked using signatures and hashes. If a new version fails to confirm startup three times in a row, the next launch tries an available older version. Rollback handles startup failures; it is not triggered by ordinary interface problems or a preference for the older version.
+When an installed online music module has a new version, its row under **Online music modules** shows **Update**; the new version takes effect after foobar2000 restarts. With the update mode set to **Install automatically**, new versions are downloaded automatically; with **Notify only**, the message center displays a reminder. Once a new version is downloaded, foobar2000 can also be restarted from the message center. After a check for updates, newly added modules are listed in the same place.
+
+Downloads are checked using signatures and hashes. If a new version fails to confirm startup three times in a row, the next launch tries an available older version. Rollback applies only to startup failures and is not triggered by ordinary interface problems.
 
 Do not share one theme folder between multiple foobar2000 instances. Automatic updates pause when sharing is detected.
 
 ### Local service
 
-After the theme starts, it downloads the Node runtime and matching local-service files from CNB as needed, verifies them and starts the service. You do not need to install Node or npm yourself. Installed files that pass verification can be reused offline. The NetEase Cloud Music and lxserver components are not part of them; they download separately the first time you use online music (see Online Music). Preparing these components is separate from checking for theme updates; **Check manually** does not disable component preparation.
+After the theme starts, it downloads the Node runtime and matching local-service files from CNB as needed, verifies them and starts the service. Node and npm do not need to be installed separately. Installed files that pass verification can be reused offline. The online music modules are not included and are downloaded separately on first use (see Online Music). The update mode does not affect the initial download of these files; they are also downloaded when **Check manually** is selected.
 
-Check the status under **Settings > About > Local service**. If it is not ready, view diagnostic details or retry; music playback and the theme remain available. When a new component version is available, **Component update** under **Settings > About** offers **Restart and install**; after you confirm, foobar2000 exits and restarts. The theme does not replace the component or foobar2000 on its own.
+Check the status under **Settings > About > Local service**. If it is not ready, view diagnostic details or retry; music playback and the theme remain available.
 
 ## Troubleshooting
 
 ### The component version is too old
 
-Install foo_ui_webview2 2.2.0 or later and restart foobar2000. Do not try to load the theme with an older component.
+Install foo_ui_webview2 2.4.0 or later and restart foobar2000. Do not load the theme with an older component.
 
 ### A message says panels are not supported
 
@@ -251,7 +373,7 @@ Check whether the development server is enabled on the component's Developer pre
 
 After three unconfirmed starts, the next launch tries other available versions. If the startup page reports that all versions failed, click **Reset startup counts and retry**.
 
-If that does not help, extract a complete installation package into a new template folder and select it in the component preferences. Keep the old folder; do not delete it as a recovery step.
+If the problem persists, extract the complete installation package into a new template folder and select it in the component preferences. Keep the old folder; deleting it does not resolve the problem.
 
 ### The theme update in Settings says it cannot update
 
@@ -262,7 +384,7 @@ When the updater is not running, the theme update under **Settings > About** sta
 | The theme was not installed from the complete theme package, so it cannot update. Extract the complete theme package over the template folder | The contents of `fe-*.zip` or `dist` were extracted straight into the template folder or the component folder | Extract the complete installation package into the template folder and restart foobar2000; flat files already in the template folder can stay |
 | Requires foo_ui_webview2 X or later (installed: Y). Update the component first | The component is older than the theme requires | Update the component, then restart |
 | The theme is not loaded from a template folder, so updates are unavailable | The theme sits in the component folder with the complete package layout, or loads from a development server or a URL | Install it to `<profile>\webview-ui\<template name>\` |
-| Startup confirmation failed, so updates are unavailable for now | Startup confirmation hit an error | Click **Retry confirmation** in the info center, or restart foobar2000 |
+| Startup confirmation failed, so updates are unavailable for now | Startup confirmation hit an error | Click **Retry confirmation** in the message center, or restart foobar2000 |
 
 ### foobar2000 keeps running after closing the window
 
@@ -276,17 +398,18 @@ Check that local lyrics can be read. If none are available, enable **Online lyri
 
 Check **Online music service** under **Settings > About**:
 
-- **NetEase Cloud Music component** shows **Not downloaded**: go back to online music search and follow the prompt to download it. If the download fails, the message says whether the component could not be fetched, does not match its release record, or could not be written to the theme folder.
-- The backend is **Not connected** or the service is **Unavailable**: see Local service above. The library keeps working.
-- You chose another platform and see "No enabled source supports" it: import or enable a source script under **Settings > Online music**.
-- A single track will not play: tracks marked **Unavailable** or **Paid** cannot play; for other platforms it also depends on your sources, so try **Check all** in the source list.
+- **NetEase Cloud Music module** shows **Not downloaded**: go back to online music search and follow the prompt, or download it from **Online music modules** under **Settings > About**. If the download fails, the message says whether the module could not be fetched, does not match its release record, or could not be written to the theme folder.
+- The backend is **Not connected** or the service is **Unavailable**: see Local service above. The library remains available.
+- A message says that no enabled source supports the selected platform: import or enable a source script under **Settings > Online music**.
+- Individual tracks cannot be played: tracks marked **Unavailable** or **Paid** cannot be played. Tracks from other platforms also depend on the imported sources; click **Check all** in the source list.
+- Apple Music reports that the playback license was refused: the limit on authorized devices may have been reached. Remove unused devices in **Devices**.
 
 ## Reporting a Problem
 
-Click **Copy** on **Runtime log** under **Settings > About**, and paste the text into your report together with what you did and what you expected to see.
+Click **Copy** on **Runtime log** under **Settings > About**, and paste the text into the report together with the steps taken and the expected result.
 
-The text has the theme and component versions, the window size and scale, the color scheme and language, and the most recent failures. It does not contain tracks, paths, tokens or cookies.
+The text includes the theme and component versions, the window size and scale, the color scheme and language, and the most recent failures. It does not contain tracks, paths, tokens or cookies.
 
-The runtime log lives only in the page and is gone once you close or reload it, so copy it before closing.
+The runtime log is kept only in the current page and is lost when the page is closed or reloaded. Copy it before closing the page.
 
 If the theme fails to start, the startup failure page has the same **Copy runtime log** button. If the page cannot start at all (a blank window, or stuck on the startup page), attach `webview_lifecycle.log` and `webview_crash.log` from the foobar2000 profile folder instead.

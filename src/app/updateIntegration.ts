@@ -5,7 +5,7 @@ import type { Translate } from '../i18n/translate.ts';
 import type { StartupBlock } from '../update/loaderConfirmation.ts';
 import type { UpdateFailure } from '../update/updateState.ts';
 import type { UpdateStatus, UpdaterService } from '../update/updater.ts';
-import { localeAtom } from '../i18n/locale.ts';
+import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { notesFor } from '../update/changelog.ts';
 
 /** 提取范围表达式中的主版本号，将 `>=X.Y.Z` 格式化为用于界面提示的版本文本 */
@@ -13,10 +13,7 @@ export function requiredVersion(range: string | null): string {
   return (range ?? '').replace(/^>=/, '');
 }
 
-/**
- * 转换需人工介入的更新阶段为信息中心条目
- * 覆盖待安装、待重启、宿主版本受限、配置损坏或实例冲突等阻断阶段；重试期临时错误仅在设置页展示
- */
+/** 要用户接着处理的更新状态换成消息中心的条目；还会自动重试的错误只在设置页写 */
 export function updateNotice(
   updater: Pick<UpdaterService, 'status' | 'mode' | 'changelog'>,
 ): Atom<UpdateNotice | null> {
@@ -31,7 +28,12 @@ export function updateNotice(
           (item) => item.version === current.version,
         );
         const title = entry ? notesFor(entry, get(localeAtom)).notes?.title : undefined;
-        return { kind: 'updateAvailable', version: current.version, title: title ?? '' };
+        return {
+          kind: 'updateAvailable',
+          version: current.version,
+          title: title ?? '',
+          ...(title ? { detail: 'update.infoAvailableDetail' } : {}),
+        };
       }
       case 'blocked':
         return current.limit === 'plugin'
@@ -42,14 +44,34 @@ export function updateNotice(
             }
           : { kind: 'updateManual' };
       case 'manual':
-        return { kind: 'updateManual' };
+        if (current.reason === 'state') return { kind: 'updateStateBroken' };
+        return current.reason === 'failed-releases' || current.reason === 'pointer'
+          ? { kind: 'updateFilesBroken' }
+          : { kind: 'updateManual' };
       case 'shared':
         return { kind: 'updateShared' };
       case 'idle':
-        return current.gaveUp ? { kind: 'updateFailed' } : null;
+        return current.gaveUp && current.failure
+          ? { kind: 'updateFailed', reason: get(translateAtom)(FAILURE_TEXT[current.failure]) }
+          : null;
+      case 'off':
+      case 'checking':
+      case 'downloading':
+      case 'installing':
+      case 'maintenance':
+      case 'replaced':
       default:
         return null;
     }
+  });
+}
+
+/** 最近一次检查或下载失败的原因，已译好；没有失败时为 null */
+export function updateFailure(updater: Pick<UpdaterService, 'status'>): Atom<string | null> {
+  return atom((get) => {
+    const current = get(updater.status);
+    if (current.phase !== 'idle' || !current.failure) return null;
+    return get(translateAtom)(FAILURE_TEXT[current.failure]);
   });
 }
 
@@ -105,6 +127,15 @@ export function updateLink(
     case 'off':
       if (block?.reason === 'layout') return 'theme';
       return block?.reason === 'host' ? 'plugin' : null;
+    case 'idle':
+    case 'ready':
+    case 'shared':
+    case 'checking':
+    case 'available':
+    case 'downloading':
+    case 'installing':
+    case 'maintenance':
+    case 'replaced':
     default:
       return null;
   }

@@ -1,15 +1,27 @@
-import { createStore } from 'jotai/vanilla';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { LibraryTrack } from 'foo-webview-sdk';
+import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { startLibraryMirror } from '../../../backend/library/libraryMirror.ts';
+import { trackPathOf } from '../../../src/host/libraryContract.ts';
 import {
   BATCH_MIN,
   FIRST_BATCH,
   playStatsAtom,
   playcountMissingAtom,
   startPlayStats,
+  type PlayStatsBackend,
+  type PlayStatsRow,
 } from '../../../src/library/playStats.ts';
-import type { HostParams } from '../../fixtures/fakeHost.ts';
+import { createPlayStatsCache } from '../../../src/library/playStatsCache.ts';
+import { LIBRARY_MIRROR_ACTIONS } from '../../../src/server/libraryMirrorProtocol.ts';
+import { readLibraryStatsStatus } from '../../../src/server/libraryStatsProtocol.ts';
+import type { FakeHost, HostParams } from '../../fixtures/fakeHost.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { trackRow } from '../../fixtures/libraryRows.ts';
+import { FakeLibrary } from '../../fixtures/mirrorEnv.ts';
 import { installFakeHost } from '../../fixtures/unitHost.ts';
 
 const TRACKS = Array.from({ length: 700 }, (_, at) =>
@@ -38,20 +50,61 @@ function evalAnswer(params: HostParams) {
   };
 }
 
-function setup(elapsed: number[] = []) {
+function setup(elapsed: number[] = [], backend?: PlayStatsBackend) {
   const host = installFakeHost();
   const store = createStore();
   let clock = 0;
-  const service = startPlayStats(store, host.fb, () => {
-    clock += elapsed.shift() ?? 0;
-    return clock;
+  const service = startPlayStats(store, host.fb, {
+    backend,
+    now: () => {
+      clock += elapsed.shift() ?? 0;
+      return clock;
+    },
   });
   onTestFinished(() => service.dispose());
   return {
     host,
     service,
+    store,
     state: () => store.get(playStatsAtom),
     missing: () => store.get(playcountMissingAtom),
+  };
+}
+
+/** 宿主按修订号答变化：首次答重建，之后 `edit` 过的曲目才出现在差量里 */
+function withChanges(host: FakeHost, tracks: LibraryTrack[]): FakeLibrary {
+  const library = new FakeLibrary([...tracks]);
+  host.answer('library.getChanges', (params) => library.changes(params));
+  return library;
+}
+
+/** 真实的镜像后端，存在临时目录里 */
+async function cacheBackend() {
+  const directory = await mkdtemp(join(tmpdir(), 'theme-play-stats-'));
+  const mirror = startLibraryMirror(directory);
+  onTestFinished(async () => {
+    mirror.dispose();
+    await rm(directory, { recursive: true, force: true });
+  });
+  return {
+    port: atom<number | null>(1),
+    request: async (path: string, body?: unknown): Promise<unknown> => {
+      const action = LIBRARY_MIRROR_ACTIONS.find((item) => `/library/${item}` === path);
+      if (!action) throw new Error('未知动作');
+      return mirror.request(action, body);
+    },
+  };
+}
+
+function rowOf(track: LibraryTrack, playCount: number): PlayStatsRow {
+  return {
+    handle: track.handle,
+    path: trackPathOf(track),
+    success: true,
+    added: '',
+    lastPlayed: '',
+    firstPlayed: '',
+    playCount,
   };
 }
 
@@ -134,17 +187,17 @@ describe('探 foo_playcount', () => {
     expect(state().probeFailed).toBe(false);
   });
 
-  it('进行中的探测不重复请求，释放后晚到的应答不改变状态', async () => {
+  it('同时探测共用一次读取，释放后晚到的应答不改变状态', async () => {
     const { host, service, state, missing } = setup();
     const held = host.hold('config.getComponents');
     const first = service.probe();
-    await service.probe();
-    expect(held.pending).toHaveLength(1);
+    const second = service.probe();
+    await vi.waitFor(() => expect(held.pending).toHaveLength(1));
     expect(state().available).toBeNull();
     expect(missing()).toBe(false);
     service.dispose();
     held.respond(0);
-    await first;
+    await Promise.all([first, second]);
     expect(state().available).toBeNull();
     expect(missing()).toBe(false);
     await service.probe();
@@ -221,6 +274,9 @@ describe('取统计', () => {
     );
     expect(state()).toMatchObject({ generation: 1, loading: false });
     expect(state().byHandle?.get(TRACKS[0]?.handle ?? '')).toEqual({
+      handle: TRACKS[0]?.handle,
+      path: `${TRACKS[0]?.path}|subsong:2`,
+      success: true,
       added: '2024-01-01 00:00:00',
       lastPlayed: '',
       firstPlayed: '',
@@ -281,20 +337,19 @@ describe('hook 刷新', () => {
     };
   }
 
-  it('已发布的统计按 handles 精确重取并合并；未知曲目不取，其余沿用旧值', async () => {
+  it('按修订号只补读变化的曲目并合并，其余沿用旧值', async () => {
     const { host, service, state } = setup();
+    const library = withChanges(host, TRACKS.slice(0, 3));
     host.answer('titleformat.evalBatch', evalAnswer);
     await service.fetch(TRACKS.slice(0, 3), 1);
     host.answer('titleformat.evalBatch', refreshedAnswer);
-    host.emit('library:itemsModified', {
-      ...hook([TRACKS[1]!.handle, TRACKS[2]!.handle, 'E:\\unknown.flac']),
-      count: 3,
-    });
+    library.edit([TRACKS[1]!, TRACKS[2]!]);
+    host.emit('library:itemsModified', hook([TRACKS[1]!.handle, TRACKS[2]!.handle]));
     await vi.waitFor(() => expect(state().byHandle?.get(TRACKS[1]!.handle)?.playCount).toBe(99));
     expect(host.callsTo('titleformat.evalBatch')).toHaveLength(2);
     expect(pathsOf(host.callsTo('titleformat.evalBatch')[1] ?? {})).toEqual([
-      TRACKS[1]!.handle,
-      TRACKS[2]!.handle,
+      trackPathOf(TRACKS[1]!),
+      trackPathOf(TRACKS[2]!),
     ]);
     expect(state().byHandle?.get(TRACKS[2]!.handle)).toMatchObject({
       added: '2024-03-03 00:00:00',
@@ -307,20 +362,23 @@ describe('hook 刷新', () => {
     expect(state()).toMatchObject({ generation: 1, loading: false, readFailed: false });
   });
 
-  it('重取请求失败时保留已发布的旧值', async () => {
+  it('补读失败的曲目记为没读到，其余沿用旧值；同一代再取时只重读它', async () => {
     const { host, service, state } = setup();
+    const library = withChanges(host, TRACKS.slice(0, 3));
     host.answer('titleformat.evalBatch', evalAnswer);
     await service.fetch(TRACKS.slice(0, 3), 1);
-    host.answer('titleformat.evalBatch', refreshedAnswer);
-    host.emit('library:itemsModified', hook([TRACKS[2]!.handle]));
-    await vi.waitFor(() => expect(state().byHandle?.get(TRACKS[2]!.handle)?.playCount).toBe(42));
     host.answer('titleformat.evalBatch', hostFailure('OPERATION_FAILED'));
+    library.edit([TRACKS[1]!]);
     host.emit('library:itemsModified', hook([TRACKS[1]!.handle]));
-    await vi.waitFor(() => expect(host.callsTo('titleformat.evalBatch')).toHaveLength(3));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(state().byHandle?.get(TRACKS[1]!.handle)?.playCount).toBe(1);
-    expect(state().byHandle?.get(TRACKS[2]!.handle)?.playCount).toBe(42);
-    expect(state().readFailed).toBe(false);
+    await vi.waitFor(() => expect(state().readFailed).toBe(true));
+    expect(state().byHandle?.has(TRACKS[1]!.handle)).toBe(false);
+    expect(state().byHandle?.get(TRACKS[2]!.handle)?.playCount).toBe(2);
+    host.answer('titleformat.evalBatch', refreshedAnswer);
+    await service.fetch(TRACKS.slice(0, 3), 1);
+    expect(state().byHandle?.get(TRACKS[1]!.handle)?.playCount).toBe(99);
+    expect(pathsOf(host.callsTo('titleformat.evalBatch').at(-1) ?? {})).toEqual([
+      trackPathOf(TRACKS[1]!),
+    ]);
   });
 
   it('还没发布过统计时不发请求', async () => {
@@ -348,29 +406,34 @@ describe('hook 刷新', () => {
     await vi.waitFor(() => expect(state().byHandle?.get(TRACKS[1]!.handle)?.playCount).toBe(99));
   });
 
-  it('整取进行中不发请求，回来的一轮本来就有新值', async () => {
+  it('一轮进行中来了 hook 刷新，这一轮结束后再按修订号补读一次', async () => {
     const { host, service, state } = setup();
+    const library = withChanges(host, TRACKS.slice(0, 3));
     host.answer('titleformat.evalBatch', evalAnswer);
     await service.fetch(TRACKS.slice(0, 3), 1);
+    library.edit([TRACKS[0]!]);
     const held = host.hold('titleformat.evalBatch');
-    const refetch = service.fetch(TRACKS, 2);
-    expect(state().loading).toBe(true);
+    const refetch = service.fetch(TRACKS.slice(0, 3), 2);
+    await vi.waitFor(() => expect(held.pending).toHaveLength(1));
+    host.answer('titleformat.evalBatch', refreshedAnswer);
+    library.edit([TRACKS[1]!]);
     host.emit('library:itemsModified', hook([TRACKS[1]!.handle]));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(host.callsTo('titleformat.evalBatch')).toHaveLength(2);
     held.release();
     await refetch;
+    await vi.waitFor(() => expect(state().byHandle?.get(TRACKS[1]!.handle)?.playCount).toBe(99));
     expect(state().generation).toBe(2);
-    expect(
-      host.callsTo('titleformat.evalBatch').some((params) => pathsOf(params).length === 1),
-    ).toBe(false);
+    expect(pathsOf(host.callsTo('titleformat.evalBatch').at(-1) ?? {})).toEqual([
+      trackPathOf(TRACKS[1]!),
+    ]);
   });
 
-  it('truncated 时按上一轮曲目整取', async () => {
+  it('truncated 时同样按修订号补读', async () => {
     const { host, service, state } = setup();
+    const library = withChanges(host, TRACKS.slice(0, 3));
     host.answer('titleformat.evalBatch', evalAnswer);
     await service.fetch(TRACKS.slice(0, 3), 1);
     host.answer('titleformat.evalBatch', refreshedAnswer);
+    library.edit([TRACKS[1]!]);
     host.emit('library:itemsModified', {
       count: 6000,
       handles: [],
@@ -379,8 +442,7 @@ describe('hook 刷新', () => {
       timestamp: 1,
     });
     await vi.waitFor(() => expect(state().byHandle?.get(TRACKS[1]!.handle)?.playCount).toBe(99));
-    expect(pathsOf(host.callsTo('titleformat.evalBatch')[1] ?? {})).toHaveLength(3);
-    expect(state()).toMatchObject({ generation: 1, loading: false, readFailed: false });
+    expect(pathsOf(host.callsTo('titleformat.evalBatch')[1] ?? {})).toHaveLength(1);
   });
 
   it('释放后不再发请求', async () => {
@@ -389,6 +451,207 @@ describe('hook 刷新', () => {
     await service.fetch(TRACKS.slice(0, 3), 1);
     service.dispose();
     host.emit('library:itemsModified', hook([TRACKS[1]!.handle]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.callsTo('titleformat.evalBatch')).toHaveLength(1);
+  });
+});
+
+describe('统计缓存', () => {
+  it('UNC 子曲目与范围外的评分照样存取，重启后修订号没变时不问宿主', async () => {
+    const backend = await cacheBackend();
+    const tracks = [
+      trackRow('Album', 'unc', {
+        path: 'file://\\\\nas\\music\\album.cue',
+        subsong: 2,
+      }),
+      TRACKS[1]!,
+    ];
+    const host = installFakeHost();
+    const library = withChanges(host, tracks);
+    host.answer('titleformat.evalBatch', (params) => {
+      const answer = evalAnswer(params);
+      return {
+        ...answer,
+        results: answer.results.map((row, at) => ({
+          ...row,
+          result: `${row.result}|${at === 0 ? 4 : 80}`,
+        })),
+      };
+    });
+    const first = createStore();
+    const service = startPlayStats(first, host.fb, { backend });
+    await service.fetch(tracks, 1);
+    const before = first.get(playStatsAtom).byHandle;
+    expect(before?.get(tracks[0]!.handle)?.rating).toBe(4);
+    expect(before?.get(tracks[1]!.handle)?.rating).toBeUndefined();
+    await vi.waitFor(async () =>
+      expect(readLibraryStatsStatus(await backend.request('/library/stats-status'))).toMatchObject({
+        ready: true,
+        revision: 1,
+      }),
+    );
+    service.dispose();
+    library.floor = library.revision;
+    host.answer('titleformat.evalBatch', hostFailure('OPERATION_FAILED'));
+    const reads = host.callsTo('titleformat.evalBatch').length;
+    const second = createStore();
+    const restarted = startPlayStats(second, host.fb, { backend });
+    onTestFinished(() => restarted.dispose());
+    await restarted.fetch(tracks, 1);
+    expect(host.callsTo('titleformat.evalBatch')).toHaveLength(reads);
+    expect(second.get(playStatsAtom).byHandle).toEqual(before);
+  });
+
+  it('hook 补读的统计存进缓存，重启读到新值', async () => {
+    const backend = await cacheBackend();
+    const { host, service } = setup([], backend);
+    const tracks = TRACKS.slice(0, 3);
+    const library = withChanges(host, tracks);
+    host.answer('titleformat.evalBatch', evalAnswer);
+    await service.fetch(tracks, 1);
+    await vi.waitFor(async () =>
+      expect(readLibraryStatsStatus(await backend.request('/library/stats-status'))).toMatchObject({
+        ready: true,
+        revision: 1,
+      }),
+    );
+    library.edit([tracks[1]!]);
+    host.answer('titleformat.evalBatch', (params) => ({
+      ...evalAnswer(params),
+      results: pathsOf(params).map((path) => ({
+        path,
+        success: true,
+        result: '2024-01-01 00:00:00|2026-11-15 12:00:00||9',
+      })),
+    }));
+    host.emit('library:itemsModified', {
+      count: 1,
+      handles: [tracks[1]!.handle],
+      truncated: false,
+      fromHook: true,
+      timestamp: 1,
+    });
+    await vi.waitFor(async () =>
+      expect(readLibraryStatsStatus(await backend.request('/library/stats-status'))).toMatchObject({
+        revision: 2,
+      }),
+    );
+    service.dispose();
+    library.floor = library.revision;
+    host.answer('titleformat.evalBatch', hostFailure('OPERATION_FAILED'));
+    const store = createStore();
+    const restarted = startPlayStats(store, host.fb, { backend });
+    onTestFinished(() => restarted.dispose());
+    await restarted.fetch(tracks, 1);
+    expect(store.get(playStatsAtom).byHandle?.get(tracks[1]!.handle)?.playCount).toBe(9);
+  });
+
+  it('库变化打断初读时保留读完的批次，下一轮只补没读到的与变化的曲目', async () => {
+    const { host, service, state } = setup();
+    const tracks = TRACKS.slice(0, FIRST_BATCH + 100);
+    const library = withChanges(host, tracks);
+    host.answer('titleformat.evalBatch', evalAnswer);
+    const held = host.hold('titleformat.evalBatch');
+    const first = service.fetch(tracks, 1);
+    await vi.waitFor(() => expect(held.pending).toHaveLength(1));
+    held.respond(0);
+    await vi.waitFor(() => expect(held.pending).toHaveLength(1));
+    library.edit([tracks[0]!]);
+    const second = service.fetch(tracks, 2);
+    held.release();
+    await Promise.all([first, second]);
+    const after = host.callsTo('titleformat.evalBatch').slice(2).flatMap(pathsOf);
+    expect(after).toHaveLength(101);
+    expect(after).toContain(trackPathOf(tracks[0]!));
+    expect(state()).toMatchObject({ generation: 2, readFailed: false });
+    expect(state().byHandle?.size).toBe(tracks.length);
+  });
+
+  it('缓存开关读回之前不读缓存，关着时不写，开了以后下一轮写入', async () => {
+    const backend = await cacheBackend();
+    const enabled = atom(false);
+    let loaded: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      loaded = resolve;
+    });
+    const { host, service, state, store } = setup([], { ...backend, enabled, ready });
+    const tracks = TRACKS.slice(0, 2);
+    const library = withChanges(host, tracks);
+    host.answer('titleformat.evalBatch', evalAnswer);
+    const fetching = service.fetch(tracks, 1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.callsTo('library.getChanges')).toEqual([]);
+    loaded();
+    await fetching;
+    expect(state().byHandle?.size).toBe(2);
+    expect(readLibraryStatsStatus(await backend.request('/library/stats-status'))?.ready).toBe(
+      false,
+    );
+    store.set(enabled, true);
+    library.edit([tracks[0]!]);
+    await service.fetch(tracks, 2);
+    await vi.waitFor(async () =>
+      expect(readLibraryStatsStatus(await backend.request('/library/stats-status'))).toMatchObject({
+        ready: true,
+        revision: 2,
+      }),
+    );
+  });
+
+  it('旧缓存分页晚到不能抹掉新一轮统计，最新修订号仍能存下', async () => {
+    const backend = await cacheBackend();
+    const host = installFakeHost();
+    const track = TRACKS[1]!;
+    const library = withChanges(host, [track]);
+    const seed = createPlayStatsCache(createStore(), host.fb, backend);
+    const seeded = await seed.read([track], () => true);
+    seeded.rows.set(track.handle, rowOf(track, 1));
+    await seed.save(seeded, () => true);
+    library.edit([track]);
+    let release: () => void = () => {};
+    let arrived: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    let firstPage = true;
+    const cache = createPlayStatsCache(createStore(), host.fb, {
+      ...backend,
+      request: async (path, body) => {
+        const reply = await backend.request(path, body);
+        if (path === '/library/stats-page' && firstPage) {
+          firstPage = false;
+          arrived();
+          await held;
+        }
+        return reply;
+      },
+    });
+    let current = true;
+    const oldRead = cache.read([track], () => current);
+    await started;
+    current = false;
+    const next = await cache.read([track], () => true);
+    next.rows.set(track.handle, rowOf(track, 9));
+    release();
+    await oldRead;
+    await cache.save(next, () => true);
+    expect(readLibraryStatsStatus(await backend.request('/library/stats-status'))).toMatchObject({
+      ready: true,
+      revision: 2,
+    });
+  });
+
+  it('释放后权限失败的应答不再拆批', async () => {
+    const { host, service } = setup();
+    host.answer('titleformat.evalBatch', evalAnswer);
+    const held = host.hold('titleformat.evalBatch');
+    void service.fetch(TRACKS.slice(0, 3), 1);
+    await vi.waitFor(() => expect(held.pending).toHaveLength(1));
+    service.dispose();
+    held.respond(0, hostFailure('PERMISSION_DENIED'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(host.callsTo('titleformat.evalBatch')).toHaveLength(1);
   });

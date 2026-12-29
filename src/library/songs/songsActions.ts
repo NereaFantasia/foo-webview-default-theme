@@ -14,6 +14,7 @@ import {
   type QueryPlayStart,
 } from '../libraryQueryFill.ts';
 import { exclusive } from '../../playback/libraryView.ts';
+import { startTableList, type TableList } from '../tableList.ts';
 import type { AutoplaylistRequest } from '../../track/autoplaylist/autoplaylistForm.ts';
 
 const PLAY_FAILED: MessageKey = 'songs.playFailed';
@@ -51,6 +52,8 @@ export interface SongsActionsService {
   createAutoplaylist(request: AutoplaylistRequest): Promise<boolean>;
   /** 此刻的结果整份发到一张新建的列表，顺序同表格 */
   sendToNew(run: SongsRun, name: string): Promise<boolean>;
+  /** 表格这一份结果在宿主的列表，选中的行多时按位置播放与发送 */
+  readonly table: TableList;
   dismissNotice(): void;
   dispose(): void;
 }
@@ -67,6 +70,7 @@ export function startSongsActions(
   store.set(noticeAtom, null);
   let disposed = false;
   const usable = () => !disposed && host.isAvailable();
+  const table = startTableList(store, host, usable);
 
   function finish(ok: boolean, failure: MessageKey): boolean {
     if (disposed) return ok;
@@ -101,11 +105,13 @@ export function startSongsActions(
         : Promise.resolve(false),
     sendToNew: (run, name) =>
       direct(() => sendQueryToNew(host, name, run.fill, usable, deps.mirror)),
+    table,
     dismissNotice() {
       if (!disposed) store.set(noticeAtom, null);
     },
     dispose() {
       disposed = true;
+      table.dispose();
     },
   };
 }

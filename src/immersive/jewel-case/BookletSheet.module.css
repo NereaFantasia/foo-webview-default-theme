@@ -1,0 +1,148 @@
+/* 一个版面。位置、大小、缩放与平移由脚本逐帧设置，翻动的纸张在此层的透视中转动 */
+.book {
+  position: absolute;
+  perspective: 2400px;
+  --press-layer: auto;
+}
+
+/* 一页纸，底色为素色，读取页图后铺满。折痕与投影的宽度以页宽（cqw）为单位 */
+.page {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  container-type: inline-size;
+  background: var(--colorNeutralForegroundStaticInverted);
+}
+
+.page[data-side='left'] {
+  left: 0;
+}
+
+.page[data-side='right'] {
+  right: 0;
+}
+
+.page[data-side='loose'] {
+  inset: 0;
+  width: auto;
+}
+
+/* 落影位于版面的最底层，两页并排时不会覆盖另一页的纸面 */
+.page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-shadow: var(--shadow64);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 书脊处的折痕与翻页投影使用内阴影，不使用 CSS 渐变。渐变需要显卡编译着色器，首次取出歌词本时会停顿上百毫秒，
+   而内阴影与落影共用已编译的模糊处理。阴影的偏移与扩展相互抵消，只在书脊一侧显示。
+   书脊处为一半浓度，向外逐渐淡出，标准差为模糊半径的一半 */
+.crease {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* 折痕：书脊处压暗一半，在约四分之一页宽内完全淡出 */
+.crease[data-side='left'] {
+  box-shadow: inset -16cqw 0 16cqw -16cqw var(--colorNeutralForeground1Static);
+}
+
+.crease[data-side='right'] {
+  box-shadow: inset 16cqw 0 16cqw -16cqw var(--colorNeutralForeground1Static);
+}
+
+/* 翻动的纸张竖起时投在下方页面上的阴影，范围大于折痕，浓度由脚本逐帧设置 */
+.cast {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cast[data-side='left'] {
+  box-shadow: inset -40cqw 0 40cqw -40cqw var(--colorNeutralForeground1Static);
+}
+
+.cast[data-side='right'] {
+  box-shadow: inset 40cqw 0 40cqw -40cqw var(--colorNeutralForeground1Static);
+}
+
+/* 正在翻动的纸张，从右侧开始绕书脊转动，两面各为一页，角度由脚本逐帧设置 */
+.turn {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+  backface-visibility: hidden;
+  background: var(--colorNeutralForegroundStaticInverted);
+}
+
+.face[data-back] {
+  transform: rotateY(180deg);
+}
+
+/* 正在展开的封底带有落影。它在右页之前绘制，落影不会覆盖右页 */
+.face[data-fold] {
+  box-shadow: var(--shadow64);
+}
+
+/* 下方没有页时补充的落影，与各页的落影同样位于底层。若由纸张自身绘制落影，会覆盖书脊另一侧的页 */
+.bed {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  z-index: -1;
+  box-shadow: var(--shadow64);
+}
+
+.bed[data-side='left'] {
+  left: 0;
+}
+
+.bed[data-side='right'] {
+  right: 0;
+}
+
+/* 纸张竖起时纸面背光变暗，浓度由脚本逐帧设置 */
+.shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--colorNeutralForeground1Static);
+  opacity: 0;
+}
+
+/* 小地图：显示整个版面，方框为当前可见的范围，方框以外压暗 */
+.map {
+  position: relative;
+  overflow: hidden;
+  background: var(--colorNeutralForegroundStaticInverted);
+}
+
+.frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--colorBrandStroke1);
+  border-radius: 2px;
+  box-shadow: 0 0 0 999px color-mix(in srgb, var(--colorNeutralForeground1Static) 35%, transparent);
+  cursor: grab;
+}

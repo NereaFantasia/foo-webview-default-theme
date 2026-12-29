@@ -4,7 +4,7 @@ import { settle } from '../host/hostCall.ts';
 import { defineLocalPref, ON_OFF, type PrefStorage } from '../kit/localPref.ts';
 import type { Store } from '../kit/store.ts';
 import { reducedMotionAtom } from '../motion/reducedMotion.ts';
-import { currentTrackAtom } from '../playback/playback.ts';
+import { currentTrackAtom, playbackAtom } from '../playback/playback.ts';
 import { trackKeyOf } from '../playback/playbackContract.ts';
 import { playbackConnectedAtom } from '../playback/playerAtoms.ts';
 import { scanAnimation, type AnimationScan } from './animatedImage.ts';
@@ -12,7 +12,7 @@ import type { TrackArtwork } from './trackArtwork.ts';
 
 export const ANIMATED_COVER_STORAGE_KEY = 'default-theme.cover.animated.v1';
 
-/** 「动态封面」开关，缺省开：封面是动图时在大封面上播放；随这台机器记住 */
+/** 「动态封面」开关，缺省开：动图封面与在线平台的动态封面是否播放；随这台机器记住 */
 export const ANIMATED_COVER_PREF = defineLocalPref<boolean>({
   key: ANIMATED_COVER_STORAGE_KEY,
   fallback: true,
@@ -40,6 +40,11 @@ const wantedAtom = atom(0);
 
 /** 正在播放的这一首的动图；不是动图、没读到或还在读时为 `null` */
 export const animatedCoverAtom: Atom<AnimatedCover | null> = atom((get) => get(coverAtom));
+
+/**
+ * 暂停中，停止（没有曲目）不算。动图停不下来，暂停时各处撤掉动图、显示静态封面，恢复播放从第一帧重放
+ */
+export const coverPausedAtom: Atom<boolean> = atom((get) => get(playbackAtom).state === 'paused');
 
 /** 界面要画动图时登记，卸载时调返回的函数撤销 */
 export function wantAnimatedCover(store: Store): () => void {

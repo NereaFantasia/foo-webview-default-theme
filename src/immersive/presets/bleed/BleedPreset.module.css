@@ -65,6 +65,11 @@
 @keyframes side-slide-in {
   from {
     translate: var(--spacingHorizontalXXXL) 0;
+    scale: var(--steady-scale);
+  }
+
+  to {
+    scale: var(--steady-scale);
   }
 }
 

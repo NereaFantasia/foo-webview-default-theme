@@ -4,7 +4,7 @@
   inset: 0 0 auto;
   height: 300px;
   pointer-events: none;
-  /* 色块与颗粒的不透明度乘它：跟着头图出的光晕，自己的图就位之前是 0，就位后淡入 */
+  /* 头图模式下，色块与颗粒的不透明度乘它：跟着头图出的光晕，自己的图就位之前是 0，就位后淡入 */
   --glow-on: 1;
 }
 
@@ -23,15 +23,45 @@
   transition: none;
 }
 
-/* 延后挂上的整块光晕淡入：大面积的进场取 slow，纯透明度用线性；终态的不透明度仍是各自的取值 */
+/* 分栏开合时外框横向拉伸，这一层抵消掉拉伸，灯始终在封面背后，见 `paneShift.ts` */
+.steady {
+  position: absolute;
+  inset: 0;
+}
+
+/*
+ * 灯光，渐变由 `lampLight.ts` 给，圆心是灯，半边长与那边的照射距离一致
+ * 大面积的进场取 slow，纯透明度用线性
+ */
+.light {
+  --reach: calc(4 * var(--lamp-unit, 200px));
+  position: absolute;
+  top: calc(var(--lamp-y, 0px) - var(--reach));
+  left: calc(var(--lamp-x, 38%) - var(--reach));
+  width: calc(2 * var(--reach));
+  height: calc(2 * var(--reach));
+  animation: arrive var(--motion-slow) var(--curveLinear);
+}
+
+/* 灯从封面正后方移到角上。移动比淡入长一倍，光先亮起，再漫出来 */
+.light[data-emerge] {
+  animation:
+    arrive var(--motion-slow) var(--curveLinear),
+    emerge calc(2 * var(--motion-slow)) var(--curveDecelerateMid);
+}
+
+/* 换色时被换下去的一层 */
+.light[data-out] {
+  opacity: 0;
+  transition: opacity var(--motion-slow) var(--curveLinear);
+}
+
+/* 头图模式的色块，位置与高度由 `DetailFrame.module.css` 给 */
 .bloom {
-  position: relative;
   width: 100%;
-  height: min(300px, 100%);
   background: var(--accent);
   filter: blur(128px);
   opacity: calc(0.33 * var(--glow-on));
-  animation: arrive var(--motion-slow) var(--curveLinear);
 }
 
 .image {
@@ -56,16 +86,20 @@
   filter: saturate(2.8) brightness(0.6);
 }
 
-/* 颗粒在模糊之后叠加，覆盖到光晕尾部；不参与逐帧动画。 */
+/* 颗粒打散渐变剩下的色阶，在光晕的底边之前淡完，不显出边界。浓度再高会让暗处发灰、浅色发脏 */
 .grain {
   position: absolute;
-  inset: 0 0 auto;
-  height: 100%;
+  inset: 0;
   background-image: url('/cover-grain.png');
+  opacity: 0.02;
+  mask-image: linear-gradient(var(--colorNeutralForeground1) 30%, transparent);
+  animation: arrive var(--motion-slow) var(--curveLinear);
+}
+
+.root[data-synced] > .grain {
   opacity: calc(0.045 * var(--glow-on));
   mix-blend-mode: soft-light;
   mask-image: linear-gradient(var(--colorNeutralForeground1), transparent);
-  animation: arrive var(--motion-slow) var(--curveLinear);
 }
 
 .image[data-ready] {
@@ -82,9 +116,23 @@
   }
 }
 
-/* 只写起点：终点取元素自己的不透明度（浅色 0.33，深色 1，颗粒 0.045） */
+/* 只写起点：终点取元素自己的不透明度 */
 @keyframes arrive {
   from {
     opacity: 0;
+  }
+}
+
+@keyframes emerge {
+  from {
+    translate: var(--lamp-from-x, 0px) var(--lamp-from-y, 0px);
+  }
+}
+
+/* 强制颜色模式不画装饰性的光 */
+@media (forced-colors: active) {
+  .light,
+  .grain {
+    display: none;
   }
 }

@@ -1,0 +1,26 @@
+/* 标签示例：字段名一列、值一列，卡宽时排两组 */
+.tags {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--spacingVerticalXXS) var(--spacingHorizontalXL);
+  margin: 0;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.tag {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: var(--spacingHorizontalS);
+}
+
+.tag dt {
+  color: var(--text-secondary);
+}
+
+.tag dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

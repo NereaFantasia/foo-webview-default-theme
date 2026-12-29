@@ -86,6 +86,20 @@ test('选区起播读取失败有提示，关闭后保留选择', async ({ page 
   expect(env.errors).toEqual([]);
 });
 
+test('右键菜单起播失败出在表格上方同一条命令提示里，可以关掉', async ({ page }) => {
+  const env = await openPlaylist(page, 'Mix');
+  await env.row('Mix 1').click();
+  await env.row('Mix 2').click({ modifiers: ['Control'] });
+  env.host.answer('playlist.getTracks', hostFailure('OPERATION_FAILED'));
+  await env.row('Mix 2').click({ button: 'right' });
+  await page.locator('[data-playlist-track-menu] [data-action="play"]').click();
+  const notice = env.view.locator('[data-playlist-notice="command"]');
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  expect(env.errors).toEqual([]);
+});
+
 test('发送选中曲目时不列出当前播放列表，锁定目标不可用', async ({ page }) => {
   const env = await openPlaylist(page, 'Mix');
   await env.row('Mix 1').click();

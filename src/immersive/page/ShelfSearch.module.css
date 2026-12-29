@@ -1,0 +1,76 @@
+/* 胶囊本身就是搜索框：图标、输入与清空键直接排在里面，不另套输入框。
+   打开时从搜索键的圆（边长 30）向右展开，图标留在原处，输入框与清空键随后淡入；
+   收回时反过来缩回圆，走完才换回搜索键。时长随减弱动效自动缩短 */
+.field {
+  height: 30px;
+  border-radius: var(--borderRadiusCircular);
+  animation: search-open var(--motion-normal) var(--curveDecelerateMid);
+}
+
+.field > :not(.icon) {
+  animation: search-fade-in var(--motion-fast) var(--curveLinear) var(--motion-faster) backwards;
+}
+
+.field[data-closing] {
+  animation: search-close var(--motion-fast) var(--curveAccelerateMid) forwards;
+}
+
+.field[data-closing] > :not(.icon) {
+  animation: search-fade-out var(--motion-faster) var(--curveLinear) forwards;
+}
+
+@keyframes search-open {
+  from {
+    width: 30px;
+  }
+}
+
+@keyframes search-close {
+  to {
+    width: 30px;
+  }
+}
+
+@keyframes search-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes search-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 输入时胶囊内缘一圈主题色细线，同 Fluent 输入框获得焦点时下沿的颜色 */
+.field:has(.input:focus-visible) {
+  outline: var(--strokeWidthThin) solid var(--colorCompoundBrandStroke);
+  outline-offset: var(--spacingHorizontalXXS);
+}
+
+.icon {
+  display: flex;
+  flex: none;
+  padding-inline-start: var(--spacingHorizontalXS);
+  color: var(--text-secondary);
+}
+
+.input {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: stretch;
+  padding: 0 var(--spacingHorizontalS);
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}

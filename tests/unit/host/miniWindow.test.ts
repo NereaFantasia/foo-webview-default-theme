@@ -1,7 +1,14 @@
 import { createStore } from 'jotai/vanilla';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { miniWindowAtom, startMiniWindow } from '../../../src/host/miniWindow.ts';
+import { miniWindowAtom, startMiniWindow, viewportHeldAtom } from '../../../src/host/miniWindow.ts';
 import {
+  chooseMiniPlayerOptions,
+  miniCoverFormAtom,
+  miniPageAtom,
+  miniPanelOriginAtom,
+} from '../../../src/host/miniPlayerPrefs.ts';
+import {
+  boxBetween,
   MINI_POSITION_STORAGE_KEY,
   readMiniPosition,
   type Edges,
@@ -14,6 +21,7 @@ import {
 } from '../../../src/host/miniWindowSnapshot.ts';
 import { installFakeHost } from '../../fixtures/unitHost.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
+import { chooseMotion } from '../../../src/motion/reducedMotion.ts';
 
 function memory(seed = '') {
   const values = new Map<string, string>();
@@ -147,6 +155,11 @@ function setup(
     pixelRatio: () => ratio,
     screen,
     settleMove: async () => {},
+    painted: async () => {},
+    viewport: () => ({ width: 1100, height: 760 }),
+    sized: async () => {},
+    resized: async () => {},
+    frames: (_, draw) => draw(1),
   });
   onTestFinished(() => mini.dispose());
   return {
@@ -170,7 +183,7 @@ describe('主窗口迷你模式', () => {
     await x.mini.ready;
     await x.mini.enter();
     expect(x.state()).toMatchObject({ active: true, busy: false, failure: null });
-    expect(x.native().bounds).toEqual({ ...x.normal, width: 333, height: 133 });
+    expect(x.native().bounds).toEqual({ ...x.normal, width: 348, height: 124 });
     expect(readMiniWindowSnapshot(x.prefs.storage)?.bounds).toEqual(x.normal);
     expect(x.native().resizable).toBe(false);
     expect(x.shell.setMaximizeButtonRegion).toHaveBeenCalledWith({
@@ -196,22 +209,135 @@ describe('主窗口迷你模式', () => {
     expect(x.host.callsTo('window.createPopup')).toEqual([]);
   });
 
-  it('尺寸乘界面缩放与设备像素比；紧凑态菜单临时增高，封面态菜单不改尺寸', async () => {
+  it.each([false, true])(
+    '窗口换尺寸的全程完整界面都按住原来的版式，还原后才放开（最大化 %s）',
+    async (maximized) => {
+      const x = setup({ maximized });
+      await x.mini.ready;
+      const held: boolean[] = [];
+      const resize = x.host.fb.ui.setBounds.bind(x.host.fb.ui);
+      const spy = vi.spyOn(x.host.fb.ui, 'setBounds').mockImplementation((next) => {
+        held.push(x.store.get(viewportHeldAtom));
+        return resize(next);
+      });
+      onTestFinished(() => spy.mockRestore());
+      expect(x.store.get(viewportHeldAtom)).toBe(false);
+      await x.mini.enter();
+      expect(x.state()).toMatchObject({ phase: 'mini', canvas: null });
+      expect(x.store.get(viewportHeldAtom)).toBe(true);
+      await x.mini.leave();
+      expect(x.state()).toMatchObject({ phase: 'full', canvas: null });
+      expect(x.store.get(viewportHeldAtom)).toBe(false);
+      expect(held.length).toBeGreaterThan(1);
+      expect(held).not.toContain(false);
+    },
+  );
+
+  it('各形态的尺寸乘设备像素比', async () => {
     const x = setup({ ratio: 1.5 });
     await x.mini.ready;
     await x.mini.enter();
-    expect(x.native().bounds).toMatchObject({ width: 499, height: 200 });
-    await x.mini.setMenu(true);
-    expect(x.native().bounds.height).toBe(383);
-    await x.mini.setMenu(false);
-    expect(x.native().bounds.height).toBe(200);
-    await x.mini.setForm('cover');
-    expect(x.native().bounds).toMatchObject({ width: 420, height: 599 });
-    await x.mini.setMenu(true);
-    expect(x.native().bounds.height).toBe(599);
-    await x.mini.setMenu(false);
-    expect(x.state()).toMatchObject({ form: 'cover', menu: false });
-    expect(x.native().bounds.height).toBe(599);
+    expect(x.native().bounds).toMatchObject({ width: 522, height: 186 });
+    await x.mini.setForm('framed');
+    expect(x.native().bounds).toMatchObject({ width: 432, height: 606 });
+    await x.mini.setForm('bleed');
+    expect(x.native().bounds).toMatchObject({ width: 450, height: 450 });
+    expect(x.state().form).toBe('bleed');
+  });
+
+  it('记住上次用的封面态，收起与重新启动都不丢', async () => {
+    const x = setup();
+    await x.mini.ready;
+    expect(x.store.get(miniCoverFormAtom)).toBe('framed');
+    await x.mini.enter();
+    await x.mini.setForm('bleed');
+    await x.mini.setForm('compact');
+    expect(x.store.get(miniCoverFormAtom)).toBe('bleed');
+    const store = createStore();
+    const again = startMiniWindow(store, x.prefs.storage, x.shell, x.host.fb);
+    onTestFinished(() => again.dispose());
+    expect(store.get(miniCoverFormAtom)).toBe('bleed');
+  });
+
+  it('记住从哪种形态展开歌词与队列，重新启动也不丢', async () => {
+    const x = setup();
+    await x.mini.ready;
+    await x.mini.enter();
+    expect(x.store.get(miniPanelOriginAtom)).toBe('compact');
+    await x.mini.setForm('bleed');
+    await x.mini.setForm('panel');
+    expect(x.store.get(miniPanelOriginAtom)).toBe('bleed');
+    const store = createStore();
+    const again = startMiniWindow(store, x.prefs.storage, x.shell, x.host.fb);
+    onTestFinished(() => again.dispose());
+    expect(store.get(miniPanelOriginAtom)).toBe('bleed');
+    await x.mini.setForm('compact');
+    await x.mini.setForm('panel');
+    expect(x.store.get(miniPanelOriginAtom)).toBe('compact');
+  });
+
+  it('记住展开后上次看的一页，展开不改变上次用的封面态', async () => {
+    const x = setup();
+    await x.mini.ready;
+    await x.mini.enter();
+    await x.mini.setForm('bleed');
+    x.mini.setPage('queue');
+    await x.mini.setForm('panel');
+    expect(x.native().bounds).toMatchObject({ width: 348, height: 480 });
+    const store = createStore();
+    const again = startMiniWindow(store, x.prefs.storage, x.shell, x.host.fb);
+    onTestFinished(() => again.dispose());
+    expect(store.get(miniPageAtom)).toBe('queue');
+    expect(store.get(miniCoverFormAtom)).toBe('bleed');
+  });
+
+  it('缺省回到上次使用的形态，重新启动后也是', async () => {
+    const x = setup();
+    await x.mini.ready;
+    await x.mini.enter();
+    expect(x.state().form).toBe('compact');
+    await x.mini.setForm('panel');
+    await x.mini.leave();
+    const store = createStore();
+    const again = startMiniWindow(store, x.prefs.storage, x.shell, x.host.fb, {
+      pixelRatio: () => 1,
+      screen: () => null,
+      settleMove: async () => {},
+      painted: async () => {},
+      viewport: () => ({ width: 1100, height: 760 }),
+      sized: async () => {},
+      resized: async () => {},
+      frames: (_, draw) => draw(1),
+    });
+    onTestFinished(() => again.dispose());
+    await again.ready;
+    await again.enter();
+    expect(store.get(miniWindowAtom).form).toBe('panel');
+    expect(x.native().bounds).toMatchObject({ width: 348, height: 480 });
+  });
+
+  it('指定了打开时的形态就用它，封面取上次用的一种', async () => {
+    const x = setup();
+    await x.mini.ready;
+    await x.mini.enter();
+    await x.mini.setForm('bleed');
+    await x.mini.setForm('compact');
+    await x.mini.leave();
+    chooseMiniPlayerOptions(x.store, { start: 'cover' }, null);
+    await x.mini.enter();
+    expect(x.state().form).toBe('bleed');
+    expect(x.native().bounds).toMatchObject({ width: 300, height: 300 });
+  });
+
+  it('打开时置顶，返回后恢复原来的状态', async () => {
+    const x = setup();
+    await x.mini.ready;
+    chooseMiniPlayerOptions(x.store, { pin: true }, null);
+    await x.mini.enter();
+    expect(x.native().pinned).toBe(true);
+    expect(x.state().pinned).toBe(true);
+    await x.mini.leave();
+    expect(x.native().pinned).toBe(false);
   });
 
   it('只在迷你模式里经宿主拖动窗口', async () => {
@@ -302,7 +428,7 @@ describe('主窗口迷你模式', () => {
     const entering = x.mini.enter();
     await vi.waitFor(() => expect(held.pending.length).toBe(1));
     await x.mini.enter();
-    await x.mini.setForm('cover');
+    await x.mini.setForm('framed');
     expect(x.host.callsTo('window.getMode')).toHaveLength(1);
     x.mini.dispose();
     held.respond(0, { success: true, ...x.normal });
@@ -315,14 +441,11 @@ describe('主窗口迷你模式', () => {
     const x = setup({ work, normal: { x: 900, y: 300, width: 1000, height: 700 } });
     await x.mini.ready;
     await x.mini.enter();
-    expect(x.native().bounds).toEqual({ x: 1567, y: 867, width: 333, height: 133 });
-    await x.mini.setMenu(true);
-    expect(x.native().bounds).toEqual({ x: 1567, y: 744, width: 333, height: 256 });
-    await x.mini.setMenu(false);
-    await x.mini.setForm('cover');
-    expect(x.native().bounds).toEqual({ x: 1620, y: 601, width: 280, height: 399 });
+    expect(x.native().bounds).toEqual({ x: 1552, y: 876, width: 348, height: 124 });
+    await x.mini.setForm('framed');
+    expect(x.native().bounds).toEqual({ x: 1612, y: 596, width: 288, height: 404 });
     await x.mini.setForm('compact');
-    expect(x.native().bounds).toEqual({ x: 1567, y: 867, width: 333, height: 133 });
+    expect(x.native().bounds).toEqual({ x: 1552, y: 876, width: 348, height: 124 });
   });
 
   it('靠上靠左时贴着左上角伸缩，展开往下长', async () => {
@@ -330,9 +453,37 @@ describe('主窗口迷你模式', () => {
     const x = setup({ work, normal: { x: 0, y: 0, width: 1200, height: 800 } });
     await x.mini.ready;
     await x.mini.enter();
-    expect(x.native().bounds).toEqual({ x: 0, y: 0, width: 333, height: 133 });
-    await x.mini.setMenu(true);
-    expect(x.native().bounds).toEqual({ x: 0, y: 0, width: 333, height: 256 });
+    expect(x.native().bounds).toEqual({ x: 0, y: 0, width: 348, height: 124 });
+    await x.mini.setForm('framed');
+    expect(x.native().bounds).toEqual({ x: 0, y: 0, width: 288, height: 404 });
+  });
+
+  it.each([
+    ['靠上时上边不动', { x: 0, y: 0, width: 1200, height: 800 }, 'top'],
+    ['靠下时下边不动', { x: 900, y: 300, width: 1000, height: 700 }, 'bottom'],
+  ] as const)('换形态途中逐帧改尺寸：%s', async (_, normal, edge) => {
+    const work = { left: 0, top: 0, right: 1920, bottom: 1040 };
+    const x = setup({ work, normal });
+    await x.mini.ready;
+    await x.mini.enter();
+    const changes = new Set<unknown>();
+    onTestFinished(x.store.sub(miniWindowAtom, () => changes.add(x.state().change)));
+    await x.mini.setForm('panel');
+    expect([...changes]).toContainEqual({ from: 'compact', to: 'panel', edge, gradual: true });
+    expect(x.state()).toMatchObject({ form: 'panel', change: null, busy: false });
+  });
+
+  it('减弱动效时一步改好尺寸', async () => {
+    const work = { left: 0, top: 0, right: 1920, bottom: 1040 };
+    const x = setup({ work });
+    chooseMotion(x.store, 'reduce', null);
+    await x.mini.ready;
+    await x.mini.enter();
+    const changes = new Set<unknown>();
+    onTestFinished(x.store.sub(miniWindowAtom, () => changes.add(x.state().change)));
+    await x.mini.setForm('panel');
+    expect([...changes]).toContainEqual(expect.objectContaining({ gradual: false }));
+    expect(x.native().bounds).toMatchObject({ width: 348, height: 480 });
   });
 
   it('离开与拖完时记下贴着的那一角，下次进入按那一角放回', async () => {
@@ -345,20 +496,20 @@ describe('主窗口迷你模式', () => {
     await vi.waitFor(() =>
       expect(readMiniPosition(x.prefs.storage)).toEqual({
         corner: { vertical: 'bottom', horizontal: 'right' },
-        x: 1893,
-        y: 1013,
+        x: 1908,
+        y: 1004,
       }),
     );
-    await x.mini.setForm('cover');
+    await x.mini.setForm('framed');
     await x.mini.leave();
     expect(readMiniPosition(x.prefs.storage)).toEqual({
       corner: { vertical: 'bottom', horizontal: 'right' },
-      x: 1893,
-      y: 1013,
+      x: 1908,
+      y: 1004,
     });
     expect(x.native().bounds).toEqual({ x: 100, y: 100, width: 1000, height: 700 });
     await x.mini.enter();
-    expect(x.native().bounds).toEqual({ x: 1613, y: 614, width: 280, height: 399 });
+    expect(x.native().bounds).toEqual({ x: 1620, y: 600, width: 288, height: 404 });
   });
 
   it('记住的位置已不在任何屏幕上时交给宿主居中', async () => {
@@ -383,7 +534,7 @@ describe('主窗口迷你模式', () => {
     );
     await x.mini.ready;
     await x.mini.enter();
-    expect(x.native().bounds).toEqual({ x: 1587, y: 907, width: 333, height: 133 });
+    expect(x.native().bounds).toEqual({ x: 1572, y: 916, width: 348, height: 124 });
     expect(x.host.callsTo('window.center')).toEqual([]);
   });
 
@@ -399,6 +550,19 @@ describe('主窗口迷你模式', () => {
     await x.mini.enter();
     expect(x.state()).toMatchObject({ active: false, failure: 'enter' });
     expect(x.host.callsTo('window.setBounds')).toEqual([]);
+  });
+});
+
+describe('逐帧改窗口尺寸', () => {
+  it('四条边各自取整，贴着角的两条边全程不动', () => {
+    const from = { x: 900, y: 300, width: 1000, height: 700 };
+    const to = { x: 1552, y: 876, width: 348, height: 124 };
+    for (let step = 0; step <= 60; step += 1) {
+      const box = boxBetween(from, to, step / 60);
+      expect([box.x + box.width, box.y + box.height]).toEqual([1900, 1000]);
+    }
+    expect(boxBetween(from, to, 0)).toEqual(from);
+    expect(boxBetween(from, to, 1)).toEqual(to);
   });
 });
 

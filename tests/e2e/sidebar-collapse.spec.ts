@@ -65,7 +65,7 @@ type Shell = Awaited<ReturnType<typeof openShell>>;
 /**
  * 页面里每一次 `Element.animate` 都记一笔，动画播没播完都查得到：窗格与内容区的裁剪、平移记成
  * 「属性 时长 起 → 止」，带 `data-pane-only` 的淡出淡入记成「起→止 延迟 fill」，封面墙换列时的位移与淡入只记是哪一块
- * `holdAnimations` 为真时新建的动画当场暂停，测中途打断时不必和 200 ms 赛跑
+ * `holdAnimations` 为真时新建的动画当场暂停，测中途打断时不必和动画赛跑
  */
 function recordAnimate() {
   const motion: string[] = [];
@@ -79,8 +79,10 @@ function recordAnimate() {
     const frames = Array.isArray(keyframes) ? keyframes : [];
     const keys = ['clipPath', 'translate'].filter((key) => frames.some((frame) => key in frame));
     const timing = typeof options === 'number' ? { duration: options } : (options ?? {});
-    // 只认窗格（aside 下的那一层）与内容区，别的件自带的位移不算
-    const shell = this.tagName === 'MAIN' || this.parentElement?.tagName === 'ASIDE';
+    // 只认窗格（aside 下的那一层）与装着页面的那一层，别的件自带的位移不算
+    const parent = this.parentElement;
+    const shell =
+      parent?.tagName === 'ASIDE' || parent?.getAttribute('data-pane-anchor') === 'page';
     if (keys.length > 0 && shell) {
       const values = frames.map((frame) => keys.map((key) => String(frame[key])).join(','));
       motion.push(`${keys.join('+')} ${String(timing.duration)} ${values.join(' → ')}`);
@@ -160,12 +162,12 @@ test('拖过收起线吸成图标态，拖回过展开线展开到 200 再跟手
   expect(await shell.columnWidth()).toBe(200);
   await page.mouse.move(130, 400, { steps: 2 });
   await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
-  expect(await shell.columnWidth()).toBe(48);
+  expect(await shell.columnWidth()).toBe(60);
   // 滞回带里来回不切
   await page.mouse.move(146, 400);
-  await page.mouse.move(136, 400);
+  await page.mouse.move(140, 400);
   await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
-  await page.mouse.move(152, 400);
+  await page.mouse.move(156, 400);
   await expect(shell.body).toHaveAttribute('data-sidebar', 'expanded');
   expect(await shell.columnWidth()).toBe(200);
   await page.mouse.move(316, 400, { steps: 3 });
@@ -222,9 +224,9 @@ test('侧边栏键把侧边栏整个藏起来，没有握柄、内容卡占满�
   ).toBe(0);
   expect(await shell.saved()).toMatchObject({ hidden: true, rail: true, width: 280 });
 
-  // 藏着时窗口缩窄照样恒为图标态，拉回来还是藏着
+  // 藏着时窗口缩窄照样藏着，拉回来还是藏着
   await page.setViewportSize({ width: 900, height: 800 });
-  await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
+  await expect(shell.body).toHaveAttribute('data-sidebar', 'none');
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(shell.body).toHaveAttribute('data-sidebar', 'none');
 
@@ -247,7 +249,7 @@ test('握柄的键盘：← / → 每步 16，在 200 再按 ← 进图标态，
   await expect(shell.splitter).toHaveAttribute('aria-valuenow', '200');
   await page.keyboard.press('ArrowLeft');
   await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
-  await expect(shell.splitter).toHaveAttribute('aria-valuenow', '48');
+  await expect(shell.splitter).toHaveAttribute('aria-valuenow', '60');
   await page.keyboard.press('ArrowRight');
   await expect(shell.splitter).toHaveAttribute('aria-valuenow', '200');
   await page.keyboard.press('ArrowRight');
@@ -282,13 +284,19 @@ test('窗口缩到 1000 强制图标态、没有握柄；拉回 1280 恢复用�
   expect(shell.errors).toEqual([]);
 });
 
-test('641–1007：侧边栏从内容区左侧滑入，宽度用存的值；点外面、Esc 关，拉过 1008 立刻关', async ({
+test('641–1007：键藏起来与摆回图标栏；藏着时悬停键，侧边栏从内容区左侧滑入，宽度用存的值；点外面、Esc 关，拉过 1008 立刻关', async ({
   page,
 }) => {
   const shell = await openShell(page, { width: 900, prefs: { rail: false, width: 280 } });
   const overlay = page.locator('[data-sidebar-overlay]');
-  await expect(shell.key).toHaveAccessibleName('展开侧边栏');
+  await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
+  await expect(shell.key).toHaveAccessibleName('隐藏侧边栏');
   await shell.key.click();
+  await expect(shell.body).toHaveAttribute('data-sidebar', 'none');
+  await expect(shell.key).toHaveAccessibleName('显示侧边栏');
+  expect(await shell.saved()).toMatchObject({ hidden: true, rail: false, width: 280 });
+  await page.mouse.move(700, 400);
+  await shell.key.hover();
   await expect(overlay).toBeVisible();
   await expect(shell.key).toHaveAttribute('aria-expanded', 'true');
   await settleMotion(page);
@@ -296,16 +304,19 @@ test('641–1007：侧边栏从内容区左侧滑入，宽度用存的值；点�
   await expect(overlay.getByRole('button', { name: '新建', exact: true })).toBeVisible();
   await page.mouse.click(700, 400);
   await expect(overlay).toHaveCount(0);
-  await shell.key.click();
+  await shell.key.hover();
   await expect(overlay).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(overlay).toHaveCount(0);
-  await expect(shell.key).toBeFocused();
-  await shell.key.click();
+  await page.mouse.move(700, 400);
+  await shell.key.hover();
   await expect(overlay).toBeVisible();
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect(overlay).toHaveCount(0);
-  await expect(shell.body).toHaveAttribute('data-sidebar', 'expanded');
+  await expect(shell.body).toHaveAttribute('data-sidebar', 'none');
+  await page.setViewportSize({ width: 900, height: 800 });
+  await shell.key.click();
+  await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
   expect(shell.errors).toEqual([]);
 });
 
@@ -411,7 +422,7 @@ test('图标态：分节标题换成细线，资料库各项常显；播放列�
   expect(shell.errors).toEqual([]);
 });
 
-test('展开 ↔ 图标态播 200 ms：窗格裁剪、内容位移，只在一种形态里有的部分淡出淡入；收起时裁剪走完才换成图标态；封面墙不播换列', async ({
+test('展开 ↔ 图标态：收起 250 ms、展开 333 ms，窗格裁剪、内容位移，只在一种形态里有的部分淡出淡入；收起时裁剪走完才换成图标态；封面墙的图块滑到新位置', async ({
   page,
 }) => {
   const shell = await openShell(page, { albums: SAMPLE_ALBUMS });
@@ -425,8 +436,8 @@ test('展开 ↔ 图标态播 200 ms：窗格裁剪、内容位移，只在一�
   await takeMotion(page);
   await shell.splitter.dblclick();
   expect(await takeMotion(page)).toEqual([
-    'clipPath+translate 200 inset(0 0px 0 0),0px 0 → inset(0 212px 0 0),0px 0',
-    'translate 200 212px 0 → 0 0',
+    'clipPath+translate 250 inset(0 0px 0 0),0px 0 → inset(0 200px 0 0),0px 0',
+    'translate 250 200px 0 → 0 0',
   ]);
   // 收起途中窗格里还是展开态的内容；搜索框、分节标题与播放列表节当场淡出，停在透明
   await expect(shell.nav.getByRole('button', { name: '新建', exact: true })).toHaveCount(1);
@@ -440,35 +451,35 @@ test('展开 ↔ 图标态播 200 ms：窗格裁剪、内容位移，只在一�
   await settleMotion(page);
   await shell.splitter.dblclick();
   expect(await takeMotion(page)).toEqual([
-    'clipPath+translate 200 inset(0 212px 0 0),0px 0 → inset(0 0px 0 0),0px 0',
-    'translate 200 -212px 0 → 0 0',
+    'clipPath+translate 333 inset(0 200px 0 0),0px 0 → inset(0 0px 0 0),0px 0',
+    'translate 333 -200px 0 → 0 0',
   ]);
   // 展开时当场换上展开态，那几部分先透明着等 100 ms 再淡入
   expect(await takeFades(page)).toEqual(Array(3).fill('0→1 100 backwards'));
   await settleMotion(page);
-  // 收成图标态时封面墙多出一列，展开回来又少一列；两次换列都直接到位，一块都不滑
+  // 收成图标态时封面墙多出一列，展开回来又少一列；布局一次到位，图块从旧位置滑过去
   expect(await columns()).toBe(wide);
-  expect(await takeLog(page, 'wallReflowLog')).toEqual([]);
+  expect((await takeLog(page, 'wallReflowLog')).length).toBeGreaterThan(0);
   expect(shell.errors).toEqual([]);
 });
 
-test('藏起来播 100 ms、摆回来播 200 ms：窗格整张滑出滑入，内容区跟着位移；中途反悔从此刻的位置起步', async ({
+test('藏起来 250 ms、摆回来 333 ms：窗格整张滑出滑入，内容区跟着位移；中途反悔从此刻的位置起步', async ({
   page,
 }) => {
   const shell = await openShell(page, { prefs: { rail: false, width: 260 } });
   await takeMotion(page);
   await shell.key.click();
   expect(await takeMotion(page)).toEqual([
-    'clipPath+translate 100 inset(0 0px 0 0),0px 0 → inset(0 0px 0 0),-260px 0',
-    'translate 100 260px 0 → 0 0',
+    'clipPath+translate 250 inset(0 0px 0 0),0px 0 → inset(0 0px 0 0),-260px 0',
+    'translate 250 260px 0 → 0 0',
   ]);
   await settleMotion(page);
   await expect(page.locator('aside')).toHaveCount(0);
 
   await shell.key.click();
   expect(await takeMotion(page)).toEqual([
-    'clipPath+translate 200 inset(0 0px 0 0),-260px 0 → inset(0 0px 0 0),0px 0',
-    'translate 200 -260px 0 → 0 0',
+    'clipPath+translate 333 inset(0 0px 0 0),-260px 0 → inset(0 0px 0 0),0px 0',
+    'translate 333 -260px 0 → 0 0',
   ]);
   await settleMotion(page);
 
@@ -484,7 +495,7 @@ test('藏起来播 100 ms、摆回来播 200 ms：窗格整张滑出滑入，内
   const start = Number.parseFloat(pane.split(',')[1] ?? '');
   expect(start).toBeGreaterThan(-260);
   expect(start).toBeLessThan(0);
-  expect(pane).toMatch(/^clipPath\+translate 100 /);
+  expect(pane).toMatch(/^clipPath\+translate 250 /);
   expect(Number.parseFloat(content.split(' ')[2] ?? '')).toBeCloseTo(260 + start, 3);
   expect(shell.errors).toEqual([]);
 });
@@ -502,7 +513,7 @@ test('收起到一半又展开：窗格从此刻露出的宽度起步，半透�
   const [pane = ''] = await takeMotion(page);
   const inset = Number.parseFloat(/inset\(0 ([\d.]+)px/.exec(pane)?.[1] ?? '');
   expect(inset).toBeGreaterThan(0);
-  expect(inset).toBeLessThan(212);
+  expect(inset).toBeLessThan(200);
   const fades = await takeFades(page);
   expect(fades).toHaveLength(3);
   for (const fade of fades) expect(fade).toMatch(/^0\.\d+→1 0 backwards$/);
@@ -519,18 +530,18 @@ test('拖过收起线吸成图标态：窗格从拖动中停住的 200 起步收
   await page.mouse.move(110, 400, { steps: 2 });
   await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
   expect(await takeMotion(page)).toEqual([
-    'clipPath+translate 200 inset(0 60px 0 0),0px 0 → inset(0 212px 0 0),0px 0',
-    'translate 200 152px 0 → 0 0',
+    'clipPath+translate 250 inset(0 60px 0 0),0px 0 → inset(0 200px 0 0),0px 0',
+    'translate 250 140px 0 → 0 0',
   ]);
   await page.mouse.up();
   expect(shell.errors).toEqual([]);
 });
 
 test('侧边栏卸掉时焦点在里面，就交给导航行的侧边栏键', async ({ page }) => {
-  const shell = await openShell(page, { width: 900, prefs: { hidden: true, width: 260 } });
+  const shell = await openShell(page, { width: 900, prefs: { width: 260 } });
   await expect(shell.body).toHaveAttribute('data-sidebar', 'rail');
   await shell.nav.getByRole('button', { name: '专辑' }).focus();
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 600, height: 800 });
   await expect(page.locator('aside')).toHaveCount(0);
   await expect(shell.key).toBeFocused();
   expect(shell.errors).toEqual([]);

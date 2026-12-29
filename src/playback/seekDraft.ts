@@ -57,3 +57,23 @@ export function clockText(seconds: number): string {
   const rest = String(whole % 60).padStart(2, '0');
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
+
+/**
+ * 进度右端的时间：总长，或带负号的剩余时间。剩余向上取整：已播按整秒向下取，两者相加正好是总长
+ */
+export function endClockText(position: number, duration: number, remaining: boolean): string {
+  return remaining ? `−${clockText(Math.ceil(duration - position))}` : clockText(duration);
+}
+
+/**
+ * 读用户输入的时间，答秒数：「1:23:45」「83:45」「5025」都是同一处。只有最后一段可以带小数，
+ * 前面有段时分与秒不超过 59；读不出时答 null
+ */
+export function parseClock(text: string): number | null {
+  const parts = text.trim().split(':');
+  if (parts.length > 3 || parts.some((part) => !/^\d+(?:\.\d+)?$/.test(part))) return null;
+  const numbers = parts.map(Number);
+  if (numbers.slice(0, -1).some((value) => !Number.isInteger(value))) return null;
+  if (numbers.slice(1).some((value) => value >= 60)) return null;
+  return numbers.reduce((total, value) => total * 60 + value, 0);
+}

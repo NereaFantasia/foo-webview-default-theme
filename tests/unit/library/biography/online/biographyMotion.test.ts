@@ -2,7 +2,7 @@ import { atom, createStore } from 'jotai/vanilla';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppleMotionClip } from '../../../../../src/library/biography/apple/appleMedia.ts';
 import { startBiographyMotion } from '../../../../../src/library/biography/online/biographyMotion.ts';
-import type { MotionVideoResult } from '../../../../../src/library/biography/online/appleMotionVideo.ts';
+import type { MotionVideoResult } from '../../../../../src/covers/appleMotionVideo.ts';
 
 const CLIP: AppleMotionClip = {
   video: 'https://mvod.itunes.apple.com/itunes-assets/HLSMusic211/v4/71/d3/P1_default.m3u8',

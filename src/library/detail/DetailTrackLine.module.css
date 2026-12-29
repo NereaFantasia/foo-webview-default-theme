@@ -1,0 +1,211 @@
+.line {
+  /* 评分的空星按它显隐，见 `AlbumTrackRow` */
+  --detail-line-hover: 0;
+
+  container-type: inline-size;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--spacingHorizontalS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.line:hover {
+  --detail-line-hover: 1;
+}
+
+/* 占满行高，圆点虽小也容易指到说明 */
+.popular {
+  position: absolute;
+  inset: 0 auto 0 calc(-1 * var(--spacingHorizontalXS));
+  display: grid;
+  place-items: center;
+  width: 12px;
+}
+
+.popular::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--text-muted);
+}
+
+/* 序号（或正在播放的记号）与播放键叠在同一格，指针停在行上时换成播放键 */
+.lead {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+}
+
+.lead > * {
+  grid-area: 1 / 1;
+}
+
+.number {
+  display: flex;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.playKey {
+  display: flex;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.line:hover .playKey,
+.playKey[data-opening] {
+  visibility: visible;
+}
+
+.line:hover .number:has(+ .playKey),
+.number:has(+ .playKey[data-opening]) {
+  visibility: hidden;
+}
+
+.name {
+  display: flex;
+  flex: 3 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.title,
+.credit,
+.album {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.album {
+  flex: 2 1 0;
+  min-width: 0;
+}
+
+.extra {
+  display: flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.favorite {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  min-width: 24px;
+}
+
+.duration {
+  flex: none;
+  min-width: 44px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ⋯ 在悬停、选中或键盘停在这一行时出现，位置一直留着 */
+.more {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--borderRadiusMedium);
+  background: none;
+  color: var(--colorNeutralForeground2);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    background-color var(--motion-faster) var(--curveLinear);
+}
+
+.line:hover .more,
+.line[data-active] .more {
+  opacity: 1;
+}
+
+/* 没露出时不占图层，见 `global.css` */
+.line:not(:hover) .more {
+  --press-layer: auto;
+}
+
+.more:hover {
+  background-color: var(--state-hover);
+}
+
+.more:active {
+  background-color: var(--state-pressed);
+}
+
+/* 从资料库打开的专辑里没收进去的曲目：仍能播放，不用「放不了」的禁用色 */
+.line[data-muted] .title {
+  color: var(--text-secondary);
+}
+
+/* 变淡在前、正在播放在后：两者同时成立时，记号与曲名仍取强调色 */
+.line[data-dimmed],
+.line[data-dimmed] .number,
+.line[data-dimmed] .title,
+.line[data-dimmed] .extra {
+  color: var(--colorNeutralForegroundDisabled);
+}
+
+.line[data-playing] .number,
+.line[data-playing] .playKey,
+.line[data-playing] .title {
+  color: var(--colorBrandForeground1);
+}
+
+@container (max-width: 640px) {
+  .album {
+    display: none;
+  }
+}
+
+@container (max-width: 480px) {
+  .extra {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .line[data-dimmed],
+  .line[data-dimmed] .title {
+    color: GrayText;
+  }
+
+  .line[data-playing] .title {
+    color: Highlight;
+  }
+}

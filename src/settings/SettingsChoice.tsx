@@ -17,6 +17,10 @@ export interface SettingsChoiceProps<T extends string> {
   readonly disabled?: boolean;
   /** 列数上限；缺省自适应，常规布局最多 5 列，紧凑布局最多 3 列 */
   readonly columns?: number;
+  /** 缩略图的宽高比，缺省 16 / 10；预览是窗口里的一带时给与那一带一致的比例 */
+  readonly aspect?: string;
+  /** 常规布局下缩略图宽度上限，缺省 190；宽高比很扁的预览要放宽，才看得清里面的内容 */
+  readonly tileMaxWidth?: number;
   /** 关联的标题无障碍 ID，通常由外层 Field 自动注入 */
   readonly labelId?: string | undefined;
   readonly descriptionId?: string | undefined;
@@ -48,6 +52,8 @@ export function SettingsChoice<T extends string>({
   value,
   disabled = false,
   columns,
+  aspect,
+  tileMaxWidth = TILE_MAX_WIDTH,
   labelId,
   descriptionId,
   onChange,
@@ -66,7 +72,7 @@ export function SettingsChoice<T extends string>({
       style={{
         gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`,
         ...(capped && {
-          maxWidth: `calc(${count} * ${TILE_MAX_WIDTH}px + ${count - 1} * ${tokens.spacingHorizontalM})`,
+          maxWidth: `calc(${count} * ${tileMaxWidth}px + ${count - 1} * ${tokens.spacingHorizontalM})`,
         }),
       }}
       aria-labelledby={labelId}
@@ -88,7 +94,12 @@ export function SettingsChoice<T extends string>({
             data-selected={option.value === value || undefined}
             data-disabled={off || undefined}
           >
-            <label className={styles.thumb} htmlFor={inputId} aria-hidden>
+            <label
+              className={styles.thumb}
+              style={aspect ? { aspectRatio: aspect } : undefined}
+              htmlFor={inputId}
+              aria-hidden
+            >
               {option.preview}
             </label>
             <Radio

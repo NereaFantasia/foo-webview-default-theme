@@ -19,9 +19,9 @@ import {
   type TableGroupState,
   type TrackTableHandle,
 } from '../../table/TrackTable.tsx';
-import { useTableSnapshot, type TableView } from '../../table/useTableSnapshot.ts';
+import { tableViewCodec, useTableSnapshot, type TableView } from '../../table/useTableSnapshot.ts';
 import type { TableMenuTarget } from '../../table/useTrackTableInput.ts';
-import { albumBrowseAtom } from '../albums/albumBrowse.ts';
+import { albumFilterStateAtom } from '../albums/albumBrowse.ts';
 import { albumCoversVersionAtom } from '../albumCovers.ts';
 import { albumDetailPendingAtom } from '../album-detail/albumDetailOpen.ts';
 import { albumListOrdersAtom, albumListKey } from './albumList.ts';
@@ -43,6 +43,7 @@ import { albumListCollapseAtom } from './listFolding.ts';
 import { listPrefsAtom, listTrackSortAtom } from './listPrefs.ts';
 import { ListSectionMenu } from './ListSectionMenu.tsx';
 import { playStatsAtom, withStats } from '../playStats.ts';
+import { dragAlbums, dragTracks } from '../trackDrag.ts';
 import { TrackMenu } from '../TrackMenu.tsx';
 import { useService } from '../../kit/useService.ts';
 import { LIBRARY_SOURCE } from '../../playback/playbackSource.ts';
@@ -75,8 +76,14 @@ const FLAT_OFFERED: readonly ColumnId[] = OFFERED.flatMap((id) =>
 
 type Item = TableItem<GroupData>;
 
-/** 离开这条历史记录时记下的滚动与焦点行 */
-const LIST_SLOT = createSnapshotSlot<TableView<null>>();
+/** 离开这条历史记录时记下的滚动、焦点行与选中 */
+const LIST_SLOT = createSnapshotSlot<TableView<null>>({
+  name: 'albumList',
+  codec: tableViewCodec({
+    encode: () => null,
+    decode: (value) => (value === null ? null : undefined),
+  }),
+});
 
 export interface AlbumListProps {
   /** 右键封面或专辑分组头：专辑菜单只作用于这一张，作用对象已交给专辑菜单服务 */
@@ -106,7 +113,7 @@ export function AlbumList({ onAlbumMenu }: AlbumListProps) {
   const sectionGroups = dimension !== 'album';
   const stats = useAtomValueRawSync(playStatsAtom);
   const { available } = stats;
-  const { phase } = useAtomValueRawSync(albumBrowseAtom);
+  const { phase } = useAtomValueRawSync(albumFilterStateAtom);
   useAtomValueRawSync(albumCoversVersionAtom);
   const columns = useMemo(
     () =>
@@ -141,11 +148,12 @@ export function AlbumList({ onAlbumMenu }: AlbumListProps) {
     );
   }, [orders, collapse, fillers, shownStats]);
 
-  // 从详情页后退回来：滚动与焦点行交还。宽度量到了才算排定：封面列的宽定了垫位的行数，早落的话滚动按一份
+  // 从详情页后退回来：滚动、焦点行与选中交还。宽度量到了才算排定：封面列的宽定了垫位的行数，早落的话滚动按一份
   // 还会变高的条目流算
   useTableSnapshot(LIST_SLOT, {
     handle,
     items,
+    keepSelection: true,
     ready: loaded.status === 'ready' && containerWidth > 0,
     extra: () => null,
   });
@@ -263,6 +271,7 @@ export function AlbumList({ onAlbumMenu }: AlbumListProps) {
         sort={trackSort}
         onSort={albumList.prefs.sortTracks}
         label={t('albumList.table')}
+        locate="items"
         rowHeight={ROW_HEIGHT}
         groupHeight={groupHeight}
         renderGroup={renderGroup}
@@ -275,6 +284,18 @@ export function AlbumList({ onAlbumMenu }: AlbumListProps) {
         empty={empty}
         onPlay={play}
         onMenu={menu}
+        onDrag={(target) => {
+          if (target.kind === 'group') {
+            const group = groupAt(target.index);
+            return group?.kind === 'album' ? dragAlbums([group.entry.album], t, albums.drag) : null;
+          }
+          const item = items[target.index];
+          return dragTracks(
+            rowsOf(target.rows).flatMap((order) => orders.trackAt(order) ?? []),
+            t,
+            item?.kind === 'row' ? orders.trackAt(item.order) : undefined,
+          );
+        }}
         onGroupClick={(index, modifiers, toggle) => {
           const group = groupAt(index);
           if (group?.kind === 'section') {

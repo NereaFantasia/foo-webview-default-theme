@@ -1,0 +1,55 @@
+.body {
+  position: relative;
+}
+
+/* 一段在内容区里上下滑动时，伸出下沿的部分渐隐收住，不画到播放栏上 */
+.body:has(> [data-moving]) {
+  mask-image: linear-gradient(var(--colorNeutralForeground1) calc(100% - 56px), transparent);
+}
+
+.slot {
+  position: absolute;
+  inset-inline: 0;
+}
+
+/* 两页同向移动。退场的淡出与位移同长，旧页淡完之前新页已开始显现，中间没有空白 */
+.slot[data-phase='enter'] {
+  animation:
+    slot-in var(--motion-normal) var(--curveDecelerateMid) var(--slot-wait) backwards,
+    slot-show var(--motion-fast) var(--curveLinear) var(--slot-wait) backwards;
+}
+
+.slot[data-phase='leave'] {
+  animation:
+    slot-out var(--motion-fast) var(--curveDecelerateMid) both,
+    slot-hide var(--motion-fast) var(--curveLinear) both;
+}
+
+@keyframes slot-in {
+  from {
+    translate: var(--slot-from);
+    scale: var(--steady-scale);
+  }
+
+  to {
+    scale: var(--steady-scale);
+  }
+}
+
+@keyframes slot-out {
+  to {
+    translate: var(--slot-to);
+  }
+}
+
+@keyframes slot-show {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slot-hide {
+  to {
+    opacity: 0;
+  }
+}

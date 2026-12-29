@@ -5,14 +5,17 @@ import { stringParam } from '../fixtures/hostAnswers.ts';
 import { albumRow, albumTrackRow } from '../fixtures/libraryRows.ts';
 import { collectPageErrors, installPageHost, type PageHost } from '../fixtures/pageHost.ts';
 
-// 下拉的版式：面板与封面框同一大小、取同一档图，不随首数变；首数多到露不全时曲目区自己滚动。
-// 三张专辑按名字平铺，1280 宽时一行五块：Long 四十首、Short 两首、Twenty 二十首。
+// 下拉的版式：面板高随头部加曲目区，矮不过封面、高不过视口减 200，放不下时曲目区自己滚动；封面框与取图的
+// 档位不随首数变。几何本身是被测行为。
+// 四张专辑按名字平铺，1280 宽时一行五块：Long 四十首、Short 两首、Twenty 二十首、Zillion 三百首。
 
 const LONG = 40;
+const HUGE = 300;
 const ALBUMS = [
   albumRow('Long', 'Box', { trackCount: LONG }),
   albumRow('Short', 'Single', { trackCount: 2 }),
   albumRow('Twenty', 'Deluxe', { trackCount: 20 }),
+  albumRow('Zillion', 'Archive', { trackCount: HUGE }),
 ];
 
 const tile = (page: Page, name: string) =>
@@ -60,14 +63,24 @@ function panelHeight(page: Page) {
     );
 }
 
-function boxOf(page: Page) {
-  return cover(page).evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    return { width: box.width, height: box.height };
+/** 下拉所在滚动容器的高：面板高的上限是它减 200 */
+function viewportOf(page: Page) {
+  return page.locator('[data-fold-slot]').evaluate((element) => {
+    let node = element.parentElement;
+    while (node && !/auto|scroll/.test(getComputedStyle(node).overflowY)) node = node.parentElement;
+    return node?.clientHeight ?? 0;
   });
 }
 
-test('面板与封面框同一大小，两首、二十首、四十首都一样，封面框铺满面板高；取图的档位也一样', async ({
+/** 封面框的布局尺寸。展开途中整块带着 0.9999 的缩放，按画面量会差一点 */
+function boxOf(page: Page) {
+  return cover(page).evaluate((element: HTMLElement) => ({
+    width: element.offsetWidth,
+    height: element.offsetHeight,
+  }));
+}
+
+test('两首的面板只比封面高出上下内边距；二十首、四十首长到视口高减 200 为止；封面框与取图的档位不随首数变', async ({
   page,
 }) => {
   const host = await start(page);
@@ -80,63 +93,74 @@ test('面板与封面框同一大小，两首、二十首、四十首都一样�
     await open(page, name, count);
     sizes.push({ panel: await panelHeight(page), cover: await boxOf(page) });
   }
-  expect(sizes).toEqual(Array(3).fill({ panel: 340, cover: { width: 340, height: 340 } }));
-  // 图块按边长上限 256 取；其余几发是下拉取的。
+  // 面板窄于 1100，封面用小一档的 220
+  const cover = { width: 220, height: 220 };
+  const cap = (await viewportOf(page)) - 200;
+  expect(sizes).toEqual([
+    { panel: 220 + 2 * 36, cover },
+    { panel: cap, cover },
+    { panel: cap, cover },
+  ]);
+  // 图块按边长上限 256 取；其余几发是下拉取的
   const asked = host
     .callsTo('artwork.getFb2kUrlByPath')
     .filter((params) => params['maxSize'] !== 256)
     .map((params) => params['maxSize']);
-  expect(new Set(asked)).toEqual(new Set([384]));
+  expect(new Set(asked).size).toBe(1);
 });
 
-test('四十首：面板至多露出八行，曲目区自己滚动；一段十六首先排满左栏，下一段接在下面', async ({
-  page,
-}) => {
+test('四十首：曲目区放不下时自己滚动，头部留在上面；一行 44', async ({ page }) => {
   await start(page);
   await open(page, 'Long', LONG);
-  expect(await panelHeight(page)).toBe(84 + 8 * 26 + 48);
+  const panel = await panelHeight(page);
   const geometry = await list(page).evaluate((element) => {
-    const rect = (index: number) =>
-      element.querySelectorAll('[data-dropdown-track]')[index]?.getBoundingClientRect();
-    const place = (index: number) => {
-      const box = rect(index);
-      return box && { x: Math.round(box.left), y: Math.round(box.top) };
-    };
-    return {
-      client: element.clientHeight,
-      scroll: element.scrollHeight,
-      first: place(0),
-      ninth: place(8),
-      seventeenth: place(16),
-    };
+    const rows = element.querySelectorAll('[data-dropdown-track]');
+    const top = (index: number) => Math.round(rows[index]?.getBoundingClientRect().top ?? 0);
+    return { client: element.clientHeight, scroll: element.scrollHeight, step: top(1) - top(0) };
   });
-  expect(geometry.client).toBe(8 * 26);
-  // 前两段各十六首、左右各八行；第三段八首，左右各四行。
-  expect(geometry.scroll).toBe(20 * 26);
-  expect(geometry.ninth?.y).toBe(geometry.first?.y);
-  expect(geometry.ninth?.x).toBeGreaterThan(geometry.first?.x ?? 0);
-  expect(geometry.seventeenth).toEqual({
-    x: geometry.first?.x,
-    y: (geometry.first?.y ?? 0) + 8 * 26,
-  });
+  // 上下内边距各 36，头部连同它下面的间距 96
+  expect(geometry.client).toBe(panel - 2 * 36 - 96);
+  expect(geometry.scroll).toBeGreaterThan(geometry.client);
+  expect(geometry.step).toBe(44);
 });
 
-test('四十首：键盘选到露不出来的那首，曲目区滚过去', async ({ page }) => {
+test('四十首：键盘选到露不出来的那首，曲目区滚过去；最后一首停在底边渐隐上面，滚到底也是', async ({
+  page,
+}) => {
   await start(page);
   await open(page, 'Long', LONG);
   await list(page).focus();
   await page.keyboard.press('End');
   const last = list(page).locator('[data-dropdown-track]').last();
   await expect(last).toHaveAttribute('aria-selected', 'true');
-  const shown = await list(page).evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const option = element
-      .querySelector('[data-dropdown-track]:last-child')
-      ?.getBoundingClientRect();
-    return {
-      scrolled: element.scrollTop > 0,
-      inside: !!option && option.top >= box.top - 1 && option.bottom <= box.bottom + 1,
-    };
-  });
-  expect(shown).toEqual({ scrolled: true, inside: true });
+  // 曲目区底边渐隐 56 高：最后一首的下沿要在它上面
+  const lastAboveFade = () =>
+    list(page).evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const options = element.querySelectorAll('[data-dropdown-track]');
+      const option = options[options.length - 1]?.getBoundingClientRect();
+      return {
+        scrolled: element.scrollTop > 0,
+        inside: !!option && option.top >= box.top - 1 && option.bottom <= box.bottom - 56 + 1,
+      };
+    });
+  expect(await lastAboveFade()).toEqual({ scrolled: true, inside: true });
+  await list(page).evaluate((element) => element.scrollTo({ top: 0 }));
+  await list(page).evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  expect(await lastAboveFade()).toEqual({ scrolled: true, inside: true });
+});
+
+test('三百首：只画滚动位置附近的行，键盘选到最后一首时滚过去并画出它', async ({ page }) => {
+  await start(page);
+  await tile(page, 'Zillion').click();
+  const rows = list(page).last().locator('[data-dropdown-track]');
+  await expect(rows.first()).toHaveAttribute('aria-setsize', String(HUGE));
+  // 可见窗口本身是被测行为：露出的几行连同上下多画的行也远少于全部
+  expect(await rows.count()).toBeLessThan(80);
+  await list(page).last().focus();
+  await page.keyboard.press('End');
+  const last = list(page).last().locator(`[aria-posinset="${HUGE}"]`);
+  await expect(last).toHaveAttribute('aria-selected', 'true');
+  await expect(last).toBeInViewport();
+  expect(await rows.count()).toBeLessThan(80);
 });

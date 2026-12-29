@@ -6,6 +6,7 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
+  scrollbar-gutter: stable;
   position: relative;
   padding: var(--spacingVerticalS) var(--spacingHorizontalL) var(--table-bottom-inset);
 }
@@ -59,11 +60,7 @@
   flex-wrap: wrap;
 }
 .notice {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalM);
-  color: var(--colorPaletteRedForeground1);
-  padding-block: var(--spacingVerticalS);
+  margin-block: var(--spacingVerticalS);
 }
 @media (max-width: 640px) {
   .root {

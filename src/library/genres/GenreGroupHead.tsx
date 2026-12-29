@@ -47,6 +47,7 @@ export function GenreGroupHead({ item, state, coverWidth, onAlbumMenu }: GenreGr
         {album ? (
           <button
             className={styles.link}
+            data-press="off"
             type="button"
             tabIndex={-1}
             onClick={() => albumDetail.open(album)}
@@ -79,6 +80,7 @@ export function GenreGroupHead({ item, state, coverWidth, onAlbumMenu }: GenreGr
           type="button"
           tabIndex={-1}
           className={styles.cover}
+          data-press-menu
           data-table-group-body
           style={{ width: coverWidth, height: coverWidth }}
           aria-label={t('genres.openAlbum', { name: album.name })}

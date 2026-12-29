@@ -1,4 +1,9 @@
+import type { Track } from 'foo-webview-sdk';
+import { fb } from 'foo-webview-sdk/bridge';
 import type { ConfigWriter } from '../host/configWrite.ts';
+import { settle } from '../host/hostCall.ts';
+import { trackPathOf } from '../host/libraryContract.ts';
+import { evalPatternPreview, type PatternPreview } from '../track/patternPreview.ts';
 import type { Atom } from 'jotai/vanilla';
 import type { Store } from '../kit/store.ts';
 import { startPlaylistCovers, type PlaylistCoversService } from './groups/playlistCovers.ts';
@@ -15,19 +20,26 @@ import { createPlaylistTrackMenu, type PlaylistTrackMenuService } from './playli
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { TrackArtwork } from '../covers/trackArtwork.ts';
 
+/** 串对话框示例里的一首 */
+export type PatternTrack = Pick<Track, 'handle' | 'path' | 'subsong' | 'title'>;
+
 /** 播放列表页要的服务，页面这一侧只建一份，几张列表的页共用，各自按 GUID 取 */
 export interface PlaylistPageServices {
   readonly selection: PlaylistSelectionService;
   readonly groups: PlaylistGroupsService;
   readonly covers: PlaylistCoversService;
   readonly filter: PlaylistFilterService;
-  /** 筛选面板里分面的取值 */
+  /** 筛选栏里分面的取值 */
   readonly facets: PlaylistFacetsService;
   readonly locate: PlaylistLocateService;
   readonly tracks: PlaylistTrackActions;
   readonly menu: PlaylistTrackMenuService;
   /** 页头的总时长 */
   readonly duration: PlaylistDurationService;
+  /** 串对话框的示例曲目：向宿主读列表开头的 `count` 首，不经行服务的分页缓存；读不到答 null */
+  sampleTracks(guid: string, count: number): Promise<readonly PatternTrack[] | null>;
+  /** 串对话框的示例：用 `pattern` 对这几首各求一次值，不改动任何状态 */
+  previewPattern(pattern: string, tracks: readonly PatternTrack[]): Promise<PatternPreview>;
   dispose(): void;
 }
 
@@ -58,7 +70,7 @@ export function startPlaylistPageServices(
     undefined,
     deps.configWriter,
   );
-  const facets = startPlaylistFacets(store, { rows });
+  const facets = startPlaylistFacets(store, { rows, filter });
   const locate = startPlaylistLocate(store, {
     places: deps.places,
     rows,
@@ -77,7 +89,20 @@ export function startPlaylistPageServices(
     tracks,
     menu,
     duration,
+    async sampleTracks(guid, count) {
+      const fields = ['handle', 'path', 'subsong', 'title'];
+      const answer = await settle(() => fb.playlist.getTracks(guid, 0, count, undefined, fields));
+      if (answer?.success !== true) return null;
+      return answer.tracks.map((track) => ({
+        handle: track.handle ?? '',
+        path: track.path ?? '',
+        subsong: track.subsong ?? 0,
+        title: track.title ?? '',
+      }));
+    },
+    previewPattern: (pattern, tracks) => evalPatternPreview(fb, pattern, tracks.map(trackPathOf)),
     dispose() {
+      tracks.dispose();
       menu.dispose();
       duration.dispose();
       locate.dispose();

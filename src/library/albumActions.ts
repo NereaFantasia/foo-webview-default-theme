@@ -1,22 +1,25 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../host/hostCall.ts';
+import { activateAutoplaylist, type AutoplaylistFace } from '../host/hostPlaylists.ts';
 import { translateAtom } from '../i18n/locale.ts';
+import type { Translate } from '../i18n/translate.ts';
 import type { Store } from '../kit/store.ts';
 import { albumMenuAtom, menuPathsOf } from './albumMenu.ts';
 import { albumAutoplaylistQuery, fetchAlbumTracks, type AlbumTracksFace } from './albumTracks.ts';
-import { albumKeyOf, trackPathOf, type Album } from '../host/libraryContract.ts';
+import { builtinAlbumKeyOf, trackPathOf, type Album } from '../host/libraryContract.ts';
 import type { RecordedSource } from '../playback/playbackSource.ts';
 import type { TrackActionsService } from '../track/trackActions.ts';
 import type { SendTarget } from '../track/trackListActions.ts';
 
-/** 从一张专辑起播（整张或其中几首）时记的来源 */
+/**
+ * 从一张专辑起播（整张或其中几首）时记的来源。来源存进 config，主体记宿主规则的键：改了归并字符串后打开来源时，
+ * 专辑页经分组表换成当前的键
+ */
 export function albumSource(album: Album): RecordedSource {
-  return { kind: 'album', subject: albumKeyOf(album), name: album.name };
+  return { kind: 'album', subject: builtinAlbumKeyOf(album), name: album.name };
 }
 
-export interface AlbumActionsFace extends AlbumTracksFace {
-  playlist: Pick<typeof fb.playlist, 'createAutoplaylist' | 'setActive'>;
-}
+export interface AlbumActionsFace extends AlbumTracksFace, AutoplaylistFace {}
 
 /**
  * 专辑的动作，经 `TrackActionsService` 执行，失败与忙碌的提示也挂在那里。菜单那几项作用于 `albumMenuAtom`
@@ -28,8 +31,18 @@ export interface AlbumActionsService {
   /** 发到「发送到」子菜单里点的那一项；那张列表已经删了或锁着时宿主拒收，同样挂命令失败 */
   sendTo(target: SendTarget): Promise<boolean>;
   sendToNew(): Promise<boolean>;
-  /** 建成后切为活动列表 */
+  /** 切为活动列表；已有同一查询的就用那一张，见 `activateAutoplaylist` */
   createAutoplaylist(): Promise<boolean>;
+}
+
+/** 发送到新播放列表时的名字：一张专辑叫 `first`（空的用缺省名），多张叫「首张 等 N 张」。`first` 缺省是首张的专辑名 */
+export function albumBatchName(
+  albums: readonly Album[],
+  t: Translate,
+  first = albums[0]?.name ?? '',
+): string {
+  if (albums.length <= 1) return first || t('album.newPlaylist');
+  return t('album.batchName', { first, count: albums.length, rest: albums.length - 1 });
 }
 
 export function startAlbumActions(
@@ -42,16 +55,15 @@ export function startAlbumActions(
     return paths ? run(paths) : Promise.resolve(false);
   }
 
-  /** 一首曲目叫曲名，一张专辑叫专辑名（没有名字用缺省名），多张叫「首张 等 N 张」 */
+  /** 菜单对着一首曲目时叫曲名，其余见 `albumBatchName` */
   function batchName(albums: readonly Album[]): string {
-    const translate = store.get(translateAtom);
     const menu = store.get(albumMenuAtom);
-    const first =
-      (menu.trackIndex !== null && menu.tracks.length === 1
-        ? menu.tracks[0]?.title
-        : albums[0]?.name) ?? '';
-    if (albums.length <= 1) return first || translate('album.newPlaylist');
-    return translate('album.batchName', { first, count: albums.length, rest: albums.length - 1 });
+    const single = menu.trackIndex !== null && menu.tracks.length === 1;
+    return albumBatchName(
+      albums,
+      store.get(translateAtom),
+      single ? menu.tracks[0]?.title : undefined,
+    );
   }
 
   return {
@@ -74,12 +86,9 @@ export function startAlbumActions(
       const query = albumAutoplaylistQuery(albums);
       if (!query) return Promise.resolve(false);
       const name = batchName(albums);
-      return tracks.command(async () => {
-        const created = await settle(() => host.playlist.createAutoplaylist(name, query));
-        if (!created || created.success === false) return false;
-        const active = await settle(() => host.playlist.setActive(created.index));
-        return !!active && active.success !== false;
-      });
+      return tracks.command(
+        async () => (await activateAutoplaylist(host, name, { query })) !== null,
+      );
     },
   };
 }

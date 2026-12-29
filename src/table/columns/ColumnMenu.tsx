@@ -1,9 +1,7 @@
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { Menu } from '../../motion/Surfaces.tsx';
 import { MenuList } from '@fluentui/react-components';
-import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useRetained } from '../../kit/useRetained.ts';
 import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { useColumnChecklist } from './ColumnChecklist.tsx';
@@ -35,10 +33,6 @@ export function ColumnMenu({ at, columns, root, onClose }: ColumnMenuProps) {
   }, [open]);
   // 关闭时落点先被清空，退场动画里菜单要按关闭前的落点画，不然会跳到左上角再消失
   const shownAt = useRetained(at);
-  const target = useMemo(
-    () => shownAt && { getBoundingClientRect: () => new DOMRect(shownAt.x, shownAt.y, 0, 0) },
-    [shownAt],
-  );
   return (
     <Menu
       surfaceMotion={MENU_SURFACE_MOTION}
@@ -55,13 +49,13 @@ export function ColumnMenu({ at, columns, root, onClose }: ColumnMenuProps) {
         const back = returnTo.current?.isConnected ? returnTo.current : root.current;
         back?.focus({ preventScroll: true });
       }}
-      positioning={{ target, position: 'below', align: 'start' }}
+      origin={shownAt ?? null}
       checkedValues={checklist.checkedValues}
       onCheckedValueChange={checklist.onCheckedValueChange}
     >
-      <MenuPopover data-column-menu>
+      <MenuSurface data-column-menu>
         <MenuList>{checklist.items}</MenuList>
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }

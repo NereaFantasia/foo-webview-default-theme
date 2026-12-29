@@ -18,6 +18,30 @@
   inset: 0;
 }
 
+/* 居中时垫在最底下的延续：左右各伸出一个盒宽，窗口以外的部分由视图裁掉 */
+.extension {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -100%;
+  mask-image: var(--bleed-mask-extension);
+}
+
+.beyond {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 模糊由延续层逐级给出，单侧羽化用的模糊层不画 */
+.cover[data-feather='both'] {
+  overflow: visible;
+}
+
+.cover[data-feather='both'] .blur {
+  display: none;
+}
+
 .plain {
   opacity: 0;
 }
@@ -40,6 +64,23 @@
   opacity: 0;
 }
 
+/* 不羽化时清晰层本来不画；有短片时画它，盖住素层 */
+.cover:not([data-feather]) .sharp[data-motion] {
+  opacity: 1;
+  mask-image: none;
+}
+
+/* 装短片的框，按整张图的位置摆放，位置无法确定时铺满 */
+.clip {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
+.clip video {
+  object-position: var(--bleed-focus);
+}
+
 /* 一张图：铺满容器，取景与缩放见变量。换曲时新一张从透明淡入，只填充到开始前，播完就不再有动画作用在它上面；
    淡入发生在容器里、遮罩之前，两张图都是不透明的，叠起来总不透明度不变 */
 .image {
@@ -50,7 +91,8 @@
   background-size: var(--bleed-size, cover);
 }
 
-.image[data-fade] {
+.image[data-fade],
+.beyond[data-fade] {
   animation: bleed-in var(--motion-faster) var(--curveLinear) backwards;
 }
 
@@ -93,6 +135,16 @@
   background: linear-gradient(to top, var(--bleed-scrim), transparent);
   mask-image: linear-gradient(to right, var(--colorNeutralForeground1) 72%, transparent 99%);
   pointer-events: none;
+}
+
+/* 居中时左右两缘都羽化，压暗带也随之在两侧渐隐 */
+.cover[data-feather='both'] .scrim {
+  mask-image: linear-gradient(
+    to right,
+    transparent 1%,
+    var(--colorNeutralForeground1) 28% 72%,
+    transparent 99%
+  );
 }
 
 /* 没有封面：背景退回中性，只留居中的音符，落在左半区的正中 */

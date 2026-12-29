@@ -1,3 +1,4 @@
+import { linkSettled } from '../frame/shaderLink.ts';
 import { GRID, ZOOM } from './coverWarp.ts';
 
 /**
@@ -8,8 +9,8 @@ import { GRID, ZOOM } from './coverWarp.ts';
  * 也不会停在同一处；canvas 必须按设备像素 1:1 渲染，低分辨率放大会把抖动抹成几个像素的团块
  *
  * 建上下文时带 `failIfMajorPerformanceCaveat`：浏览器判定只能软件渲染（显卡进黑名单、远程桌面、
- * 无 GPU 的虚拟机）时直接拒绝，`createWarpRenderer` 返回 `null`，调用方退到静态档。着色器编译或链接失败
- * 也返回 `null`，那时这块 canvas 已经开过 WebGL、要不到 2D 上下文，静态档得换一块 canvas 画
+ * 无 GPU 的虚拟机）时直接拒绝，`createWarpRenderer` 返回 `null`，调用方退到静态档。着色器编译或链接失败时
+ * `ready` 兑现为假，那时这块 canvas 已经开过 WebGL、要不到 2D 上下文，静态档得换一块 canvas 画
  */
 
 /** 抖动幅度，单位是 8 bit 色阶 */
@@ -101,20 +102,21 @@ export interface WarpFrame {
 }
 
 export interface WarpRenderer {
+  /** 着色器链接走完时兑现（`linkSettled`）：成功为真，失败为假。兑现为真之前 `draw` 不画 */
+  readonly ready: Promise<boolean>;
   draw(frame: WarpFrame): void;
   /** 上下文是否已丢（驱动重置、显卡被拔）；丢了就不会再画出东西 */
   lost(): boolean;
   dispose(): void;
 }
 
+// 编译出错由链接结果一并反映，这里不查编译状态：查询会让 GPU 进程停等编译
 function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
   const shader = gl.createShader(type);
   if (!shader) return null;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
-  gl.deleteShader(shader);
-  return null;
+  return shader;
 }
 
 /** `cover` 是预糊过的源图，边长须是 2 的幂（镜像环绕的要求） */
@@ -139,16 +141,11 @@ export function createWarpRenderer(
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-  gl.useProgram(program);
 
   // 一个盖满视口的大三角形，比两个三角形拼的矩形少一条对角线上的重复着色
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const position = gl.getAttribLocation(program, 'a_position');
-  gl.enableVertexAttribArray(position);
-  gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
 
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -159,7 +156,7 @@ export function createWarpRenderer(
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
 
   const at = (name: string) => gl.getUniformLocation(program, name);
-  const uniforms = {
+  const locate = () => ({
     cover: at('u_cover'),
     size: at('u_size'),
     seed: at('u_seed'),
@@ -168,23 +165,40 @@ export function createWarpRenderer(
     paper: at('u_paper'),
     strength: at('u_strength'),
     saturation: at('u_saturation'),
-  };
-  gl.uniform1i(uniforms.cover, 0);
+  });
+  let uniforms: ReturnType<typeof locate> | null = null;
+  let disposed = false;
+  const ready = linkSettled(gl, [program]).then(() => {
+    if (disposed || !gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+    gl.useProgram(program);
+    const position = gl.getAttribLocation(program, 'a_position');
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+    uniforms = locate();
+    gl.uniform1i(uniforms.cover, 0);
+    return true;
+  });
 
   return {
+    ready,
     draw(frame) {
+      const u = uniforms;
+      if (!u) return;
       gl.viewport(0, 0, frame.width, frame.height);
-      gl.uniform2f(uniforms.size, frame.width, frame.height);
-      gl.uniform1f(uniforms.seed, frame.seed);
-      gl.uniform2fv(uniforms.offsets, frame.offsets);
-      gl.uniform1f(uniforms.angle, frame.angle);
-      gl.uniform3f(uniforms.paper, frame.paper[0], frame.paper[1], frame.paper[2]);
-      gl.uniform1f(uniforms.strength, frame.strength);
-      gl.uniform1f(uniforms.saturation, frame.saturation);
+      gl.uniform2f(u.size, frame.width, frame.height);
+      gl.uniform1f(u.seed, frame.seed);
+      gl.uniform2fv(u.offsets, frame.offsets);
+      gl.uniform1f(u.angle, frame.angle);
+      gl.uniform3f(u.paper, frame.paper[0], frame.paper[1], frame.paper[2]);
+      gl.uniform1f(u.strength, frame.strength);
+      gl.uniform1f(u.saturation, frame.saturation);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     lost: () => gl.isContextLost(),
     dispose() {
+      disposed = true;
+      uniforms = null;
       gl.deleteTexture(texture);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);

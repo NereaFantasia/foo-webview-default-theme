@@ -1,9 +1,11 @@
 import { Link, MenuItem, MenuList, mergeClasses } from '@fluentui/react-components';
+import type { Track } from 'foo-webview-sdk';
 import { useAtomValueRawSync } from 'jotai/react';
 import { Fragment, useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { useMetadataValue } from '../kit/Metadata.tsx';
-import { ScrollMenu, ScrollMenuPopover } from '../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../theme/MenuSurface.tsx';
+import { Menu } from '../motion/Surfaces.tsx';
 import { useContentFit } from '../kit/useContentFit.ts';
 import {
   isPlainClick,
@@ -11,14 +13,20 @@ import {
   useObjectLinkStyles,
   useObjectOpener,
 } from '../nav/ObjectLink.tsx';
+import { albumGroupsAtom } from '../host/libraryContract.ts';
 import { onlineTracksAtom } from '../playback/onlineTracks.ts';
+import { trackDisplayTitle } from './trackDisplayTitle.ts';
 import { trackLinks, type LinkableTrack, type LinkedName, type TrackLinks } from './trackLinks.ts';
 
 /** 去重后超过这么多位艺人，整串成一个点击目标，点了弹菜单选人 */
 export const MAX_INLINE_ARTISTS = 3;
 
 export function useTrackLinks(track: LinkableTrack): TrackLinks {
-  return trackLinks(track, useAtomValueRawSync(onlineTracksAtom));
+  return trackLinks(
+    track,
+    useAtomValueRawSync(onlineTracksAtom),
+    useAtomValueRawSync(albumGroupsAtom),
+  );
 }
 
 interface CreditStyle {
@@ -44,7 +52,7 @@ export function LinkedAlbum({
 }: { readonly album: LinkedName | null } & CreditStyle) {
   const text = album?.text ?? '';
   return (
-    <span className={className} title={text}>
+    <span className={className} data-tip={text}>
       <ObjectLink
         to={album?.ref ?? null}
         className={linkClassName}
@@ -77,7 +85,7 @@ export function LinkedArtists({
     return <ArtistsMenu {...style} artists={artists} separator={separator} title={title} />;
   }
   return (
-    <span className={style.className} title={title}>
+    <span className={style.className} data-tip={title}>
       {artists.map((artist, index) => (
         <Fragment key={`${index}:${artist.text}`}>
           {index > 0 && separator}
@@ -91,6 +99,30 @@ export function LinkedArtists({
           </ObjectLink>
         </Fragment>
       ))}
+    </span>
+  );
+}
+
+/** 一首曲目的曲名，单击去它的单曲页；没有单曲页的只显示 */
+export function TrackTitle({
+  track,
+  className,
+  linkClassName,
+  tabIndex,
+  origin,
+}: { readonly track: LinkableTrack & Pick<Track, 'title' | 'path'> } & CreditStyle) {
+  const { song } = useTrackLinks(track);
+  const title = trackDisplayTitle(track);
+  return (
+    <span className={className} data-tip={title}>
+      <ObjectLink
+        to={song?.ref ?? null}
+        className={linkClassName}
+        tabIndex={tabIndex}
+        origin={origin}
+      >
+        {title}
+      </ObjectLink>
     </span>
   );
 }
@@ -133,7 +165,7 @@ function ArtistsMenu(
   }, [open]);
 
   return (
-    <span className={props.className} title={props.title}>
+    <span className={props.className} data-tip={props.title}>
       <Link
         ref={setAnchor}
         as="span"
@@ -162,12 +194,12 @@ function ArtistsMenu(
           </Fragment>
         ))}
       </Link>
-      <ScrollMenu
+      <Menu
         open={open}
         onOpenChange={(_, data) => setOpen(data.open)}
         positioning={{ target: anchor, position: 'below', align: 'start' }}
       >
-        <ScrollMenuPopover
+        <MenuSurface
           onClick={stop}
           onDoubleClick={stop}
           onContextMenu={stop}
@@ -202,8 +234,8 @@ function ArtistsMenu(
               );
             })}
           </MenuList>
-        </ScrollMenuPopover>
-      </ScrollMenu>
+        </MenuSurface>
+      </Menu>
     </span>
   );
 }

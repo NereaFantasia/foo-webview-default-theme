@@ -105,3 +105,32 @@ test('艺人页头的关注键带字：点一下变「已关注」，再点取�
     .poll(async () => (await favoriteLog(page, 'favorite-remove')).at(-1))
     .toMatchObject({ detail: { kind: 'artist', ids: ['3000'] } });
 });
+
+test('收藏页的专辑可以调封面大小，写的是专辑页的同一个偏好；歌曲与艺人两类没有这个键', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const errors = collectPageErrors(page);
+  const albums = Array.from({ length: 12 }, (_, index) => `album:${2000 + index}`).join(',');
+  const host = await openOnlineHarness(page, { view: 'favorites', favorites: albums });
+  const view = page.locator('[data-view-panel]');
+  await expect(page.getByRole('tab', { name: '歌曲' })).toBeVisible();
+  await expect(view).toHaveCount(0);
+
+  await page.getByRole('tab', { name: '专辑' }).click();
+  const tiles = page.getByRole('list', { name: '专辑' }).locator('[data-online-tile]');
+  await expect(tiles).toHaveCount(12);
+  const width = () => tiles.first().evaluate((tile) => tile.getBoundingClientRect().width);
+  const before = await width();
+
+  await view.click();
+  await page.getByRole('slider', { name: '封面大小' }).press('End');
+  await expect.poll(width).toBeGreaterThan(before);
+  await expect.poll(() => host.config.get('defaultTheme.browser.tileSize')).toBe(256);
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: '艺人' }).click();
+  await expect(view).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

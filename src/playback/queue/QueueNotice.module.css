@@ -1,26 +1,24 @@
-/* 贴在队列页底部、随内容区滚动时留在原处；没有提示时不占地方 */
-.root {
-  position: sticky;
-  bottom: 0;
-  padding: 0 var(--spacingHorizontalS) var(--spacingVerticalS);
-}
-
-.root:empty {
-  padding: 0;
-}
-
-/* 浮在列表上面的一条：上层取不透明的中性底与阴影 */
-.bar {
+/* 铺满整个列表的一层，不占列表的位置，指针落到下面的行上。提示从这一层的底边往上贴，列表短、滚到哪里都停在可见范围的
+   底部，不跟着内容滚动 */
+.layer {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacingHorizontalM);
-  min-height: 48px;
-  padding: 0 var(--spacingHorizontalL);
-  border: var(--strokeWidthThin) solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--bg-menu);
-  box-shadow: var(--shadow8);
-  color: var(--text-primary);
-  font-size: var(--fontSizeBase200);
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-inline: calc(
+    var(--queue-pad-inline, var(--spacingHorizontalS)) + var(--spacingHorizontalS)
+  );
+  pointer-events: none;
+}
+
+/* `--queue-pad-bottom` 是列底渐隐的一段，提示让到它上方 */
+.notice {
+  /* 贴着滚动区下缘常停在小数位置上，常驻图层的文字会发虚 */
+  --press-layer: auto;
+
+  position: sticky;
+  bottom: calc(var(--queue-pad-bottom, 0px) + var(--spacingVerticalS));
+  pointer-events: auto;
 }

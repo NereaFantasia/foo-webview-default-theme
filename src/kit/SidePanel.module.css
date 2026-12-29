@@ -10,7 +10,8 @@
   bottom: var(--panel-bottom);
   z-index: 1;
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  /* 内容比面板宽或高时缩到面板的大小，不撑出去 */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   box-sizing: border-box;
   width: 320px;
   max-width: calc(100% - 2 * var(--panel-inset));

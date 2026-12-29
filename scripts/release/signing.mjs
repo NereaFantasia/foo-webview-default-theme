@@ -3,6 +3,8 @@
 // 标准 Base64。Node 的 crypto.sign 默认输出 DER，客户端的 WebCrypto 验不过，必须显式要 ieee-p1363。
 
 import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { BUILT_IN_KEYS } from '../../src/update/contract.ts';
 import { verifySignature } from '../../src/update/rootTrust.ts';
 import { SIGNATURE_VECTORS } from './signature-vectors.mjs';
 
@@ -27,6 +29,21 @@ export function publicSpki(privateKeyPem) {
   return createPublicKey(p256(privateKeyPem))
     .export({ type: 'spki', format: 'der' })
     .toString('base64');
+}
+
+/**
+ * 读取命令行给的签名钥 `<keyId>=<私钥路径>`。私钥须对应主题内置的公钥，否则签出的根清单无法通过客户端验签
+ * @param {readonly string[]} entries
+ */
+export function readSigners(entries) {
+  return entries.map((entry) => {
+    const [keyId = '', path = ''] = entry.split(/=(.*)/s);
+    const privateKeyPem = readFileSync(path, 'utf8');
+    const builtIn = BUILT_IN_KEYS.find((key) => key.keyId === keyId);
+    if (!builtIn || builtIn.spki !== publicSpki(privateKeyPem))
+      throw new Error(`签名钥 ${keyId} 不是主题内置的公钥，客户端验不过`);
+    return { keyId, privateKeyPem };
+  });
 }
 
 /**

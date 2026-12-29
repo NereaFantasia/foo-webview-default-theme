@@ -1,0 +1,155 @@
+.root {
+  margin-bottom: var(--spacingVerticalM);
+}
+
+/* 位置、大小、圆角与投影同信息页的封面，两页来回切时图片不动 */
+.frame,
+.root > .photo {
+  position: relative;
+  width: min(100%, 52dvh);
+  aspect-ratio: 1;
+}
+
+.photo {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-card);
+  background: var(--bg-view-control);
+  /* 投影两侧各出 8，更宽的投影会被滚动区的边缘裁掉 */
+  box-shadow: var(--shadow8);
+}
+
+.photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.broken {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.open:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+/* 照片的明暗不定，键与张数用固定的深色半透明底加白字，深浅两档相同 */
+.turn,
+.count {
+  position: absolute;
+  background: color-mix(in srgb, var(--colorNeutralBackgroundStatic) 72%, transparent);
+  color: var(--colorNeutralForegroundStaticInverted);
+  opacity: 0;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+.frame:is(:hover, :has(:focus-visible)) :is(.turn, .count) {
+  opacity: 1;
+}
+
+/* 隐藏时不建图层，见 `global.css` */
+.frame:not(:hover, :has(:focus-visible)) .turn {
+  --press-layer: auto;
+}
+
+.turn {
+  top: calc(50% - 16px);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--borderRadiusCircular);
+  cursor: pointer;
+}
+
+.turn:hover {
+  background: color-mix(in srgb, var(--colorNeutralBackgroundStatic) 84%, transparent);
+}
+
+.turn:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorNeutralForegroundStaticInverted);
+}
+
+/* 翻到头时保留该侧的键，避免连续单击时误触照片 */
+.turn[aria-disabled='true'] {
+  background: color-mix(in srgb, var(--colorNeutralBackgroundStatic) 40%, transparent);
+  color: color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 45%, transparent);
+  cursor: default;
+}
+
+.previous {
+  left: var(--spacingHorizontalS);
+}
+
+.next {
+  right: var(--spacingHorizontalS);
+}
+
+.count {
+  right: var(--spacingHorizontalS);
+  bottom: var(--spacingVerticalS);
+  padding: 0 var(--spacingHorizontalS);
+  border-radius: var(--borderRadiusCircular);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .turn,
+  .count {
+    opacity: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .turn,
+  .count {
+    border: var(--strokeWidthThin) solid ButtonBorder;
+  }
+}
+
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  margin-top: var(--spacingVerticalS);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text-primary);
+  font-size: var(--fontSizeHero700);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: var(--spacingVerticalS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  overflow-wrap: anywhere;
+}

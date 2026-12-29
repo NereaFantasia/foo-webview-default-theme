@@ -21,6 +21,7 @@ import { serviceKey } from '../kit/serviceKey.ts';
 export interface MainMenuFace extends HostReadyFace {
   menu: Pick<typeof fb.menu, 'getMainMenu' | 'runMainMenuCommand'>;
   discovery: Pick<typeof fb.discovery, 'getMainMenuCommands'>;
+  ui: Pick<typeof fb.ui, 'reload'>;
 }
 
 /**
@@ -86,6 +87,8 @@ export interface MainMenuService {
   /** 只重新读取，不重放命令；没连上时重新初始化 */
   retry(): void;
   dismissFailure(): void;
+  /** 请宿主重新加载这个窗口的整个页面 */
+  reload(): void;
   dispose(): void;
 }
 
@@ -179,6 +182,9 @@ export function startMainMenu(store: Store, host: MainMenuFace = fb): MainMenuSe
       else void start();
     },
     dismissFailure: () => update({ failure: null }),
+    reload() {
+      void settle(() => host.ui.reload());
+    },
     dispose() {
       disposed = true;
       waiter?.cancel();

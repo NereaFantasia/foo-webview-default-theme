@@ -153,11 +153,11 @@ export function startCollapsedSections(
     persistence: prefs,
     toggle(key) {
       const { dimension } = store.get(browserPrefsAtom);
-      prefs.set(COLLAPSED, toggleCollapsed(store.get(COLLAPSED.atom), dimension, key));
+      void prefs.set(COLLAPSED, toggleCollapsed(store.get(COLLAPSED.atom), dimension, key));
     },
     update(change) {
       const next = parseCollapsed(change(store.get(COLLAPSED.atom)));
-      if (next) prefs.set(COLLAPSED, next);
+      if (next) void prefs.set(COLLAPSED, next);
     },
     dispose: () => prefs.dispose(),
   };

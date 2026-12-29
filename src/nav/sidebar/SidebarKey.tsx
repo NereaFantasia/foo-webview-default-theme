@@ -1,13 +1,14 @@
-import { mergeClasses, Button, Tooltip } from '@fluentui/react-components';
+import { mergeClasses, Button } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { PanelLeft16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useState } from 'react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import { sidebarPrefsAtom, sidebarPrefsKey } from './sidebarPrefs.ts';
 import { sidebarViewAtom, sidebarViewKey } from './sidebarView.ts';
 import { useService } from '../../kit/useService.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { useSuppressibleTip } from '../../kit/useSuppressibleTip.ts';
 
 export interface SidebarKeyProps {
   readonly className?: string;
@@ -25,9 +26,9 @@ export const SIDEBAR_KEY_ATTR = 'data-sidebar-key';
 export const SIDEBAR_COMPANION_ATTR = 'data-sidebar-companion';
 
 /**
- * 侧边栏键（在导航行或标题栏里）。窗口够宽（≥ 1008）时把侧边栏整个藏起来，再按一次照原来的形态
- * （展开或图标态、原来的宽度）摆回来；图标态与展开之间的切换归握柄。窗口窄时侧边栏由不得用户
- * （641–1007 恒为图标态，≤ 640 不显示），这个键改成以浮层展开整张侧边栏，再按一次收起
+ * 侧边栏键（在导航行或标题栏里）。窗口宽于 640 时把侧边栏整个藏起来，再按一次照原来的形态
+ * （展开或图标态、原来的宽度；641–1007 只有图标态）摆回来；图标态与展开之间的切换归握柄。窗口窄到
+ * 不显示侧边栏（≤ 640）时，这个键改成以浮层展开整张侧边栏，再按一次收起
  */
 export function SidebarKey({ className, round = true }: SidebarKeyProps) {
   const viewControls = useViewControlStyles();
@@ -36,8 +37,8 @@ export function SidebarKey({ className, round = true }: SidebarKeyProps) {
   const { tier, overlay, peeking } = useAtomValueRawSync(sidebarViewAtom);
   const sidebar = useService(sidebarPrefsKey);
   const sidebarView = useService(sidebarViewKey);
-  const [tip, setTip] = useState(false);
-  const own = tier === 'wide';
+  const tip = useSuppressibleTip(overlay);
+  const own = tier !== 'hidden';
   const expanded = overlay || (own && !hidden);
   let label: MessageKey = overlay && !peeking ? 'sidebar.collapse' : 'sidebar.expand';
   if (own) label = hidden ? 'sidebar.show' : 'sidebar.hide';
@@ -45,13 +46,13 @@ export function SidebarKey({ className, round = true }: SidebarKeyProps) {
     <Tooltip
       content={t(label)}
       relationship="label"
-      visible={tip && !overlay}
-      onVisibleChange={(_, data) => setTip(data.visible)}
+      visible={tip.visible}
+      onVisibleChange={tip.onVisibleChange}
     >
       <Button
         appearance="subtle"
         shape={round ? 'circular' : 'rounded'}
-        className={mergeClasses(className, viewControls.icon)}
+        className={mergeClasses(viewControls.icon, className)}
         icon={<PanelLeft16Regular />}
         aria-expanded={expanded}
         {...{ [SIDEBAR_KEY_ATTR]: true }}

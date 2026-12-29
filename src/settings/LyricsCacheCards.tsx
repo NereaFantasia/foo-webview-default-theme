@@ -1,5 +1,5 @@
 import { Button, Switch } from '@fluentui/react-components';
-import { Bookmark20Regular, Database20Regular, Delete20Regular } from '@fluentui/react-icons';
+import { Bookmark20Regular, Database20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
@@ -43,7 +43,7 @@ export function LyricsRememberCard() {
   );
 }
 
-/** 设置 ›「常规」›「数据」里的歌词缓存（开关、上限、清理）。本地服务没连着时不可操作 */
+/** 设置 ›「常规」›「缓存」里的歌词缓存（开关、上限、清理）。本地服务没连着时不可操作 */
 export function LyricsCacheCard() {
   const t = useAtomValueRawSync(translateAtom);
   const cache = useService(lyricsCacheKey);
@@ -63,7 +63,6 @@ export function LyricsCacheCard() {
       title={t('lyrics.cache')}
       description={summary}
       error={failed}
-      defaultOpen={false}
       feedback={
         <SettingsSaveNotice persistence={cache.persistence} keys={[LYRICS_CACHE_PREF_KEY]} />
       }
@@ -99,7 +98,6 @@ export function LyricsCacheCard() {
         {() => (
           <Button
             className={controls.field}
-            icon={<Delete20Regular />}
             disabled={!available || busy}
             onClick={() => void cache.clear()}
           >

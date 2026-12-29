@@ -1,11 +1,11 @@
 import { type MenuProps } from '@fluentui/react-components';
 import { Menu } from '../../motion/Surfaces.tsx';
 import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ContextMenuLayer } from './ContextMenuLayer.tsx';
 import type { ContextMenuPoint } from './contextMenuGeometry.ts';
 import { contextMenuChecks, type ContextMenuEntry } from './contextMenuItems.ts';
-import { useContextMenuViewport } from './useContextMenuViewport.ts';
+import { OverTitlebarContext, useScrollMenuBounds } from './useScrollMenuBounds.ts';
 
 export type ContextMenuCloseReason = 'dismiss' | 'invoke' | 'invalidated';
 
@@ -19,6 +19,11 @@ export interface ContextMenuProps {
   readonly backLabel: string;
   /** 不画菜单头：标题只作列表的无障碍名，适合没有操作对象的菜单 */
   readonly headless?: boolean;
+  /**
+   * 与标题栏的主菜单同一种模态：可用范围取整个窗口，菜单可以盖住标题栏。专辑、艺人、歌单这类对象与画成卡片的
+   * 曲目给，曲目行不给，限在标题栏以下
+   */
+  readonly modal?: boolean;
   /** 菜单宽度上限，同时压低最小宽度 */
   readonly widthLimit?: number;
   readonly surfaceMotion?: MenuProps['surfaceMotion'];
@@ -32,12 +37,18 @@ export function ContextMenu(props: ContextMenuProps) {
   const [session, setSession] = useState({ at: props.at, id: 0 });
   // 新落点对象代表一次打开请求，即使坐标相同也不能接上旧的退场回调
   if (session.at !== props.at) setSession({ at: props.at, id: session.id + 1 });
-  return props.at ? <ContextMenuSession key={session.id} {...props} at={props.at} /> : null;
+  const inherited = useContext(OverTitlebarContext);
+  if (!props.at) return null;
+  return (
+    <OverTitlebarContext value={props.modal || inherited}>
+      <ContextMenuSession key={session.id} {...props} at={props.at} />
+    </OverTitlebarContext>
+  );
 }
 
 function ContextMenuSession(props: ContextMenuProps & { readonly at: ContextMenuPoint }) {
   const owner = useId();
-  const viewport = useContextMenuViewport();
+  const { viewport } = useScrollMenuBounds();
   const originalKey = useRef(props.targetKey);
   const [returnTo] = useState(() => document.activeElement);
   const [closed, setClosed] = useState(false);
@@ -63,6 +74,13 @@ function ContextMenuSession(props: ContextMenuProps & { readonly at: ContextMenu
       mounted.current = false;
       queueMicrotask(() => {
         if (mounted.current) return;
+        // 换个位置再右键时，新菜单已经开着，焦点归它。它的首项会重挂一次，其间焦点落在 body 上
+        if (
+          document.querySelector(
+            `[data-context-menu-owner]:not([data-context-menu-owner="${owner}"])`,
+          )
+        )
+          return;
         const active = document.activeElement;
         const layer = active?.closest<HTMLElement>('[data-context-menu-owner]');
         if (
@@ -75,10 +93,6 @@ function ContextMenuSession(props: ContextMenuProps & { readonly at: ContextMenu
       });
     };
   }, [owner, returnTo]);
-  const target = useMemo(
-    () => ({ getBoundingClientRect: () => new DOMRect(props.at.x, props.at.y, 0, 0) }),
-    [props.at.x, props.at.y],
-  );
   const close = (reason: ContextMenuCloseReason) => {
     if (closeReason.current) return;
     closeReason.current = reason;
@@ -107,13 +121,7 @@ function ContextMenuSession(props: ContextMenuProps & { readonly at: ContextMenu
       onOpenChange={(_, data) => {
         if (!data.open) close('dismiss');
       }}
-      positioning={{
-        target,
-        position: 'below',
-        align: 'start',
-        overflowBoundaryPadding: 12,
-        shiftToCoverTarget: true,
-      }}
+      origin={props.at}
     >
       <ContextMenuLayer
         {...props}

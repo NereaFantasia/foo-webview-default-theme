@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { onlineLog, openOnlineHarness } from '../fixtures/onlinePage.ts';
+import { acceptInterject, onlineLog, openOnlineHarness } from '../fixtures/onlinePage.ts';
 import { collectPageErrors } from '../fixtures/pageHost.ts';
 
 // 在线列表页（专辑、歌单、艺人热门共用）在在线结果试验页里跑：音乐客户端是页面里的替身，
@@ -15,7 +15,7 @@ const entries = async (page: Page, kind: string) =>
       typeof entry === 'object' && entry !== null && Reflect.get(entry, 'kind') === kind,
   );
 
-test('从结果页单击专辑图块打开列表页：页头写种类、年份与首数，无版权的变淡，双击起播记专辑来源，后退回结果页', async ({
+test('从结果页单击专辑图块打开列表页：页头写发行日期与首数、不写「专辑」，无版权的变淡，双击起播记专辑来源，后退回结果页', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -25,7 +25,10 @@ test('从结果页单击专辑图块打开列表页：页头写种类、年份�
 
   await expect(listPage(page).getByRole('heading', { name: '专辑 2000' })).toBeVisible();
   const facts = listPage(page).locator('[data-detail-facts]');
-  for (const text of ['专辑', '2005', '14 首']) await expect(facts).toContainText(text);
+  for (const text of ['2005', '14 首']) await expect(facts).toContainText(text);
+  await expect(facts).not.toContainText('专辑');
+  await facts.locator('[data-detail-chip]').filter({ hasText: '14 首' }).hover();
+  await expect(page.getByRole('tooltip')).toContainText(/14 首，\d+ 分钟/);
   await expect(rows(page).first()).toContainText('album 01');
   await expect(rows(page).nth(5)).toHaveAttribute('data-dimmed', 'true');
 
@@ -69,8 +72,8 @@ test('歌单滚到底接着取，查找只筛已取到的曲目，筛不到时�
   await listPage(page).locator('[data-detail-find-toggle]').click();
   const find = listPage(page).locator('[data-detail-find]');
   await find.fill('playlist 4');
-  // 按空白拆词、每个词都要出现：标题含「4」的是 04、14、24、34 与 40–45
-  await expect(rows(page)).toHaveCount(10);
+  // 按空白拆词、每个词都要出现：标题含「4」的是 04、14、24、34 与 40–45。行按视口渲染，条数取行报的总数
+  await expect(rows(page).first()).toHaveAttribute('aria-setsize', '10');
   await find.fill('不存在');
   await expect(listPage(page).locator('[data-online-list-no-matches]')).toHaveText(
     '没有匹配的曲目',
@@ -91,7 +94,7 @@ test('艺人页：页头的 ⋯ 出在线对象菜单，没有「打开」，加
     .getByRole('button', { name: '更多' })
     .click();
   await expect(page.locator('[data-online-object-menu]')).toBeVisible();
-  for (const name of ['播放', '下一首播放', '加入队列', '复制名称'])
+  for (const name of ['播放', '随机播放', '下一首播放', '加入队列', '复制名称'])
     await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '打开', exact: true })).toHaveCount(0);
   await page.getByRole('menuitem', { name: '加入队列', exact: true }).click();
@@ -99,6 +102,14 @@ test('艺人页：页头的 ⋯ 出在线对象菜单，没有「打开」，加
     .poll(async () => (await entries(page, 'queue')).at(-1))
     .toMatchObject({ next: false });
   expect(Reflect.get((await entries(page, 'queue')).at(-1) ?? {}, 'ids')).toHaveLength(12);
+
+  await listPage(page)
+    .locator('[data-artist-header]')
+    .getByRole('button', { name: '更多' })
+    .click();
+  await page.getByRole('menuitem', { name: '随机播放', exact: true }).click();
+  await expect.poll(async () => (await entries(page, 'play')).at(-1)).toMatchObject({ index: 0 });
+  expect(Reflect.get((await entries(page, 'play')).at(-1) ?? {}, 'ids')).toHaveLength(12);
 });
 
 test('艺人页的热门歌曲：双击一行从这一行起播，队列是全部热门歌曲；无版权的行变淡、双击不起播', async ({
@@ -120,6 +131,62 @@ test('艺人页的热门歌曲：双击一行从这一行起播，队列是全�
   expect(Reflect.get(play, 'index')).toBe(2);
   expect(Reflect.get(play, 'ids')).toHaveLength(12);
   expect(Reflect.get(play, 'query')).toBe('Nujabes');
+});
+
+// 末项是曲目排成几列：按下键落到同一列的下一首
+for (const [name, query, columns] of [
+  ['歌单页', { list: 'playlist:6000' }, 1],
+  ['专辑页', { list: 'album:2000' }, 1],
+  ['搜索结果的歌曲', { category: 'tracks' }, 1],
+  ['搜索结果的「全部」', { category: 'all' }, 2],
+  ['收藏页', { view: 'favorites', favorites: 'track:101,track:102,track:103' }, 1],
+] as const)
+  test(`${name}：单击、方向键与右键把落到的曲目交给信息页，起播不交`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openOnlineHarness(page, query);
+    const line = (index: number) => page.locator('[data-online-track]').nth(index);
+    const key = async (index: number) =>
+      (await line(index).getAttribute('data-online-track')) ?? '';
+    const shown = async () =>
+      (await entries(page, 'preview')).map((entry) => String(Reflect.get(entry, 'path')));
+    // 行的左缘没有可点的字与键
+    const edge = { position: { x: 3, y: 5 } };
+    await line(0).click(edge);
+    await expect.poll(async () => (await shown()).length).toBe(1);
+    expect((await shown())[0]).toContain(await key(0));
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await shown()).at(-1)).toContain(await key(columns));
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await entries(page, 'play')).length).toBe(1);
+    expect(await shown()).toHaveLength(2);
+    await line(columns + 1).click({ ...edge, button: 'right' });
+    await expect.poll(async () => (await shown()).at(-1)).toContain(await key(columns + 1));
+  });
+
+test('列表页：单击曲名去它的单曲页，按住 Ctrl 单击曲名是加选', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openOnlineHarness(page, { list: 'playlist:6000' });
+  const title = (index: number) =>
+    rows(page).nth(index).locator('[data-detail-track-title]').getByRole('button');
+  await title(0).click({ modifiers: ['Control'] });
+  await title(1).click({ modifiers: ['Control'] });
+  await expect(rows(page).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+  const name = await title(0).innerText();
+  await title(0).click();
+  await expect(page.locator('[data-page="song"]').getByRole('heading', { name })).toBeVisible();
+  expect(await entries(page, 'play')).toEqual([]);
+});
+
+test('艺人页的热门歌曲：单击曲名去它的单曲页，不起播', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openOnlineHarness(page, { list: 'artist:3000' });
+  const row = listPage(page).locator('[data-online-artist-songs] [data-online-top-track="300003"]');
+  const title = row.getByRole('button').first();
+  const name = await title.innerText();
+  await title.click();
+  await expect(page.locator('[data-page="song"]').getByRole('heading', { name })).toBeVisible();
+  expect(await entries(page, 'play')).toEqual([]);
 });
 
 test('艺人页的热门歌曲：专辑名是链接，单击打开这张专辑，不当成行的操作起播', async ({ page }) => {
@@ -242,7 +309,7 @@ test('合辑的艺术家一行放不下：整枚收起，右侧出箭头，点�
   await expect(items).toHaveCount(0);
 });
 
-test('歌单介绍写两行，放不下时右侧出箭头，点开从下拉里写完整介绍，Esc 收起', async ({ page }) => {
+test('歌单介绍写两行，放不下时末尾出「更多」，点开在对话框里读全文，Esc 关闭', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openOnlineHarness(page, { list: 'playlist:6100' });
   const description = listPage(page).locator('[data-detail-description]');
@@ -322,6 +389,50 @@ test('曲目右键菜单出「转到专辑」「转到艺人」，去在线的�
   await expect(menu.getByRole('menuitem', { name: '转到艺人' })).toHaveCount(0);
   await expect(menu.getByRole('menuitem', { name: '转到专辑' })).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('多碟专辑每张碟前写碟号、序号各自从 1 起，双击碟号从这张碟起播；按标题排时平铺，序号写成碟与曲', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors = collectPageErrors(page);
+  await openOnlineHarness(page, { list: 'album:5200' });
+  const discs = listPage(page).locator('[data-online-disc]');
+  await expect(discs).toHaveText(['碟 1', '碟 2']);
+  await expect(rows(page).nth(7)).toContainText(/^8/);
+  await expect(rows(page).nth(8)).toContainText(/^1\D/);
+
+  await discs.nth(1).dblclick();
+  await expect
+    .poll(async () => (await entries(page, 'play')).at(-1))
+    .toMatchObject({ index: 8, source: 'onlineAlbum' });
+
+  await listPage(page).locator('[data-detail-sort-toggle]').click();
+  await listPage(page).locator('[data-detail-sort-field]').click();
+  await page.getByRole('menuitemradio', { name: '标题' }).click();
+  await expect(discs).toHaveCount(0);
+  await expect(rows(page).filter({ hasText: 'album 10' })).toContainText(/^2\.02/);
+  expect(errors).toEqual([]);
+});
+
+test('专辑页尾列出 MV 与收录它的歌单：点 MV 插播并进视频页，点歌单打开歌单', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const host = await openOnlineHarness(page, { list: 'album:5200' });
+  acceptInterject(host);
+  const tail = (name: string) => listPage(page).locator(`[data-info-section="${name}"]`);
+  await tail('playlists').locator('[data-online-tile]').click();
+  await expect(listPage(page).getByRole('heading', { name: '深夜 Jazzy Hip Hop' })).toBeVisible();
+  await page.evaluate(() => {
+    const back: unknown = Reflect.get(window, '__onlineBack');
+    if (typeof back === 'function') back();
+  });
+
+  await tail('videos').getByRole('button', { name: 'Feather (MV)' }).click();
+  await expect(page.locator('[data-place="video"]')).toBeAttached();
+  expect(host.callsTo('queue.insertNext')).toMatchObject([
+    { paths: [expect.stringContaining('/mv1.')], position: 0 },
+  ]);
+  expect(await entries(page, 'play')).toEqual([]);
 });
 
 test.describe('125% 缩放', () => {

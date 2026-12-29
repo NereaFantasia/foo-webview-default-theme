@@ -13,9 +13,9 @@ import {
   LYRICS_CACHE_ENTRY_LIMIT,
   LYRICS_CACHE_LIMITS_MB,
   readLyricsCacheGet,
-  readLyricsCacheStats,
   type LyricsCacheLimitMb,
 } from '../server/lyricsCacheProtocol.ts';
+import { readStoreUsage } from '../server/storeUsage.ts';
 import {
   lyricsQueryDigest,
   readFoundLyrics,
@@ -125,7 +125,7 @@ export function startLyricsCache(
     store.set(usage, { status: 'loading' });
     let next: LyricsCacheUsage = { status: 'failed' };
     try {
-      const stats = readLyricsCacheStats(await send('/lyrics/stats', {}));
+      const stats = readStoreUsage(await send('/lyrics/stats', {}));
       if (stats) next = { status: 'ready', ...stats };
     } catch {
       // 读不到就如实显示读取失败

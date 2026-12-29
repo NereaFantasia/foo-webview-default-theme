@@ -62,6 +62,7 @@ function setup(config: Readonly<Record<string, ConfigValue>> = {}, existing?: Un
     maskChar: DEFAULT_LYRICS_DISPLAY.maskChar,
   });
   const font = atom<FontChoice>({ latin: '', cjk: '' });
+  const shown = atom(false);
   const setOffset = vi.fn(async (seconds: number) => {
     store.set(offset, seconds);
     return true;
@@ -75,7 +76,7 @@ function setup(config: Readonly<Record<string, ConfigValue>> = {}, existing?: Un
       lyrics: { state: lyricsState, offset, setOffset, seek },
       track: atom({ title: 'Quiet Light', artist: 'Sample Artist' }),
       ramp: atom(tealBrand),
-      shown: atom(false),
+      shown,
       font,
       process,
       translate: atom(() => createTranslate(en, {})),
@@ -91,7 +92,19 @@ function setup(config: Readonly<Record<string, ConfigValue>> = {}, existing?: Un
   };
   const fromPopup = (command: DesktopLyricsCommand, source = 'popup-1') =>
     host.emit('window:message', { sourceWindowId: source, message: desktopLyricsMessage(command) });
-  return { host, store, service, lyricsState, process, font, setOffset, seek, shared, fromPopup };
+  return {
+    host,
+    store,
+    service,
+    lyricsState,
+    process,
+    font,
+    shown,
+    setOffset,
+    seek,
+    shared,
+    fromPopup,
+  };
 }
 
 async function opened(config: Readonly<Record<string, ConfigValue>> = {}) {
@@ -313,6 +326,62 @@ describe('startDesktopLyrics', () => {
     expect(second.store.get(second.service.pref).open).toBe(false);
   });
 
+  it('主窗口持续显示歌词时关掉隐藏着的窗口，仍算开着；不再显示时按最新的歌词重新建窗', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const env = setup();
+    await env.service.ready;
+    env.service.setOpen(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const created = () => env.host.callsTo('window.createPopup').length;
+    const closed = () => env.host.callsTo('window.closePopup').length;
+
+    // 短暂切到主窗口不关
+    env.store.set(env.shown, true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    env.store.set(env.shown, false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([created(), closed()]).toEqual([1, 0]);
+
+    env.store.set(env.shown, true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(closed()).toBe(1);
+    // 宿主随后报这扇窗口关闭，不当成用户关掉
+    env.host.emit('window:popupClosed', { windowId: 'popup-1' });
+    expect(env.store.get(env.service.state).status).toBe('open');
+    expect(env.store.get(env.service.pref).open).toBe(true);
+
+    env.store.set(env.lyricsState, {
+      status: 'ready',
+      key: 'a',
+      source: 'embedded',
+      content: { kind: 'synced', lines: LINES },
+    });
+    env.store.set(env.shown, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created()).toBe(2);
+    expect(parseDesktopLyricsView(await env.shared(DESKTOP_LYRICS_VIEW_KEY))?.hidden).toBe(false);
+    expect(
+      parseDesktopLyricsLines(await env.shared(DESKTOP_LYRICS_LINES_KEY))?.lines?.[0]?.words[0],
+    ).toMatchObject({ word: 'Every window' });
+  });
+
+  it('窗口因隐藏而关着时关掉桌面歌词，之后不再建窗', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const env = setup();
+    await env.service.ready;
+    env.service.setOpen(true);
+    await vi.advanceTimersByTimeAsync(0);
+    env.store.set(env.shown, true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    env.service.toggle();
+    env.store.set(env.shown, false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(env.store.get(env.service.state).status).toBe('closed');
+    expect(env.host.callsTo('window.createPopup')).toHaveLength(1);
+  });
+
   it('托盘的两行：一行开关，一行锁定', async () => {
     const { host, store, service } = setup();
     await service.ready;
@@ -343,10 +412,10 @@ describe('startDesktopLyrics', () => {
     await service.ready;
     host.answer('keyboard.registerHotkey', hostFailure('OPERATION_FAILED'));
     expect(await service.setHotkey('toggle', 'Ctrl+Alt+L')).toBe(false);
-    expect(store.get(service.state).hotkeyTaken.toggle).toBe(true);
+    expect(store.get(service.state).hotkeyTaken.has('toggle')).toBe(true);
     host.answer('keyboard.registerHotkey', { success: true, id: 2 });
     expect(await service.setHotkey('toggle', 'Ctrl+Alt+K')).toBe(true);
-    expect(store.get(service.state).hotkeyTaken.toggle).toBe(false);
+    expect(store.get(service.state).hotkeyTaken.has('toggle')).toBe(false);
     expect(await service.setHotkey('toggle', '')).toBe(true);
     expect(host.callsTo('keyboard.unregisterHotkey').at(-1)).toEqual({ key: 'Ctrl+Alt+K' });
     host.emit('keyboard:hotkey', {

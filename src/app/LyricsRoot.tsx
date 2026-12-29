@@ -22,7 +22,7 @@ import { RightCardLyricsContext } from '../shell/right-card/rightCardContext.ts'
 import { SettingsSaveNotice } from '../settings/SettingsSaveNotice.tsx';
 import { LyricsSection } from '../settings/LyricsSection.tsx';
 import { LyricsSettingsContext } from '../settings/lyricsSettingsContext.ts';
-import { settingsNavKey } from '../settings/settingsNav.ts';
+import { settingsNavKey, type SettingsSubpage } from '../settings/settingsNav.ts';
 import { lyricsIntegrationKey, type LyricsIntegration } from './lyricsIntegration.ts';
 import type { AppServices } from './services.ts';
 
@@ -72,7 +72,6 @@ function LyricsContent({
       <LyricsPage
         title={track?.title ?? ''}
         artist={track?.artist ?? ''}
-        album={track?.album ?? ''}
         saveFailed={saveFailed}
         active={active}
         connected={connected}
@@ -138,11 +137,11 @@ export function LyricsRoot({
   const integration = useService(lyricsIntegrationKey);
   const settingsNav = useService(settingsNavKey);
   const { store, rightCard } = services;
-  const openSettings = () => {
+  const openSettings = (subpage: SettingsSubpage = 'lyricsMain') => {
     if (store.get(rightCard.card.view).form !== 'docked') rightCard.card.close();
-    settingsNav.open('lyrics');
+    settingsNav.open(subpage);
   };
-  // 桌面歌词的设置键与菜单项经服务请求打开设置，同样跳到「歌词」分区
+  // 桌面歌词的设置键与菜单项经服务请求打开设置，跳到桌面歌词子页
   const desktopRequests = useAtomValueRawSync(useService(desktopLyricsKey).settingsRequests);
   const handledRequests = useRef(desktopRequests);
   const openSettingsRef = useRef(openSettings);
@@ -150,7 +149,7 @@ export function LyricsRoot({
   useEffect(() => {
     if (desktopRequests === handledRequests.current) return;
     handledRequests.current = desktopRequests;
-    openSettingsRef.current();
+    openSettingsRef.current('desktopLyrics');
   }, [desktopRequests]);
   const bindings = useMemo(() => {
     const map = new Map(parent);
@@ -162,7 +161,8 @@ export function LyricsRoot({
         bindService(lyricsCacheKey, integration.cache),
         bindService(lyricsMotionKey, integration.motion),
         bindService(lyricsDisplayKey, integration.display),
-        bindService(lyricsSettingsKey, { open: () => openSettingsRef.current() }),
+        // 沉浸视图歌词栏的设置键用它，落到沉浸视图歌词子页
+        bindService(lyricsSettingsKey, { open: () => openSettingsRef.current('lyricsImmersive') }),
       ]))
         map.set(key, value);
     }
@@ -179,7 +179,7 @@ export function LyricsRoot({
               <LyricsContent
                 integration={integration}
                 services={services}
-                onOpenSettings={openSettings}
+                onOpenSettings={() => openSettings()}
               />
             ) : null
           }

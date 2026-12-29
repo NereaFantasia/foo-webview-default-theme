@@ -6,7 +6,14 @@ import {
   type BackdropThumbChoice,
 } from '../../../../src/immersive/thumbnails/ViewThumbs.tsx';
 
-const BACKDROPS: readonly BackdropThumbChoice[] = ['mesh', 'titanium', 'isolation', 'off'];
+const BACKDROPS: readonly BackdropThumbChoice[] = [
+  'mesh',
+  'flow',
+  'glitter',
+  'titanium',
+  'isolation',
+  'off',
+];
 const shotOf = (html: string) => /data-shot="([^"]+)"/.exec(html)?.[1];
 
 describe('SceneThumb', () => {
@@ -26,12 +33,14 @@ describe('SceneThumb', () => {
 });
 
 describe('BackdropThumb', () => {
-  it('四种背景各用各的截图，只有背景渲染器，图本身是示意，对读屏留空', () => {
+  it('每种背景各用各的截图，只有背景渲染器，图本身是示意，对读屏留空', () => {
     const htmls = BACKDROPS.map((choice) =>
       renderToStaticMarkup(<BackdropThumb choice={choice} />),
     );
     expect(htmls.map(shotOf)).toEqual(BACKDROPS.map((choice) => `backdrop-${choice}`));
-    expect(new Set(htmls.map((html) => /src="([^"]+)"/.exec(html)?.[1])).size).toBe(4);
+    expect(new Set(htmls.map((html) => /src="([^"]+)"/.exec(html)?.[1])).size).toBe(
+      BACKDROPS.length,
+    );
     for (const html of htmls) {
       expect(html).toContain('alt=""');
       expect(html).toContain('draggable="false"');

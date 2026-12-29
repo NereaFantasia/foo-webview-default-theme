@@ -1,0 +1,154 @@
+/* 与上面的波形左右对齐，时间一一对应 */
+.preview {
+  margin-top: var(--spacingVerticalM);
+}
+
+.picture {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 120px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: pointer;
+}
+
+.picture:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.picture > canvas {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.enlarge {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: var(--spacingVerticalSNudge);
+  right: var(--spacingHorizontalSNudge);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--colorBackgroundOverlay);
+  color: var(--colorNeutralForegroundStaticInverted);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+.picture:is(:hover, :focus-visible) > .enlarge {
+  opacity: 1;
+}
+
+.caption {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--spacingVerticalXS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+/* 对话框标题右侧的控件 */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+}
+
+.plot {
+  position: relative;
+  height: min(480px, 56vh);
+}
+
+/* 绘图代码从这里读刻度的字体与颜色 */
+.canvas {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  color: var(--colorNeutralForeground2);
+  font-family: var(--fontFamilyBase);
+  font-size: var(--fontSizeBase200);
+}
+
+.field {
+  position: absolute;
+  cursor: crosshair;
+}
+
+.field > span {
+  position: absolute;
+  pointer-events: none;
+}
+
+.across {
+  inset-inline: 0;
+  border-top: var(--strokeWidthThin) solid var(--colorNeutralForegroundStaticInverted);
+  opacity: 0.5;
+}
+
+.down {
+  inset-block: 0;
+  border-left: var(--strokeWidthThin) solid var(--colorNeutralForegroundStaticInverted);
+  opacity: 0.5;
+}
+
+.down[data-playhead] {
+  border-left-width: var(--strokeWidthThick);
+  opacity: 1;
+}
+
+/* 频谱上限：说明靠右，写在虚线上方的空白处 */
+.ceiling {
+  inset-inline: 0;
+  border-top: var(--strokeWidthThin) dashed var(--colorNeutralForegroundStaticInverted);
+}
+
+.ceiling > span {
+  position: absolute;
+  right: var(--spacingHorizontalXS);
+  bottom: var(--spacingVerticalXS);
+  padding-inline: var(--spacingHorizontalSNudge);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorBackgroundOverlay);
+  color: var(--colorNeutralForegroundStaticInverted);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  white-space: nowrap;
+}
+
+.ceiling[data-spectrogram-ceiling='below'] > span {
+  top: var(--spacingVerticalXS);
+  bottom: auto;
+}
+
+.message {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  color: var(--colorNeutralForeground2);
+}
+
+.swatch {
+  flex: none;
+  width: 40px;
+  height: 12px;
+  border-radius: var(--borderRadiusSmall);
+}
+
+.readings {
+  display: flex;
+  gap: var(--spacingHorizontalL);
+  min-height: var(--lineHeightBase300);
+  margin-top: var(--spacingVerticalS);
+  color: var(--colorNeutralForeground1);
+  font-variant-numeric: tabular-nums;
+}

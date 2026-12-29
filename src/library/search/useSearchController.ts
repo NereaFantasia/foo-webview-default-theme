@@ -1,15 +1,28 @@
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { createSnapshotSlot, historyAtom, historyKey } from '../../nav/navHistory.ts';
-import { onlineListSubject } from '../../nav/places.ts';
+import { createSnapshotSlot, historyAtom, historyKey, readSnapshot } from '../../nav/navHistory.ts';
+import { textOrNull } from '../../kit/jsonRead.ts';
+import { recordOf } from '../../kit/localPref.ts';
+import {
+  categorySubject,
+  onlineListSubject,
+  readSearchSubject,
+  searchSubject,
+} from '../../nav/places.ts';
+import { SEARCH_KEYS } from '../../nav/searchKeys.ts';
 import { sidebarPrefsAtom } from '../../nav/sidebar/sidebarPrefs.ts';
 import { sidebarFormOf, sidebarViewAtom } from '../../nav/sidebar/sidebarView.ts';
 import { useCommand } from '../../nav/useCommand.ts';
 import { albumKeyOf } from '../../host/libraryContract.ts';
 import type { SearchSession } from './searchContext.ts';
-import { searchSuggestions } from './searchSuggestions.ts';
+import {
+  reservedOnlineRows,
+  searchSuggestions,
+  type LocalSuggestions,
+  type OnlineSuggestions,
+} from './searchSuggestions.ts';
 import { onlinePlayKey, onlineSearchSource } from './online/onlinePlay.ts';
-import { blockedTrack, useUnblock } from './online/OnlineItems.tsx';
+import { useBlockedTrack, useUnblock } from './online/OnlineItems.tsx';
 import { objectTargetOf } from './online/OnlineObjectMenu.tsx';
 import { useOnlinePreview } from './online/useOnlinePreview.ts';
 import { useService } from '../../kit/useService.ts';
@@ -28,11 +41,23 @@ interface SearchState extends SearchSnapshot {
   readonly focus: number;
   /** 下拉列表能占的高度，像素；还没量过时为 null，各组按上限列 */
   readonly budget: number | null;
-  /** 输入法正在拼字：媒体库与在线音乐都不拿还没上屏的字去搜 */
-  readonly composing: boolean;
+  /** 输入法拼字时为拼字前的词，否则为 null。下拉按它画与搜索，不用还没上屏的字母 */
+  readonly before: string | null;
 }
 
-const SLOT = createSnapshotSlot<SearchSnapshot>();
+const SLOT = createSnapshotSlot<SearchSnapshot>({
+  name: 'searchBox',
+  codec: {
+    encode: (saved) => saved,
+    decode(value) {
+      const { draft, open, active } = recordOf(value);
+      const known = textOrNull(active);
+      return typeof draft === 'string' && typeof open === 'boolean' && known !== undefined
+        ? { draft, open, active: known }
+        : undefined;
+    },
+  },
+});
 
 /** 盖在页面上的面板（浏览面板）打这个标记：面板里有搜索框时搜索认它，页面里的那个被盖在底下 */
 const FRONT_SURFACE = '[data-front-surface]';
@@ -61,9 +86,9 @@ export function useSearchController(): SearchSession {
   const albumDetail = useService(albumDetailKey);
   const objects = useService(objectOpenerKey);
   const player = useService(onlinePlayKey);
-  const unblock = useUnblock();
-  const onlineTracks = useAtomValueRawSync(search.onlinePreview.kinds.track).items;
+  const blocked = useBlockedTrack(useUnblock());
   const result = useAtomValueRawSync(search.preview.state);
+  const artists = useAtomValueRawSync(search.preview.artists);
   const albums = useAtomValueRawSync(search.preview.albums);
   const best = useAtomValueRawSync(search.preview.best);
   const recent = useAtomValueRawSync(search.recent.state);
@@ -79,7 +104,7 @@ export function useSearchController(): SearchSession {
     mode: 'sidebar',
     focus: 0,
     budget: null,
-    composing: false,
+    before: null,
   });
   const latest = useRef(state);
   const target = useRef<string | null>(null);
@@ -88,20 +113,20 @@ export function useSearchController(): SearchSession {
     latest.current = { ...latest.current, ...patch };
     setState(latest.current);
   };
-  const online = useOnlinePreview(search.onlinePreview, state.composing ? '' : state.draft);
-  const suggestions = searchSuggestions(
-    state.draft,
-    {
-      recent: recent.items,
-      albums: albums.map((album) => ({ kind: 'album', album })),
-      tracks: result.tracks.map((track) => ({ kind: 'track', track })),
-      best,
-    },
+  const query = state.before ?? state.draft;
+  const online = useOnlinePreview(search.onlinePreview, query);
+  const local: LocalSuggestions = {
+    recent: recent.items,
+    artists: artists.map((artist) => ({ kind: 'artist', artist })),
+    albums: albums.map((album) => ({ kind: 'album', album })),
+    tracks: result.tracks.map((track) => ({ kind: 'track', track })),
+    best,
+  };
+  const reserved: OnlineSuggestions | null =
     online.view.phase === 'off'
       ? null
-      : { kinds: online.view.kinds, result: online.view.phase === 'ready' ? online.view : null },
-    state.budget,
-  );
+      : { kinds: online.view.kinds, result: online.view.phase === 'ready' ? online.view : null };
+  const suggestions = searchSuggestions(query, local, reserved, state.budget);
   const active = suggestions.some((row) => row.key === state.active) ? state.active : null;
 
   useLayoutEffect(() => {
@@ -138,7 +163,7 @@ export function useSearchController(): SearchSession {
             mode: 'flyout',
             anchor: null,
             focus: latest.current.focus + 1,
-            composing: false,
+            before: null,
           };
           search.preview.setText(snapshot.draft, true);
           setState(latest.current);
@@ -148,7 +173,7 @@ export function useSearchController(): SearchSession {
     const off = store.sub(historyAtom, () => {
       const next = store.get(historyAtom);
       if (next.entry === entry) return;
-      const saved = SLOT.values.get(entry);
+      const saved = readSnapshot(SLOT, entry);
       if (saved && target.current !== `${next.place.id}:${next.place.subject ?? ''}`)
         SLOT.values.set(entry, { ...saved, open: false });
       target.current = null;
@@ -182,7 +207,7 @@ export function useSearchController(): SearchSession {
       open: true,
       active: null,
       draft: text ?? latest.current.draft,
-      ...(text === undefined ? {} : { composing: false }),
+      ...(text === undefined ? {} : { before: null }),
       anchor: input ?? (anchor instanceof HTMLElement ? anchor : null),
       mode: input ? 'sidebar' : 'flyout',
       focus: latest.current.focus + 1,
@@ -191,7 +216,7 @@ export function useSearchController(): SearchSession {
   useCommand({
     id: 'search.focus',
     layer: 'global',
-    keys: [{ key: 'f', ctrl: true }],
+    keys: SEARCH_KEYS,
     run: () => show(),
   });
 
@@ -206,15 +231,23 @@ export function useSearchController(): SearchSession {
   const submit: SearchSession['submit'] = (text = latest.current.draft, landing) => {
     const value = text.trim();
     if (!value) return;
-    update({ draft: value, composing: false });
+    update({ draft: value, before: null });
     search.preview.setText(value);
     search.recent.remember(value);
-    store.set(search.request, landing ? { ...landing, text: value } : null);
-    target.current = `search:${value}`;
-    history.navigate(
-      { id: 'search', subject: value },
-      store.get(historyAtom).place.id === 'search' ? 'refresh' : undefined,
+    store.set(
+      search.request,
+      landing?.scope === 'online' ? { text: value, focus: landing.focus } : null,
     );
+    const { place } = store.get(historyAtom);
+    const shown = place.id === 'search' ? (place.subject ?? '') : null;
+    // 没指明去哪一类时，已经开着这个词的结果就留在此刻的页签
+    const subject = landing
+      ? searchSubject({ text: value, category: landing.category, scope: landing.scope })
+      : shown !== null && readSearchSubject(shown).text === value
+        ? shown
+        : value;
+    target.current = `search:${subject}`;
+    history.navigate({ id: 'search', subject }, shown === null ? undefined : 'refresh');
     close();
   };
   const activate: SearchSession['activate'] = (hit, text, play = false) => {
@@ -244,24 +277,30 @@ export function useSearchController(): SearchSession {
    * 去结果页定位到它，那里写着原因
    */
   const playOnline: SearchSession['playOnline'] = (track) => {
-    if (blockedTrack(track, unblock)) {
-      submit(latest.current.draft, { scope: 'online', category: 'tracks', focus: track.ref.id });
+    const shown = online.view.phase === 'ready' ? online.view : null;
+    if (!shown || blocked(track)) {
+      const typed = latest.current.before ?? latest.current.draft;
+      submit(typed, { scope: 'online', category: 'tracks', focus: track.ref.id });
       return;
     }
-    const text = latest.current.draft.trim();
-    search.recent.remember(text);
+    search.recent.remember(shown.text);
     const current = latest.current;
     void player
-      .play(onlineTracks, onlineTracks.indexOf(track), onlineSearchSource(text))
+      .play(shown.tracks, shown.tracks.indexOf(track), onlineSearchSource(shown.text))
       .then((ok) => {
         if (ok && latest.current === current) close();
       });
   };
   const openOnline: SearchSession['openOnline'] = (item) => {
     const { list } = objectTargetOf(item);
-    search.recent.remember(latest.current.draft.trim());
+    search.recent.remember((latest.current.before ?? latest.current.draft).trim());
     target.current = `onlineList:${onlineListSubject(list)}`;
     void objects.open({ kind: 'onlineList', list });
+  };
+  const openCategory: SearchSession['openCategory'] = (category) => {
+    const subject = categorySubject(category);
+    target.current = `category:${subject}`;
+    history.navigate({ id: 'category', subject });
   };
   const accept: SearchSession['accept'] = (row) => {
     const chosen = row ?? suggestions.find((item) => item.key === active);
@@ -275,14 +314,20 @@ export function useSearchController(): SearchSession {
         return openOnline(chosen.artist);
       case 'onlineAlbums':
         return openOnline(chosen.album);
+      case 'artists':
+      case 'albums':
+      case 'tracks':
+      case 'best':
       default:
         return activate(chosen.hit, latest.current.draft, chosen.hit.kind === 'track');
     }
   };
   return {
     ...state,
+    query,
     active,
     suggestions,
+    pendingRows: reservedOnlineRows(local, reserved, state.budget),
     online: online.view,
     show,
     close,
@@ -292,6 +337,7 @@ export function useSearchController(): SearchSession {
     accept,
     playOnline,
     openOnline,
+    openCategory,
     retryOnline: online.retry,
     fit(height) {
       if (height !== latest.current.budget) update({ budget: height });
@@ -301,8 +347,9 @@ export function useSearchController(): SearchSession {
         update({ open: true, mode, ...(mode === 'sidebar' ? { anchor: input } : {}) });
     },
     edit(text, composing = false) {
-      update({ draft: text, active: null, open: true, composing });
-      search.preview.setText(composing ? '' : text);
+      const before = composing ? (latest.current.before ?? latest.current.draft) : null;
+      update({ draft: text, active: null, open: true, before });
+      if (!composing) search.preview.setText(text);
     },
     select: (key) => update({ active: key }),
     step(delta) {

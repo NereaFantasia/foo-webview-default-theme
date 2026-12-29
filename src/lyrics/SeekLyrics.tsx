@@ -1,13 +1,12 @@
-import { Tooltip, makeStyles, shorthands, tokens } from '@fluentui/react-components';
+import { makeStyles, shorthands, tokens, Tooltip } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useService } from '../kit/useService.ts';
-import { lyricsKey } from './lyricsService.ts';
-import { lyricsDisplayKey, lyricsFontStyle } from './lyricsDisplay.ts';
+import { createPortal } from 'react-dom';
+import { lyricsFontStyle } from './lyricsDisplay.ts';
 import type { LyricsView } from './lyricsSettings.ts';
-import { createLyricsTimeline, type LyricsCue } from './lyricsTimeline.ts';
+import type { LyricsCue } from './lyricsTimeline.ts';
+import { useLyricsTimeline } from './useLyricsTimeline.ts';
 import { playbackAtom } from '../playback/playback.ts';
-import { trackKeyOf } from '../playback/playbackContract.ts';
 import { clockText } from '../playback/seekDraft.ts';
 import { reducedMotionAtom } from '../motion/reducedMotion.ts';
 import { CURVE, durationVar } from '../motion/timing.ts';
@@ -17,28 +16,8 @@ import type { SeekPreview } from '../playback/seek/useSeekPreview.ts';
 import styles from './SeekLyrics.module.css';
 
 function useLyricsPreview(target: SeekPreview | null, view: LyricsView) {
-  const lyrics = useService(lyricsKey);
-  const displayService = useService(lyricsDisplayKey);
-  const state = useAtomValueRawSync(lyrics.state);
-  const subject = useAtomValueRawSync(lyrics.subject);
-  const offset = useAtomValueRawSync(lyrics.offset);
-  const display = useAtomValueRawSync(
-    view === 'immersive' ? displayService.immersiveDisplay : displayService.display,
-  );
+  const { lyrics, content, subject, offset, display, timeline } = useLyricsTimeline(view);
   const playback = useAtomValueRawSync(playbackAtom);
-  const content =
-    state.status === 'ready' && state.key === trackKeyOf(playback.track) ? state.content : null;
-  const timeline = useMemo(
-    () =>
-      content?.kind === 'synced'
-        ? createLyricsTimeline(
-            content.lines,
-            display,
-            playback.duration > 0 ? (playback.duration - offset) * 1000 : Infinity,
-          )
-        : null,
-    [content, display, playback.duration, offset],
-  );
   const scope = useMemo(
     () => ({ content, subject, offset, display, generation: playback.trackGeneration }),
     [content, subject, offset, display, playback.trackGeneration],
@@ -66,7 +45,13 @@ function useLyricsPreview(target: SeekPreview | null, view: LyricsView) {
   };
 }
 
-type PreviewContent = ReturnType<typeof useLyricsPreview>;
+interface PreviewContent {
+  /** 换了就当作另一首歌词，不从上一句接着切换 */
+  readonly scope: object;
+  readonly cue: LyricsCue | null;
+  readonly seconds: number;
+  readonly font: ReturnType<typeof lyricsFontStyle>;
+}
 
 interface TextFrame {
   readonly scope: object;
@@ -78,7 +63,7 @@ interface TextFrame {
 }
 
 /** 两行作为一组切换。连续跨越多句时，从当前画面接着切换，不依次播放经过的句子 */
-function PreviewText({ content }: { readonly content: PreviewContent }) {
+export function PreviewText({ content }: { readonly content: PreviewContent }) {
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const [frame, setFrame] = useState<TextFrame>({
     scope: content.scope,
@@ -175,7 +160,9 @@ function PreviewText({ content }: { readonly content: PreviewContent }) {
   const row = (cue: LyricsCue | null) => (
     <>
       <div className={styles.main}>{cue?.text}</div>
-      <div className={styles.sub}>{cue?.sub}</div>
+      <div className={styles.sub} data-lyrics-sub>
+        {cue?.sub}
+      </div>
     </>
   );
   return (
@@ -232,6 +219,10 @@ export function SeekLyricsPopover({ target, view = 'main' }: SeekLyricsProps) {
       <Tooltip
         relationship="inaccessible"
         visible={content.visible}
+        // 显示着的 Tooltip 先接走 Esc，转给进度条收起预览
+        onVisibleChange={(_, data) => {
+          if (data.documentKeyboardEvent) target?.dismiss();
+        }}
         positioning={{
           position: 'above',
           target: content.anchor,
@@ -254,6 +245,44 @@ export function SeekLyricsPopover({ target, view = 'main' }: SeekLyricsProps) {
       >
         <span className={styles.anchor} aria-hidden />
       </Tooltip>
+      <span className={styles.description} id={target?.descriptionId}>
+        {content.cue?.text} {content.cue?.sub}
+      </span>
+    </>
+  );
+}
+
+/** 预览占用控制区时，指针停够这么久才出，毫秒：指针从内容区去够控制组，路过进度条不该让控制组闪一下 */
+export const TAKEOVER_OPEN_MS = 120;
+
+interface SeekLyricsTakeoverProps extends SeekLyricsProps {
+  /** 被占用的格子（播放控制组所在的那一格），预览叠在它上面 */
+  readonly host: HTMLElement | null;
+}
+
+/**
+ * 占用控制区的歌词预览：指针此刻只能操作进度条，控制组让位，歌词叠在上面，写着指针处的时间。预览叠在 `host` 上，
+ * 出现时 `host` 里的其余内容由外面按 `[data-seek-takeover][data-visible]` 淡化、模糊并不接指针，与 LCD 显示屏的
+ * 寻轨态一样。没有带时间轴的歌词时不占用，回到气泡，只写时间
+ */
+export function SeekLyricsTakeover({ target, host, view = 'main' }: SeekLyricsTakeoverProps) {
+  const content = useLyricsPreview(target, view);
+  if (!content.synced || !host) return <SeekLyricsPopover target={target} view={view} />;
+  return (
+    <>
+      {createPortal(
+        <div
+          className={styles.takeover}
+          data-seek-takeover
+          data-visible={content.visible || undefined}
+          data-sub={content.hasSub || undefined}
+          aria-hidden
+        >
+          <span className={styles.time}>{clockText(content.seconds)}</span>
+          <PreviewText content={content} />
+        </div>,
+        host,
+      )}
       <span className={styles.description} id={target?.descriptionId}>
         {content.cue?.text} {content.cue?.sub}
       </span>

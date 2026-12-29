@@ -125,6 +125,11 @@ export const materialAtom: Atom<BackdropEffect | null> = atom((get) => {
   return choice === 'inherit' ? null : choice;
 });
 
+/** 窗口此刻是透明的：用系统材质作背景。背景是封面、色场、图片或主题色时页面自己铺满不透明的底 */
+export const windowTransparentAtom: Atom<boolean> = atom(
+  (get) => get(backgroundSourceAtom) === 'material' && get(materialAtom) !== 'none',
+);
+
 export interface BackdropService {
   /** 初始化完成时兑现（包括事件监听、系统版本检测、首次策略下发及窗口 ID 绑定）；调用方无需阻塞等待 */
   readonly ready: Promise<void>;

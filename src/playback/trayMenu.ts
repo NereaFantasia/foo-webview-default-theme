@@ -2,14 +2,17 @@ import type { Track, TraySetMenuZonesParams } from 'foo-webview-sdk';
 import type { MessageKey } from '../i18n/en.ts';
 import type { Translate } from '../i18n/translate.ts';
 import { ORDER_IDS, ORDER_LABEL_KEYS, type OrderName } from './playbackOrder.ts';
+import type { VolumeScale } from './volumeScale.ts';
 import { nowPlayingCaption } from './windowTitle.ts';
 
 /**
  * 托盘菜单的纯逻辑：三区菜单项、菜单配置与提示文字。不碰宿主、不碰 DOM
  *
- * 三个播放键带 `playbackAction`，由宿主原生执行，页面挂起时也能用。音量条与播放顺序是页面处理的项，
- * 经 `tray:menuItemClicked` 回到页面，页面深挂起时点不动。播放顺序在 fb2k 里是七选一，只给一行，
- * 子菜单七项、勾当前那项
+ * 播放键、静音、音量条与播放顺序都由宿主执行，并在每次打开菜单时按宿主此刻的状态填写，
+ * 窗口藏到托盘、页面深挂起时也能用。歌曲卡、桌面歌词两行与迷你播放器经 `tray:menuItemClicked` 回到页面
+ *
+ * 宿主打开菜单时不等页面，页面改的内容下一次打开才显示。评分、收藏、输出设备这类要由页面现读现写的命令
+ * 不放进来，否则可能作用到上一首曲目
  */
 
 /** SDK 没从入口导出菜单项与配置的类型，从 `setMenuZones` 的参数上取 */
@@ -26,19 +29,26 @@ export const TRAY_IDS = {
   showMainWindow: '_sys_show',
   desktopLyrics: 'desktopLyrics',
   desktopLyricsLock: 'desktopLyricsLock',
+  miniPlayer: 'miniPlayer',
+  mute: 'mute',
   volume: 'volume',
   order: 'order',
   exit: '_sys_exit',
 } as const;
 
-/** 菜单里的播放、窗口、桌面歌词与播放顺序图标，本体由调用方按名给 */
+/** 菜单里的图标，本体由调用方按名给。`checked` 是开关项开着时的勾，占图标的位置 */
 export type TrayIconName =
   | 'previous'
-  | 'playPause'
+  | 'play'
+  | 'pause'
   | 'next'
+  | 'volume'
+  | 'muted'
   | 'showMainWindow'
+  | 'miniPlayer'
   | 'desktopLyrics'
   | 'desktopLyricsLock'
+  | 'checked'
   | 'exit'
   | `order:${OrderName}`;
 
@@ -64,12 +74,12 @@ export interface TrayMenuInput {
   /** 缺省或 null 时歌曲卡留空，由宿主按正在播放的曲目补 */
   readonly nowPlaying?: TrayNowPlaying | null;
   readonly icon: (name: TrayIconName) => TrayIconSvg | undefined;
-  /** 当前播放顺序；null 是还没读到 */
-  readonly order: OrderName | null;
-  /** 音量条的位置，0–100，按用户的刻度换算好 */
-  readonly volume: number;
+  /** 音量条的刻度，与主窗口的音量条一致 */
+  readonly volumeScale: VolumeScale;
   /** 桌面歌词开着没有、锁着没有：两行可勾选项，锁定那行只在开着时出 */
   readonly desktopLyrics: { readonly open: boolean; readonly locked: boolean };
+  /** 主窗口此刻是不是迷你播放器 */
+  readonly mini: boolean;
 }
 
 /** `Shell_NotifyIcon` 的 `szTip` 是 128 个 UTF-16 单元，含结尾的 NUL */
@@ -100,15 +110,25 @@ function action(
 }
 
 /**
- * 三区菜单项：歌曲卡；上一曲、播放 / 暂停、下一曲；显示主窗口、桌面歌词与锁定、音量、播放顺序、退出
+ * 三区菜单项：歌曲卡；上一曲、播放 / 暂停、下一曲，静音与音量；播放顺序与桌面歌词两行、显示主窗口与
+ * 迷你播放器、退出，三组之间有分隔线
  * 桌面歌词两行的点击由桌面歌词服务接
  * 歌曲卡的封面与两行字缺省留空，宿主按 `autoNowPlaying` 在菜单打开那一刻补；在线曲目由 `nowPlaying` 给
- * 音量条的值必须是 [min, max] 内的整数：宿主按整数收，带小数整条菜单都会被拒
  */
 export function buildTrayMenu(input: TrayMenuInput): TrayMenuZones {
-  const { t, icon, order, nowPlaying } = input;
-  // 非默认的模式直接写模式名；默认与没读到时写「播放顺序」，单写「默认」脱离上下文读不懂
-  const orderLabel = order && order !== 'default' ? t(ORDER_LABEL_KEYS[order]) : t('tray.order');
+  const { t, icon, nowPlaying } = input;
+  const orderLook = (id: OrderName) => ({
+    label: t(ORDER_LABEL_KEYS[id]),
+    iconSvg: icon(`order:${id}`),
+  });
+  const toggle = (id: string, label: MessageKey, name: TrayIconName, checked: boolean) =>
+    ({
+      id,
+      type: 'normal',
+      label: t(label),
+      iconSvg: icon(checked ? 'checked' : name),
+      checked,
+    }) as const;
   return {
     top: [
       {
@@ -122,10 +142,59 @@ export function buildTrayMenu(input: TrayMenuInput): TrayMenuZones {
     ],
     playback: [
       action(input, TRAY_IDS.previous, 'tray.previous', 'previous', 'previous'),
-      action(input, TRAY_IDS.playPause, 'tray.playPause', 'playPause', 'play-pause'),
+      {
+        ...action(input, TRAY_IDS.playPause, 'player.play', 'play', 'play-pause'),
+        hostState: 'playback',
+        states: { playing: { label: t('player.pause'), iconSvg: icon('pause') } },
+      },
       action(input, TRAY_IDS.next, 'tray.next', 'next', 'next'),
+      {
+        ...action(input, TRAY_IDS.mute, 'player.mute', 'volume', 'toggle-mute'),
+        hostState: 'mute',
+        states: { muted: { label: t('player.unmute'), iconSvg: icon('muted') } },
+      },
+      {
+        id: TRAY_IDS.volume,
+        type: 'slider',
+        label: t('tray.volume'),
+        bind: 'volume',
+        volumeScale: input.volumeScale,
+      },
     ],
     bottom: [
+      {
+        id: TRAY_IDS.order,
+        type: 'submenu',
+        // 非默认的顺序直接写顺序名；默认与第三方顺序写「播放顺序」，单写「默认」脱离上下文读不懂
+        label: t('tray.order'),
+        iconSvg: icon('order:default'),
+        hostState: 'playbackOrder',
+        states: Object.fromEntries(
+          ORDER_IDS.filter((id) => id !== 'default').map((id) => [id, orderLook(id)]),
+        ),
+        submenu: ORDER_IDS.map((id) => ({
+          id,
+          type: 'normal',
+          ...orderLook(id),
+          playbackOrder: id,
+        })),
+      },
+      toggle(
+        TRAY_IDS.desktopLyrics,
+        'desktopLyrics.title',
+        'desktopLyrics',
+        input.desktopLyrics.open,
+      ),
+      {
+        ...toggle(
+          TRAY_IDS.desktopLyricsLock,
+          'desktopLyrics.lock',
+          'desktopLyricsLock',
+          input.desktopLyrics.locked,
+        ),
+        visible: input.desktopLyrics.open,
+      },
+      { type: 'separator' },
       {
         id: TRAY_IDS.showMainWindow,
         type: 'normal',
@@ -133,41 +202,12 @@ export function buildTrayMenu(input: TrayMenuInput): TrayMenuZones {
         iconSvg: icon('showMainWindow'),
       },
       {
-        id: TRAY_IDS.desktopLyrics,
+        id: TRAY_IDS.miniPlayer,
         type: 'normal',
-        label: t('desktopLyrics.title'),
-        iconSvg: icon('desktopLyrics'),
-        checked: input.desktopLyrics.open,
+        label: t(input.mini ? 'mini.restore' : 'player.miniPlayer'),
+        iconSvg: icon('miniPlayer'),
       },
-      {
-        id: TRAY_IDS.desktopLyricsLock,
-        type: 'normal',
-        label: t('desktopLyrics.lock'),
-        iconSvg: icon('desktopLyricsLock'),
-        checked: input.desktopLyrics.locked,
-        visible: input.desktopLyrics.open,
-      },
-      {
-        id: TRAY_IDS.volume,
-        type: 'slider',
-        label: t('tray.volume'),
-        value: Math.round(Math.min(100, Math.max(0, input.volume))),
-        min: 0,
-        max: 100,
-      },
-      {
-        id: TRAY_IDS.order,
-        type: 'submenu',
-        label: orderLabel,
-        iconSvg: icon(`order:${order ?? 'default'}`),
-        submenu: ORDER_IDS.map((id) => ({
-          id,
-          type: 'normal',
-          label: t(ORDER_LABEL_KEYS[id]),
-          iconSvg: icon(`order:${id}`),
-          checked: id === order,
-        })),
-      },
+      { type: 'separator' },
       { id: TRAY_IDS.exit, type: 'normal', label: t('tray.exit'), iconSvg: icon('exit') },
     ],
   };

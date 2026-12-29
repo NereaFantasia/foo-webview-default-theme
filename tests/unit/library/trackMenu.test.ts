@@ -54,6 +54,14 @@ describe('曲目菜单', () => {
     await menu.prepare(TRACKS.slice(0, 1), TRACKS[0], 23);
     expect(state().ratingStamp).toBe(23);
   });
+  it('多选时留下页面给的播放与发送，单选不留：单选的「播放」沿页面的列表起播', async () => {
+    const { menu, state } = setup(menuHost());
+    const batch = { play() {}, sendTo() {}, sendToNew() {} };
+    await menu.prepare(TRACKS, undefined, 0, undefined, batch);
+    expect(state().batch).toBe(batch);
+    await menu.prepare(TRACKS.slice(0, 1), undefined, 0, undefined, batch);
+    expect(state().batch).toBeNull();
+  });
   it('作用对象立刻定下；再读发送目标与这批路径的命令树', async () => {
     const host = menuHost();
     const { menu, state } = setup(host);

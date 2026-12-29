@@ -6,6 +6,19 @@ import {
   chooseBackdrop,
   restoreBackdropOptions,
 } from '../backdrop/backdropState.ts';
+import {
+  axisAtom,
+  grooveAtom,
+  mirrorAtom,
+  setAxis,
+  setGroove,
+  setMirror,
+  setSpin,
+  setStyle,
+  spinAtom,
+  styleAtom,
+} from '../jewel-case/arrangement.ts';
+import { PAPERS, paperShowAtom, showPaper, type PaperShow } from '../jewel-case/papers.ts';
 import { choosePerfOverlay, perfOverlayEnabledAtom } from '../perf/perfOverlay.ts';
 import { choosePresetId, presetIdAtoms, type PresetOrientation } from '../scene/sceneActions.ts';
 import {
@@ -31,17 +44,16 @@ import {
 } from './immersivePrefs.ts';
 
 /**
- * 沉浸视图的设置编辑：开没开、停在哪个分类、进入时记下的值
+ * 沉浸视图的设置编辑：开没开、停在哪个内页、指着哪一项、进入时记下的值
  *
- * 只在本次运行里记着，不存档：离开视图按「完成」结束，下次进来不在编辑里；分类记到下次进编辑。
+ * 只在本次运行里记着，不存档：离开视图按「完成」结束，下次进来不在编辑里；每次进编辑都从首层开始。
  * 改动是即时写存档的，「取消」把进入时记下的各项写回去（只写变了的）。编辑状态只给宿主用，元素不读它
  */
 
-/** 宿主自己定义的分类；预设的各组用组的标题键作标识 */
-export const EDIT_VIEW = 'view';
+/** 各场景自己定义的内页；预设的各组用组的标题键作标识 */
 export const EDIT_BACKGROUND = 'background';
 export const EDIT_WAVEFORM = 'waveform';
-export const EDIT_MORE = 'more';
+export const EDIT_COVERFLOW_SHOW = 'coverflow-show';
 
 /** 写回预设的办法：在预设场景里走场景动作（带场景过渡），不在时直接写偏好 */
 export type SwitchPreset = (orientation: PresetOrientation, id: string) => void;
@@ -51,11 +63,15 @@ interface Plan {
 }
 
 const openAtom = atom(false);
-const categoryAtom = atom<string>(EDIT_VIEW);
+const pageAtom = atom<string | null>(null);
+const pointedAtom = atom<string | null>(null);
 const planAtom = atom<Plan | null>(null);
 
 export const editOpenAtom: Atom<boolean> = atom((get) => get(openAtom));
-export const editCategoryAtom: Atom<string> = atom((get) => get(categoryAtom));
+/** 停在哪个内页；首层时为 null */
+export const editPageAtom: Atom<string | null> = atom((get) => get(pageAtom));
+/** 指针指着的可调项：画面上的线与面板里的行都写、都读，指到一边，另一边一起亮 */
+export const editPointedAtom: Atom<string | null> = atom((get) => get(pointedAtom));
 
 const ORIENTATIONS: readonly PresetOrientation[] = ['landscape', 'portrait'];
 
@@ -67,7 +83,13 @@ function keep<T>(store: Store, source: Atom<T>, write: (store: Store, value: T) 
   };
 }
 
-/** 编辑能改到的全部偏好：视图样式、预设与它的可调项、共用两项、背景与它的可调项、性能、图纸的几项 */
+function restorePapers(store: Store, kept: PaperShow) {
+  for (const paper of PAPERS) {
+    if (store.get(paperShowAtom)[paper] !== kept[paper]) showPaper(store, paper, kept[paper]);
+  }
+}
+
+/** 编辑能改到的全部偏好：视图样式、预设与它的可调项、共用两项、背景与它的可调项、性能、图纸的几项、Coverflow 的几项 */
 function snapshot(store: Store): Plan {
   const prefs = [
     keep(store, immersiveSceneAtom, chooseImmersiveScene),
@@ -83,6 +105,12 @@ function snapshot(store: Store): Plan {
     keep(store, immersiveTerrainAtom, chooseImmersiveTerrain),
     keep(store, waveformModeAtom, chooseWaveformMode),
     keep(store, onlineAnalysisAtom, chooseOnlineAnalysis),
+    keep(store, styleAtom, setStyle),
+    keep(store, mirrorAtom, setMirror),
+    keep(store, grooveAtom, setGroove),
+    keep(store, spinAtom, setSpin),
+    keep(store, axisAtom, setAxis),
+    keep(store, paperShowAtom, restorePapers),
   ];
   const presets = ORIENTATIONS.map((orientation) => ({
     orientation,
@@ -104,6 +132,7 @@ function snapshot(store: Store): Plan {
 export function enterEdit(store: Store): void {
   if (store.get(openAtom)) return;
   store.set(planAtom, snapshot(store));
+  openEditPage(store, null);
   store.set(openAtom, true);
 }
 
@@ -119,6 +148,14 @@ export function cancelEdit(store: Store, switchPreset?: SwitchPreset): void {
   finishEdit(store);
 }
 
-export function chooseEditCategory(store: Store, id: string): void {
-  store.set(categoryAtom, id);
+/** 进入内页；给 null 回首层 */
+export function openEditPage(store: Store, id: string | null): void {
+  store.set(pageAtom, id);
+  store.set(pointedAtom, null);
+}
+
+/** 指针进入或离开一项。离开时只清自己写的，不清随后指到的那一项 */
+export function pointEditOption(store: Store, key: string, pointed: boolean): void {
+  if (pointed) store.set(pointedAtom, key);
+  else if (store.get(pointedAtom) === key) store.set(pointedAtom, null);
 }

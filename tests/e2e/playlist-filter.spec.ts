@@ -1,11 +1,11 @@
 import { guidOf } from '../fixtures/fakePlaylists.ts';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { makePlaylist, makeRow } from '../fixtures/fakePlaylists.ts';
 import { listParam } from '../fixtures/hostAnswers.ts';
 import { albumTracks, openPlaylist, PLAYLIST_LISTS } from '../fixtures/playlistPage.ts';
 
 // 播放列表页的页内筛选与空态：列表变了按同一个词重算、进过滤时选中收窄到命中、行菜单加条件与条件行、
-// 筛选键里的预设与分面、清空键、⋯ 对命中的操作、离开再回来词、预设与条件都还在、筛选态下分组置灰、
+// 筛选栏里的评分与分面、清空键、⋯ 对命中的操作、离开再回来词、预设与条件都还在、筛选态下分组置灰、
 // 智能列表为空的空态，普通空列表不出空态。键入即过滤与没有匹配的空态在 playlist-page
 // 筛选的求值全在宿主：宿主替身里内置了只覆盖主题会生成的那部分查询语法的求值器
 
@@ -195,76 +195,92 @@ test('智能列表一首都没有时写明「这张智能列表里没有曲目�
   expect(errors).toEqual([]);
 });
 
-/** 评分 0 到 5 轮着来、流派 Rock 与 Jazz 交替的一张列表，预设与分面有东西可筛 */
+/** 评分 0 到 5 轮着来、流派 Rock 与 Jazz 交替的一张列表 */
 const rated = (list: string, count: number) =>
   Array.from({ length: count }, (_, row) =>
     makeRow(list, row, { rating: row % 6, genre: row % 2 === 0 ? 'Rock' : 'Jazz' }),
   );
 
-test('筛选键：勾预设收窄到命中，条件行出预设片；去掉预设退出过滤；查询交给宿主', async ({
-  page,
-}) => {
+/** 筛选栏里第四颗星：评分不少于 4 */
+const fourStars = (page: Page) =>
+  page.locator('[data-filter-rating]').getByRole('radio').nth(3).check({ force: true });
+
+test('筛选栏的评分：收窄到命中，查询交给宿主；收起后列成条件，去掉它退出过滤', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const { host, view, row, errors } = await openPlaylist(page, 'Mix', rated('Mix', 12));
   const subtitle = view.locator('[data-playlist-subtitle]');
   const toggle = view.locator('[data-filter-toggle]');
-  await expect(toggle).toBeVisible();
   await toggle.click();
-  await page.locator('[data-preset="highRated"]').click();
+  await fourStars(page);
   // 评分 4、5 的是第 5、6、11、12 首
   await expect(subtitle).toContainText('匹配 4 首');
   await expect(row('Mix 5')).toBeVisible();
   await expect(row('Mix 1')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  const conditions = view.locator('[data-query-conditions]');
-  await expect(conditions.getByText('高评分')).toBeVisible();
   expect(host.callsTo('playlist.getMatchingRows').at(-1)).toMatchObject({
     query: '%rating% GREATER 3',
   });
-  await view.getByRole('button', { name: '移除「高评分」' }).click();
+  const conditions = view.locator('[data-query-conditions]');
+  await expect(conditions).toHaveCount(0);
+  await toggle.click();
+  await expect(conditions.getByText(/^评分/)).toBeVisible();
+  await conditions.getByRole('button', { name: /移除「评分/ }).click();
   await expect(subtitle).not.toContainText('匹配');
   await expect(row('Mix 1')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('分面：取值来自这张列表，勾选拼成 IS 查询，条件行出分面片；清除条件一并清掉', async ({
+test('分面：取值来自这张列表，上面的选择收窄下面的，换选去掉对不上的；清除条件一并清掉', async ({
   page,
 }) => {
-  const { host, lists, guid, view, row, errors } = await openPlaylist(
-    page,
-    'Mix',
-    rated('Mix', 12),
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const tracks = Array.from({ length: 12 }, (_, at) =>
+    makeRow('Mix', at, {
+      genre: at < 6 ? 'Rock' : 'Jazz',
+      artist: at < 6 ? 'Queen' : at < 9 ? 'Bill Evans' : 'Chet Baker',
+      date: '1998',
+    }),
   );
-  // 宿主按游程给取值：替身里不论问哪一栏都答这一份
+  const { host, lists, guid, view, row, errors } = await openPlaylist(page, 'Mix', tracks);
+  // 三栏拼成一个键，替身不求这种串的值，直接给游程
+  const keyOf = (genre: string, artist: string) => [genre, artist, '1998'].join('\u001e');
   lists.content.setRuns(guid, [
-    { start: 0, count: 6, key: 'Rock' },
-    { start: 6, count: 6, key: 'Jazz' },
+    { start: 0, count: 6, key: keyOf('Rock', 'Queen') },
+    { start: 6, count: 3, key: keyOf('Jazz', 'Bill Evans') },
+    { start: 9, count: 3, key: keyOf('Jazz', 'Chet Baker') },
   ]);
+  const options = (id: string) => page.locator(`[data-facet-column="${id}"]`).getByRole('option');
+  const subtitle = view.locator('[data-playlist-subtitle]');
   await view.locator('[data-filter-toggle]').click();
-  const surface = page.locator('[data-filter-surface]');
-  await expect(surface.getByText('流派', { exact: true })).toBeVisible();
-  await surface.getByRole('checkbox', { name: /Rock/ }).first().click();
-  await expect(view.locator('[data-playlist-subtitle]')).toContainText('匹配 6 首');
-  await expect(row('Mix 2')).toHaveCount(0);
+  await expect(options('artist')).toHaveCount(3);
+  await options('genre').filter({ hasText: 'Jazz' }).click();
+  await expect(subtitle).toContainText('匹配 6 首');
+  await expect(options('artist')).toHaveCount(2);
+  await options('artist').filter({ hasText: 'Chet Baker' }).click();
+  await expect(subtitle).toContainText('匹配 3 首');
+  await options('genre').filter({ hasText: 'Rock' }).click();
+  await expect(subtitle).toContainText('匹配 6 首');
   await expect(row('Mix 1')).toBeVisible();
+  await expect(row('Mix 10')).toHaveCount(0);
   expect(host.callsTo('playlist.getMatchingRows').at(-1)).toMatchObject({
     query: 'genre IS "Rock"',
   });
-  await surface.getByRole('button', { name: '清除条件' }).click();
-  await expect(view.locator('[data-playlist-subtitle]')).not.toContainText('匹配');
+  await page.locator('[data-filter-clear]').click();
+  await expect(subtitle).not.toContainText('匹配');
   expect(errors).toEqual([]);
 });
 
-test('离开再后退回来：预设也在，过滤后的行还在', async ({ page }) => {
+test('离开再后退回来：筛选栏里选的评分也在，过滤后的行还在', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const { view, row, entry, errors } = await openPlaylist(page, 'Mix', rated('Mix', 12));
   await view.locator('[data-filter-toggle]').click();
-  await page.locator('[data-preset="highRated"]').click();
+  await fourStars(page);
   await expect(view.locator('[data-playlist-subtitle]')).toContainText('匹配 4 首');
-  await page.keyboard.press('Escape');
+  await view.locator('[data-filter-toggle]').click();
   await entry('Default').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Default', exact: true })).toBeVisible();
   await page.keyboard.press('Alt+ArrowLeft');
   const back = page.getByRole('region', { name: 'Mix', exact: true });
-  await expect(back.locator('[data-query-conditions]').getByText('高评分')).toBeVisible();
+  await expect(back.locator('[data-query-conditions]').getByText(/^评分/)).toBeVisible();
   await expect(back.locator('[data-playlist-subtitle]')).toContainText('匹配 4 首');
   await expect(row('Mix 5')).toBeVisible();
   await expect(row('Mix 1')).toHaveCount(0);

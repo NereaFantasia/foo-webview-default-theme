@@ -5,14 +5,14 @@ import { atom, type Atom } from 'jotai/vanilla';
 import type { ConfigPrefFace } from '../../host/configPref.ts';
 import type { Store } from '../../kit/store.ts';
 import { createRowSelection, type RowSelection } from '../../table/rowSelection.ts';
-import { albumBrowseAtom } from '../albums/albumBrowse.ts';
+import { albumSectionsAtom } from '../albums/albumBrowse.ts';
 import { buildListOrders, sortListTracks, type AlbumListOrders } from './albumListModel.ts';
 import type { CollapsedSections } from '../albums/collapsedSections.ts';
 import { albumKeyOf, trackPathOf, type Album, type AlbumKey } from '../../host/libraryContract.ts';
 import { PLAY_LIMIT } from '../../playback/libraryView.ts';
 import { LIBRARY_SOURCE } from '../../playback/playbackSource.ts';
 import type { TrackActionsService } from '../../track/trackActions.ts';
-import type { AlbumForm } from '../albums/browserPrefs.ts';
+import { browserPrefsAtom, type AlbumForm } from '../albums/browserPrefs.ts';
 import { shuffledSample } from '../libraryQueryFill.ts';
 import {
   libraryTracksAtom,
@@ -34,26 +34,35 @@ import {
   playStatsAtom,
   startPlayStats,
   withStats,
+  type PlayStatsBackend,
   type PlayStatsFace,
   type PlayStatsService,
 } from '../playStats.ts';
 import { startTrackMenu, type TrackMenuFace, type TrackMenuService } from '../trackMenu.ts';
+import {
+  albumPatternsAtom,
+  startAlbumPatterns,
+  type AlbumPatternsService,
+} from '../albumPatterns.ts';
 import { serviceKey } from '../../kit/serviceKey.ts';
 
 /**
  * 浏览结果先按专辑排序与节序排定，再按列头排序各专辑内曲目。只有排序依赖播放统计时才因统计到达重排
  */
 export const albumListOrdersAtom: Atom<AlbumListOrders> = atom((get) => {
-  const { sections, headers } = get(albumBrowseAtom);
+  const sections = get(albumSectionsAtom);
+  const headers = get(browserPrefsAtom).dimension !== 'album';
   const { sort, seed, sectionOrder, sectionDescending, albumGroups } = get(listPrefsAtom);
   const trackSort = get(listTrackSortAtom);
   const { byAlbum, generation } = get(libraryTracksAtom);
   const wantsStats = isStatsField(sort.field) || TRACK_STATS_COLUMNS.has(trackSort.column);
   const statsState = wantsStats ? get(playStatsAtom) : null;
   const stats = statsState?.generation === generation ? statsState.byHandle : null;
+  const values = sort.field === 'custom' ? get(albumPatternsAtom).sort.values : null;
   const context = {
     tracksOf: (album: Album) => byAlbum.get(albumKeyOf(album)),
     statsOf: (track: LibraryTrack) => stats?.get(track.handle),
+    customOf: (album: Album) => values?.get(albumKeyOf(album)),
     seed,
   };
   const sorted = sections.map((section) => ({
@@ -92,6 +101,8 @@ export interface AlbumListDeps {
   readonly play: Pick<TrackActionsService, 'playLoaded'>;
   /** 整库曲目优先读镜像，没给或读不到就问宿主 */
   readonly mirror?: Pick<LibraryMirrorSource, 'tracks'>;
+  /** 播放统计的缓存后端，见 `PlayStatsOptions.backend` */
+  readonly statsBackend?: PlayStatsBackend;
 }
 
 export type AlbumListFace = LibraryTracksFace & PlayStatsFace & TrackMenuFace & ConfigPrefFace;
@@ -100,6 +111,8 @@ export interface AlbumListServices extends ListFolding {
   readonly prefs: ListPrefsService;
   readonly tracks: LibraryTracksService;
   readonly stats: PlayStatsService;
+  /** 「自定义字符串」一档的排序串与分节串，封面墙与列表形态共用 */
+  readonly patterns: AlbumPatternsService;
   readonly menu: TrackMenuService;
   /** 列表形态的多选，按行序号；随服务存活，切回封面墙再切回来还在 */
   readonly selection: RowSelection;
@@ -126,7 +139,8 @@ export function startAlbumList(
 ): AlbumListServices {
   const prefs = startListPrefs(store, host, undefined, writer);
   const tracks = startLibraryTracks(store, deps.stamp, host, deps.mirror);
-  const stats = startPlayStats(store, host);
+  const stats = startPlayStats(store, host, { backend: deps.statsBackend });
+  const patterns = startAlbumPatterns(store, tracks, host, writer);
   const menu = startTrackMenu(store, host);
   const selection = createRowSelection(store, { total: 0 });
   store.set(statsColumnsAtom, false);
@@ -147,7 +161,7 @@ export function startAlbumList(
       for (const section of store.get(albumListOrdersAtom).sections)
         for (const entry of section.albums) add(entry.album);
     else
-      for (const section of store.get(albumBrowseAtom).sections)
+      for (const section of store.get(albumSectionsAtom))
         for (const album of section.albums) add(album);
     return albums;
   }
@@ -156,6 +170,7 @@ export function startAlbumList(
     prefs,
     tracks,
     stats,
+    patterns,
     menu,
     selection,
     ...createListFolding(store, () => store.get(albumListOrdersAtom), deps.updateCollapsed),
@@ -220,6 +235,7 @@ export function startAlbumList(
     },
     dispose() {
       menu.dispose();
+      patterns.dispose();
       stats.dispose();
       tracks.dispose();
       prefs.dispose();

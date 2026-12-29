@@ -1,5 +1,6 @@
 import { albumFacetName } from './albumFacet.ts';
 import { conditionKey, conditionLabel } from './trackConditions.ts';
+import type { MessageKey } from '../i18n/en.ts';
 import type { Translate } from '../i18n/translate.ts';
 import { PRESET_LABELS } from './queryLabels.ts';
 import type { PresetId } from './queryPresets.ts';
@@ -8,6 +9,14 @@ import { TRACK_FACETS, UNKNOWN_DECADE, type TrackFacet } from './trackFacets.ts'
 import type { TrackFilter } from './trackFilter.ts';
 
 // 筛选写给人看的样子：条件行的标签、播放来源与新列表的名字、无匹配时的说明
+
+/** 分面各栏的名字 */
+export const FACET_LABELS: Readonly<Record<TrackFacet, MessageKey>> = {
+  genre: 'songs.facetGenre',
+  decade: 'songs.facetDecade',
+  artist: 'songs.facetArtist',
+  album: 'songs.facetAlbum',
+};
 
 export type FilterConditionRef =
   | { readonly kind: 'condition'; readonly key: string }

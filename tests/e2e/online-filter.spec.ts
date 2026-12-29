@@ -39,27 +39,30 @@ test('字段▾和筛选只在「曲目」分类出现，「全部」里没有',
   expect(errors).toEqual([]);
 });
 
-test('勾「无损」只剩无损曲目，不够一屏就接着取下一页；条件行出芯片，移除后恢复', async ({
+test('勾「无损」只剩无损曲目，预取到 100 首就停，不再一页页取光；条件行出芯片，移除后恢复', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = collectPageErrors(page);
-  await openOnlineHarness(page, { category: 'tracks' });
-  await expect(rows(page).first()).toContainText('Track 01');
+  await openOnlineHarness(page, { category: 'tracks', tracks: 'many' });
+  await expect(rows(page).first()).toContainText('Track 001');
   await filterToggle(page).click();
   await page.locator('[data-preset="lossless"]').click();
-  // 首屏仅匹配到 7 首无损曲目，未填满可视区域，列表自动续页至全部 45 首加载完毕（无损共 15 首）
-  await expect(result(page, '15', '45')).toBeVisible();
-  await expect(rows(page).nth(1)).toContainText('Track 04');
-  await expect(rows(page).nth(14)).toContainText('Track 43');
+  // 一页只剩六七首无损，撑不满一屏；往下预取到 100 首为止，不把 300 首取光
+  await expect(page.getByText('显示 34 首 · 已取到 100 首，共 300 首')).toBeVisible();
+  await expect(rows(page).nth(1)).toContainText('Track 004');
   await expect(filterToggle(page)).toHaveAccessibleName('筛选，1 项生效');
+  // 等一会儿，取曲目的请求仍是 5 次（每页 20 首）；筛选时没有「更多」键
+  await page.waitForTimeout(600);
+  expect(await trackSearches(page)).toHaveLength(5);
+  await expect(page.locator('[data-online-more] button')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(conditions(page)).toContainText('无损');
   await page.getByRole('button', { name: '移除 无损' }).click();
   await expect(conditions(page)).toHaveCount(0);
-  await expect(rows(page).nth(1)).toContainText('Track 02');
+  await expect(rows(page).nth(1)).toContainText('Track 002');
   await filterToggle(page).click();
-  await expect(result(page, '45', '45')).toBeVisible();
+  await expect(result(page, '100', '100')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -76,32 +79,31 @@ test('勾艺人分面：条件行写艺人名；清除条件后条件行收走',
   await expect(conditions(page)).toHaveCount(0);
 });
 
-test('字段选「标题」：查询词不在标题里，一首都不留；不自动往下取，清除后恢复', async ({ page }) => {
+test('字段选「标题」：一首都不留时预取到 100 首就停，没有「更多」键，在底部往下滚再取一页；清除后恢复', async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = collectPageErrors(page);
-  await openOnlineHarness(page, { category: 'tracks' });
-  await expect(rows(page).first()).toContainText('Track 01');
+  await openOnlineHarness(page, { category: 'tracks', tracks: 'many' });
+  await expect(rows(page).first()).toContainText('Track 001');
   await scope(page).click();
   await expect(page.getByRole('menuitemradio', { name: '任意字段' })).toBeChecked();
   await page.getByRole('menuitemradio', { name: '标题' }).click();
   await expect(scope(page)).toHaveAttribute('aria-label', '搜索范围: 标题');
   const empty = page.locator('[data-online-empty="filtered"]');
-  await expect(empty).toBeVisible();
   await expect(empty).toContainText('没有符合筛选的曲目');
-  const detail = (await empty.textContent()) ?? '';
-  const loaded = Number(/已取到 (\d+) 首/.exec(detail)?.[1]);
-  expect(loaded).toBeGreaterThanOrEqual(20);
-  // 匹配结果为空时终止自动分页加载，不产生多余检索请求，转由手动触发
-  const before = (await trackSearches(page)).length;
+  await expect(empty).toContainText('已取到 100 首，共 300 首');
+  // 到了上限不再自动取：等一会儿，取曲目的请求仍是 5 次（每页 20 首）
   await page.waitForTimeout(600);
-  expect((await trackSearches(page)).length).toBe(before);
-  const more = page.locator('[data-online-more] button');
-  await more.click();
-  await expect(empty).toContainText(`已取到 ${loaded + 20 > 45 ? 45 : loaded + 20} 首`);
+  expect(await trackSearches(page)).toHaveLength(5);
+  await expect(page.locator('[data-online-more] button')).toHaveCount(0);
+  await page.locator('[data-online-results]').hover();
+  await page.mouse.wheel(0, 300);
+  await expect(empty).toContainText('已取到 120 首，共 300 首');
   await page.getByRole('button', { name: '清除全部筛选' }).click();
   await expect(empty).toHaveCount(0);
   await expect(scope(page)).toHaveAttribute('aria-label', '搜索范围: 任意字段');
-  await expect(rows(page).first()).toContainText('Track 01');
+  await expect(rows(page).first()).toContainText('Track 001');
   expect(errors).toEqual([]);
 });
 

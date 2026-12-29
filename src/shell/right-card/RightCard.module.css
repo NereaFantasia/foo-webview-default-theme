@@ -1,7 +1,25 @@
-/* 工具条与播放历史按内容高；当前曲目与队列共用余下的滚动区 */
+.root,
+.lent {
+  /* 歌词页与队列页顶上的键四周的留白：上边让开窗口三键 */
+  --tools-pad: max(
+      var(--spacingVerticalMNudge),
+      calc(var(--docked-card-clear, 0px) + var(--spacingVerticalXS))
+    )
+    var(--spacingHorizontalM) 0;
+}
+
+/* 播放历史的标题行按内容高，余下的归滚动区 */
 .root {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 借用的面板铺满整张卡，自己分页头与滚动区 */
+.lent {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
@@ -11,41 +29,36 @@
   outline-offset: calc(-1 * var(--strokeWidthThick));
 }
 
-/* 工具条包含顶部 12 的留白，内容区不随菜单开合移动 */
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: var(--spacingVerticalM) var(--spacingHorizontalL) 0;
-}
-
-.following {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacingHorizontalSNudge);
-  color: var(--text-primary);
-  font-size: var(--fontSizeBase400);
-  font-weight: var(--fontWeightSemibold);
-  line-height: var(--lineHeightBase400);
-}
-
-.followingIcon {
-  width: 12px;
-  height: 12px;
-  color: var(--accent);
-}
-
-.toolbarActions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalS);
-}
-
-/* 播放历史的插槽：左右与队列页的内容对齐 */
-.history {
+/* 播放历史的页头：上面一行键，下面一行标题 */
+.heading {
+  display: grid;
+  /* 缺省的列宽不小于内容的最小宽：查找框的输入框会把整列撑出面板 */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacingVerticalM);
   min-width: 0;
-  padding: 0 var(--spacingHorizontalS);
+}
+
+/* 标题与行的封面左对齐，首数与行里的时刻右对齐：滚动条占 8，列表与行的内边距各 8 */
+.title {
+  padding: 0 var(--spacingHorizontalXXL) 0 var(--spacingHorizontalL);
+}
+
+/* 点开的查找框占返回键右边的整段 */
+.find {
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  margin-left: var(--spacingHorizontalS);
+}
+
+/* 队列页顶上的键，右边那块位置与歌词页相同；队列从它下面开始，托盘后面没有滚动的内容，不加毛玻璃 */
+.tools {
+  --capsule-filter: none;
+  display: flex;
+  grid-row: 1;
+  justify-content: space-between;
+  margin-right: var(--edge-bleed, 0px);
+  padding: var(--tools-pad);
 }
 
 /* 滚动区走合成滚动（`will-change: scroll-position`）：透明底的容器浏览器不会自动合成，不写的话主线程一忙，队列的滚动就跟着停顿 */
@@ -57,10 +70,15 @@
   will-change: scroll-position;
 }
 
-.content[data-page='info'],
 .content[data-page='lyrics'] {
   overflow: hidden;
   scrollbar-gutter: auto;
+}
+
+/* 信息页只有一两屏长，不显示滚动条 */
+.content[data-page='info'] {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
 }
 
 .root[data-lyrics-preview] {
@@ -71,37 +89,23 @@
   grid-column: 1;
 }
 
-.root > .toolbar {
+.root > .heading {
   grid-row: 1;
 }
 
-.root > .history {
-  grid-row: 2;
-}
-
 .root > .content {
-  grid-row: 3;
+  grid-row: 2;
 }
 
 .root[data-lyrics-preview] > .content {
   grid-row: 1 / -1;
 }
 
-.root[data-lyrics-preview] > .toolbar {
-  z-index: 2;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion-faster) var(--curveLinear);
-}
-
-.root[data-lyrics-preview][data-controls-visible] > .toolbar {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 /*
  * 歌词页里的滚动条平时只留位置不画手柄，指针活动或滚动后显示，闲置一点五秒收回
  * 悬停和按住手柄时照常显示；强制颜色模式下不隐藏
+ * 属性名不与全窗滚动条的 `data-scrollbars-visible` 共用：下面的规则带后代 `*`，任何元素改动规则里的属性，
+ * 浏览器都会重算它整棵子树的样式
  */
 @media not (forced-colors: active) {
   .root[data-lyrics-preview] *::-webkit-scrollbar-thumb {
@@ -109,7 +113,7 @@
     transition: background-color var(--motion-faster) var(--curveLinear);
   }
 
-  .root[data-lyrics-preview][data-scrollbars-visible] *::-webkit-scrollbar-thumb {
+  .root[data-lyrics-preview][data-lyrics-scrollbars] *::-webkit-scrollbar-thumb {
     background-color: var(--colorScrollbarOverlay);
   }
 

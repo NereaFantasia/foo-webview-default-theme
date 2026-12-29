@@ -1,4 +1,4 @@
-import { ChevronDown16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
+import { ChevronRight16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { memo } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -30,10 +30,11 @@ export const AlbumSectionHead = memo(function AlbumSectionHead(props: AlbumSecti
         type="button"
         className={styles.root}
         aria-expanded={!collapsed}
+        data-expanded={!collapsed}
         data-section-head
         onClick={() => onToggle(section.key)}
       >
-        {collapsed ? <ChevronRight16Regular /> : <ChevronDown16Regular />}
+        <ChevronRight16Regular className={styles.chevron} />
         <span className={styles.name}>{section.key ?? t('album.unknownSection')}</span>
         <span className={styles.count}>
           {t(plural(count, 'album.sectionCountOne', 'album.sectionCount'), { count })}

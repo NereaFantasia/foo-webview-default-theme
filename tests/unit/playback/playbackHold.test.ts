@@ -161,3 +161,77 @@ describe('在线曲目换地址续播时停住进度', () => {
     playback.dispose();
   });
 });
+
+describe('同一首本地曲目在宿主里重开', () => {
+  const MOVIE = makeTrack({ path: 'file://E:/movie.mkv', duration: 60 });
+
+  async function playingMovie() {
+    const host = installFakeHost();
+    host.answer('playback.getState', {
+      success: true,
+      state: 'playing',
+      canSeek: true,
+      canPause: true,
+    });
+    host.answer('playback.getCurrentTrack', { success: true, found: true, track: MOVIE });
+    host.answer('playback.getPosition', {
+      hostTime: Date.now(),
+      success: true,
+      position: 42,
+      duration: 60,
+      subsong: 0,
+      path: MOVIE.path,
+    });
+    return { host, ...(await start(host)) };
+  }
+
+  it('切换音频流时按住原位：进度不归零、播放轮次不变，宿主每打开一次曲目 opened 照样加一', async () => {
+    const { host, playback, state } = await playingMovie();
+    const { trackGeneration, opened } = state();
+    const release = playback.holdPosition(42);
+    host.emit('playback:starting', { command: 'play', paused: false });
+    arrive(host, MOVIE);
+    expect(state()).toMatchObject({ position: 42, trackGeneration, opened: opened + 1 });
+    release(true);
+    host.emit('playback:seeked', { hostTime: Date.now(), position: 42 });
+    host.emit('playback:timeHighRes', { hostTime: Date.now(), position: 42.4 });
+    expect(state()).toMatchObject({ position: 42.4, resuming: false, trackGeneration });
+    playback.dispose();
+  });
+
+  it('暂停时切换音频流：宿主重开后跳回原处并暂停、进度不再推进，按住随即结束，不等时限', async () => {
+    const { host, playback, state } = await playingMovie();
+    const release = playback.holdPosition(42);
+    host.emit('playback:starting', { command: 'play', paused: false });
+    arrive(host, MOVIE);
+    release(true);
+    host.emit('playback:seeked', { hostTime: Date.now(), position: 42 });
+    expect(state().resuming).toBe(true);
+    host.emit('playback:paused', { paused: true });
+    host.emit('playback:stateChanged', {
+      hostTime: Date.now(),
+      state: 'paused',
+      position: 42,
+      duration: 60,
+      canSeek: true,
+    });
+    expect(state()).toMatchObject({
+      resuming: false,
+      position: 42,
+      state: 'paused',
+      canSeek: true,
+    });
+    playback.dispose();
+  });
+
+  it('不按住时（单曲循环、在列表里重新双击）同一首从 0 开始，播放轮次与 opened 都加一', async () => {
+    const { host, playback, state } = await playingMovie();
+    const { trackGeneration, opened } = state();
+    host.emit('playback:starting', { command: 'play', paused: false });
+    arrive(host, MOVIE);
+    expect(state().position).toBe(0);
+    expect(state().trackGeneration).toBeGreaterThan(trackGeneration);
+    expect(state().opened).toBe(opened + 1);
+    playback.dispose();
+  });
+});

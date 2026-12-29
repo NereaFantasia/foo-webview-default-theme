@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  nextOnlineSort,
+  allInstrumental,
+  commonQuality,
+  discCountOf,
+  discGroups,
+  discPositions,
   onlineListRows,
   onlineSort,
   onlineSortFields,
+  totalSeconds,
 } from '../../../../src/library/online/onlineListRows.ts';
 import type { MusicQuality, MusicTrack } from '../../../../src/server/musicObjects.ts';
 import { musicTrack } from '../../../fixtures/music.ts';
@@ -80,17 +85,40 @@ describe('在线列表页的曲目行', () => {
   });
 });
 
-describe('在线列表页的排序', () => {
-  it('列头：点一列升序，再点反向；缺省时点 # 反向，从别的列点回 # 回到缺省', () => {
-    expect(nextOnlineSort(null, 'title')).toEqual({ column: 'title', descending: false });
-    expect(nextOnlineSort({ column: 'title', descending: false }, 'title')).toEqual({
-      column: 'title',
-      descending: true,
-    });
-    expect(nextOnlineSort(null, 'number')).toEqual({ column: 'number', descending: true });
-    expect(nextOnlineSort({ column: 'title', descending: true }, 'number')).toBeNull();
+describe('专辑各首共同的音质', () => {
+  const lossless = track('1', 'A', { qualities: ['128k', 'flac'] });
+
+  it('最高一档都相同时答它', () => {
+    const other = track('2', 'B', { qualities: ['320k', 'flac'] });
+    expect(commonQuality([lossless, other])).toBe('flac');
   });
 
+  it('有一首不同、有一首没列音质，或还没有曲目时答 null', () => {
+    expect(commonQuality([lossless, track('2', 'B', { qualities: ['320k'] })])).toBeNull();
+    expect(commonQuality([lossless, track('2', 'B', { qualities: [] })])).toBeNull();
+    expect(commonQuality([])).toBeNull();
+  });
+});
+
+describe('整张是不是纯音乐', () => {
+  it('每一首都标了才算；混着人声曲目或还没有曲目时不算', () => {
+    const quiet = musicTrack('1', { instrumental: true });
+    expect(allInstrumental([quiet, musicTrack('2', { instrumental: true })])).toBe(true);
+    expect(allInstrumental([quiet, musicTrack('2')])).toBe(false);
+    expect(allInstrumental([])).toBe(false);
+  });
+});
+
+describe('专辑的总时长', () => {
+  it('各首之和，有一首时长不明或还没有曲目时答 null', () => {
+    const known = track('1', 'A', { durationMs: 200_000 });
+    expect(totalSeconds([known, track('2', 'B', { durationMs: 100_500 })])).toBe(300.5);
+    expect(totalSeconds([known, track('2', 'B', { durationMs: null })])).toBeNull();
+    expect(totalSeconds([])).toBeNull();
+  });
+});
+
+describe('在线列表页的排序', () => {
   it('字段跟着列走：专辑没有专辑列，都不含封面与 ⋯', () => {
     expect(onlineSortFields('album')).toEqual(['number', 'title', 'artist', 'quality', 'duration']);
     expect(onlineSortFields('list')).toEqual([
@@ -101,5 +129,33 @@ describe('在线列表页的排序', () => {
       'quality',
       'duration',
     ]);
+  });
+});
+
+describe('多碟专辑', () => {
+  const tracks = [
+    musicTrack('a', { disc: 1 }),
+    musicTrack('b', { disc: 1 }),
+    musicTrack('c', { disc: 2 }),
+    musicTrack('d', { disc: 2 }),
+  ];
+
+  it('每张碟的序号从 1 起，筛掉几首后不变', () => {
+    expect([...discPositions(tracks).values()]).toEqual([1, 2, 1, 2]);
+    expect(discCountOf(tracks)).toBe(2);
+  });
+
+  it('按显示顺序分碟，倒序时后一张碟在前', () => {
+    const groups = [...discGroups([...tracks].reverse())];
+    expect(groups.map(([disc, group]) => [disc, ids(group)])).toEqual([
+      [2, ['d', 'c']],
+      [1, ['b', 'a']],
+    ]);
+  });
+
+  it('不报碟号的平台算一张碟，序号就是列表里的位置', () => {
+    const plain = [musicTrack('a'), musicTrack('b')];
+    expect(discCountOf(plain)).toBe(1);
+    expect([...discPositions(plain).values()]).toEqual([1, 2]);
   });
 });

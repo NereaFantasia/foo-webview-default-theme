@@ -183,6 +183,35 @@ export function createLoudnessWindow(): LoudnessWindow {
   };
 }
 
+/** 响度范围的相对门限与两端的百分位，EBU Tech 3342 */
+const RANGE_GATE_LU = -20;
+const RANGE_LOW = 0.1;
+const RANGE_HIGH = 0.95;
+
+/**
+ * 响度范围（LRA），LU：3 s 窗的响度过两道门限后，第 95 与第 10 百分位之差。`blocks` 同 `integratedLoudness`；
+ * 不满一窗或全被门限挡掉给 `null`
+ */
+export function loudnessRange(blocks: ArrayLike<number>): number | null {
+  const levels: number[] = [];
+  let window = 0;
+  for (let index = 0; index < blocks.length; index += 1) {
+    window += blocks[index] ?? 0;
+    if (index >= SHORT_TERM_BLOCKS) window -= blocks[index - SHORT_TERM_BLOCKS] ?? 0;
+    const energy = window / SHORT_TERM_BLOCKS;
+    if (index >= SHORT_TERM_BLOCKS - 1 && energy > energyAt(ABSOLUTE_GATE_LUFS))
+      levels.push(energy);
+  }
+  if (levels.length === 0) return null;
+  const mean = levels.reduce((sum, energy) => sum + energy, 0) / levels.length;
+  const floor = energyAt((loudnessOf(mean) ?? ABSOLUTE_GATE_LUFS) + RANGE_GATE_LU);
+  const kept = levels.filter((energy) => energy > floor).sort((a, b) => a - b);
+  const at = (share: number) => loudnessOf(kept[Math.round((kept.length - 1) * share)] ?? 0);
+  const low = at(RANGE_LOW);
+  const high = at(RANGE_HIGH);
+  return low === null || high === null ? null : high - low;
+}
+
 /** 整首的 Integrated：`blocks` 是按时间顺序的 100 ms 块能量；不够一个 400 ms 块或全被门限挡掉给 `null` */
 export function integratedLoudness(blocks: ArrayLike<number>): number | null {
   const count = blocks.length - MOMENTARY_BLOCKS + 1;

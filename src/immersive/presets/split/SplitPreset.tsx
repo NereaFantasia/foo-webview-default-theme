@@ -1,6 +1,6 @@
 import { useAtomValueRawSync } from 'jotai/react';
 import { atom } from 'jotai/vanilla';
-import type { CSSProperties } from 'react';
+import { useRef, type CSSProperties } from 'react';
 import { usePresence } from '../../../kit/usePresence.ts';
 import { reducedMotionAtom } from '../../../motion/reducedMotion.ts';
 import { playbackAtom } from '../../../playback/playback.ts';
@@ -9,7 +9,7 @@ import { HistoryPage } from '../../history-page/HistoryPage.tsx';
 import { LyricsColumn } from '../../lyrics-column/LyricsColumn.tsx';
 import { FavoriteKey } from '../../playback-keys/FavoriteKey.tsx';
 import { MoreKey } from '../../playback-keys/MoreKey.tsx';
-import { OrderKey } from '../../playback-keys/OrderKey.tsx';
+import { OrderRepeatKey, OrderShuffleKey } from '../../playback-keys/OrderKey.tsx';
 import { Transport } from '../../playback-keys/Transport.tsx';
 import { VolumeKey } from '../../playback-keys/VolumeKey.tsx';
 import { Progress } from '../../progress/Progress.tsx';
@@ -17,12 +17,14 @@ import { QueuePage } from '../../queue-page/QueuePage.tsx';
 import { Tabs } from '../../scene-controls/Tabs.tsx';
 import { useSidebarMenuItems } from '../../scene-controls/useSidebarMenuItems.ts';
 import { useEntryReached } from '../../scene/entryStage.ts';
+import { useEntryReveal } from '../../scene/useEntryReveal.ts';
 import { useSceneFrame } from '../../scene/sceneContext.ts';
 import type { SceneView } from '../../scene/sceneState.ts';
 import { GLIDE_MS, GLIDE_SPEED } from '../../scene/sceneTransition.ts';
 import { SurfaceFrame } from '../../scene/SurfaceFrame.tsx';
 import { useSideScene } from '../../scene/useSideScene.ts';
 import { TrackInfo } from '../../track-info/TrackInfo.tsx';
+import { INFO_SIZES } from '../../track-info/trackInfoLayout.ts';
 import { PageSwap } from '../../scene/PageSwap.tsx';
 import styles from './SplitPreset.module.css';
 import {
@@ -32,6 +34,7 @@ import {
   gapsOf,
   isCompact,
   keyBoxOf,
+  keyInsetOf,
   keyRowOf,
   keySizeOf,
   layoutBox,
@@ -49,7 +52,8 @@ const pausedAtom = atom((get) => get(playbackAtom).state === 'paused');
 /**
  * 分栏预设（预设 1）：横向基准比例为封面列 0.45、侧栏 0.55
  *
- * 封面列纵向依次包含封面、曲目信息行（含更多选项菜单）、进度控制与播放控制行，整体垂直居中。
+ * 封面列纵向依次包含封面、曲目信息行（行尾是收藏键）、进度控制与播放控制行，整体垂直居中。
+ * 播放控制行以封面中轴对称，音量键在行首，更多键在行尾；封面太窄时更多键移到曲目信息行。
  * 侧栏根据场景承载歌词、队列或历史视图。侧栏折叠（无歌词自动居中、手动收起或视口受限）时，封面列占满宽度并居中
  *
  * 极小视口（< 400 × 364）触发等比缩放保护，避免溢出裁剪。封面列的核心元素各有独立的过渡名称，支持位置的平滑补间。
@@ -63,6 +67,8 @@ export function SplitPreset({ scene }: SplitPresetProps) {
   const sidebarItems = useSidebarMenuItems(scene.centered);
   // 进场时侧栏内容晚于封面列放行，歌词、队列、历史的挂载不与进场动画挤在一起
   const sideReleased = useEntryReached('lyrics');
+  const sideBox = useRef<HTMLDivElement>(null);
+  useEntryReveal(sideBox, sideReleased);
   const paused = useAtomValueRawSync(pausedAtom);
   const scale = fitScale(frame);
   const box = layoutBox(frame);
@@ -71,9 +77,13 @@ export function SplitPreset({ scene }: SplitPresetProps) {
   const size = sizeOf(box.height);
   const compact = isCompact(box.height);
   const gaps = gapsOf(box.height);
-  const keys = keyRowOf(cover);
   const keySize = keySizeOf(box.height, cover);
+  const keys = keyRowOf(cover, keySize);
   const keyBox = keyBoxOf(box.height);
+  const sideKeySize = compact ? 'compact' : 'regular';
+  const more = (
+    <MoreKey size={sideKeySize} extraItems={scene.showSidebarEntry ? sidebarItems : undefined} />
+  );
   const style: CSSProperties & Record<`--${string}`, string> = {
     width: box.width,
     height: box.height,
@@ -84,11 +94,17 @@ export function SplitPreset({ scene }: SplitPresetProps) {
     '--split-row-keys': `${stack.rows.keys}px`,
     '--split-reach': `${columnReachOf(box)}px`,
     '--split-key': `${keyBox}px`,
+    '--split-key-gap': `${keys.gap}px`,
+    '--split-key-inset': `${keyInsetOf(keySize)}px`,
+    '--split-side-inset': `${keyInsetOf(sideKeySize)}px`,
+    '--split-title-line': `${INFO_SIZES[size].titleLine}px`,
     '--split-gap-cover': `${gaps.cover}px`,
     '--split-gap-info': `${gaps.info}px`,
     '--split-gap-keys': `${gaps.keys}px`,
     '--split-speed': `${GLIDE_SPEED}`,
-    ...(scale < 1 ? { transform: `scale(${scale})`, transformOrigin: '0 0' } : {}),
+    ...(scale < 1
+      ? { transform: `scale(${scale})`, transformOrigin: '0 0', '--press-layer': 'auto' }
+      : {}),
   };
   return (
     <SurfaceFrame
@@ -106,26 +122,44 @@ export function SplitPreset({ scene }: SplitPresetProps) {
             <div className={styles.info}>
               <TrackInfo size={size} />
             </div>
-            {favoriteKeyFits(cover) && <FavoriteKey size={compact ? 'compact' : 'regular'} />}
-            <MoreKey
-              size={compact ? 'compact' : 'regular'}
-              extraItems={scene.showSidebarEntry ? sidebarItems : undefined}
-            />
+            {favoriteKeyFits(cover) && (
+              <span className={styles.favorite}>
+                <FavoriteKey size={sideKeySize} />
+              </span>
+            )}
+            {!keys.spread && more}
           </div>
           <div className={styles.progress} style={{ viewTransitionName: 'scene-progress' }}>
             <Progress />
           </div>
-          <div className={styles.keys} style={{ viewTransitionName: 'scene-transport' }}>
-            {keys.order && <OrderKey size={keySize} />}
-            <Transport size={keySize} />
+          <div
+            className={styles.keys}
+            style={{ viewTransitionName: 'scene-transport' }}
+            data-spread={keys.spread || undefined}
+          >
             <span className={styles.volume} data-gap={keys.volumeGap || undefined}>
               <VolumeKey size={keySize} />
             </span>
+            <div className={styles.controls}>
+              {keys.order && (
+                <span className={styles.order}>
+                  <OrderShuffleKey size={keySize} />
+                </span>
+              )}
+              <Transport size={keySize} />
+              {keys.order && (
+                <span className={styles.order}>
+                  <OrderRepeatKey size={keySize} />
+                </span>
+              )}
+            </div>
+            {keys.spread && <span className={styles.more}>{more}</span>}
           </div>
         </div>
       </div>
       {side.mounted && (
         <div
+          ref={sideBox}
           className={styles.side}
           data-phase={side.phase === 'idle' ? undefined : side.phase}
           inert={side.phase === 'leave'}

@@ -11,7 +11,7 @@
   }
 }
 
-/* 圆形头像位于头部右下角并与操作按钮底边对齐：底层为占位符，上层为淡入照片；阴影样式与专辑页封面一致 */
+/* 圆形头像位于头部右下角并与操作按钮底边对齐：底层为占位符，上层为淡入照片；投影与内缘细线与专辑页封面一致 */
 .avatar {
   position: absolute;
   inset-inline-end: var(--detail-side-inset);
@@ -23,10 +23,33 @@
   border: 0;
   border-radius: var(--borderRadiusCircular);
   background: var(--bg-hover);
-  box-shadow: var(--shadow16);
+  box-shadow: var(--cover-shadow);
   color: var(--text-muted);
   cursor: pointer;
   transition: opacity var(--motion-normal) var(--curveLinear);
+}
+.avatar::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--cover-rim);
+  pointer-events: none;
+}
+/* 朝灯的外沿亮起一圈细线，图像本身不受光：灯在封面背后，照不到正面 */
+.avatar::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  padding: var(--strokeWidthThin);
+  border-radius: inherit;
+  background: var(--cover-lit, none);
+  mask:
+    linear-gradient(var(--colorNeutralForeground1) 0 0) content-box exclude,
+    linear-gradient(var(--colorNeutralForeground1) 0 0);
+  pointer-events: none;
 }
 .avatar:disabled {
   cursor: default;
@@ -185,19 +208,26 @@
   gap: var(--spacingVerticalM);
   min-width: 0;
 }
+/* 用外边距让位：内边距也算这一块，会盖住头像，点不到它 */
 .hero[data-shape='round'] .identity {
-  padding-inline-end: calc(var(--artist-avatar) + var(--spacingHorizontalXXL));
+  margin-inline-end: calc(var(--artist-avatar) + var(--spacingHorizontalXXL));
+}
+
+/* 艺术字与文本艺人名同处一块：两者互换时不重播进场的淡入 */
+.title {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacingHorizontalM);
+  align-self: stretch;
+  gap: var(--spacingHorizontalS);
 }
 
-/* 播放胶囊：双段并排布局，中间间隙使用描边粗细；各分段圆角与配色在组件中通过 makeStyles 覆盖 */
-.split {
-  display: flex;
-  gap: var(--strokeWidthThick);
+/* 「照片」键属于图，不属于这排动作：推到图的右下角 */
+.actions > [data-artist-photos] {
+  margin-inline-start: auto;
 }

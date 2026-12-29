@@ -1,4 +1,5 @@
 import { Slider } from '@fluentui/react-components';
+import { ChevronDownUp20Regular, ChevronUpDown20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { SegmentedTabs } from '../../kit/SegmentedTabs.tsx';
@@ -8,6 +9,7 @@ import {
   FORM_ICONS,
   ViewPanel,
   ViewPanelActions,
+  ViewPanelButton,
   ViewSection,
 } from '../../kit/ViewPanel.tsx';
 import { ColumnsPicker } from '../../table/columns/ColumnsPicker.tsx';
@@ -16,7 +18,7 @@ import { foldersKey } from './foldersServices.ts';
 
 const DENSITIES = ['compact', 'standard', 'comfortable'] as const;
 
-/** 文件夹的视图面板：版式；列表时是行密度与列，封面时是封面尺寸 */
+/** 文件夹的视图面板：版式；列表时是分组、行密度、按目录分组时的全部展开与折叠、列，封面时是封面尺寸 */
 export function FoldersViewPanel({
   model,
   labelled,
@@ -85,6 +87,24 @@ export function FoldersViewPanel({
             />
           </ViewSection>
           <ViewPanelActions>
+            {prefs.grouped && (
+              <>
+                <ViewPanelButton
+                  icon={<ChevronUpDown20Regular />}
+                  data-action="expand-all"
+                  onClick={() => model.foldAll(false)}
+                >
+                  {t('table.expandAll')}
+                </ViewPanelButton>
+                <ViewPanelButton
+                  icon={<ChevronDownUp20Regular />}
+                  data-action="collapse-all"
+                  onClick={() => model.foldAll(true)}
+                >
+                  {t('table.collapseAll')}
+                </ViewPanelButton>
+              </>
+            )}
             <ColumnsPicker columns={model.columns} />
           </ViewPanelActions>
         </>

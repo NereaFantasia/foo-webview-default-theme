@@ -1,58 +1,64 @@
-import { Tab } from '@fluentui/react-components';
+import {
+  CommentText20Filled,
+  CommentText20Regular,
+  History20Filled,
+  History20Regular,
+  MusicNote2Play20Filled,
+  MusicNote2Play20Regular,
+} from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { createPortal } from 'react-dom';
+import { useContext } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
-import type { MessageKey } from '../../i18n/en.ts';
-import { TabList } from '../../motion/Surfaces.tsx';
+import { KeyTray, type TrayKey } from '../scene/KeyTray.tsx';
 import { sceneStateAtom } from '../scene/sceneActions.ts';
-import { useControlSlots, useSceneActions } from '../scene/sceneContext.ts';
-import { useSceneTabStyles } from '../scene/tabStyles.ts';
-import { SIDEBAR_PAGES } from '../scene/sceneState.ts';
-
-const PAGE_LABELS: Readonly<Record<(typeof SIDEBAR_PAGES)[number], MessageKey>> = {
-  lyrics: 'rightCard.page.lyrics',
-  queue: 'rightCard.page.queue',
-  history: 'immersive.page.history',
-};
+import { SceneCenteredContext, useSceneActions } from '../scene/sceneContext.ts';
+import type { SidebarPage } from '../scene/sceneState.ts';
 
 /**
- * 沉浸模式侧栏内容页签栏
- *
- * 在歌词、队列与播放历史之间切换当前子视图；支持左右方向键切换，通过场景动作触发切页并自动解除强制折叠，
- * 渲染结果通过 Portal 注入控制层中心插槽
+ * 侧栏的页面键：歌词、队列与播放历史，放在右上角。点没亮的键展开侧栏并切到那一页；点亮着的键收起侧栏，
+ * 封面回到居中。侧栏收着时没有键亮
  */
 export function Tabs() {
   const t = useAtomValueRawSync(translateAtom);
   const actions = useSceneActions();
   const { page } = useAtomValueRawSync(sceneStateAtom);
-  const classes = useSceneTabStyles();
-  const slots = useControlSlots();
-  const tabs = (
-    <div data-scene-element="tabs">
-      <TabList
-        size="small"
-        className={classes.list}
-        selectedValue={page}
-        aria-label={t('immersive.pages')}
-        onTabSelect={(_, data) => {
-          const next = SIDEBAR_PAGES.find((candidate) => candidate === data.value);
-          if (next) actions.selectPage(next);
-        }}
-      >
-        {SIDEBAR_PAGES.map((value) => (
-          <Tab
-            key={value}
-            className={classes.tab}
-            content={{ className: classes.text }}
-            value={value}
-            data-sidebar-page={value}
-          >
-            {t(PAGE_LABELS[value])}
-          </Tab>
-        ))}
-      </TabList>
-    </div>
+  const centered = useContext(SceneCenteredContext);
+  const keys: readonly TrayKey<SidebarPage>[] = [
+    {
+      value: 'lyrics',
+      label: t('rightCard.page.lyrics'),
+      regular: <CommentText20Regular />,
+      filled: <CommentText20Filled />,
+    },
+    {
+      value: 'queue',
+      label: t('rightCard.page.queue'),
+      regular: <MusicNote2Play20Regular />,
+      filled: <MusicNote2Play20Filled />,
+    },
+    {
+      value: 'history',
+      label: t('immersive.page.history'),
+      regular: <History20Regular />,
+      filled: <History20Filled />,
+    },
+  ];
+  return (
+    <KeyTray
+      label={t('immersive.sidebar')}
+      keys={keys}
+      lit={centered ? null : page}
+      mark="data-sidebar-page"
+      element="sidebar-keys"
+      onPress={(value) => {
+        if (!centered && value === page) {
+          actions.setSidebar('closed');
+          return;
+        }
+        // 没有歌词时侧栏自动收起，只切页打不开它，所以收着时强制展开
+        if (centered) actions.openPage(value);
+        else actions.selectPage(value);
+      }}
+    />
   );
-  if (!slots) return tabs;
-  return slots.tabs ? createPortal(tabs, slots.tabs) : null;
 }

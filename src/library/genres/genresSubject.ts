@@ -1,5 +1,5 @@
 import type { Translate } from '../../i18n/translate.ts';
-import { albumKeyOf, trackAlbumKeyOf } from '../../host/libraryContract.ts';
+import { albumKeyOf, groupedAlbumKeyOf, type AlbumGroups } from '../../host/libraryContract.ts';
 import { EMPTY_GENRE } from '../../nav/places.ts';
 import type { GenreEntry } from './genresModel.ts';
 
@@ -38,6 +38,7 @@ export function genreName(subject: string, t: Translate): string {
 export function genreEntryOf(
   entries: readonly GenreEntry[],
   subject: string | null,
+  groups: AlbumGroups | null,
 ): GenreEntry | undefined {
   if (subject === null) return undefined;
   const keys = genreKeys(subject);
@@ -58,7 +59,7 @@ export function genreEntryOf(
     key: subject,
     tracks,
     albums,
-    albumCount: new Set(tracks.flatMap((track) => trackAlbumKeyOf(track) ?? [])).size,
+    albumCount: new Set(tracks.flatMap((track) => groupedAlbumKeyOf(track, groups) ?? [])).size,
     duration: tracks.reduce((total, track) => total + track.duration, 0),
     artists: [...new Set(selected.flatMap((entry) => entry.artists))].slice(0, 4),
   };

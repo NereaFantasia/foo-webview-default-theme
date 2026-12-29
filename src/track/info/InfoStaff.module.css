@@ -1,0 +1,11 @@
+.group + .group {
+  margin-top: var(--spacingVerticalM);
+}
+
+.title {
+  margin: 0 0 var(--spacingVerticalXS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightRegular);
+  line-height: var(--lineHeightBase200);
+}

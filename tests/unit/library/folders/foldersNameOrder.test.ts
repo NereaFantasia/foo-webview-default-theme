@@ -23,6 +23,7 @@ import {
   foldersRootsAnswer,
 } from '../../../fixtures/foldersLibrary.ts';
 import { trackRow } from '../../../fixtures/libraryRows.ts';
+import { startLibraryRoots } from '../../../../src/library/albums/libraryRoots.ts';
 import { UnitHost } from '../../../fixtures/unitHost.ts';
 
 const NAMES = [
@@ -42,11 +43,13 @@ const NAMES = [
 function setup() {
   const host = new UnitHost({ answers: foldersAnswers() });
   const store = createStore();
-  const tree = startFoldersTree(store, host.fb);
+  const roots = startLibraryRoots(store, host.fb);
+  const tree = startFoldersTree(store, roots, host.fb);
   const preview = startFoldersPreview(store, () => 0, host.fb);
   onTestFinished(() => {
     preview.dispose();
     tree.dispose();
+    roots.dispose();
     host.dispose();
   });
   return { host, store, tree, preview };

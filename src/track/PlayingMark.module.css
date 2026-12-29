@@ -57,8 +57,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mark[data-active] .bar {
-    animation: none;
-  }
+:where(:root[data-reduced-motion]) .mark[data-active] .bar {
+  animation: none;
 }

@@ -7,6 +7,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from 'react';
+import { CoverImage } from '../../covers/CoverImage.tsx';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import styles from './CoverLayers.module.css';
 import {
@@ -17,13 +18,15 @@ import {
   type CoverWipe,
   type MotionTrack,
 } from './swapMotion.ts';
-import { trackSwapAtom } from './trackSwap.ts';
+import { trackSwapAtom, type TrackSwap } from './trackSwap.ts';
 
 export interface CoverLayersProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'children'> {
   /** 目标封面图片地址；null 时渲染占位内容 */
   readonly url: string | null;
   /** 封面过渡动效形态：bar 对应推入，lcd 对应擦除，round 对应翻转；外框圆角由调用方样式提供 */
   readonly shape: CoverShape;
+  /** 换图的来由，缺省是正在播放曲目的换曲记录。显示别的曲目时由调用方给，每次过渡序号加一 */
+  readonly swap?: TrackSwap;
   /** 图片缺失或为空时的占位节点 */
   readonly placeholder: ReactNode;
   /** 图片加载完成后的回调，参数为目标图片地址 */
@@ -52,13 +55,15 @@ function play(element: Element | null, tracks: readonly MotionTrack[]): Animatio
 export function CoverLayers({
   url: target,
   shape,
+  swap: source,
   placeholder,
   onLoaded,
   onBroken,
   className,
   ...rest
 }: CoverLayersProps) {
-  const swap = useAtomValueRawSync(trackSwapAtom);
+  const global = useAtomValueRawSync(trackSwapAtom);
+  const swap = source ?? global;
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const [layers, setLayers] = useState<readonly Layer[]>(() => [{ id: 0, url: target }]);
   const root = useRef<HTMLSpanElement>(null);
@@ -150,7 +155,7 @@ export function CoverLayers({
       {layers.map(({ id, url, wipe }) => (
         <span key={id} className={styles.layer} data-layer={id} data-wipe={wipe}>
           {url ? (
-            <img
+            <CoverImage
               className={styles.image}
               src={url}
               alt=""

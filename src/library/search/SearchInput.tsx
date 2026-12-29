@@ -1,4 +1,5 @@
-import { Button, Input, makeStyles, mergeClasses, Tooltip } from '@fluentui/react-components';
+import { Button, Input, makeStyles, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { Dismiss16Regular, Search16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useRef } from 'react';
@@ -8,10 +9,9 @@ import { useCommand } from '../../nav/useCommand.ts';
 import { SEARCH_TAB_KEYS, useSearchSession } from './searchContext.ts';
 import { searchOptionId } from './searchSuggestions.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
-import { roleVar } from '../../theme/roles.ts';
 
 const useStyles = makeStyles({
-  root: { width: '100%', minWidth: 0, backgroundColor: roleVar('bg-window-control') },
+  root: { width: '100%', minWidth: 0 },
   hidden: { visibility: 'hidden', pointerEvents: 'none' },
   clear: { minWidth: '24px', width: '24px', height: '24px' },
 });
@@ -77,7 +77,7 @@ export function SearchInput({ mode = 'sidebar' }: { readonly mode?: 'sidebar' | 
       root={{
         ...(session.open ? SEARCH_TAB_KEYS : {}),
         ...{ 'data-search-box': mode },
-        className: classes.root,
+        className: mergeClasses(classes.root, viewControls.search),
         // 框里不是 <input> 的部分（内边距、搜索图标）按下去不该让输入框失焦
         onMouseDown: (event) => {
           if (event.target === input.current) return;

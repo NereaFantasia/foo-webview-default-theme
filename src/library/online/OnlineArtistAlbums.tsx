@@ -85,9 +85,10 @@ export function OnlineArtistAlbums({
                   </h2>
                 </div>
               )}
-              render={(album) => (
+              render={(album, size) => (
                 <OnlineAlbumTile
                   album={album}
+                  size={size}
                   {...tileText(key, album, t)}
                   {...tileActions(album)}
                 />

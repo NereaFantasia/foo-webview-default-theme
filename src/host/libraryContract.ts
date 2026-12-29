@@ -1,14 +1,23 @@
 import type { AlbumInfo, Track } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
+import { atom, type Atom } from 'jotai/vanilla';
+import type { Store } from '../kit/store.ts';
 import { hostCommand } from './hostCall.ts';
 import { trackAbilities } from './trackOrigin.ts';
 
-/** 专辑数据实体，对应 SDK `library.getAlbums` 返回的单个专辑记录 */
-export type Album = AlbumInfo;
+/**
+ * 专辑数据实体，对应 SDK `library.getAlbums` 返回的单个专辑记录。媒体库镜像按归并字符串建成时，行另带：
+ * - `key`：专辑键，无法从其余字段算出
+ * - `handles`：成员曲目的句柄，按库序
+ */
+export type Album = AlbumInfo & {
+  readonly key?: string;
+  readonly handles?: readonly string[];
+};
 
 /**
  * 专辑唯一身份标识键（品牌类型，避免与 TrackKey 混用）
- * 优先使用宿主生成的 `albumId`；缺失时退回以 `专辑名\0专辑艺术家` 拼接复合键（与宿主折叠算法保持同构）
+ * 依次取行里的 `key`、宿主生成的 `albumId`，都没有时以 `专辑名\0专辑艺术家` 拼接复合键（与宿主折叠算法保持同构）
  */
 export type AlbumKey = string & { readonly __brand: 'AlbumKey' };
 
@@ -20,13 +29,87 @@ export function albumArtistOf(album: Pick<Album, 'albumArtist' | 'artist'>): str
   return album.albumArtist || album.artist;
 }
 
-export function albumKeyOf(album: Pick<Album, 'name' | 'albumArtist' | 'albumId'>): AlbumKey {
+/** 曲目自己的艺人署名；没写，或与专辑艺人相同时答空串 */
+export function trackCreditOf(
+  track: Pick<Track, 'artist'>,
+  album: Pick<Album, 'albumArtist' | 'artist'>,
+): string {
+  const artist = track.artist.trim();
+  return artist === albumArtistOf(album) ? '' : artist;
+}
+
+export function albumKeyOf(
+  album: Pick<Album, 'name' | 'albumArtist' | 'albumId' | 'key'>,
+): AlbumKey {
+  return album.key === undefined ? builtinAlbumKeyOf(album) : (album.key as AlbumKey);
+}
+
+/**
+ * 专辑首曲在宿主归并规则下的专辑键，不看行里的 `key`。写进存档的专辑键用它：归并字符串改变后仍能对应，
+ * 读回时经 `resolveAlbumKey` 换成当前的键
+ */
+export function builtinAlbumKeyOf(
+  album: Pick<Album, 'name' | 'albumArtist' | 'albumId'>,
+): AlbumKey {
   const key = album.albumId ?? `${album.name}\0${album.albumArtist}`;
   return key as AlbumKey;
 }
 
+/**
+ * 按归并字符串归并时，曲目与专辑键的对应，取自同一份专辑清单。按宿主规则归并时没有这张表（null）
+ */
+export interface AlbumGroups {
+  /** 句柄 → 所在专辑的键 */
+  readonly byTrack: ReadonlyMap<string, AlbumKey>;
+  /** 宿主归并规则下的专辑键 → 含有这类曲目的第一张专辑的键 */
+  readonly byBuiltin: ReadonlyMap<string, AlbumKey>;
+  /** 专辑的键 → 它的曲目在宿主归并规则下的专辑键，按库序去重 */
+  readonly builtinsByAlbum: ReadonlyMap<AlbumKey, readonly AlbumKey[]>;
+}
+
+const groupsAtom = atom<AlbumGroups | null>(null);
+
+/** 专辑清单当前的分组表。专辑清单服务每次读回清单时更新 */
+export const albumGroupsAtom: Atom<AlbumGroups | null> = atom((get) => get(groupsAtom));
+
+export function publishAlbumGroups(store: Store, groups: AlbumGroups | null): void {
+  if (store.get(groupsAtom) !== groups) store.set(groupsAtom, groups);
+}
+
+/**
+ * 把宿主归并规则下的键换成当前专辑清单的键，没有对应时原样返回。存档、链接里的旧键经它打开专辑页。
+ * 一张按宿主规则归并的专辑被归并字符串拆成几张时，换成含它曲目的第一张
+ */
+export function resolveAlbumKey(key: AlbumKey, groups: AlbumGroups | null): AlbumKey {
+  return groups?.byBuiltin.get(key) ?? key;
+}
+
+/**
+ * 一张专辑的曲目在宿主归并规则下的专辑键。宿主按这种键答的数据（如艺人参与的专辑）经它与当前清单对应；
+ * 按宿主规则归并时就是这张专辑自己的键
+ */
+export function builtinKeysOf(key: AlbumKey, groups: AlbumGroups | null): readonly AlbumKey[] {
+  return groups?.builtinsByAlbum.get(key) ?? [key];
+}
+
+/**
+ * 曲目所在专辑的键，与当前专辑清单一致：分组表里有这一首就用表里的，否则按宿主规则算后经 `resolveAlbumKey` 换算。
+ * 只需要宿主规则键的地方（如封面共享）用 `trackAlbumKeyOf`
+ */
+export function groupedAlbumKeyOf(
+  track: TrackAlbumFields,
+  groups: AlbumGroups | null,
+): AlbumKey | null {
+  const listed = track.handle === undefined ? undefined : groups?.byTrack.get(track.handle);
+  if (listed !== undefined) return listed;
+  const key = trackAlbumKeyOf(track);
+  return key === null ? null : resolveAlbumKey(key, groups);
+}
+
 /** 生成专辑键所需的最小曲目元数据字段集合 */
 export interface TrackAlbumFields {
+  /** 按归并字符串归并时据它在分组表里查专辑 */
+  readonly handle?: string;
   /** 曲目文件路径；若为不进本地媒体库的来源（如在线曲目）则不归属任何本地专辑 */
   readonly path?: string;
   readonly album?: string;
@@ -43,13 +126,13 @@ export function trackAlbumArtistOf(track: TrackAlbumFields): string {
 }
 
 /**
- * 计算曲目对应的专辑唯一标识键
+ * 曲目在宿主归并规则下的专辑键
  * 若缺少专辑名或属于虚拟在线曲目（避免与同名本地专辑混淆），则安全返回 null
  */
 export function trackAlbumKeyOf(track: TrackAlbumFields): AlbumKey | null {
   if (!track.album) return null;
   if (track.path !== undefined && !trackAbilities(track.path).libraryActions) return null;
-  return albumKeyOf({
+  return builtinAlbumKeyOf({
     name: track.album,
     albumArtist: trackAlbumArtistOf(track),
     albumId: track.albumId,

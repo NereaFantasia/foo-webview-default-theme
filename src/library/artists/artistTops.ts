@@ -54,10 +54,10 @@ export function missingTopAlbums(
 }
 
 /** 相似艺人里库里有的标出库里的写法：比较时统一大小写、全半角、变音与空白 */
-export function matchSimilar(
-  similar: readonly LastfmSimilarArtist[],
+export function matchSimilar<T extends { readonly artist: string }>(
+  similar: readonly T[],
   libraryArtists: readonly string[],
-): readonly SimilarMatch[] {
+): readonly (T & { readonly local: string | null })[] {
   const byKey = new Map<string, string>();
   for (const name of libraryArtists) {
     const key = tidyKey(name);

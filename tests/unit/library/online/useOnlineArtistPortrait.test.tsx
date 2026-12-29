@@ -27,10 +27,23 @@ interface Parts {
   readonly color?: string | null;
   readonly motion?: BiographyMotionState;
   readonly searching?: boolean;
+  /** 简介认定的 Apple 艺人 ID */
+  readonly appleId?: string;
 }
 
 function source(parts: Parts): OnlinePortraitSource {
   return {
+    input: atom(
+      parts.appleId
+        ? {
+            artist: 'online:am:100',
+            sourceArtist: 'A',
+            source: 'apple',
+            sourceId: parts.appleId,
+            language: 'zh',
+          }
+        : null,
+    ),
     searching: atom(parts.searching ?? false),
     onlinePhoto: { state: atom({ ...IDLE, ...parts.online }) },
     hero: { state: atom({ ...IDLE, ...parts.hero }) },
@@ -42,10 +55,15 @@ function source(parts: Parts): OnlinePortraitSource {
 }
 
 /** 服务端渲染一次，取 hook 的返回值；照片的宽高比在浏览器里才量，这里都是还没量完 */
-function portrait(bio: OnlinePortraitSource | null, avatar: string | null, key = KEY) {
+function portrait(
+  bio: OnlinePortraitSource | null,
+  avatar: string | null,
+  key = KEY,
+  given?: { url: string; id: string },
+) {
   const seen: ReturnType<typeof useOnlineArtistPortrait>[] = [];
   function Probe() {
-    seen.push(useOnlineArtistPortrait(bio, avatar, key));
+    seen.push(useOnlineArtistPortrait(bio, avatar, key, given));
     return null;
   }
   renderToStaticMarkup(<Probe />);
@@ -96,6 +114,13 @@ describe('在线艺人的头像与头部图', () => {
     expect(portrait(source({ heroKnown: true }), AVATAR, 'online:wy:200').wide).toBe(false);
     const failed = portrait(source({ heroKnown: true, hero: { problem: 'network' } }), AVATAR);
     expect(failed.wide).toBe(false);
+  });
+
+  it('列表随艺人给了宽幅图：简介认定为同一位时进页直接按宽幅排版；认定成别人或来源不是 Apple 时不用', () => {
+    const given = { url: 'https://is1-ssl.mzstatic.com/image/thumb/a/1600x900sr.jpg', id: '100' };
+    expect(portrait(source({ appleId: '100' }), AVATAR, KEY, given).wide).toBe(true);
+    expect(portrait(source({ appleId: '200' }), AVATAR, KEY, given).wide).toBe(false);
+    expect(portrait(source({}), AVATAR, KEY, given).wide).toBe(false);
   });
 
   it('「照片」键的占位跟着简介装配的 searching 走，与头像位的转圈各管各的；没有简介装配时不占位', () => {

@@ -17,16 +17,20 @@ export function passedThreshold(from: Point, to: Point): boolean {
   return Math.hypot(to.x - from.x, to.y - from.y) > DRAG_THRESHOLD;
 }
 
-/** 一行在视口里的上下沿 */
+/** 一行在视口里的上下沿，与它在清单里的位置 */
 export interface RowEdges {
   readonly top: number;
   readonly bottom: number;
+  readonly index: number;
 }
 
-/** 指针落在哪个插入位：在某一行的上半就插在它之前；首行之上算 0，末行之下算 n。行按清单顺序给 */
+/**
+ * 指针落在哪个插入位：在某一行的上半就插在它之前，在末行之下就插在末行之后。行按清单顺序给，可以只是
+ * 画出来的那一段，插入位按各行在清单里的位置算
+ */
 export function slotAt(y: number, rows: readonly RowEdges[]): number {
-  const before = rows.findIndex((row) => y < (row.top + row.bottom) / 2);
-  return before < 0 ? rows.length : before;
+  const before = rows.find((row) => y < (row.top + row.bottom) / 2);
+  return before ? before.index : (rows.at(-1)?.index ?? -1) + 1;
 }
 
 /** 插入位就是原位：插在自己之前或紧跟自己之后，顺序都不变 */

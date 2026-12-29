@@ -10,12 +10,18 @@ import {
   type UpNextView,
 } from './upNextModel.ts';
 
-/** 只留视口附近及最近访问的六页，滚完整张来源也不累积全部元数据 */
+/** 只留视口附近及最近访问的六页，滚完整张来源也不累积全部元数据；`keep` 留下的页不算在内 */
 export const UP_NEXT_CACHED_PAGES = 6;
 
 export interface UpNextPagesOptions {
   /** 界面还没要过任何一段时，换来源只发布总数、不读：这一段平时不在视口里，用不着先读 */
   readonly lazy?: boolean;
+}
+
+/** 按偏移量算的一段行，两端都含 */
+export interface UpNextRange {
+  readonly first: number;
+  readonly last: number;
 }
 
 export function createUpNextPages(
@@ -36,6 +42,11 @@ export function createUpNextPages(
   let lastWanted = 0;
   /** 上一次视口所在的起始页，用来判断往哪个方向滚 */
   let lastStartPage = 0;
+  let kept: UpNextRange | null = null;
+  const isKept = (page: number) =>
+    kept !== null &&
+    page >= Math.floor(kept.first / UP_NEXT_PAGE_SIZE) &&
+    page <= Math.floor(kept.last / UP_NEXT_PAGE_SIZE);
   const cache = new Map<number, readonly UpNextRow[]>();
   const failed = new Set<number>();
   const asking = new Set<number>();
@@ -57,6 +68,7 @@ export function createUpNextPages(
       version: generation,
       rows: [...cache].sort(([a], [b]) => a - b).flatMap(([, rows]) => rows),
       failedPages: new Set(failed),
+      whole: source?.whole ?? null,
     };
     publish(published);
   };
@@ -90,7 +102,7 @@ export function createUpNextPages(
       else failed.add(page);
       for (const oldest of cache.keys()) {
         if (cache.size <= UP_NEXT_CACHED_PAGES) break;
-        if (!wanted.includes(oldest)) cache.delete(oldest);
+        if (!wanted.includes(oldest) && !isKept(oldest)) cache.delete(oldest);
       }
       // 错误也只跟着当前窗口保留；重新进入这一页时允许再次读取
       for (const at of failed) if (!wanted.includes(at)) failed.delete(at);
@@ -226,6 +238,13 @@ export function createUpNextPages(
         result.push(row);
       }
       return disposed || version !== generation ? null : result;
+    },
+    /**
+     * 这一段所在的页不因视口移走而被挤掉，给要求行从起点连续排开的使用方：另一个列表往远处滚时，它已有的行不断开。
+     * 只防挤掉，不负责读取；换来源时缓存照常清空。null 不再留
+     */
+    keep(range: UpNextRange | null) {
+      kept = range;
     },
     dispose() {
       disposed = true;

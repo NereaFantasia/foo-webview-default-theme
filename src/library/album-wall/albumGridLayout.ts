@@ -22,9 +22,9 @@ export interface GridMetrics extends TileMetrics {
 
 export const GRID_METRICS: Readonly<Record<GridStyle, GridMetrics>> = {
   grid: { ...STANDARD_TILE_METRICS, headerHeight: 32 },
-  compact: { gap: 6, stretch: 1, textHeight: 32, lineHeight: 14, headerHeight: 28 },
-  spaced: { gap: 24, stretch: 2, textHeight: 44, lineHeight: 20, headerHeight: 40 },
-  gridNoText: { gap: 12, stretch: 2, textHeight: 0, lineHeight: 16, headerHeight: 32 },
+  compact: { gap: 6, textHeight: 32, lineHeight: 14, headerHeight: 28 },
+  spaced: { gap: 24, textHeight: 44, lineHeight: 20, headerHeight: 40 },
+  gridNoText: { gap: 12, textHeight: 0, lineHeight: 16, headerHeight: 32 },
 };
 
 export interface GridHeaderItem {
@@ -47,16 +47,30 @@ export interface GridRowItem {
 export type SectionGridItem = GridHeaderItem | GridRowItem;
 export type GridItem = SectionGridItem | GridDropdownItem;
 
-/** Shift + 滚轮按步长调整图块尺寸并夹取至极值区间；无变化时返回 undefined 以避免重复落盘 */
+/**
+ * Shift + 滚轮调整目标边长：图块铺满整行，列数不变时边长也不变，所以每格按步长找到下一个让列数改变的值
+ * 到极值仍不换列的那一格不动；没有变化时返回 undefined 以避免重复落盘
+ */
 export function stepTileSize(
   current: number,
   notches: number,
   step: number,
   bounds: TileBounds,
+  columnsOf: (size: number) => number,
 ): number | undefined {
-  if (notches === 0) return undefined;
-  const next = Math.min(bounds.max, Math.max(bounds.min, Math.round(current + notches * step)));
-  return next === current ? undefined : next;
+  const move = Math.sign(notches) * step;
+  let size = current;
+  for (let left = Math.abs(notches); left > 0; left -= 1) {
+    const columns = columnsOf(size);
+    let next = size;
+    do {
+      const moved = Math.min(bounds.max, Math.max(bounds.min, next + move));
+      if (moved === next) return size === current ? undefined : size;
+      next = moved;
+    } while (columnsOf(next) === columns);
+    size = next;
+  }
+  return size === current ? undefined : size;
 }
 
 /**
@@ -100,6 +114,12 @@ export interface PlacedTile {
   readonly y: number;
 }
 
+/** 图块的渲染键：通常为专辑键，同一专辑可能跨节出现时前缀分节键 */
+export function tileKeyOf(item: GridRowItem, album: Album): string {
+  const albumKey = albumKeyOf(album);
+  return item.repeats ? `${item.sectionKey ?? ''}\0${albumKey}` : albumKey;
+}
+
 /**
  * 将虚拟滚动可见行转换为绝对定位图块集合
  * 图块按专辑键跨行复用 DOM 节点，换列时直接触发位移过渡且避免图片重新解码
@@ -108,22 +128,21 @@ export interface PlacedTile {
 export function placeVisible(
   items: readonly GridItem[],
   rows: readonly { readonly index: number; readonly start: number }[],
-  layout: Pick<RowLayout, 'tileSize' | 'spacing' | 'offset'>,
+  layout: Pick<RowLayout, 'tileSize' | 'spacing'>,
 ): PlacedTile[] {
   const tiles: PlacedTile[] = [];
   for (const row of rows) {
     const item = items[row.index];
     if (item?.kind !== 'row') continue;
     item.albums.forEach((album, column) => {
-      const albumKey = albumKeyOf(album);
       tiles.push({
-        key: item.repeats ? `${item.sectionKey ?? ''}\0${albumKey}` : albumKey,
-        albumKey,
+        key: tileKeyOf(item, album),
+        albumKey: albumKeyOf(album),
         sectionKey: item.sectionKey,
         album,
         index: row.index,
         column,
-        x: Math.round(layout.offset + column * (layout.tileSize + layout.spacing)),
+        x: Math.round(column * (layout.tileSize + layout.spacing)),
         y: row.start,
       });
     });

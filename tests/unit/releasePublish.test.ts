@@ -15,6 +15,7 @@ import {
   candidateOf,
   downloadUrl,
   nextRootPayload,
+  packageFile,
   releaseManifest,
 } from '../../scripts/release/manifests.mjs';
 import { publicSpki, signEnvelope } from '../../scripts/release/signing.mjs';
@@ -31,6 +32,8 @@ const NCM = JSON.stringify({
   format: 1,
   name: 'ncm',
   version: '4.41.1',
+  protocol: 1,
+  platforms: ['wy'],
   url: 'https://cnb.example.test/ncm-4.41.1/ncm-4.41.1.zip',
   size: 100,
   sha256: 'b'.repeat(64),
@@ -42,6 +45,14 @@ const LX = JSON.stringify({
   name: 'lxserver',
   version: '2.1.3',
   url: 'https://cnb.example.test/lxserver-2.1.3/lxserver-2.1.3.zip',
+});
+const APPLE = JSON.stringify({
+  ...JSON.parse(NCM),
+  name: 'apple',
+  version: '0.1.0',
+  platforms: ['am'],
+  url: 'https://cnb.example.test/apple-0.1.0/apple-0.1.0.zip',
+  licenses: ['AGPL-3.0-only', 'BSD-3-Clause', 'MIT'],
 });
 const temporary: string[] = [];
 afterEach(() => {
@@ -57,7 +68,9 @@ async function artifacts(
     { path: 'server.cjs', bytes: text('服务') },
     { path: 'ncm.json', bytes: text(NCM) },
     { path: 'lxserver.json', bytes: text(LX) },
+    { path: 'apple.json', bytes: text(APPLE) },
   ],
+  listPackage = true,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'publish-'));
   temporary.push(dir);
@@ -115,7 +128,14 @@ async function artifacts(
     sha256: sha256(CHANGELOG),
   };
   const manifest = await signEnvelope(
-    nextRootPayload(null, candidateOf(release, releaseSha256), changelog),
+    nextRootPayload(
+      null,
+      {
+        ...candidateOf(release, releaseSha256),
+        ...(listPackage ? { package: packageFile('0.2.0', first) } : {}),
+      },
+      changelog,
+    ),
     [{ keyId: 'k1', privateKeyPem: pem }],
   );
   const files: Record<string, Uint8Array> = {
@@ -140,6 +160,11 @@ describe('分发物核对', () => {
     expect(verified.components).toMatchObject({
       ncm: { version: '4.41.1', size: 100 },
       lxserver: { version: '2.1.3', size: 100 },
+      apple: {
+        version: '0.1.0',
+        platforms: ['am'],
+        licenses: ['AGPL-3.0-only', 'BSD-3-Clause', 'MIT'],
+      },
     });
     writeFileSync(join(dir, 'be-0.2.0.zip'), text('损坏'));
     await expect(verifyArtifacts(dir, keys)).rejects.toThrow('后端附件');
@@ -184,6 +209,11 @@ describe('分发物核对', () => {
       ]);
     });
     await expect(verifyArtifacts(unmarked.dir, unmarked.keys)).rejects.toThrow('首装包');
+  });
+
+  it('根清单候选没有 package 时停下，组件引导页装不了这一版', async () => {
+    const { dir, keys } = await artifacts(undefined, undefined, false, undefined, false);
+    await expect(verifyArtifacts(dir, keys)).rejects.toThrow('package 与首装包不符');
   });
 
   it('更新日志附件被换过时停下', async () => {

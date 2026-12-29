@@ -138,5 +138,35 @@ export const GROUP_MODES: readonly GroupMode[] = [
   { id: 'directory', patterns: ['$directory_path(%path%)'], sort: SORT_DIRECTORY },
 ];
 
-/** 默认档在 `GROUP_MODES` 里的下标：「专辑 | 专辑艺术家」加碟号两级 */
-export const DEFAULT_GROUP_MODE = 1;
+/** 默认档：「专辑 | 专辑艺术家」加碟号两级 */
+export const DEFAULT_GROUP_MODE: GroupModeId = 'albumArtistAlbumDisc';
+
+/** 分组依据：内置一档，或按用户写的串 */
+export type GroupChoice = GroupModeId | 'custom';
+
+export function isGroupModeId(value: unknown): value is GroupModeId {
+  return GROUP_MODES.some((mode) => mode.id === value);
+}
+
+/** 用户写的分组串：一级为空表示没有设置，二级可以留空 */
+export interface CustomGroupPatterns {
+  readonly primary: string;
+  readonly secondary: string;
+}
+
+/**
+ * 一种分组依据发给宿主的键与重排串。自定义的重排串依次是一级、二级与内置档共用的尾缀，
+ * 同一组里的曲目按专辑本来的次序排
+ */
+export function groupPatternsOf(
+  choice: GroupChoice,
+  custom: CustomGroupPatterns,
+): Pick<GroupMode, 'patterns' | 'sort'> {
+  if (choice === 'custom') {
+    const patterns =
+      custom.secondary.trim() === '' ? [custom.primary] : [custom.primary, custom.secondary];
+    return { patterns, sort: [...patterns, TAIL_WITH_TRACK].join(' | ') };
+  }
+  const mode = GROUP_MODES.find((candidate) => candidate.id === choice);
+  return { patterns: mode?.patterns ?? [], sort: mode?.sort ?? '' };
+}

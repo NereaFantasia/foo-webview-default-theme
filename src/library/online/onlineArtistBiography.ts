@@ -1,4 +1,5 @@
 import { atom, type Atom, type createStore } from 'jotai/vanilla';
+import { appleArtistId, appleFallbackPageUrl } from '../biography/apple/appleCatalog.ts';
 import type { LocalAlbum } from '../biography/apple/appleMatch.ts';
 import { biographyArtist } from '../biography/biographyModel.ts';
 import { startBiographyStack, type BiographyStackShared } from '../biography/biographyStack.ts';
@@ -43,7 +44,15 @@ export function startOnlineArtistBiography(
     return shown && known && known.key === onlineArtistKey(shown.ref) ? known.albums : null;
   });
   const active = atom((get) => get(current) !== null);
-  const stack = startBiographyStack(store, { ...deps, subject, term, active, albums });
+  // Apple Music 的艺人 ID 就是 Apple 目录里的 ID
+  const appleGiven = atom((get) => {
+    const shown = get(current);
+    const id = shown?.ref.platform === 'am' ? appleArtistId(shown.ref.id) : null;
+    return shown && id
+      ? { sourceId: id, sourceArtist: shown.name, url: appleFallbackPageUrl(id) }
+      : null;
+  });
+  const stack = startBiographyStack(store, { ...deps, subject, term, active, albums, appleGiven });
   // 本次运行中获取过宽幅图的艺人集合：识别宽幅图需要等待认定与读取缓存，重新进页时避免先展示平台头像再淡出过渡
   // 页面首次渲染时尚未登记艺人，因此提供完整集合供页面按自身身份键查询
   const wideSeen = atom<ReadonlySet<string>>(new Set<string>());

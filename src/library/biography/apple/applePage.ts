@@ -88,6 +88,13 @@ function cleanParagraphs(raw: string): string[] {
     .filter(Boolean);
 }
 
+/** 简介正文的各段；只是占位句时为空 */
+export function appleParagraphs(raw: string): string[] {
+  const paragraphs = cleanParagraphs(raw);
+  const text = paragraphs.join('\n');
+  return text.length >= PLACEHOLDER_LIMIT || !/Apple Music/i.test(text) ? paragraphs : [];
+}
+
 function record(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -181,7 +188,7 @@ function readWide(
   );
 }
 
-function readGenres(value: unknown): string[] {
+export function readGenres(value: unknown): string[] {
   const list = Array.isArray(value) ? value : [value];
   return [
     ...new Set(
@@ -206,10 +213,9 @@ export function readApplePage(html: string, id: string): ApplePageResult {
     const name = field(entry['name'], NAME_LIMIT);
     if (!url || !name) continue;
     const description = typeof entry['description'] === 'string' ? entry['description'] : '';
-    const paragraphs = cleanParagraphs(description);
+    const paragraphs = appleParagraphs(description);
     const text = paragraphs.join('\n');
     if (text.length > BIOGRAPHY_TEXT_LIMIT) return { kind: 'invalid' };
-    const real = text.length >= PLACEHOLDER_LIMIT || !/Apple Music/i.test(text);
     const item = headerItem(scripts.data, id);
     const motion = item ? readMotion(item) : null;
     return {
@@ -218,8 +224,8 @@ export function readApplePage(html: string, id: string): ApplePageResult {
         id,
         name,
         url,
-        paragraphs: real ? paragraphs : [],
-        textLanguage: real && text ? appleTextLanguage(text) : null,
+        paragraphs,
+        textLanguage: text ? appleTextLanguage(text) : null,
         genres: readGenres(entry['genre']),
         image: appleImageBase(entry['image']),
         logo: item ? readAppleLogo(dictionaryOf(item, 'artistLogo')) : null,

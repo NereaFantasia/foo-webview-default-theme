@@ -1,6 +1,6 @@
 import { playbackAtom } from '../../playback/playback.ts';
 import type { Store } from '../../kit/store.ts';
-import type { BinsFrame } from '../spectrum/spectrumBins.ts';
+import type { BinsFrame } from '../../playback/spectrum/spectrumBins.ts';
 import { createSpectrumHistory, TERRAIN_ROWS, type SpectrumHistory } from './terrain.ts';
 import { shapeTerrainFrame, TERRAIN_RETENTION_PER_60HZ } from './terrainShape.ts';
 

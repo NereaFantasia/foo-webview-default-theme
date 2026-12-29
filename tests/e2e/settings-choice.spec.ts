@@ -7,40 +7,75 @@ import {
   openBackground,
   openSettings,
 } from '../fixtures/settingsPage.ts';
+import { hostFailure } from '../fixtures/hostAnswers.ts';
 
 // 设置页的缩略图单选与图标分段：选中即生效，方向键切换选项，选中状态与偏好保持一致
 
 const PLAYER_BAR_KEY = 'default-theme.player-bar.v1';
 const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), PLAYER_BAR_KEY);
 
-test('播放栏位置：缩略图单选选中即生效，胶囊背景模糊只在标题栏与胶囊时出现', async ({ page }) => {
+test('播放栏位置：缩略图单选选中即生效，大小与展开方式随位置出现，悬浮控件背景模糊一直在', async ({
+  page,
+}) => {
   const settings = await openSettings(page, {}, '外观');
-  const group = settings.radios('播放栏位置');
-  const card = settings.card('播放栏位置');
-  await expect(group.getByRole('radio')).toHaveCount(3);
-  await expect(group.getByRole('radio', { name: '窗口底部' })).toBeChecked();
-  await expect(card.getByText('胶囊背景模糊', { exact: true })).toHaveCount(0);
+  const group = settings.radios('播放栏');
+  const card = settings.card('播放栏');
+  await expect(group.getByRole('radio')).toHaveCount(4);
+  await expect(group.getByRole('radio', { name: '底栏', exact: true })).toBeChecked();
+  await expect(settings.card('悬浮控件背景模糊')).toBeVisible();
 
-  await settings.choose('播放栏位置', '胶囊');
-  await expect(group.getByRole('radio', { name: '胶囊' })).toBeChecked();
+  await settings.choose('播放栏', '悬浮栏');
+  await expect(group.getByRole('radio', { name: '悬浮栏', exact: true })).toBeChecked();
   await expect.poll(() => stored(page)).toBe('capsule');
-  await expect(card.getByText('胶囊背景模糊', { exact: true })).toBeVisible();
+  await expect(settings.card('悬浮控件背景模糊')).toBeVisible();
 
-  await settings.choose('播放栏位置', '窗口底部');
+  await expect(card.getByText('展开方式', { exact: true })).toHaveCount(0);
+
+  await settings.choose('播放栏', '顶部悬浮栏');
+  await expect.poll(() => stored(page)).toBe('overhead');
+  await expect(card.getByText('展开方式', { exact: true })).toBeVisible();
+  await expect(card.getByText('大小', { exact: true })).toHaveCount(0);
+
+  await settings.choose('播放栏', '底栏');
   await expect.poll(() => stored(page)).toBe('bottom');
-  await expect(card.getByText('胶囊背景模糊', { exact: true })).toHaveCount(0);
+  await expect(settings.card('悬浮控件背景模糊')).toBeVisible();
 });
 
-test('播放栏位置：方向键在三张缩略图之间换，点缩略图与点单选一样', async ({ page }) => {
+test('播放栏：大小每种形态各存一份，没有样式一行；进度条样式各形态各档都在', async ({ page }) => {
   const settings = await openSettings(page, {}, '外观');
-  const group = settings.radios('播放栏位置');
-  await group.getByRole('radio', { name: '窗口底部' }).focus();
+  const saved = (form: string) =>
+    page.evaluate((key) => localStorage.getItem(key), `default-theme.player-bar-${form}.v1`);
+  const size = (name: string) => settings.radios('大小').getByRole('radio', { name, exact: true });
+  const progress = settings.select('进度条样式');
+  await expect(page.getByRole('tablist', { name: '样式', exact: true })).toHaveCount(0);
+  await expect(settings.radios('大小').getByRole('radio')).toHaveCount(3);
+  await expect(size('完整')).toBeChecked();
+  await expect(progress).toBeVisible();
+
+  await settings.choose('大小', '标准');
+  await expect(size('标准')).toBeChecked();
+  await expect.poll(() => saved('bottom')).toBe('medium');
+  await expect(progress).toBeVisible();
+
+  await settings.choose('播放栏', '标题栏');
+  await settings.choose('大小', '紧凑');
+  await expect.poll(() => saved('titlebar')).toBe('small');
+  await expect(progress).toBeVisible();
+
+  await settings.choose('播放栏', '底栏');
+  await expect(size('标准')).toBeChecked();
+});
+
+test('播放栏位置：方向键在缩略图之间换，点缩略图与点单选一样', async ({ page }) => {
+  const settings = await openSettings(page, {}, '外观');
+  const group = settings.radios('播放栏');
+  await group.getByRole('radio', { name: '底栏', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
-  await expect(group.getByRole('radio', { name: '标题栏' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: '标题栏', exact: true })).toBeChecked();
   await expect.poll(() => stored(page)).toBe('titlebar');
   // 缩略图是单选框的 label，点击它切换到第三项
   await group.locator('label[aria-hidden]').nth(2).click();
-  await expect(group.getByRole('radio', { name: '胶囊' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: '悬浮栏', exact: true })).toBeChecked();
 });
 
 test('颜色模式：三张缩略图，选中即生效，跟随系统时说明行写当前一档', async ({ page }) => {
@@ -70,11 +105,11 @@ async function playThumbCenters(page: Page) {
   );
 }
 
-test('主播放按钮：五张缩略图，选中即生效，播放键在缩略图正中，窄卡也是', async ({ page }) => {
+test('主播放按钮：缩略图选中即生效，播放键在缩略图正中，窄卡也是', async ({ page }) => {
   const settings = await openSettings(page, {}, '外观');
   await settings.expand('强调色');
   const group = settings.radios('主播放按钮');
-  await expect(group.getByRole('radio')).toHaveCount(5);
+  await expect(group.getByRole('radio')).toHaveCount(6);
   await settings.choose('主播放按钮', '原色');
   await expect(group.getByRole('radio', { name: '原色' })).toBeChecked();
   await expect
@@ -87,7 +122,7 @@ test('主播放按钮：五张缩略图，选中即生效，播放键在缩略�
   await page.setViewportSize({ width: 390, height: 800 });
   await settings.expand('强调色');
   const offsets = await playThumbCenters(page);
-  expect(offsets).toHaveLength(5);
+  expect(offsets).toHaveLength(6);
   for (const offset of offsets) expect(Math.abs(offset.x)).toBeLessThan(0.5);
 });
 
@@ -99,7 +134,7 @@ test('窄卡：缩略图最多三列，多出的折行', async ({ page }) => {
     .radios('主播放按钮')
     .locator('label[aria-hidden]')
     .evaluateAll((labels) => labels.map((label) => Math.round(label.getBoundingClientRect().top)));
-  expect(tops).toHaveLength(5);
+  expect(tops).toHaveLength(6);
   expect(new Set(tops.slice(0, 3)).size).toBe(1);
   expect(tops[3]).toBeGreaterThan(tops[0] ?? 0);
   expect(tops[3]).toBe(tops[4]);
@@ -125,7 +160,7 @@ test('基础强调色：宽卡是图标分段，窄卡换成单选，选中的�
   await expect(radios.getByRole('radio', { name: '自定义颜色' })).toBeChecked();
 });
 
-const BACKGROUND_KEY = 'default-theme.window-background.v1';
+const BACKGROUND_KEY = 'default-theme.window-background.v2';
 const BACKDROP_KEY = 'default-theme.backdrop.v1';
 const storedSource = (page: Page) =>
   page.evaluate((key) => {
@@ -152,28 +187,19 @@ test('窗口背景：封面、色场、图片只换来源，材质留着；主�
 
   await chooseBackground(page, '正在播放的封面');
   await expect.poll(() => storedSource(page)).toBe('cover');
-  await expect(page.getByRole('tablist', { name: '材质', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: '材质', exact: true })).toHaveCount(0);
   await chooseBackground(page, '系统材质');
   await expectBackground(page, 'Mica');
   await expect.poll(() => storedSource(page)).toBe('material');
 
   await chooseBackground(page, '主题色背景');
-  await expect(page.getByRole('tablist', { name: '材质', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: '材质', exact: true })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate((key) => localStorage.getItem(key), BACKDROP_KEY))
     .toBe('none');
   await chooseBackground(page, '系统材质');
   await expectBackground(page, '跟随 foobar2000 首选项');
   expect(settings.errors).toEqual([]);
-});
-
-test('窗口背景：窄卡里材质一行换成单选', async ({ page }) => {
-  await openSettings(page, {}, '外观');
-  await chooseBackground(page, '系统材质');
-  await page.setViewportSize({ width: 390, height: 800 });
-  const radios = page.getByRole('radiogroup', { name: '材质', exact: true });
-  await expect(radios.getByRole('radio')).toHaveCount(4);
-  await expect(radios.getByRole('radio', { name: '跟随 foobar2000 首选项' })).toBeChecked();
 });
 
 const IMMERSIVE_KEYS = {
@@ -201,11 +227,10 @@ test('沉浸视图：视图样式与波形显示方式是缩略图单选，选�
   await expect(settings.card('波形显示方式')).toHaveCount(0);
 });
 
-test('沉浸视图：歌词样式的视图背景是五张缩略图，进入时显示的页签是图标分段', async ({ page }) => {
+test('沉浸视图：歌词样式的视图背景是缩略图，进入时显示的页签是图标分段', async ({ page }) => {
   const settings = await openSettings(page, {}, '沉浸视图');
   await settings.choose('视图样式', '歌词');
   const backdrops = settings.radios('视图背景');
-  await expect(backdrops.getByRole('radio')).toHaveCount(5);
   await expect(backdrops.getByRole('radio', { name: '网格渐变' })).toBeChecked();
   await settings.choose('视图背景', '隔离');
   await expect(backdrops.getByRole('radio', { name: '隔离' })).toBeChecked();
@@ -228,10 +253,8 @@ test('歌词：文字对齐是图标分段，当前行位置是三张缩略图�
   page,
 }) => {
   const settings = await openSettings(page, {}, '歌词');
-  // 沉浸视图歌词有同名的控件，因此只在主视图歌词的卡中查找
-  const main = page
-    .locator('[data-settings-expander]')
-    .filter({ has: page.getByText('主视图歌词', { exact: true }) });
+  await settings.enterSubpage('主视图歌词');
+  const main = page.locator('[data-lyrics-settings]');
   const tabs = main.getByRole('tablist', { name: '文字对齐', exact: true });
   await expect(tabs.getByRole('tab')).toHaveCount(3);
   await expect(tabs.getByRole('tab', { name: '居左' })).toHaveAttribute('aria-selected', 'true');
@@ -250,9 +273,9 @@ test('歌词：文字对齐是图标分段，当前行位置是三张缩略图�
   expect(settings.errors).toEqual([]);
 });
 
-test('桌面歌词：背景与配色是缩略图，字号与对齐是图标分段', async ({ page }) => {
+test('桌面歌词：背景与配色是缩略图，字号五档是下拉框，对齐是图标分段', async ({ page }) => {
   const settings = await openSettings(page, {}, '歌词');
-  await settings.expand('桌面歌词');
+  await settings.enterSubpage('桌面歌词');
   const backgrounds = settings.radios('背景');
   await expect(backgrounds.getByRole('radio')).toHaveCount(2);
   await expect(backgrounds.getByRole('radio', { name: '底板' })).toBeChecked();
@@ -264,32 +287,40 @@ test('桌面歌词：背景与配色是缩略图，字号与对齐是图标分�
   await settings.choose('背景', '透明');
   await expect(backgrounds.getByRole('radio', { name: '透明' })).toBeChecked();
 
-  const sizes = page.getByRole('tablist', { name: '字号', exact: true });
-  await expect(sizes.getByRole('tab')).toHaveCount(5);
-  await settings.choose('字号', '大');
-  await expect(sizes.getByRole('tab', { name: '大', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  const sizes = page.getByRole('combobox', { name: '字号', exact: true });
+  await sizes.click();
+  await expect(page.getByRole('option')).toHaveCount(5);
+  await page.getByRole('option', { name: '大', exact: true }).click();
+  await expect(sizes).toHaveText('大');
   const aligns = page.getByRole('tablist', { name: '对齐', exact: true });
   await expect(aligns.getByRole('tab')).toHaveCount(3);
   expect(settings.errors).toEqual([]);
 });
 
-test('启动时打开：宽卡是六项图标分段，窄卡换成两列三行的单选', async ({ page }) => {
+test('桌面歌词的导航卡：偏好没存下时卡上的「重试保存」点得到，点了不进子页', async ({ page }) => {
+  const settings = await openSettings(page, {}, '歌词');
+  settings.host.answer('config.set', hostFailure('OPERATION_FAILED'));
+  await settings.enterSubpage('桌面歌词');
+  await page.getByRole('switch', { name: '显示音译', exact: true }).click();
+  const title = page.locator('#settings-lyrics-title');
+  await title.getByRole('button', { name: '歌词', exact: true }).click();
+  const card = settings.card('桌面歌词');
+  const retry = card.getByRole('button', { name: '重试保存' });
+  await expect(retry).toBeVisible();
+  settings.host.answer('config.set', (params) => ({ success: true, key: String(params['key']) }));
+  await retry.click();
+  await expect(card).toContainText('已保存');
+  await expect(title).toHaveText('歌词');
+  expect(settings.errors).toEqual([]);
+});
+
+test('启动时打开：七项下拉框，选中即生效', async ({ page }) => {
   const settings = await openSettings(page, {}, '常规');
-  const tabs = page.getByRole('tablist', { name: '启动时打开', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveCount(6);
-  await expect(tabs.getByRole('tab', { name: '专辑' })).toHaveAttribute('aria-selected', 'true');
-  await page.setViewportSize({ width: 390, height: 800 });
-  const radios = settings.radios('启动时打开');
-  await expect(radios.getByRole('radio')).toHaveCount(6);
-  await expect(radios.getByRole('radio', { name: '专辑' })).toBeChecked();
-  const tops = await radios
-    .locator('label[aria-hidden]')
-    .evaluateAll((labels) => labels.map((label) => Math.round(label.getBoundingClientRect().top)));
-  expect(tops).toHaveLength(6);
-  expect(new Set(tops).size).toBe(3);
-  await settings.choose('启动时打开', '流派');
-  await expect(radios.getByRole('radio', { name: '流派' })).toBeChecked();
+  const box = page.getByRole('combobox', { name: '启动时打开', exact: true });
+  await expect(box).toHaveText('专辑');
+  await box.click();
+  await expect(page.getByRole('option')).toHaveCount(7);
+  await page.getByRole('option', { name: '流派', exact: true }).click();
+  await expect(box).toHaveText('流派');
+  expect(settings.errors).toEqual([]);
 });

@@ -26,12 +26,12 @@ describe('TrackInfo', () => {
     expect(html.match(/class="[^"]*(titleRow|subRow)/g)).toHaveLength(2);
   });
 
-  it('本地曲目：曲名、分成两组的艺人与专辑、编码框与星，艺人与专辑的名字可点', async () => {
+  it('本地曲目：曲名、分成两组的艺人与专辑、编码框与星，曲名、艺人与专辑可点', async () => {
     const env = await startSceneEnv();
     env.play(LOCAL);
     await flush();
     const html = env.render(<TrackInfo size="large" />);
-    expect(html).toContain('Luv (sic) Part 3');
+    expect(html).toMatch(/fui-Link[^>]*>Luv \(sic\) Part 3</);
     expect(html).toContain('data-format-badge');
     expect(html).toContain('FLAC');
     expect(html).toContain('data-now-playing-rating');
@@ -43,13 +43,13 @@ describe('TrackInfo', () => {
     expect(sub).toMatch(/fui-Link[^>]*>Modal Soul</);
   });
 
-  it('曲名滚动与否不影响艺人与专辑：它们照样可点', async () => {
+  it('曲名滚动与否不影响链接：曲名、艺人与专辑照样可点', async () => {
     const env = await startSceneEnv();
     env.play(LOCAL);
     await flush();
     for (const overflow of ['scroll', 'clip'] as const) {
       const html = env.render(<TrackInfo size="medium" overflow={overflow} />);
-      expect(html.match(/fui-Link/g)).toHaveLength(2);
+      expect(html.match(/fui-Link/g)).toHaveLength(3);
     }
   });
 

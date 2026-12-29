@@ -47,6 +47,49 @@ describe('取曲目封面', () => {
     expect(host.callsTo('artwork.getFb2kUrlByPath')).toEqual([]);
   });
 
+  it('B 站封面在路径后按高取档；地址里已带尺寸时原样用', async () => {
+    const { online, artwork } = setup();
+    const art = 'https://i1.hdslb.com/bfs/archive/6190f209.jpg';
+    online.remember([
+      musicTrack('BV1_1', { ref: { platform: 'bl', id: 'BV1_1' }, artwork: art }),
+      musicTrack('BV2_1', { ref: { platform: 'bl', id: 'BV2_1' }, artwork: `${art}@1e_1c.webp` }),
+    ]);
+    const address = (id: string) => `http://127.0.0.1:51234/music/stream/bl/${id}.m4a?q=128k`;
+    expect(await artwork.urlOf(address('BV1_1'), 'front', { maxSize: 200 })).toMatchObject({
+      dataUrl: `${art}@256h.webp`,
+    });
+    expect(await artwork.urlOf(address('BV2_1'), 'front', { maxSize: 200 })).toMatchObject({
+      dataUrl: `${art}@1e_1c.webp`,
+    });
+  });
+
+  it('QQ 封面取图床有的、不小于要的边长的最小一档，最大 800；酷狗把路径里的边长按档换掉，最大 1000', async () => {
+    const { online, artwork } = setup();
+    const qq = (edge: number) =>
+      `https://y.gtimg.cn/music/photo_new/T002R${edge}x${edge}M000000aiR9x2ok24A_2.jpg`;
+    const kugou = (edge: number) =>
+      `https://imge.kugou.com/stdmusic/${edge}/20230920/20230920142503632013.jpg`;
+    online.remember([
+      musicTrack('q1', { ref: { platform: 'tx', id: 'q1' }, artwork: qq(800) }),
+      musicTrack('k1', { ref: { platform: 'kg', id: 'k1' }, artwork: kugou(1000) }),
+    ]);
+    const cover = async (platform: string, id: string, maxSize?: number) => {
+      const answer = await artwork.urlOf(
+        `http://127.0.0.1:51234/music/stream/${platform}/${id}.mp3?q=320k`,
+        'front',
+        maxSize === undefined ? undefined : { maxSize },
+      );
+      return answer.success ? answer.dataUrl : null;
+    };
+    expect(await cover('tx', 'q1', 200)).toBe(qq(300));
+    expect(await cover('tx', 'q1', 300)).toBe(qq(300));
+    expect(await cover('tx', 'q1', 2000)).toBe(qq(800));
+    expect(await cover('kg', 'k1', 200)).toBe(kugou(256));
+    expect(await cover('kg', 'k1', 2000)).toBe(kugou(1000));
+    // 不给尺寸时用来源包给的地址
+    expect(await cover('tx', 'q1')).toBe(qq(800));
+  });
+
   it('展示信息还没到时先要再等；后端答没有这一首时答不可用', async () => {
     const { online, want, artwork } = setup();
     const pending = artwork.urlOf(ONLINE);

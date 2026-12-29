@@ -4,8 +4,10 @@ import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../../../host/hostCall.ts';
 import { runContextCommand, type ContextTree } from '../../../host/contextMenu.ts';
 import type { Store } from '../../../kit/store.ts';
+import { insertedRowsIn } from '../../../nav/navHistory.ts';
 import { trackPathOf } from '../../../host/libraryContract.ts';
 import { exclusive } from '../../../playback/libraryView.ts';
+import { createUndoOffers } from '../../../track/playlistUndo.ts';
 import { readFoldersTracks } from '../detail/foldersPreview.ts';
 import { FOLDERS_LIMIT, foldersSubjects, type FolderNode } from '../tree/foldersModel.ts';
 import { foldersWrite, type FoldersWrite } from './foldersWrites.ts';
@@ -32,7 +34,7 @@ export interface FoldersActionsDeps {
 }
 export type FoldersActionsFace = Pick<
   typeof fb,
-  'library' | 'playlist' | 'queue' | 'menu' | 'shell'
+  'library' | 'playlist' | 'queue' | 'menu' | 'shell' | 'on' | 'player'
 >;
 export interface FoldersActionsService {
   collect(target: FoldersTarget): Promise<readonly LibraryTrack[] | null>;
@@ -57,6 +59,7 @@ export function startFoldersActions(
   const notice = (value: FoldersNotice) => {
     if (!disposed) store.set(noticeAtom, value);
   };
+  const undoOffers = createUndoOffers(store, host, () => notice('failed'));
   async function collect(target: FoldersTarget): Promise<readonly LibraryTrack[] | null> {
     const mine = serial;
     if (disposed) return null;
@@ -95,23 +98,29 @@ export function startFoldersActions(
           if (!current() || !tracks?.length) return false;
           const first = target.nodes[0];
           const ok = await foldersWrite(
+            store,
             host,
             tracks.map(trackPathOf),
             action,
             first?.name ?? '',
             index,
             current,
+            typeof action === 'object' ? insertedRowsIn(store, action.guid) : undefined,
           );
-          if (ok && current() && action === 'play' && first)
+          if (ok === true && current() && action === 'play' && first)
             deps.record(
               foldersSubjects(target.nodes),
               target.nodes.map((node) => node.name).join(' · '),
             );
+          if (ok === true && typeof action === 'object')
+            void undoOffers.offer('sent', action.guid, tracks.length);
           return ok;
         };
-        // 入队按路径插进播放队列，不碰专用列表，不受专用列表那把忙碌锁挡；起播与建列表要独占
+        // 下一首播放与加入队列在 `foldersWrite` 里自己取专用列表的锁；起播与建列表在这里独占
         const result =
-          action === 'next' || action === 'queue' ? await step() : await exclusive(store, step);
+          action === 'next' || action === 'queue'
+            ? await step()
+            : await exclusive(store, async () => (await step()) === true);
         if (current() && result !== true && store.get(noticeAtom) === null)
           notice(result === 'busy' ? 'busy' : 'failed');
         return current() && result === true;
@@ -174,6 +183,7 @@ export function startFoldersActions(
     dispose() {
       disposed = true;
       serial += 1;
+      undoOffers.dispose();
     },
   };
 }

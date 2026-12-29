@@ -46,12 +46,16 @@ describe('简介本地署名资料', () => {
       albumArtist: 'Other',
       duration: 300,
     });
-    expect(summarizeBiographyLibrary('Queen', [...tracks, ...tracks, composite])).toEqual({
+    expect(summarizeBiographyLibrary('Queen', [...tracks, ...tracks, composite], null)).toEqual({
       albums: 1,
       appearances: 2,
       tracks: 4,
       duration: 3000,
-      collaborators: ['Guest', 'Duo feat. Guest', 'Other'],
+      collaborators: [
+        { name: 'Guest', tracks: 3 },
+        { name: 'Duo feat. Guest', tracks: 1 },
+        { name: 'Other', tracks: 1 },
+      ],
     });
   });
 
@@ -74,7 +78,10 @@ describe('简介本地署名资料', () => {
         appearances: 1,
         tracks: 3,
         duration: 2700,
-        collaborators: ['Guest', 'Other'],
+        collaborators: [
+          { name: 'Guest', tracks: 2 },
+          { name: 'Other', tracks: 1 },
+        ],
       },
     });
     env.store.set(env.active, false);

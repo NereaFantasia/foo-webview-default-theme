@@ -5,7 +5,7 @@ import type { OptionSpec } from './presetOptions.ts';
  * 设置编辑里在画面上直接拖的线：预设按自己的版式声明，宿主（`page/`）画出来、跟踪指针、取整后写存档
  *
  * 坐标都是场景坐标（场景外框左上角为原点，CSS 像素）。一个拖柄对应一项可调项，属于它所在的那一组：
- * 只有编辑停在那一组时才画。拖柄没有握点，整条线就是拖的地方
+ * 只有编辑停在那一组时才画。整条线都能拖，线中段的握条由宿主按线的几何画
  */
 
 export interface Point {
@@ -22,7 +22,13 @@ export interface Rect {
 
 /** 能拖的线：直线，或圆心在某点的椭圆（只画在 `clip` 里的那一段） */
 export type HandleGuide =
-  | { readonly kind: 'line'; readonly from: Point; readonly to: Point }
+  | {
+      readonly kind: 'line';
+      readonly from: Point;
+      readonly to: Point;
+      /** 不画握条：同一项分成几段时，只有一段画 */
+      readonly bare?: true;
+    }
   | {
       readonly kind: 'ellipse';
       readonly center: Point;

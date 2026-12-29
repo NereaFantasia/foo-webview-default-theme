@@ -1,0 +1,43 @@
+/* 底色向两侧多出 4，文字仍与上下各行对齐 */
+.copy {
+  /* 一页有几十项，各占一个图层开销过大，见 `global.css` */
+  --press-layer: auto;
+
+  overflow: hidden;
+  box-sizing: border-box;
+  max-width: calc(100% + 2 * var(--spacingHorizontalXS));
+  margin: 0 calc(-1 * var(--spacingHorizontalXS));
+  padding: 0 var(--spacingHorizontalXS);
+  border: none;
+  border-radius: var(--borderRadiusMedium);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: inherit;
+  text-align: inherit;
+  text-overflow: ellipsis;
+  white-space: inherit;
+  cursor: pointer;
+}
+
+.copy[data-pill] {
+  max-width: 100%;
+  margin: 0;
+  padding-inline: var(--spacingHorizontalS);
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-radius: var(--borderRadiusCircular);
+  white-space: nowrap;
+}
+
+.copy:hover {
+  background: var(--state-hover);
+}
+
+.copy:active {
+  background: var(--state-pressed);
+}
+
+.copy:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}

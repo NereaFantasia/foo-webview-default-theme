@@ -3,10 +3,18 @@ import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it } from 'vitest';
 import { MAX_RUNS, startPlaylistGroups } from '../../../../src/playlist/groups/playlistGroups.ts';
 import type { PrefStorage } from '../../../../src/kit/localPref.ts';
-import { readGroupsPrefs } from '../../../../src/playlist/groups/playlistGroupsPrefs.ts';
+import {
+  migratePlaylistGroupsPrefs,
+  readGroupsPrefs,
+} from '../../../../src/playlist/groups/playlistGroupsPrefs.ts';
+import { createDataWriter, DATA_GENERATION_PREFIX } from '../../../../src/kit/dataWrite.ts';
 import { startPlaylistRows } from '../../../../src/playlist/playlistRows.ts';
 import { startPlaylists } from '../../../../src/playback/playlists.ts';
-import { DEFAULT_GROUP_MODE, GROUP_MODES } from '../../../../src/playlist/sortPatterns.ts';
+import {
+  DEFAULT_GROUP_MODE,
+  GROUP_MODES,
+  type GroupModeId,
+} from '../../../../src/playlist/sortPatterns.ts';
 import { FakePlaylists, guidOf, makePlaylist, makeRow } from '../../../fixtures/fakePlaylists.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
 import { installFakeHost, type UnitHost } from '../../../fixtures/unitHost.ts';
@@ -67,6 +75,10 @@ async function start(host: UnitHost, storage: PrefStorage | null = memoryStorage
 }
 
 const keys = (runs: readonly { readonly key: string }[]) => runs.map((run) => run.key);
+const modeOf = (id: GroupModeId) => GROUP_MODES.find((mode) => mode.id === id);
+const NO_CUSTOM = { primary: '', secondary: '' };
+const V2 = 'default-theme.playlist-groups.v2';
+const V1 = 'default-theme.playlist-groups.v1';
 const runCalls = (host: UnitHost) => host.callsTo('playlist.getGroupRuns');
 
 describe('startPlaylistGroups', () => {
@@ -82,7 +94,7 @@ describe('startPlaylistGroups', () => {
     expect(state()).toMatchObject({ total: 5, loading: false, failure: null });
     expect(runCalls(host)[0]).toMatchObject({
       playlistGuid: MAIN,
-      patterns: GROUP_MODES[DEFAULT_GROUP_MODE]?.patterns,
+      patterns: modeOf(DEFAULT_GROUP_MODE)?.patterns,
     });
   });
 
@@ -208,20 +220,28 @@ describe('startPlaylistGroups', () => {
     groups.setEnabled(true);
     await coalesced();
     expect(runCalls(host)).toHaveLength(before + 1);
-    expect(store.get(groups.prefsAtom)).toStrictEqual({ enabled: true, mode: DEFAULT_GROUP_MODE });
-    groups.setEnabled(false);
-    expect(readGroupsPrefs(storage)).toStrictEqual({ enabled: false, mode: DEFAULT_GROUP_MODE });
-    expect(
-      readGroupsPrefs(memoryStorage({ 'default-theme.playlist-groups.v1': '{bad' })),
-    ).toStrictEqual({
+    expect(store.get(groups.prefsAtom)).toStrictEqual({
       enabled: true,
       mode: DEFAULT_GROUP_MODE,
+      custom: NO_CUSTOM,
     });
+    groups.setEnabled(false);
+    expect(readGroupsPrefs(storage)).toStrictEqual({
+      enabled: false,
+      mode: DEFAULT_GROUP_MODE,
+      custom: NO_CUSTOM,
+    });
+    const fallback = { enabled: true, mode: DEFAULT_GROUP_MODE, custom: NO_CUSTOM };
+    expect(readGroupsPrefs(memoryStorage({ [V2]: '{bad' }))).toStrictEqual(fallback);
+    expect(
+      readGroupsPrefs(memoryStorage({ [V2]: '{"enabled":"no","mode":42,"custom":[]}' })),
+    ).toStrictEqual(fallback);
+    // 自定义一档没有一级串时按缺省档，留着的二级串不丢
     expect(
       readGroupsPrefs(
-        memoryStorage({ 'default-theme.playlist-groups.v1': '{"enabled":"no","mode":42}' }),
+        memoryStorage({ [V2]: '{"mode":"custom","custom":{"primary":" ","secondary":"%genre%"}}' }),
       ),
-    ).toStrictEqual({ enabled: true, mode: DEFAULT_GROUP_MODE });
+    ).toStrictEqual({ ...fallback, custom: { primary: ' ', secondary: '%genre%' } });
   });
 
   it('换依据：先按这一档重排宿主列表再取游程，清掉折叠并落盘；重排被拒照样换档重取', async () => {
@@ -230,8 +250,7 @@ describe('startPlaylistGroups', () => {
     const storage = memoryStorage();
     const { groups, state } = await start(host, storage);
     groups.collapseAll(MAIN);
-    const mode = GROUP_MODES.findIndex((candidate) => candidate.id === 'albumSimple');
-    await groups.setMode(MAIN, mode);
+    await groups.setMode(MAIN, 'albumSimple');
     expect(state().collapsed.size).toBe(0);
     await coalesced();
     const methods = host.calls.map((call) => call.method);
@@ -240,14 +259,13 @@ describe('startPlaylistGroups', () => {
     );
     expect(host.callsTo('playlist.sort').at(-1)).toMatchObject({
       playlistGuid: MAIN,
-      pattern: GROUP_MODES[mode]?.sort,
+      pattern: modeOf('albumSimple')?.sort,
     });
     expect(runCalls(host).at(-1)).toMatchObject({ patterns: ['%album%'] });
     expect(keys(state().runs)).toStrictEqual(['A', 'B']);
-    expect(readGroupsPrefs(storage).mode).toBe(mode);
+    expect(readGroupsPrefs(storage).mode).toBe('albumSimple');
     host.answer('playlist.sort', hostFailure('LOCKED'));
-    const artist = GROUP_MODES.findIndex((candidate) => candidate.id === 'artist');
-    await groups.setMode(MAIN, artist);
+    await groups.setMode(MAIN, 'artist');
     await coalesced();
     expect(runCalls(host).at(-1)).toMatchObject({ patterns: ['%artist%'] });
   });
@@ -264,10 +282,35 @@ describe('startPlaylistGroups', () => {
     expect(host.callsTo('playlist.sort')).toHaveLength(sorts + 1);
     expect(host.callsTo('playlist.sort').at(-1)).toMatchObject({
       playlistGuid: MAIN,
-      pattern: GROUP_MODES[DEFAULT_GROUP_MODE]?.sort,
+      pattern: modeOf(DEFAULT_GROUP_MODE)?.sort,
     });
     expect(runCalls(host).length).toBeGreaterThan(runsBefore);
     expect(readGroupsPrefs(storage).mode).toBe(DEFAULT_GROUP_MODE);
+  });
+
+  it('自定义分组：按一级、二级串重排并取两级游程，二级留空时只有一级；没有一级串时选这一档不变', async () => {
+    const host = installFakeHost();
+    setup(host);
+    const storage = memoryStorage();
+    const { groups, store } = await start(host, storage);
+    const sorts = host.callsTo('playlist.sort').length;
+    await groups.setMode(MAIN, 'custom');
+    expect(host.callsTo('playlist.sort')).toHaveLength(sorts);
+    expect(store.get(groups.prefsAtom).mode).toBe(DEFAULT_GROUP_MODE);
+    await groups.setCustom(MAIN, { primary: '%album%', secondary: '%discnumber%' });
+    await coalesced();
+    expect(host.callsTo('playlist.sort').at(-1)).toMatchObject({
+      playlistGuid: MAIN,
+      pattern: expect.stringMatching(/^%album% \| %discnumber% \| %album artist% \| /),
+    });
+    expect(runCalls(host).at(-1)).toMatchObject({ patterns: ['%album%', '%discnumber%'] });
+    expect(readGroupsPrefs(storage)).toMatchObject({
+      mode: 'custom',
+      custom: { primary: '%album%', secondary: '%discnumber%' },
+    });
+    await groups.setCustom(MAIN, { primary: '%album%', secondary: ' ' });
+    await coalesced();
+    expect(runCalls(host).at(-1)).toMatchObject({ patterns: ['%album%'] });
   });
 
   it('切档或内容变了：在途的旧游程晚到不覆盖新的', async () => {
@@ -283,8 +326,7 @@ describe('startPlaylistGroups', () => {
     });
     await coalesced();
     expect(held.pending).toHaveLength(1);
-    const mode = GROUP_MODES.findIndex((candidate) => candidate.id === 'albumSimple');
-    const switching = groups.setMode(MAIN, mode);
+    const switching = groups.setMode(MAIN, 'albumSimple');
     await switching;
     await coalesced();
     expect(held.pending.length).toBeGreaterThanOrEqual(2);
@@ -325,5 +367,80 @@ describe('startPlaylistGroups', () => {
     await coalesced();
     expect(lists.items).toHaveLength(0);
     expect(state()).toMatchObject({ runs: [], failure: null, loading: false });
+  });
+});
+
+/** 迁移用的存储：`unreadable` 里的键读取时抛错 */
+function migrationStorage(seed: Record<string, string>, unreadable: readonly string[] = []) {
+  const values = new Map(Object.entries(seed));
+  const storage = {
+    getItem: async (key: string) => {
+      if (unreadable.includes(key)) throw new Error('读取失败');
+      return values.get(key) ?? null;
+    },
+    setItem: async (key: string, value: string) => void values.set(key, value),
+    removeItem: async (key: string) => void values.delete(key),
+  };
+  const writer = createDataWriter({ storage, locks: navigator.locks, now: () => 100 });
+  const prefs = { getItem: (key: string) => values.get(key) ?? null, setItem: () => {} };
+  return { values, writer, read: () => readGroupsPrefs(prefs) };
+}
+
+describe('旧版分组存档的迁移', () => {
+  it('v1 的各档下标换成同一档的 id，开关照旧；下标越界或不是数时按缺省档；v1 原样留着', async () => {
+    const cases: [unknown, string][] = [
+      ...GROUP_MODES.map((mode, index): [unknown, string] => [index, mode.id]),
+      [42, DEFAULT_GROUP_MODE],
+      ['artist', DEFAULT_GROUP_MODE],
+    ];
+    for (const [mode, expected] of cases) {
+      const old = JSON.stringify({ enabled: false, mode });
+      const { values, writer, read } = migrationStorage({ [V1]: old });
+      expect((await migratePlaylistGroupsPrefs(writer)).success).toBe(true);
+      expect(read()).toStrictEqual({ enabled: false, mode: expected, custom: NO_CUSTOM });
+      expect(values.get(V1)).toBe(old);
+    }
+  });
+
+  it('没有 v1 时不写新键；v1 内容损坏时按缺省迁移', async () => {
+    const empty = migrationStorage({});
+    expect((await migratePlaylistGroupsPrefs(empty.writer)).success).toBe(true);
+    expect(empty.values.has(V2)).toBe(false);
+    const broken = migrationStorage({ [V1]: '{bad' });
+    await migratePlaylistGroupsPrefs(broken.writer);
+    expect(broken.read()).toStrictEqual({
+      enabled: true,
+      mode: DEFAULT_GROUP_MODE,
+      custom: NO_CUSTOM,
+    });
+  });
+
+  it('v1 读不出时迁移失败，不写缺省值进新键', async () => {
+    const { values, writer } = migrationStorage({ [V1]: '{"enabled":false,"mode":0}' }, [V1]);
+    expect((await migratePlaylistGroupsPrefs(writer)).success).toBe(false);
+    expect(values.has(V2)).toBe(false);
+  });
+
+  it('新键较新时不动；回滚的旧版后来写过 v1 时再迁一次，自定义串留着', async () => {
+    const v2 = JSON.stringify({
+      enabled: true,
+      mode: 'custom',
+      custom: { primary: '%album%', secondary: '' },
+    });
+    const { values, writer, read } = migrationStorage({
+      [V2]: v2,
+      [`${DATA_GENERATION_PREFIX}${V2}`]: '50',
+      [V1]: '{"enabled":true,"mode":3}',
+    });
+    await migratePlaylistGroupsPrefs(writer);
+    expect(values.get(V2)).toBe(v2);
+    values.set(V1, '{"enabled":true,"mode":4}');
+    values.set(`${DATA_GENERATION_PREFIX}${V1}`, '80');
+    await migratePlaylistGroupsPrefs(writer);
+    expect(read()).toStrictEqual({
+      enabled: true,
+      mode: 'genre',
+      custom: { primary: '%album%', secondary: '' },
+    });
   });
 });

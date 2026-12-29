@@ -2,8 +2,17 @@ import type { MessageKey } from '../i18n/en.ts';
 import { BROWSER_KEYS } from '../nav/browserPanel.ts';
 import type { KeyChord } from '../nav/commandRegistry.ts';
 import { FULLSCREEN_KEYS } from '../nav/fullscreenCommand.ts';
+import { COVERFLOW_KEYS, IMMERSIVE_KEYS } from '../nav/immersiveViewKeys.ts';
 import { BACK_KEYS, FORWARD_KEYS } from '../nav/navCommands.ts';
+import {
+  LOCATE_PLAYING_KEYS,
+  REDO_KEYS,
+  REFRESH_COVERS_KEYS,
+  REMOVE_TRACKS_KEYS,
+  UNDO_KEYS,
+} from '../nav/trackTableKeys.ts';
 import { QUEUE_KEYS } from '../nav/queueKeys.ts';
+import { SEARCH_KEYS } from '../nav/searchKeys.ts';
 import { CLEAR_SELECTION_KEYS } from '../nav/selectionKeys.ts';
 import { VIDEO_KEYS } from '../nav/videoKeys.ts';
 import { PLAY_PAUSE_KEYS } from '../playback/playPauseCommand.ts';
@@ -30,7 +39,7 @@ const chords = (keys: readonly KeyChord[]): ShortcutInput[] => keys.map((chord) 
  * 快捷键一览的内容，按起作用的地方分小节
  *
  * 这是一张静态清单：命令要等所在的页面或部件挂上才登记，设置页里问不到别处的命令。后退、前进与全屏取登记
- * 它们的模块给的按键，队列与浏览面板的按键取共享声明；其余几条照实写在这里，改了那边的按键要跟着改这里
+ * 它们的模块给的按键，搜索、沉浸视图、队列与浏览面板的按键取共享声明；其余几条照实写在这里，改了那边的按键要跟着改这里
  */
 export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
   {
@@ -46,11 +55,38 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
       },
       { label: 'settings.shortcutFullscreen', inputs: chords(FULLSCREEN_KEYS) },
       { label: 'tray.playPause', inputs: chords(PLAY_PAUSE_KEYS) },
+      { label: 'settings.shortcutSearch', inputs: chords(SEARCH_KEYS) },
     ],
   },
   {
     title: 'settings.shortcutsImmersive',
-    entries: [{ label: 'immersive.browse', inputs: chords(BROWSER_KEYS.toggle) }],
+    entries: [
+      { label: 'immersive.exit', inputs: chords(IMMERSIVE_KEYS.exit) },
+      { label: 'tray.playPause', inputs: chords(IMMERSIVE_KEYS.playPause) },
+      { label: 'video.back', inputs: chords(IMMERSIVE_KEYS.back) },
+      { label: 'video.forward', inputs: chords(IMMERSIVE_KEYS.forward) },
+      { label: 'settings.shortcutVolumeUp', inputs: chords(IMMERSIVE_KEYS.volumeUp) },
+      { label: 'settings.shortcutVolumeDown', inputs: chords(IMMERSIVE_KEYS.volumeDown) },
+      { label: 'immersive.browse', inputs: chords(BROWSER_KEYS.toggle) },
+      { label: 'settings.immersivePerfOverlay', inputs: chords(IMMERSIVE_KEYS.perfOverlay) },
+    ],
+  },
+  {
+    title: 'immersive.coverflow',
+    entries: [
+      { label: 'settings.shortcutCoverLeft', inputs: chords(COVERFLOW_KEYS.left) },
+      { label: 'settings.shortcutCoverRight', inputs: chords(COVERFLOW_KEYS.right) },
+      { label: 'settings.shortcutCoverFirst', inputs: chords(COVERFLOW_KEYS.first) },
+      { label: 'settings.shortcutCoverLast', inputs: chords(COVERFLOW_KEYS.last) },
+      {
+        label: 'settings.shortcutCoverPreviousGroup',
+        inputs: chords(COVERFLOW_KEYS.previousGroup),
+      },
+      { label: 'settings.shortcutCoverNextGroup', inputs: chords(COVERFLOW_KEYS.nextGroup) },
+      { label: 'settings.shortcutCoverOpen', inputs: chords(COVERFLOW_KEYS.open) },
+      { label: 'settings.shortcutCoverFlip', inputs: chords(COVERFLOW_KEYS.flip) },
+      { label: 'album.filter', inputs: chords(SEARCH_KEYS) },
+    ],
   },
   {
     title: 'settings.shortcutsVideo',
@@ -61,6 +97,11 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
         inputs: [{ mouse: 'settings.mouseDoubleClickVideo' }],
       },
       { label: 'video.expand', inputs: chords(VIDEO_KEYS.window) },
+      { label: 'subtitles.toggle', inputs: chords(VIDEO_KEYS.subtitles) },
+      {
+        label: 'settings.shortcutVideoMenu',
+        inputs: [...chords(VIDEO_KEYS.menu), { mouse: 'settings.mouseRightClickVideo' }],
+      },
       {
         label: 'settings.shortcutVolumeUp',
         inputs: [...chords(VIDEO_KEYS.volumeUp), { mouse: 'settings.mouseWheelUpVideo' }],
@@ -79,6 +120,11 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
       { label: 'video.jumpPercent', inputs: [{ chord: { key: '0–9' } }] },
       { label: 'player.previous', inputs: chords(VIDEO_KEYS.previous) },
       { label: 'player.next', inputs: chords(VIDEO_KEYS.next) },
+      { label: 'video.previousChapter', inputs: chords(VIDEO_KEYS.previousChapter) },
+      { label: 'video.nextChapter', inputs: chords(VIDEO_KEYS.nextChapter) },
+      { label: 'video.frameBack', inputs: chords(VIDEO_KEYS.frameBack) },
+      { label: 'video.frameForward', inputs: chords(VIDEO_KEYS.frameForward) },
+      { label: 'video.jumpTitle', inputs: chords(VIDEO_KEYS.jumpTo) },
     ],
   },
   {
@@ -90,6 +136,19 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
     ],
   },
   {
+    title: 'settings.shortcutsTrackLists',
+    entries: [{ label: 'table.locatePlaying', inputs: chords(LOCATE_PLAYING_KEYS) }],
+  },
+  {
+    title: 'settings.shortcutsPlaylistPage',
+    entries: [
+      { label: 'playlistPage.remove', inputs: chords(REMOVE_TRACKS_KEYS) },
+      { label: 'settings.shortcutRefreshCovers', inputs: chords(REFRESH_COVERS_KEYS) },
+      { label: 'settings.shortcutUndo', inputs: chords(UNDO_KEYS) },
+      { label: 'settings.shortcutRedo', inputs: chords(REDO_KEYS) },
+    ],
+  },
+  {
     title: 'queue.shortcuts',
     entries: [
       { label: 'queue.menu.playNow', inputs: chords(QUEUE_KEYS.play) },
@@ -98,6 +157,7 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
       { label: 'settings.shortcutMoveDown', inputs: chords(QUEUE_KEYS.moveDown) },
       { label: 'queue.undo', inputs: chords(QUEUE_KEYS.undo) },
       { label: 'queue.redo', inputs: chords(QUEUE_KEYS.redo) },
+      { label: 'queue.locateCurrent', inputs: chords(LOCATE_PLAYING_KEYS) },
       { label: 'queue.more', inputs: chords(QUEUE_KEYS.menu) },
     ],
   },
@@ -106,25 +166,3 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
     entries: [{ label: 'query.clearSelection', inputs: chords(CLEAR_SELECTION_KEYS) }],
   },
 ];
-
-/** `KeyboardEvent.key` 里写出来不像键帽上的字的那几个 */
-const KEY_NAMES: Readonly<Record<string, string>> = {
-  ArrowLeft: '←',
-  ArrowRight: '→',
-  ArrowUp: '↑',
-  ArrowDown: '↓',
-  ' ': 'Space',
-  Escape: 'Esc',
-};
-
-/** 一个组合拆成几个键帽上的字，修饰键在前。按键名不翻译；单个字母写成大写 */
-export function chordKeys(chord: KeyChord): string[] {
-  const keys: string[] = [];
-  if (chord.ctrl) keys.push('Ctrl');
-  if (chord.alt) keys.push('Alt');
-  if (chord.shift) keys.push('Shift');
-  if (chord.meta) keys.push('Win');
-  const name = KEY_NAMES[chord.key] ?? chord.key;
-  keys.push(name.length === 1 ? name.toUpperCase() : name);
-  return keys;
-}

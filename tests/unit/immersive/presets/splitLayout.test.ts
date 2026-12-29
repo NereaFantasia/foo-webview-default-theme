@@ -54,13 +54,26 @@ describe('档位与压缩', () => {
 });
 
 describe('keyRowOf', () => {
-  it('封面 216 以上五个键都在，176 到 216 收播放顺序，160 到 176 再去掉音量前的间隔', () => {
-    expect(keyRowOf(400)).toEqual({ order: true, volumeGap: true });
-    expect(keyRowOf(216)).toEqual({ order: true, volumeGap: true });
-    expect(keyRowOf(215)).toEqual({ order: false, volumeGap: true });
-    expect(keyRowOf(176)).toEqual({ order: false, volumeGap: true });
-    expect(keyRowOf(175)).toEqual({ order: false, volumeGap: false });
-    expect(keyRowOf(160)).toEqual({ order: false, volumeGap: false });
+  it('封面放得下七个键就把音量与更多键分到两端，常规键 264 起，大键 316 起', () => {
+    expect(keyRowOf(264, 'regular')).toMatchObject({ spread: true, order: true });
+    expect(keyRowOf(263, 'regular')).toMatchObject({ spread: false, order: true });
+    expect(keyRowOf(316, 'large')).toMatchObject({ spread: true, order: true });
+    expect(keyRowOf(315, 'large')).toMatchObject({ spread: false, order: true });
+  });
+
+  it('多出的宽度分给播放控制的间距，最多 8', () => {
+    expect(keyRowOf(264, 'regular').gap).toBe(0);
+    expect(keyRowOf(294, 'regular').gap).toBe(5);
+    expect(keyRowOf(312, 'regular').gap).toBe(8);
+    expect(keyRowOf(535, 'large').gap).toBe(8);
+    expect(keyRowOf(160, 'compact').gap).toBe(0);
+  });
+
+  it('放不下七个键时，216 以下收乱序与循环，176 以下再去掉音量旁的间隔', () => {
+    expect(keyRowOf(216, 'regular')).toMatchObject({ order: true, volumeGap: true });
+    expect(keyRowOf(215, 'regular')).toMatchObject({ order: false, volumeGap: true });
+    expect(keyRowOf(176, 'regular')).toMatchObject({ order: false, volumeGap: true });
+    expect(keyRowOf(175, 'regular')).toMatchObject({ order: false, volumeGap: false });
   });
 });
 
@@ -74,15 +87,15 @@ describe('favoriteKeyFits', () => {
 });
 
 describe('keySizeOf', () => {
-  it('窗高够大且封面放得下五个大键才放大：800 高封面 400 是 large，960 × 600 的 294 仍是 regular', () => {
+  it('窗高够大且封面放得下整行大键才放大：800 高封面 400 是 large，960 × 600 的 294 仍是 regular', () => {
     expect(keySizeOf(800, 400)).toBe('large');
-    expect(keySizeOf(700, 256)).toBe('large');
+    expect(keySizeOf(700, 316)).toBe('large');
     expect(keySizeOf(600, 294), '中档窗高被列内固定高度卡着，不放大').toBe('regular');
     expect(keySizeOf(699, 400)).toBe('regular');
   });
 
-  it('封面不到 256 放不下五个大键：回到 regular；窗高不到 466 永远是 compact', () => {
-    expect(keySizeOf(800, 255)).toBe('regular');
+  it('封面不到 316 放不下整行大键：回到 regular；窗高不到 466 永远是 compact', () => {
+    expect(keySizeOf(800, 315)).toBe('regular');
     expect(keySizeOf(800, 160)).toBe('regular');
     expect(keySizeOf(465, 400)).toBe('compact');
     expect(keySizeOf(364, 160)).toBe('compact');
@@ -148,8 +161,8 @@ describe('stackOf', () => {
 
   it('压缩档：行高与键跟着缩，信息行不小于更多键', () => {
     const stack = stackOf({ width: 400, height: 364 });
-    expect(stack.rows).toEqual({ info: 44, progress: 44, keys: 36 });
-    expect(stack.height).toBe(304);
+    expect(stack.rows).toEqual({ info: 42, progress: 44, keys: 36 });
+    expect(stack.height).toBe(302);
   });
 
   it('整组高是各块加间隔，上沿至少让开控制层，窗口再矮也不上移', () => {

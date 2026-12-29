@@ -1,9 +1,15 @@
 import type { AlbumInfo } from 'foo-webview-sdk';
-import { createStore } from 'jotai/vanilla';
+import { atom, createStore } from 'jotai/vanilla';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { READY_TIMEOUT_MS } from '../../../src/host/waitForHost.ts';
 import { ALBUM_LIMIT, albumsAtom, startAlbums } from '../../../src/library/albums.ts';
-import { LIBRARY_COALESCE_MS } from '../../../src/host/libraryContract.ts';
+import type { MirrorAlbumList } from '../../../src/library/mirror/mirrorSource.ts';
+import type { MirrorSyncState } from '../../../src/library/mirror/mirrorSync.ts';
+import {
+  LIBRARY_COALESCE_MS,
+  albumGroupsAtom,
+  type AlbumGroups,
+} from '../../../src/host/libraryContract.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { albumRow } from '../../fixtures/libraryRows.ts';
 import { installFakeHost, type UnitHost } from '../../fixtures/unitHost.ts';
@@ -172,7 +178,7 @@ describe('读镜像', () => {
     const host = installFakeHost();
     host.answer('library.getAlbums', albumsAnswer([albumRow('宿主', 'X')]));
     const store = createStore();
-    const mirror = { albums: vi.fn(() => Promise.resolve(albums)) };
+    const mirror = { albums: vi.fn(() => Promise.resolve(albums && { albums, groups: null })) };
     const service = startAlbums(store, host.fb, mirror);
     return { host, mirror, service, state: () => store.get(albumsAtom) };
   }
@@ -197,10 +203,63 @@ describe('读镜像', () => {
     expect(host.callsTo('library.getAlbums')).toHaveLength(1);
   });
 
+  function groupedMirror() {
+    vi.useFakeTimers();
+    const host = installFakeHost();
+    host.answer('library.getAlbums', albumsAnswer([albumRow('宿主', 'X')]));
+    const store = createStore();
+    const groups: AlbumGroups = {
+      byTrack: new Map(),
+      byBuiltin: new Map(),
+      builtinsByAlbum: new Map(),
+    };
+    const albums = vi.fn<() => Promise<MirrorAlbumList | 'behind' | null>>(() =>
+      Promise.resolve({ albums: [albumRow('合并', 'X')], groups }),
+    );
+    const syncState = atom<MirrorSyncState>({
+      phase: 'ready',
+      leader: true,
+      epoch: 'E1',
+      revision: 1,
+      count: 1,
+      generation: 0,
+    });
+    const service = startAlbums(store, host.fb, { albums, syncState });
+    const names = () => store.get(albumsAtom).albums.map((album) => album.name);
+    return { host, store, groups, albums, syncState, service, names };
+  }
+
+  it('镜像按归并字符串建成时一并发布分组表；镜像落后时留着手上的清单，镜像写入后再读', async () => {
+    const { host, store, groups, albums, syncState, service, names } = groupedMirror();
+    await service.ready;
+    expect(store.get(albumGroupsAtom)).toBe(groups);
+    albums.mockResolvedValue('behind');
+    host.emit('library:itemsAdded', changed);
+    await vi.advanceTimersByTimeAsync(LIBRARY_COALESCE_MS);
+    expect(albums).toHaveBeenCalledTimes(2);
+    expect(names()).toEqual(['合并']);
+    expect(host.callsTo('library.getAlbums')).toEqual([]);
+    albums.mockResolvedValue({ albums: [albumRow('合并', 'X'), albumRow('新', 'Y')], groups });
+    store.set(syncState, { ...store.get(syncState), generation: 1 });
+    await vi.advanceTimersByTimeAsync(LIBRARY_COALESCE_MS);
+    expect(names()).toEqual(['合并', '新']);
+  });
+
+  it('手上不是按归并字符串分好的清单时，镜像落后照旧退回宿主，分组表为 null', async () => {
+    const { host, store, albums, service, names } = groupedMirror();
+    albums.mockResolvedValue('behind');
+    await service.ready;
+    expect(names()).toEqual(['宿主']);
+    expect(host.callsTo('library.getAlbums')).toHaveLength(1);
+    expect(store.get(albumGroupsAtom)).toBeNull();
+  });
+
   it('库没开时不问镜像', async () => {
     const host = installFakeHost();
     host.answer('library.isEnabled', { success: true, enabled: false });
-    const mirror = { albums: vi.fn(() => Promise.resolve([albumRow('镜像', 'X')])) };
+    const mirror = {
+      albums: vi.fn(() => Promise.resolve({ albums: [albumRow('镜像', 'X')], groups: null })),
+    };
     const service = startAlbums(createStore(), host.fb, mirror);
     await service.ready;
     expect(mirror.albums).not.toHaveBeenCalled();

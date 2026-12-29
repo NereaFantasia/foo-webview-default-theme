@@ -3,7 +3,6 @@ import {
   Button,
   DialogSurface,
   DialogTitle,
-  ProgressBar,
   Tab,
   makeStyles,
   tokens,
@@ -27,8 +26,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import type { MessageKey } from '../i18n/en.ts';
 import { useService } from '../kit/useService.ts';
+import { ProgressBar } from '../kit/ProgressBar.tsx';
 import { Dialog, TabList } from '../motion/Surfaces.tsx';
 import { BACK_BUTTON, BACK_KEYS, FORWARD_BUTTON, FORWARD_KEYS } from '../nav/navCommands.ts';
+import { escapeOnOtherSurface } from '../nav/surfaceFocus.ts';
 import { useCommand } from '../nav/useCommand.ts';
 import {
   changelogVersionState,
@@ -39,6 +40,7 @@ import {
 import { changelogViewKey } from './changelogView.ts';
 import { updaterKey } from './updater.ts';
 import styles from './ChangelogDialog.module.css';
+import { useViewControlStyles } from '../theme/controlStyles.ts';
 
 const ICONS: Record<ChangelogIcon, ReactNode> = {
   sparkle: <Sparkle20Regular />,
@@ -93,6 +95,7 @@ const useStyles = makeStyles({
 });
 
 export function ChangelogDialog() {
+  const viewControls = useViewControlStyles();
   const view = useService(changelogViewKey);
   const updater = useService(updaterKey);
   const open = useAtomValueRawSync(view.opened);
@@ -129,7 +132,7 @@ export function ChangelogDialog() {
     layer: 'overlay',
     keys: [{ key: 'Escape' }, ...BACK_KEYS],
     buttons: [BACK_BUTTON],
-    enabled: () => open,
+    enabled: (input) => open && !escapeOnOtherSurface(input, null),
     run: view.close,
   });
   useCommand({
@@ -287,7 +290,9 @@ export function ChangelogDialog() {
                     {t('update.restartNow')}
                   </Button>
                 )}
-                <Button onClick={view.close}>{t('update.logClose')}</Button>
+                <Button className={viewControls.field} onClick={view.close}>
+                  {t('update.logClose')}
+                </Button>
               </div>
             </div>
             {restartFailed && (

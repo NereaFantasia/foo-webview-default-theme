@@ -22,3 +22,9 @@
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+}

@@ -1,0 +1,43 @@
+/* 外层铺满调用方的框，几层图叠在同一格 */
+.root {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.root > img {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: cover;
+}
+
+/* 不是方形的图整张放进框里。选择器要压过调用方 `.cover img` 一类铺满裁切的写法
+   垫底层带 transform 与 filter，比普通网格项后画；清晰图设成定位元素，才按文档次序画在垫底层上面 */
+.root[data-wide] > .image {
+  position: relative;
+  object-fit: contain;
+}
+
+/* 两层叠放靠网格，调用方把外层改成块级时也要保住。模糊半径随框的大小走，小行图与大封面糊得一样；
+   垫底的一层放大一点，把模糊在边上变淡的一圈推到框外 */
+.root[data-wide] {
+  display: grid;
+  container-type: size;
+}
+
+.fill {
+  transform: scale(1.2);
+  filter: blur(8cqmin);
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .fill {
+    display: none;
+  }
+}

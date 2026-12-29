@@ -1,7 +1,8 @@
-import { RecordRegular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { atom } from 'jotai/vanilla';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { AlbumIcon } from '../../kit/albumIcons.ts';
+import { FadeImage } from '../../kit/FadeImage.tsx';
 import { useService } from '../../kit/useService.ts';
 import { lyricsKey } from '../lyricsService.ts';
 import { lyricsCoverKey, type LyricsCoverTarget } from '../lyricsCandidateCovers.ts';
@@ -48,9 +49,15 @@ export function LyricsCandidateCover({
   return (
     <div ref={root} className={`${styles.root} ${className}`} aria-hidden>
       {src ? (
-        <img src={src} alt="" decoding="async" draggable={false} onError={() => setFailed(src)} />
+        <FadeImage
+          src={src}
+          alt=""
+          decoding="async"
+          draggable={false}
+          onError={() => setFailed(src)}
+        />
       ) : (
-        <RecordRegular className={styles.placeholder} />
+        <AlbumIcon className={styles.placeholder} />
       )}
     </div>
   );

@@ -8,9 +8,24 @@
   animation-timeline: scroll(self inline);
 }
 
-/* 字本身：定时滚动时整行一起位移（`useMarquee`），位移只对行内块生效 */
+/* 多行：排不下的行截掉，末行加省略号；行数由组件写在 `-webkit-line-clamp` 上 */
+.lines {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+/* 字本身：定时滚动时整行一起位移（`useMarquee`），位移只对行内块生效；宽度取内容的原宽，
+   图文混排的内容（可折行的弹性盒）才不会被裁切层的宽挤成多行 */
 .text {
   display: inline-block;
+  width: max-content;
+}
+
+/* 传送带的每一份字各自成一个双向文本隔离段：否则整行是一段文字，从右向左的标题会把次份排到首份左边 */
+.copy {
+  unicode-bidi: isolate;
 }
 
 /* 传送带：字后面接一份相同的字，两份之间隔 2 个字宽 */

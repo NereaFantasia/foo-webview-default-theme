@@ -32,30 +32,22 @@ export function startArtists(store: ReturnType<typeof createStore>, deps: Artist
   const prefs = startArtistPrefs(store);
   const tidy = startArtistTidyPrefs(store, deps.configWriter);
   const selected = atom<string | null>(null);
-  const temporary = atom(false);
   const active = atom((get) => get(historyAtom).place.id === 'artists');
   const credited = startCreditedArtists(store, active);
   const catalog = createArtistCatalog({
     albums: albumsAtom,
     credited: credited.state,
     prefs: prefs.state,
-    temporary,
     ...tidy,
   });
   const places = startArtistPlaces(
     store,
     {
       history: deps.history,
-      own: catalog.own,
       all: catalog.all,
-      loaded: atom((get) => get(catalog.state).loaded),
-      complete: atom(
-        (get) => get(albumsAtom).status === 'ready' && get(credited.state).rows !== null,
-      ),
-      prefs,
+      complete: atom((get) => get(catalog.lookup) === 'ready'),
     },
     selected,
-    temporary,
   );
   const detail = startArtistDetail(store, {
     subject: selected,

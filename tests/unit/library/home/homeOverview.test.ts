@@ -1,5 +1,6 @@
 import { createStore } from 'jotai/vanilla';
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { LIBRARY_COALESCE_MS } from '../../../../src/host/libraryContract.ts';
 import { startHomeOverview } from '../../../../src/library/home/homeOverview.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
 import { installFakeHost } from '../../../fixtures/unitHost.ts';
@@ -34,15 +35,33 @@ it('首次需要时读一次媒体库规模，重复激活不再读', async () =
   expect(host.callsTo('library.getStats')).toHaveLength(1);
 });
 
-it('已有数字时媒体库变化只标记待刷新，刷新失败保留旧数字', async () => {
+it('刷新失败保留旧数字', async () => {
   const { host, overview, state } = setup();
   await overview.refresh();
-  host.emit('library:itemsAdded', { count: 1, handles: [], truncated: false, timestamp: 1 });
-  expect(state().dirty).toBe(true);
-  expect(host.callsTo('library.getStats')).toHaveLength(1);
   host.answer('library.getStats', hostFailure('OPERATION_FAILED'));
   await overview.refresh();
-  expect(state()).toMatchObject({ status: 'failed', size: SIZE, dirty: false });
+  expect(state()).toMatchObject({ status: 'failed', size: SIZE });
+});
+
+it('首页被看着时媒体库变化先不重读；不看时在后台重读，读到前照旧显示', async () => {
+  const { host, overview, state } = setup();
+  await overview.refresh();
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const release = overview.hold();
+  host.emit('library:itemsAdded', { count: 1, handles: [], truncated: false, timestamp: 1 });
+  await vi.advanceTimersByTimeAsync(LIBRARY_COALESCE_MS);
+  expect(host.callsTo('library.getStats')).toHaveLength(1);
+  const held = host.hold('library.getStats');
+  release();
+  await vi.advanceTimersByTimeAsync(LIBRARY_COALESCE_MS);
+  expect(held.pending).toHaveLength(1);
+  expect(state()).toMatchObject({ status: 'ready', size: SIZE });
+  held.respond(0, { ...STATS, totalTracks: 1201 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state()).toMatchObject({ status: 'ready', size: { ...SIZE, tracks: 1201 } });
 });
 
 it('新读完成后忽略旧应答，释放后不再收应答', async () => {

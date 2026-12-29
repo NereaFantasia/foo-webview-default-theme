@@ -7,6 +7,7 @@ import {
   QUEUE_LOCK_MS,
   serializeQueue,
 } from '../../../src/host/queueCommands.ts';
+import { onlineAddress } from '../../../src/server/onlineAddress.ts';
 import { makePlaylist } from '../../fixtures/fakePlaylists.ts';
 import { installFakeQueue, queueTracks } from '../../fixtures/fakeQueue.ts';
 import { makeTrack } from '../../fixtures/tracks.ts';
@@ -47,6 +48,17 @@ describe('enqueuePaths', () => {
       ),
     ).toBe(false);
     expect(host.callsTo('queue.insertNext')).toHaveLength(1);
+  });
+
+  it('在线曲目写明分轨，宿主不逐首打开它们；本地文件原样交', async () => {
+    const host = installFakeHost();
+    installFakeQueue(host);
+    const online = onlineAddress(5000, { platform: 'am', id: '1' }, 'flac24bit') ?? '';
+    const local = ['file://E:/a.flac', 'file://E:/b.cue|subsong:2', 'https://example.com/radio'];
+    await enqueuePaths(host.fb, [online, ...local], 'last');
+    expect(host.callsTo('queue.insertNext')).toEqual([
+      expect.objectContaining({ paths: [`${online}|subsong:0`, ...local] }),
+    ]);
   });
 
   it('宿主部分路径解析失败，报告失败且不发送后续批次', async () => {
@@ -157,6 +169,7 @@ describe('playKeepingQueue', () => {
                 isActive: false,
                 isPlaying: false,
                 isLocked: false,
+                canReorder: true,
                 isAutoplaylist: false,
               },
               {
@@ -167,6 +180,7 @@ describe('playKeepingQueue', () => {
                 isActive: true,
                 isPlaying: false,
                 isLocked: false,
+                canReorder: true,
                 isAutoplaylist: false,
               },
             ],
@@ -200,6 +214,7 @@ describe('playKeepingQueue', () => {
                 isActive: true,
                 isPlaying: false,
                 isLocked: false,
+                canReorder: true,
                 isAutoplaylist: false,
               },
             ],

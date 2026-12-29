@@ -1,5 +1,6 @@
 import { ScrollDropdown as Dropdown } from '../kit/ScrollDropdown.tsx';
-import { Button, Field, Input, Option, Popover, PopoverTrigger } from '@fluentui/react-components';
+import { Button, Field, Input, Option, PopoverTrigger } from '@fluentui/react-components';
+import { Popover } from '../motion/Surfaces.tsx';
 import { Add16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState, type ReactElement } from 'react';

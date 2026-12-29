@@ -1,0 +1,64 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacingVerticalS);
+  width: 100%;
+  min-width: 0;
+}
+
+.field,
+.actions {
+  width: 100%;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.fold {
+  margin-top: var(--spacingVerticalS);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--spacingVerticalS) 0;
+  color: var(--colorBrandForeground1);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  cursor: pointer;
+  list-style: none;
+}
+
+.toggle svg {
+  flex-shrink: 0;
+  transition: transform var(--motion-fast) var(--curveDecelerateMid);
+}
+
+/* 箭头跟着开合意图转，不等收起播完 */
+.fold[data-open] > .toggle svg {
+  transform: rotate(90deg);
+}
+
+.toggle:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: var(--spacingHorizontalXXS);
+}
+
+/* 开合时钉在原位当裁剪框（`flowFold.ts`）；说明的下边距留在框里 */
+.body {
+  display: flow-root;
+}
+
+.note {
+  margin: 0 0 var(--spacingVerticalM);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase300);
+  color: var(--colorNeutralForeground3);
+}

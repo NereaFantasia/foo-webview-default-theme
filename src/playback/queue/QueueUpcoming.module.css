@@ -1,0 +1,189 @@
+/* 副行里的来源名：强调色，字随副行；放不下时截断，完整来源保留在提示和可访问名称里 */
+.source {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.source:hover {
+  text-decoration: underline;
+}
+
+.source:focus-visible {
+  border-radius: var(--borderRadiusSmall);
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+/* 「接下来」的节头：标题与首数一行，「来自 <来源>」一行，右边是来源缩略图；高 `--queue-up-head-h`。滚到顶后粘在
+   `--queue-sticky-top`（沉浸视图是渐隐带高，与封面列的上沿齐平），形态与静止时相同，不铺底 */
+.upHead {
+  position: sticky;
+  top: var(--queue-sticky-top, 0px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  height: var(--queue-up-head-h, 56px);
+  padding: 0 var(--queue-head-pad, var(--spacingHorizontalS));
+}
+
+/* 没有来源可写时只有一行字：节头矮一些，字靠近下面的第一行，与行间的自动播放标题同一个样子 */
+.section[data-one-line] {
+  --queue-up-head-h: 40px;
+}
+
+.section[data-one-line] .upHead {
+  box-sizing: border-box;
+  padding-block-start: var(--spacingVerticalS);
+}
+
+.upHeadText {
+  display: grid;
+  flex: 1;
+  gap: var(--spacingVerticalXXS);
+  min-width: 0;
+}
+
+.upHeadTitle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacingHorizontalS);
+  color: var(--text-primary);
+  font-size: var(--queue-up-title-size, var(--fontSizeBase300));
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--queue-up-title-line, var(--lineHeightBase300));
+}
+
+/* 窄时来源名自己收缩出省略号。来源名是按钮，行内排时只能整个隐藏，所以按弹性盒排；`pre` 留住「来自」后面的空格 */
+.upHeadSub {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  white-space: pre;
+}
+
+.upHeadTitle > svg {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.upHeadCount {
+  color: var(--text-muted);
+  font-size: var(--queue-head-sub-size, var(--fontSizeBase200));
+  font-weight: var(--fontWeightRegular);
+}
+
+.upThumbButton {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: pointer;
+}
+
+/* 缩略图：一张封面，或 2 × 2 拼四张；没有封面可拼时是控件底色上的音符 */
+.upThumb {
+  display: grid;
+  place-items: center;
+  width: var(--queue-up-thumb, 40px);
+  height: var(--queue-up-thumb, 40px);
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--bg-view-control);
+  color: var(--text-secondary);
+}
+
+/* 艺人头像是圆的，与艺人页一致 */
+.upThumb[data-round] {
+  border-radius: var(--borderRadiusCircular);
+}
+
+.upThumb[data-tiles='4'] {
+  grid-template: 1fr 1fr / 1fr 1fr;
+}
+
+.upThumb > :is(img, span) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.upThumb > svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 「接下来」的行在粘住的节头下沿淡出。这一层带遮罩：上沿一条 `--queue-up-fade` 高的渐变从透明到不透明，伸出上沿的行被裁掉。
+   这一层向上伸进节头一条带高。节头离粘住还差一条带高时，这一层的上沿到了节头粘住后的下沿：
+   从这时起它按滚动时间线反向平移、停在那条线上，里面的列表再平移回来，行照常滚动，从停住的渐变里淡出。
+   时间线取 `exit-crossing`：从这一层的上沿到线滚到下沿到线，滚过的距离正好是它自己的高，所以平移量写成百分比。
+   两个平移都在合成线程上随滚动算，快滚时不会露出没淡完的行。
+   节头刚粘住时第一行正好在它下沿，渐变这时整条藏在遮罩上沿之外，再滚一条带高才滑进来，所以静止时第一行是完整的。
+   这一段在主线程上算，落后一两帧只是渐变短一点，行仍被上沿裁住。
+   时长须写明 `auto`：两条动画共用一条时间线时，构建压缩会把缺省时长改成 `0s`，动画一开始就跳到终点，行全部移出裁切范围 */
+.upBody {
+  --queue-up-fade: var(--spacingVerticalXXL);
+
+  margin-top: calc(-1 * var(--queue-up-fade));
+  padding-top: var(--queue-up-fade);
+  mask-image: linear-gradient(transparent, var(--colorNeutralForeground1) var(--queue-up-fade));
+  mask-size: 100% calc(100% + var(--queue-up-fade));
+  view-timeline: --under-head block;
+  view-timeline-inset: calc(var(--queue-sticky-top, 0px) + var(--queue-up-head-h, 56px)) 0px;
+  animation:
+    under-head-hold linear both,
+    under-head-fade linear both;
+  animation-duration: auto;
+  animation-timeline: --under-head;
+  animation-range:
+    exit-crossing,
+    exit-crossing var(--queue-up-fade) exit-crossing calc(2 * var(--queue-up-fade));
+}
+
+/* 平移下去的这一层伸出这一段的下沿，不裁的话滚动范围越滚越长。`clip` 不建滚动容器，节头的粘性定位与时间线仍认外面的滚动区 */
+.section {
+  overflow-y: clip;
+}
+
+.upBody > [data-queue-virtual-list] {
+  animation: under-head-follow linear both;
+  animation-timeline: --under-head;
+  animation-range: exit-crossing;
+}
+
+@keyframes under-head-hold {
+  to {
+    translate: 0 100%;
+  }
+}
+
+@keyframes under-head-fade {
+  from {
+    mask-position: 0 calc(-1 * var(--queue-up-fade));
+  }
+
+  to {
+    mask-position: 0 0;
+  }
+}
+
+@keyframes under-head-follow {
+  to {
+    translate: 0 calc(-100% - var(--queue-up-fade));
+  }
+}

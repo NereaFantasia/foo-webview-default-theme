@@ -104,25 +104,40 @@ describe('JSON 文件缓存', () => {
     }
   });
 
-  it('文件不存在不算失败，读不出来算失败', async () => {
+  it('文件不存在不算失败；读不出来算失败，这时不写回，能读到之后原有条目还在', async () => {
     const missing = setup();
     await missing.cache.ready;
     expect(missing.states.at(-1)).toMatchObject({ loaded: true, failed: false });
-    const env = setup();
-    env.host.answer('file.read', hostFailure('PERMISSION_DENIED'));
+    const old = { id: 'old', text: '旧' };
+    const env = installArtistFiles({ [FILE]: JSON.stringify({ version: 1, entries: [old] }) });
+    let locked = true;
+    env.host.answer('file.read', (params) => {
+      const content = env.files.get(String(params['path'])) ?? '';
+      return locked
+        ? hostFailure('PERMISSION_DENIED')
+        : { success: true, content, size: content.length };
+    });
+    const states: JsonFileCacheState[] = [];
     const cache = createJsonFileCache<Item>(
       {
         directory: 'webview-ui-artists',
         file: 'test-v1.json',
         limit: 3,
-        bytes: 100,
+        bytes: 10_000,
         key: (item) => item.id,
         read: readItem,
       },
       env.host.fb,
+      Date.now,
+      (state) => states.push(state),
     );
     await cache.ready;
+    expect(states.at(-1)).toMatchObject({ loaded: true, failed: true });
+    expect(await cache.save('a', { id: 'a', text: 'A' })).toBe(false);
+    expect(env.host.callsTo('file.write')).toEqual([]);
+    locked = false;
     expect(await cache.save('a', { id: 'a', text: 'A' })).toBe(true);
+    expect(JSON.parse(env.files.get(FILE) ?? '{}').entries).toEqual([old, { id: 'a', text: 'A' }]);
   });
 
   it('超出条数从最久没用过的删起，读过的一项算用过', async () => {

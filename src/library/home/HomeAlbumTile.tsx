@@ -1,5 +1,6 @@
 import { useAtomValueRawSync } from 'jotai/react';
-import { useId, useState, type MouseEvent, type ReactNode } from 'react';
+import { atom, type Atom } from 'jotai/vanilla';
+import { useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { albumKeyOf, type Album } from '../../host/libraryContract.ts';
 import { useService } from '../../kit/useService.ts';
@@ -9,6 +10,7 @@ import { AlbumColorTheme } from '../AlbumColorTheme.tsx';
 import { AlbumTileArt } from '../cover-tile/AlbumTileArt.tsx';
 import { PlayingBadge } from '../cover-tile/TileBadges.tsx';
 import { TileKeys } from '../cover-tile/TileKeys.tsx';
+import { useSettledHover } from '../cover-tile/useHoverAfterScroll.ts';
 import { playbackPausedAtom, playingAlbumKeyAtom } from '../playingAlbum.ts';
 import { useHomeServices } from './homeContext.ts';
 import styles from './HomeAlbumTile.module.css';
@@ -27,7 +29,7 @@ export function HomeAlbumTile({
 }: {
   readonly album: Album;
   readonly onMenu: (album: Album, at: { x: number; y: number }, owner: string) => void;
-  readonly menuOwner?: string;
+  readonly menuOwner: Atom<string | undefined>;
   readonly className: string;
   readonly children: ReactNode;
 }) {
@@ -39,10 +41,13 @@ export function HomeAlbumTile({
   const playingKey = useAtomValueRawSync(playingAlbumKeyAtom);
   const paused = useAtomValueRawSync(playbackPausedAtom);
   const owner = useId();
-  const [hovered, setHovered] = useState(false);
+  const { hovered, hoverProps } = useSettledHover();
   const [focused, setFocused] = useState(false);
   // 菜单把焦点移入浮层后，触发卡片仍保留自己的颜色；同专辑的其他卡片不跟随
-  const active = hovered || focused || menuOwner === owner;
+  const ownsMenu = useAtomValueRawSync(
+    useMemo(() => atom((get) => get(menuOwner) === owner), [menuOwner, owner]),
+  );
+  const active = hovered || focused || ownsMenu;
   const [themed, setThemed] = useState(false);
   if (active && !themed) setThemed(true);
   const playing = albumKeyOf(album) === playingKey;
@@ -57,8 +62,7 @@ export function HomeAlbumTile({
       data-home-album={album.name}
       data-home-item={JSON.stringify([album.name, album.albumArtist])}
       data-active={active || undefined}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      {...hoverProps}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
@@ -71,6 +75,7 @@ export function HomeAlbumTile({
           type="button"
           aria-label={album.name}
           data-tile-face
+          data-press-menu
           onClick={() => albumDetail.open(album)}
         >
           <AlbumTileArt album={album}>

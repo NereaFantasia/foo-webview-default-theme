@@ -1,5 +1,6 @@
 import { createStore } from 'jotai/vanilla';
 import { describe, expect, it } from 'vitest';
+import { startNavHistory } from '../../../src/nav/navHistory.ts';
 import { LIBRARY_VIEW_PLAYLIST } from '../../../src/playback/libraryView.ts';
 import { LIBRARY_SOURCE, type PlaybackSource } from '../../../src/playback/playbackSource.ts';
 import { startTrackActions, trackActionsNoticeAtom } from '../../../src/track/trackActions.ts';
@@ -27,7 +28,7 @@ function setup(host: UnitHost) {
   const store = createStore();
   const recorded: PlaybackSource[] = [];
   const actions = startTrackActions(store, { record: (source) => recorded.push(source) }, host.fb);
-  return { actions, recorded, notice: () => store.get(trackActionsNoticeAtom) };
+  return { store, actions, recorded, notice: () => store.get(trackActionsNoticeAtom) };
 }
 
 describe('按一批路径执行', () => {
@@ -57,6 +58,56 @@ describe('按一批路径执行', () => {
     expect(recorded).toEqual([BLUE]);
   });
 
+  it('整张换进来时正在专用列表里播的那首接着放、记下来源；不在专用列表里播时照常起播', async () => {
+    const host = libraryHost();
+    const { actions, recorded } = setup(host);
+    host.answer('playback.getCurrentTrackIndex', {
+      success: true,
+      found: true,
+      playlist: VIEW,
+      playlistGuid: playlistGuid(VIEW),
+      index: 4,
+    });
+    host.answer('playlist.getTracks', {
+      success: true,
+      playlist: VIEW,
+      start: 0,
+      count: 0,
+      tracks: [],
+      total: 6,
+      contentVersion: 'v0',
+    });
+    host.answer('playlist.removeTracks', { success: true, contentVersion: 'v1' });
+    expect(await actions.playAround(PATHS, 1, BLUE)).toBe(true);
+    expect(recorded).toEqual([BLUE]);
+    expect(host.callsTo('playlist.playTrack')).toEqual([]);
+
+    host.answer('playback.getCurrentTrackIndex', {
+      success: true,
+      found: true,
+      playlist: 0,
+      playlistGuid: playlistGuid(0),
+      index: 4,
+    });
+    host.answer('playlist.insertTracks', {
+      success: true,
+      playlist: VIEW,
+      playlistGuid: playlistGuid(VIEW),
+      insertIndex: 0,
+      requestedCount: 2,
+      addedCount: 2,
+      invalidCount: 0,
+      countBefore: 0,
+      totalCount: 2,
+      contentVersion: 'v2',
+    });
+    expect(await actions.playAround(PATHS, 1, LIBRARY_SOURCE)).toBe(true);
+    expect(recorded).toEqual([BLUE, LIBRARY_SOURCE]);
+    expect(host.callsTo('playlist.playTrack')).toEqual([
+      { playlistGuid: playlistGuid(VIEW), index: 1 },
+    ]);
+  });
+
   it('发送被宿主拒收时挂命令失败，收起后下一次失败照样挂', async () => {
     const host = libraryHost();
     const { actions, notice } = setup(host);
@@ -69,6 +120,32 @@ describe('按一批路径执行', () => {
     host.answer('library.addToPlaylist', hostFailure('NOT_FOUND'));
     expect(await actions.sendPathsTo(PATHS, target!)).toBe(false);
     expect(notice()).toBe('album.commandFailed');
+  });
+
+  it('发送到正打开着的播放列表页时请宿主把新加的行换成选中、焦点落到第一行；发到别的列表时不请', async () => {
+    const host = libraryHost();
+    const playlists = [
+      playlistRow(0, 'Default'),
+      playlistRow(1, 'Other'),
+      playlistRow(VIEW, LIBRARY_VIEW_PLAYLIST, { trackCount: 10 }),
+    ];
+    host.answer('playlist.getAll', { success: true, playlists, count: playlists.length });
+    const { store, actions } = setup(host);
+    const [open, other] = await readSendTargets(host.fb);
+    if (!open || !other) throw new Error('缺少发送目标');
+    startNavHistory(store, { id: 'playlist', subject: open.guid });
+    expect(await actions.sendPathsTo(PATHS, open)).toBe(true);
+    expect(await actions.sendPathsTo(PATHS, other)).toBe(true);
+    expect(host.callsTo('library.addToPlaylist')).toEqual([
+      {
+        paths: PATHS,
+        playlistGuid: open.guid,
+        clearSelection: true,
+        selectInserted: true,
+        focusInserted: true,
+      },
+      { paths: PATHS, playlistGuid: other.guid },
+    ]);
   });
 
   it('现取路径的起播：正忙时不取、挂忙碌提示，取不到算起播失败；只有收下的那一次记来源', async () => {
@@ -92,18 +169,18 @@ describe('按一批路径执行', () => {
     expect(recorded).toEqual([BLUE]);
   });
 
-  it('入队不挡在专用列表的忙碌后面：起播在途时入队排在它之后照样做完，不挂忙碌提示', async () => {
+  it('入队改写播放序列，与起播共用专用列表的锁：起播在途时不执行、挂忙碌提示，下一次执行成了就收起', async () => {
     const host = libraryHost();
     const held = host.hold('playlist.playTrack');
     const { actions, notice } = setup(host);
     const playing = actions.playPaths(PATHS, 0, BLUE);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const queued = actions.queuePaths(PATHS, true);
+    expect(await actions.queuePaths(PATHS, true)).toBe(false);
+    expect(notice()).toBe('album.busy');
     held.release();
     expect(await playing).toBe(true);
-    expect(await queued).toBe(true);
+    expect(await actions.queuePaths(PATHS, true)).toBe(true);
     expect(notice()).toBeNull();
-    expect(host.callsTo('queue.insertNext')).toHaveLength(1);
   });
 
   it('「更多命令」按生成那棵树时的目标执行', async () => {

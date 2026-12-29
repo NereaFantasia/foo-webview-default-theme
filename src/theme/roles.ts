@@ -23,9 +23,15 @@ export const ROLE_VALUES = {
   'bg-window-control': `color-mix(in srgb, ${tokens.colorNeutralBackground1} 42%, transparent)`,
   // 主视图里的工具控件只叠一层轻微中性底，不把阅读面的内容浓度再套一遍
   'bg-view-control': `color-mix(in srgb, ${tokens.colorNeutralForeground1} 8%, transparent)`,
+  // 查找框凹下的底，比所在的面暗一档；深色档在 `DARK_SCHEME_ROLES` 里覆盖
+  'bg-well': `color-mix(in srgb, ${tokens.colorNeutralForeground1} 6%, transparent)`,
+  // 设置卡：浅色档是比阅读面亮的白卡，展开区比卡头暗一级；深色档在 `DARK_SCHEME_ROLES` 里覆盖
+  'bg-settings-card': `color-mix(in srgb, ${tokens.colorNeutralBackground1} 70%, transparent)`,
+  'bg-settings-panel': `color-mix(in srgb, ${tokens.colorNeutralBackground3} 55%, transparent)`,
   // 控件状态层用自适应前景色混出，深色档是浅色高亮，浅色档保持低对比度
   'state-hover': `color-mix(in srgb, ${tokens.colorNeutralForeground1} 10%, transparent)`,
-  'state-pressed': `color-mix(in srgb, ${tokens.colorNeutralForeground1} 14%, transparent)`,
+  // 按下由整个键往里收来表示（`motion/pressMotion.ts`），底色停在悬停那一档
+  'state-pressed': 'var(--state-hover)',
   // 播放栏直接坐在窗口背景上，未播放轨道固定使用浅白半透明，不随深浅档反色
   'player-rail': `color-mix(in srgb, ${tokens.colorNeutralForegroundStaticInverted} 28%, transparent)`,
   // 菜单与浮层使用不透明中性底；主窗标题栏直接露出窗口背景
@@ -58,6 +64,13 @@ export const ROLE_VALUES = {
 };
 
 export type RoleName = keyof typeof ROLE_VALUES;
+
+/** 深色档的覆盖：查找框的底改用黑色压暗；设置卡只叠一层前景色，透出背后的染色，设置的展开区叠得更薄 */
+export const DARK_SCHEME_ROLES: Readonly<Partial<Record<RoleName, string>>> = {
+  'bg-well': `color-mix(in srgb, ${tokens.colorBackgroundOverlay} 55%, transparent)`,
+  'bg-settings-card': `color-mix(in srgb, ${tokens.colorNeutralForeground1} 5%, transparent)`,
+  'bg-settings-panel': `color-mix(in srgb, ${tokens.colorNeutralForeground1} 3%, transparent)`,
+};
 
 export function roleVar(name: RoleName): string {
   return `var(--${name})`;

@@ -45,6 +45,7 @@ export function answerTrackInfo(host: FakeHost) {
     path: stringParam(params, 'path'),
     bitDepth: '16',
     encoding: 'lossless',
+    tool: 'reference libFLAC 1.4.3',
     infoAvailable: true,
   }));
   host.answer('rating.get', (params) => ({

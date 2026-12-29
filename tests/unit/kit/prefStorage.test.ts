@@ -48,6 +48,37 @@ async function open(
 }
 
 describe('openPrefStorage', () => {
+  it('列出现有的键值：含只在兼容存储里的，清除过的不列', async () => {
+    const legacy = new Map([
+      ['default-theme.old.v1', 'legacy'],
+      [KEY, 'stale'],
+    ]);
+    const prefs = await openPrefStorage(
+      {
+        readAll: async () => ({
+          success: true,
+          value: new Map([
+            [KEY, 'trusted'],
+            ['default-theme.cleared.v1', null],
+          ]),
+        }),
+        run: createMemoryDataWriter().writer.run,
+      },
+      {
+        getItem: (key) => legacy.get(key) ?? null,
+        key: (index) => [...legacy.keys()][index] ?? null,
+        length: legacy.size,
+      },
+    );
+    onTestFinished(() => prefs.dispose());
+    expect(Object.fromEntries(prefs.entries())).toEqual({
+      [KEY]: 'trusted',
+      'default-theme.old.v1': 'legacy',
+    });
+    prefs.removeItem('default-theme.old.v1');
+    expect([...prefs.entries().keys()]).toEqual([KEY]);
+  });
+
   it('订阅保存结果，重试只写失败键，成功后清除失败而不改变当前值', async () => {
     let failing = true;
     const other = 'default-theme.other.v1';

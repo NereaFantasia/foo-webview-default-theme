@@ -1,10 +1,9 @@
 import { createStore } from 'jotai/vanilla';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   createPlaylistActions,
   MAIN_COMMANDS,
   playlistActionFailureAtom,
-  uniqueName,
 } from '../../../src/playlist/playlistActions.ts';
 import { LIBRARY_VIEW_PLAYLIST } from '../../../src/playback/libraryView.ts';
 import type {
@@ -12,7 +11,8 @@ import type {
   RecordedSource,
 } from '../../../src/playback/playbackSource.ts';
 import { startPlaylists } from '../../../src/playback/playlists.ts';
-import { FakePlaylists, guidOf, makePlaylist } from '../../fixtures/fakePlaylists.ts';
+import { CHECK_FAILURE_HEADER } from '../../../src/server/onlineAddress.ts';
+import { FakePlaylists, guidOf, makePlaylist, makeRow } from '../../fixtures/fakePlaylists.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { installFakeHost, type UnitHost } from '../../fixtures/unitHost.ts';
 import { installFakeQueue, queueTracks } from '../../fixtures/fakeQueue.ts';
@@ -58,15 +58,6 @@ async function startWithHostLists(host: UnitHost) {
   const actions = createPlaylistActions(store, { open: vi.fn() }, playlists, host.fb);
   return { fake, actions };
 }
-
-describe('uniqueName', () => {
-  it('重名就加序号，直到不重', () => {
-    expect(uniqueName('New Playlist', ['Default'])).toBe('New Playlist');
-    expect(uniqueName('New Playlist', ['New Playlist', 'New Playlist (2)'])).toBe(
-      'New Playlist (3)',
-    );
-  });
-});
 
 describe('createPlaylistActions', () => {
   it('名字留空就按缺省名建一张，经地点去它那里（切成活动列表），答新列表的 GUID', async () => {
@@ -303,15 +294,34 @@ describe('createPlaylistActions', () => {
     expect(fake.names()).toEqual(['New Playlist', 'Locked', 'Default', 'Smart', 'Empty']);
   });
 
-  it('播放经地点去那张、再从第一首放；空列表不发', async () => {
+  it('播放经地点去那张，把它复制成播放序列、从副本的第一首放；空列表不发', async () => {
     const host = installFakeHost();
-    const { places, actions } = await start(host);
+    const { fake, places, actions } = await start(host);
     expect(await actions.play(guidOf(4))).toBe(false);
     expect(await actions.play(guidOf(1))).toBe(true);
     expect(places.open).toHaveBeenCalledWith(guidOf(1));
-    expect(host.callsTo('playlist.playTrack')).toEqual([{ playlistGuid: guidOf(1), index: 0 }]);
+    expect(host.callsTo('playlist.duplicate')).toEqual([
+      { playlistGuid: guidOf(1), name: LIBRARY_VIEW_PLAYLIST },
+    ]);
+    const copy = fake.items.find((item) => item.name === LIBRARY_VIEW_PLAYLIST);
+    expect(host.callsTo('playlist.playTrack')).toEqual([{ playlistGuid: copy?.guid, index: 0 }]);
     const calls = host.calls.map((call) => call.method);
     expect(calls.indexOf('playlist.setActive')).toBeLessThan(calls.indexOf('playlist.playTrack'));
+  });
+
+  it('再起播一次，新副本换掉旧的播放序列；起播被拒时删掉副本，旧的不动', async () => {
+    const host = installFakeHost();
+    const { fake, actions } = await start(host);
+    const sequences = () => fake.items.filter((item) => item.name === LIBRARY_VIEW_PLAYLIST);
+    await actions.play(guidOf(1));
+    const first = sequences()[0]?.guid;
+    await actions.play(guidOf(2));
+    expect(sequences()).toHaveLength(1);
+    expect(sequences()[0]?.guid).not.toBe(first);
+    const kept = sequences()[0]?.guid;
+    host.answer('playlist.playTrack', hostFailure('NOT_FOUND'));
+    expect(await actions.play(guidOf(1))).toBe(false);
+    expect(sequences().map((item) => item.guid)).toEqual([kept]);
   });
 
   it('播放列表起播保留手动队列并记录新来源', async () => {
@@ -336,9 +346,36 @@ describe('createPlaylistActions', () => {
     if (!target) throw new Error('清单里没有第二张');
     expect(await actions.play(target.guid, target.trackCount)).toBe(false);
     expect(await actions.play(target.guid, target.trackCount - 1)).toBe(true);
+    const copy = fake.items.find((item) => item.name === LIBRARY_VIEW_PLAYLIST);
     expect(host.callsTo('playlist.playTrack')).toEqual([
-      { playlistGuid: target.guid, index: target.trackCount - 1 },
+      { playlistGuid: copy?.guid, index: target.trackCount - 1 },
     ]);
+  });
+
+  it('在线曲目打不开时不换播放序列；从第一行起播时改从后面能打开的一行起', async () => {
+    const host = installFakeHost();
+    const { fake, actions } = await start(host);
+    const path = (id: string) => `http://127.0.0.1:51234/music/stream/am/${id}.m4a?q=320k`;
+    fake.setTracks(
+      guidOf(1),
+      ['1', '2', '3'].map((id, index) =>
+        makeRow('Online', index, { path: path(id), handle: path(id) }),
+      ),
+    );
+    const refused = new Set(['1', '3']);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        [...refused].some((id) => url.startsWith(path(id)))
+          ? new Response(null, { status: 502, headers: { [CHECK_FAILURE_HEADER]: 'unplayable' } })
+          : new Response(null),
+      ),
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    await actions.play(guidOf(1), 2);
+    expect(host.callsTo('playlist.duplicate')).toEqual([]);
+    await actions.play(guidOf(1));
+    expect(host.callsTo('playlist.playTrack')).toMatchObject([{ index: 1 }]);
   });
 
   it('宿主收下播放后把这张记成播放来源；专用列表不在清单里，与空列表、被拒的一样不播不记', async () => {

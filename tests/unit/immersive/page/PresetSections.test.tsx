@@ -3,14 +3,19 @@ import { Provider } from 'jotai/react';
 import { createStore } from 'jotai/vanilla';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  GeneralSection,
-  PresetChoiceSection,
+  immersiveSceneAtom,
+  chooseImmersiveScene,
+} from '../../../../src/immersive/page/immersivePrefs.ts';
+import {
+  PresetGroupReset,
   PresetGroupSection,
+  SidebarRows,
 } from '../../../../src/immersive/page/PresetSections.tsx';
+import { LayoutChoices } from '../../../../src/immersive/page/SettingsSections.tsx';
 import { PRESETS } from '../../../../src/immersive/presets/presets.ts';
-import { createSceneActions } from '../../../../src/immersive/scene/sceneActions.ts';
+import { createSceneActions, presetIdAtoms } from '../../../../src/immersive/scene/sceneActions.ts';
 import {
   SceneActionsContext,
   SceneFrameContext,
@@ -20,7 +25,7 @@ import {
   presetOptionsPref,
 } from '../../../../src/immersive/scene/scenePrefs.ts';
 
-// 设置编辑里「视图」分类的预设单选与共用两项，以及预设的一组可调项：改了立刻写存档
+// 编辑面板首层的布局单选与侧栏两行，以及预设的一组可调项：改了立刻写存档
 
 interface ActEnvironment {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -28,13 +33,8 @@ interface ActEnvironment {
 
 let host: HTMLDivElement;
 
-function mount(
-  store: ReturnType<typeof createStore>,
-  content: ReactNode,
-  width = 1280,
-  height = 800,
-) {
-  const actions = createSceneActions(store, (update) => update());
+function mount(store: ReturnType<typeof createStore>, content: ReactNode, inScene = true) {
+  const actions = inScene ? createSceneActions(store, (update) => update()) : null;
   const root = createRoot(host);
   act(() =>
     root.render(
@@ -46,7 +46,7 @@ function mount(
           { value: actions },
           createElement(
             SceneFrameContext,
-            { value: { width, height, visible: true, degraded: false } },
+            { value: { width: 1280, height: 800, visible: true, degraded: false } },
             content,
           ),
         ),
@@ -66,31 +66,55 @@ beforeEach(() => {
   document.body.append(host);
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   host.remove();
 });
 
-describe('预设单选与共用两项', () => {
-  it('横版：两个预设都能选，打勾的是存档里选的那个；点满幅封面写进存档', () => {
+/** 窗口朝向由媒体查询判断，jsdom 没有 */
+const orient = (landscape: boolean) =>
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media,
+    matches: media.includes('aspect-ratio') && landscape,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+
+describe('布局单选与侧栏两行', () => {
+  const choice = (value: string) => host.querySelector<HTMLElement>(`[data-choice="${value}"]`);
+  const choices = () =>
+    [...host.querySelectorAll<HTMLElement>('[data-choice]')].map((node) => node.dataset['choice']);
+
+  it('横版：图纸与两个预设并排，点满幅封面写进存档并描圈', () => {
+    orient(true);
     const store = createStore();
-    mount(store, createElement(PresetChoiceSection));
-    expect(host.querySelectorAll('[data-preset-choice]')).toHaveLength(2);
-    const bleed = host.querySelector<HTMLElement>('[data-preset-choice="bleed"]')!;
-    expect(bleed.getAttribute('aria-pressed')).toBe('false');
-    act(() => bleed.click());
-    expect(host.querySelector('[data-preset-choice="bleed"]')?.getAttribute('aria-pressed')).toBe(
-      'true',
-    );
+    chooseImmersiveScene(store, 'presets', null);
+    mount(store, createElement(LayoutChoices));
+    expect(choices()).toEqual(['paper', 'split', 'bleed']);
+    expect(choice('split')?.getAttribute('aria-pressed')).toBe('true');
+    act(() => choice('bleed')?.click());
+    expect(store.get(presetIdAtoms.landscape)).toBe('bleed');
+    expect(choice('bleed')?.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('竖版只有缺省预设：预设单选整组不画', () => {
-    mount(createStore(), createElement(PresetChoiceSection), 800, 1280);
-    expect(host.querySelectorAll('[data-preset-choice]')).toHaveLength(0);
-    expect(host.textContent).toBe('');
+  it('竖版不列只做横版的预设', () => {
+    orient(false);
+    mount(createStore(), createElement(LayoutChoices));
+    expect(choices()).toEqual(['paper', 'split']);
+  });
+
+  it('图纸里没有场景动作：点预设同时写预设与场景', () => {
+    orient(true);
+    const store = createStore();
+    chooseImmersiveScene(store, 'paper', null);
+    mount(store, createElement(LayoutChoices), false);
+    act(() => choice('bleed')?.click());
+    expect(store.get(immersiveSceneAtom)).toBe('presets');
+    expect(store.get(presetIdAtoms.landscape)).toBe('bleed');
   });
 
   it('共用开关写自己的偏好：打开后偏好为真', () => {
     const store = createStore();
-    mount(store, createElement(GeneralSection));
+    mount(store, createElement(SidebarRows));
     const input = host.querySelector<HTMLInputElement>('[data-setting="collapse-without-lyrics"]')!;
     expect(store.get(collapseWithoutLyricsPref.atom)).toBe(false);
     act(() => input.click());
@@ -150,7 +174,7 @@ describe('预设的一组可调项', () => {
 
   it('恢复默认只恢复这一组：别的组改过的项留着；这一组没改过时置灰', () => {
     const store = bleedStore({ blur: 12, coverWidth: 64 });
-    mount(store, createElement(PresetGroupSection, { entry: BLEED, group: MASK }));
+    mount(store, createElement(PresetGroupReset, { entry: BLEED, group: MASK }));
     expect(reset().disabled).toBe(false);
     act(() => reset().click());
     expect(store.get(presetOptionsPref.atom)).toEqual({ bleed: { coverWidth: 64 } });

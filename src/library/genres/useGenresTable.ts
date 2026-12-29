@@ -9,6 +9,7 @@ import {
   type ColumnId,
 } from '../../table/columns/columns.ts';
 import { albumsAtom } from '../albums.ts';
+import { albumGroupsAtom } from '../../host/libraryContract.ts';
 import { buildGenreGroups, genreTableItems } from './genresGroups.ts';
 import { genresPrefsAtom } from './genresPrefs.ts';
 import { genresRowsAtom } from './genresRows.ts';
@@ -32,6 +33,7 @@ export function useGenresTable(closed: ReadonlySet<string>) {
   const rows = useAtomValueRawSync(genresRowsAtom);
   const { group } = useAtomValueRawSync(genresPrefsAtom);
   const { albums } = useAtomValueRawSync(albumsAtom);
+  const albumGroups = useAtomValueRawSync(albumGroupsAtom);
   // 按专辑分组时封面列由组头撑起；别的分组或不分组没有这样的组头，换成每行一张的缩略图列
   const withCovers = group === 'album' || group === 'albumDisc';
   const columns = useMemo(
@@ -59,8 +61,8 @@ export function useGenresTable(closed: ReadonlySet<string>) {
     selection.setTotal(rows.tracks.length);
   }, [selection, rows.tracks]);
   const groups = useMemo(
-    () => buildGenreGroups(rows.tracks, group, albums),
-    [rows.tracks, group, albums],
+    () => buildGenreGroups(rows.tracks, group, albums, albumGroups),
+    [rows.tracks, group, albums, albumGroups],
   );
   const items = useMemo(
     () => genreTableItems(stats.tracks, groups, closed, coverWidth),

@@ -5,12 +5,13 @@
  * 复合视图结构由 deriveSceneView 统一推导，无内部 atom 状态与副作用
  */
 
-/** 侧栏页面定义：与顶部分组页签一一对应 */
+/** 侧栏页面定义：与右上角的侧栏键一一对应 */
 export const SIDEBAR_PAGES = ['lyrics', 'queue', 'history'] as const;
 export type SidebarPage = (typeof SIDEBAR_PAGES)[number];
 
-/** 场景模式定义：coverflow 临时替代常规预设（原预设隐藏保留，退出时恢复） */
-export type SceneMode = 'none' | 'coverflow';
+/** 场景模式定义：coverflow 临时替代常规预设（原预设隐藏保留，退出时恢复）；平面封面与 CD 盒是它的样式 */
+export const SCENE_MODES = ['none', 'coverflow'] as const;
+export type SceneMode = (typeof SCENE_MODES)[number];
 
 /** 当前曲目歌词可用性状态 */
 export type LyricsAvailability = 'pending' | 'present' | 'absent';
@@ -24,9 +25,12 @@ export interface SceneState {
   readonly page: SidebarPage;
   readonly sidebar: SidebarMode;
   readonly mode: SceneMode;
-  /** Coverflow 浏览选中的条目键（null 表示未选中，跟随正在播放曲目） */
+  /** Coverflow 与 CD 盒模式浏览选中的条目键（null 表示未选中，跟随正在播放曲目） */
   readonly browsed: string | null;
 }
+
+/** 决定版式的几项；浏览条目不影响版式 */
+export type SceneLayout = Omit<SceneState, 'browsed'>;
 
 /** 视图推导所需的外部环境事实 */
 export interface SceneEnv {
@@ -46,7 +50,7 @@ export interface SceneView {
   readonly centered: boolean;
   /** 自动居中标志，供后续推导维持平滑过渡 */
   readonly autoCentered: boolean;
-  /** 页签与侧栏入口控件可见性 */
+  /** 右上角侧栏键与侧栏入口控件可见性 */
   readonly showTabs: boolean;
   readonly showSidebarEntry: boolean;
   /** 侧栏强制展开标志 */
@@ -56,7 +60,7 @@ export interface SceneView {
 /** 沉降视图模型：包含推导视图及其依赖的状态与环境快照 */
 export interface SettledView {
   readonly view: SceneView;
-  readonly state: SceneState;
+  readonly state: SceneLayout;
   readonly sidebarFits: boolean;
 }
 
@@ -89,13 +93,18 @@ export function setSidebar(state: SceneState, sidebar: SidebarMode): SceneState 
   return state.sidebar === sidebar ? state : { ...state, sidebar };
 }
 
+/** 撤销强制展开，退回按有没有歌词算；强制收起与自动原样返回 */
+export function releaseSidebar(state: SceneState): SceneState {
+  return state.sidebar === 'open' ? { ...state, sidebar: 'auto' } : state;
+}
+
 export function setMode(state: SceneState, mode: SceneMode): SceneState {
   return state.mode === mode ? state : { ...state, mode, browsed: null };
 }
 
-/** 更新当前浏览选中的条目；非 Coverflow 模式下保持原状 */
+/** 更新当前浏览选中的条目；常规预设下保持原状 */
 export function browse(state: SceneState, key: string | null): SceneState {
-  return state.mode !== 'coverflow' || state.browsed === key ? state : { ...state, browsed: key };
+  return state.mode === 'none' || state.browsed === key ? state : { ...state, browsed: key };
 }
 
 /**
@@ -106,14 +115,16 @@ export function browse(state: SceneState, key: string | null): SceneState {
  */
 export function settleView(
   held: SettledView | null,
-  state: SceneState,
+  state: SceneLayout,
   env: SceneEnv,
 ): { readonly next: SettledView; readonly glide: boolean } {
   const view = deriveSceneView(state, env, held?.view ?? null);
   const next = { view, state, sidebarFits: env.sidebarFits };
+  // 换曲撤销强制展开不经场景动作，没有别处给它起过渡
+  const released = held?.state.sidebar === 'open' && state.sidebar === 'auto';
   const glide =
     held !== null &&
-    held.state === state &&
+    (held.state === state || released) &&
     held.sidebarFits === env.sidebarFits &&
     held.view.centered !== view.centered;
   return { next, glide };
@@ -126,7 +137,7 @@ export function settleView(
  * 播放队列与历史页常驻展开侧栏。歌词搜索面板展开时不触发自动居中。`autoCollapse` 为假时，无歌词亦不执行自动居中收起
  */
 export function deriveSceneView(
-  state: SceneState,
+  state: SceneLayout,
   env: SceneEnv,
   previous: SceneView | null,
 ): SceneView {
@@ -135,7 +146,9 @@ export function deriveSceneView(
     env.autoCollapse !== false &&
     onLyrics &&
     !env.searching &&
-    (env.lyrics === 'absent' || (env.lyrics === 'pending' && !!previous?.autoCentered));
+    (env.lyrics === 'absent' ||
+      // 强制展开着的侧栏刚被撤销时仍在画面上，请求中不先收起
+      (env.lyrics === 'pending' && !!previous?.autoCentered && previous.centered));
   const showKeys = state.mode === 'none' && env.sidebarFits;
   return {
     mode: state.mode,

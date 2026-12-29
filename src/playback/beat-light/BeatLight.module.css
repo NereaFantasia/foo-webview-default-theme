@@ -1,0 +1,52 @@
+/* 光色取强调色，`color` 是弱处、`border-color` 是强处，由脚本读去上色。浅色下强调色偏深，直接铺开像阴影，要提亮、提饱和 */
+.light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 0 solid color-mix(in srgb, var(--accent) 20%, white);
+  border-radius: inherit;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.light[data-scheme='light'] {
+  border-color: oklch(from var(--accent) max(l, 0.6) calc(c * 1.5) h);
+  color: oklch(from var(--accent) max(l, 0.74) calc(c * 1.5) h);
+}
+
+/* 显示屏与经典样式的栏里：缺省自封面右缘铺到显示屏右缘，右侧圆角随显示屏。经典样式的栏另给
+   `--light-left`、`--light-radius`、`--light-z` 与 `--light-mask` */
+.light[data-bar] {
+  left: var(--light-left, var(--lcd-side, 0));
+  z-index: var(--light-z, auto);
+  mask-image: var(--light-mask, none);
+  border-radius: var(
+    --light-radius,
+    0 var(--lcd-radius, var(--radius-card)) var(--lcd-radius, var(--radius-card)) 0
+  );
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+/* 悬停寻轨时让位给进度线 */
+[data-now-playing][data-scrub='on'] .light {
+  opacity: 0;
+}
+
+.light > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.light > canvas:first-child {
+  transform-origin: center bottom;
+}
+
+@media (forced-colors: active) {
+  .light {
+    display: none;
+  }
+}

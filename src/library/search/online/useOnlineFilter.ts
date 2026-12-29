@@ -1,9 +1,14 @@
 import { useCallback, useMemo, useState } from 'react';
+import { choice, choiceSet, textSet } from '../../../kit/jsonRead.ts';
+import { recordOf } from '../../../kit/localPref.ts';
 import type { MusicTrack } from '../../../server/musicObjects.ts';
-import { blockedTrack } from './OnlineItems.tsx';
+import { useBlockedTrack } from './OnlineItems.tsx';
 import { removeOnlineChip } from './onlineFilterChips.ts';
 import {
   EMPTY_ONLINE_FILTER,
+  ONLINE_FACETS,
+  ONLINE_PRESETS,
+  ONLINE_SCOPES,
   filterOnlineTracks,
   onlineConditionCount,
   onlineFacetOptions,
@@ -20,6 +25,29 @@ export interface OnlineFilterView {
   readonly scope: OnlineScope;
   readonly filter: OnlineTrackFilter;
 }
+
+export const ONLINE_FILTER_CODEC = {
+  encode: ({ scope, filter }: OnlineFilterView): unknown => ({
+    scope,
+    presets: [...filter.presets],
+    facets: Object.fromEntries(ONLINE_FACETS.map((facet) => [facet, [...filter.facets[facet]]])),
+  }),
+  decode(value: unknown): OnlineFilterView | undefined {
+    const saved = recordOf(value);
+    const scope = choice(ONLINE_SCOPES, saved.scope);
+    const presets = choiceSet(ONLINE_PRESETS, saved.presets);
+    if (!scope || !presets) return undefined;
+    const facets = recordOf(saved.facets);
+    const facet = (name: OnlineFacet) => textSet(facets[name]) ?? new Set<string>();
+    return {
+      scope,
+      filter: {
+        presets,
+        facets: { artist: facet('artist'), album: facet('album'), quality: facet('quality') },
+      },
+    };
+  },
+};
 
 const INITIAL: OnlineFilterView = { scope: 'any', filter: EMPTY_ONLINE_FILTER };
 
@@ -39,7 +67,8 @@ export function useOnlineFilter(
   } = {},
 ) {
   const [view, setView] = useState<OnlineFilterView>(options.initial ?? INITIAL);
-  const playable = useCallback((track: MusicTrack) => !blockedTrack(track, unblock), [unblock]);
+  const blocked = useBlockedTrack(unblock);
+  const playable = useCallback((track: MusicTrack) => !blocked(track), [blocked]);
   const scoped = useMemo(
     () => filterOnlineTracks(tracks, text, view.scope, EMPTY_ONLINE_FILTER, playable),
     [tracks, text, view.scope, playable],

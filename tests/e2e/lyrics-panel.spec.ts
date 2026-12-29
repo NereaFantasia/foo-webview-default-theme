@@ -12,31 +12,28 @@ const LOCAL = '[00:01]前奏\n[00:40]第一句\n[00:40]第一句译文\n[00:45]�
 const panel = (page: Page) => page.locator('[data-lyrics-panel]');
 const key = (page: Page) => page.locator('[data-right-card-key="lyrics"]');
 const lyricsPlayer = (page: Page) => panel(page).locator('.amll-lyric-player');
-/** 设置页中主视图歌词的展开卡。沉浸视图有同名控件，因此按卡限定范围 */
-const mainView = (page: Page) =>
-  page
-    .locator('[data-settings-expander]')
-    .filter({ has: page.getByText('主视图歌词', { exact: true }) });
+/** 设置页「歌词」分区的内容：分区页或此刻的子页 */
+const lyricsSettings = (page: Page) => page.locator('[data-lyrics-settings]');
 
 async function openLyrics(page: Page, text: string | null = LOCAL, width = 1280) {
-  const env = await openPlayer(page, { width });
-  env.host.answer(
-    'lyrics.get',
-    text === null
-      ? { success: true, available: false, path: '' }
-      : {
-          success: true,
-          available: true,
-          source: 'embedded',
-          path: '',
-          lyrics: text,
-          synced: true,
-        },
-  );
+  const env = await openPlayer(page, {
+    width,
+    configure: (host) =>
+      host.answer(
+        'lyrics.get',
+        text === null
+          ? { success: true, available: false, path: '' }
+          : {
+              success: true,
+              available: true,
+              source: 'embedded',
+              path: '',
+              lyrics: text,
+              synced: text.startsWith('['),
+            },
+      ),
+  });
   await key(page).click();
-  const refresh = panel(page).getByRole('button', { name: '重新读取歌词' });
-  await expect(refresh).toBeEnabled();
-  await refresh.click();
   await expect(panel(page).locator('[data-lyrics-status]')).toHaveAttribute(
     'data-lyrics-status',
     text ? 'ready' : 'missing',
@@ -44,9 +41,25 @@ async function openLyrics(page: Page, text: string | null = LOCAL, width = 1280)
   return env;
 }
 
+/** 换到另一首，歌词随之重新读取 */
+async function changeTrack(env: PlayerPage, title: string) {
+  env.state.track = makeTrack({ path: `file://E:/${title}.flac`, title });
+  await env.host.emit('playback:trackChanged', env.state.track);
+}
+
+/** 点子页标题里的「歌词」回到分区页；给了 `subpage` 再点它的导航卡进那个子页 */
+async function lyricsSectionPage(page: Page, subpage?: string) {
+  const title = page.locator('#settings-lyrics-title');
+  await title.getByRole('button', { name: '歌词', exact: true }).click();
+  await expect(title).toHaveText('歌词');
+  if (subpage === undefined) return;
+  await lyricsSettings(page).getByRole('button', { name: subpage, exact: true }).click();
+  await expect(title).toContainText(subpage);
+}
+
 async function openLyricsSettings(page: Page) {
   await panel(page).hover();
-  await panel(page).getByRole('button', { name: '更多歌词操作' }).click();
+  await panel(page).getByRole('button', { name: '更多' }).click();
   await page.getByRole('menuitem', { name: '歌词设置', exact: true }).click();
 }
 
@@ -80,26 +93,20 @@ function onlineReplies(env: PlayerPage) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`${scheme}：本地同步歌词、译文、点击和键盘跳转，切回队列仍可用 @smoke`, async ({ page }) => {
+  test(`${scheme}：本地同步歌词、译文与点击跳转，切回队列仍可用 @smoke`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     const env = await openLyrics(page);
     await expect(lyricsPlayer(page)).toBeVisible();
-    await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('内嵌歌词');
+    // 控件静止 1.5 秒就收起，收起后没有可访问名：播放器出现得慢时要先唤出来
+    await panel(page).hover();
+    await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('内嵌歌词');
     await expect(key(page)).toHaveAttribute('aria-pressed', 'true');
     if (scheme === 'light') await expect(lyricsPlayer(page)).toHaveCSS('mix-blend-mode', 'normal');
     await lyricsPlayer(page).getByText('第一句', { exact: true }).click();
     await expect
       .poll(() => env.host.callsTo('playback.setPosition').at(-1))
       .toEqual({ position: 40 });
-    await panel(page).hover();
-    await panel(page).getByRole('tab', { name: '预览', exact: true }).click();
-    await expect(panel(page).getByRole('button', { name: '第一句 第一句译文' })).toBeVisible();
-    const second = panel(page).getByRole('button', { name: '第二句', exact: true });
-    await second.focus();
-    await page.keyboard.press('Enter');
-    await expect
-      .poll(() => env.host.callsTo('playback.setPosition').at(-1))
-      .toEqual({ position: 45 });
+    await expect(lyricsPlayer(page).getByText('第一句译文', { exact: true })).toBeVisible();
     await openRightCardPage(page, 'queue');
     await expect(panel(page)).toHaveCount(0);
     await openRightCardPage(page, 'lyrics');
@@ -114,10 +121,11 @@ test('本地无词时默认不联网，启用后取词并保存，关闭后撤�
   onlineReplies(env);
   await expect(panel(page).getByRole('switch', { name: '在线歌词' })).not.toBeChecked();
   expect(env.host.callsTo('http.get')).toHaveLength(0);
-  await expect(panel(page)).toContainText('不发送文件路径');
+  // 启用之前，页面上写明会发送什么
+  await expect(panel(page).getByText('不发送文件路径')).toBeVisible();
   await panel(page).getByRole('button', { name: '搜索在线歌词' }).click();
   await expect(panel(page).getByRole('switch', { name: '在线歌词' })).toBeFocused();
-  await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('LRCLIB');
+  await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('LRCLIB');
   await expect(lyricsPlayer(page).getByText('在线第一句', { exact: true })).toBeVisible();
   await expect
     .poll(() => env.host.config.get('defaultTheme.online.lyrics'))
@@ -136,7 +144,7 @@ test('本地无词时默认不联网，启用后取词并保存，关闭后撤�
 test('读取失败可重试，纯文本可滚动，换曲后旧应答不串词', async ({ page }) => {
   const env = await openLyrics(page);
   env.host.answer('lyrics.get', hostFailure('OPERATION_FAILED'));
-  await panel(page).getByRole('button', { name: '重新读取歌词' }).click();
+  await changeTrack(env, '读不出的曲目');
   await expect(panel(page)).toContainText('本地歌词读取失败');
   env.host.answer('lyrics.get', {
     success: true,
@@ -147,16 +155,14 @@ test('读取失败可重试，纯文本可滚动，换曲后旧应答不串词',
     synced: false,
   });
   await panel(page).getByRole('button', { name: '重试', exact: true }).click();
-  await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('歌词文件');
-  await expect(panel(page).getByRole('button', { name: '重新读取歌词' })).toBeFocused();
+  await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('歌词文件');
+  await expect(page.locator('[data-right-card]')).toBeFocused();
   await expect(panel(page).getByText('纯文本第0行', { exact: true })).toBeVisible();
-  await expect(panel(page).getByRole('tab', { name: '预览', exact: true })).toHaveCount(0);
   const held = env.host.hold('lyrics.get');
   const before = env.host.callsTo('lyrics.get').length;
-  await panel(page).getByRole('button', { name: '重新读取歌词' }).click();
+  await changeTrack(env, '前一首');
   await expect.poll(() => env.host.callsTo('lyrics.get').length).toBe(before + 1);
-  env.state.track = makeTrack({ path: 'file://E:/new.flac', title: '新曲目' });
-  await env.host.emit('playback:trackChanged', env.state.track);
+  await changeTrack(env, '新曲目');
   await expect.poll(() => env.host.callsTo('lyrics.get').length).toBe(before + 2);
   held.respond(1, {
     success: true,
@@ -187,7 +193,7 @@ test('未连接宿主时保留重试入口，不显示永久加载状态', async
   const retry = panel(page).getByRole('button', { name: '重试', exact: true });
   await expect(retry).toBeEnabled();
   await retry.click();
-  await expect(panel(page).getByRole('button', { name: '重新读取歌词' })).toBeFocused();
+  await expect(page.locator('[data-right-card]')).toBeFocused();
 });
 
 test('保存失败不回滚联网开关，可重试保存', async ({ page }) => {
@@ -203,7 +209,7 @@ test('保存失败不回滚联网开关，可重试保存', async ({ page }) => 
   expect(env.errors).toEqual([]);
 });
 
-test('暂停和恢复同步到播放器，不可跳转时禁用行按钮，停播后清空歌词', async ({ page }) => {
+test('暂停和恢复同步到播放器，不可跳转时点行不跳，停播后清空歌词', async ({ page }) => {
   const env = await openLyrics(page);
   const player = lyricsPlayer(page);
   await expect(player).toHaveClass(/playing/);
@@ -216,7 +222,6 @@ test('暂停和恢复同步到播放器，不可跳转时禁用行按钮，停�
     canSeek: true,
   });
   await expect(player).not.toHaveClass(/playing/);
-  await expect(page.locator('[data-right-card-playback-state]')).toHaveCount(0);
   env.state.state = 'playing';
   env.state.canSeek = false;
   await env.host.emit('playback:stateChanged', {
@@ -227,15 +232,55 @@ test('暂停和恢复同步到播放器，不可跳转时禁用行按钮，停�
     canSeek: false,
   });
   await expect(player).toHaveClass(/playing/);
-  await panel(page).hover();
-  await panel(page).getByRole('tab', { name: '预览', exact: true }).click();
-  await expect(panel(page).getByRole('button', { name: '第二句', exact: true })).toBeDisabled();
+  await player.getByText('第二句', { exact: true }).click();
   expect(env.host.callsTo('playback.setPosition')).toHaveLength(0);
   env.state.state = 'stopped';
   env.state.track = null;
   await env.host.emit('playback:stopped', { reason: 'user' });
   await expect(panel(page)).toContainText('没有正在播放的曲目');
   await expect(panel(page).locator('[data-lyrics-source]')).toHaveCount(0);
+  expect(env.errors).toEqual([]);
+});
+
+test('拖宽歌词面板时长句重新分行，正在播放的逐字高亮不中断', async ({ page }) => {
+  const words = [...'拖动面板检查换行后的逐字高亮']
+    .map((word, index) => `<00:${34 + index}.00>${word}`)
+    .join('');
+  const env = await openLyrics(page, `[00:34.00]${words}<00:59.00>\n[01:00]下一行`, 1440);
+  const line = lyricsPlayer(page).locator('[class*="_lyricMainLine"]:not([aria-hidden])').first();
+  const breaks = line.locator('br');
+  const dim = line.locator('..').locator('[class*="_lyricMainLine"][aria-hidden="true"]');
+  await expect(breaks.first()).toBeAttached();
+  const before = await breaks.count();
+  await expect(dim.locator('br')).toHaveCount(before);
+  const highlight = await line.evaluateHandle((element) =>
+    element
+      .getAnimations({ subtree: true })
+      .find(
+        ({ effect }) =>
+          effect instanceof KeyframeEffect &&
+          effect
+            .getKeyframes()
+            .some((frame) => Object.keys(frame).some((key) => key.startsWith('maskPosition'))),
+      ),
+  );
+  await expect.poll(() => highlight.evaluate((animation) => animation?.playState)).toBe('running');
+  const handle = page.getByRole('separator', { name: '调整面板宽度' });
+  const bounds = await handle.boundingBox();
+  if (!bounds) throw new Error('歌词分栏手柄没有显示');
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 160, y);
+  await expect.poll(() => breaks.count()).toBeLessThan(before);
+  await expect(dim.locator('br')).toHaveCount(await breaks.count());
+  await page.mouse.move(x, y);
+  await expect(breaks).toHaveCount(before);
+  await expect(dim.locator('br')).toHaveCount(before);
+  await page.mouse.up();
+  expect(await highlight.evaluate((animation) => animation?.playState)).toBe('running');
+  await highlight.dispose();
   expect(env.errors).toEqual([]);
 });
 
@@ -311,7 +356,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(body).toHaveCSS('clip-path', inset);
     expect(await lyricsPlayer(page).boundingBox()).toEqual(before);
 
-    await card.getByRole('button', { name: '更多歌词操作', exact: true }).click();
+    // 前面几步核对可能已经用掉 1.5 秒，挪动指针重新计时；坐标不变的移动不算
+    await page.mouse.move(bounds.x + 6, bounds.y + 6);
+    await card.getByRole('button', { name: '更多', exact: true }).click();
     await page.clock.fastForward(3500);
     await expect(card).toHaveAttribute('data-controls-visible', 'true');
     await page.keyboard.press('Escape');
@@ -335,8 +382,9 @@ test('设置键进入歌词栏目，两档动效与自定义即时生效，字�
       .getByRole('navigation', { name: '设置分类' })
       .getByRole('button', { name: '歌词', exact: true }),
   ).toBeVisible();
-  // 「歌词」分区中桌面歌词的部分也有同名的「动效预设」。这里只操作歌词播放器的预设，它排在前面
-  const preset = settings.getByRole('combobox', { name: '动效预设' }).first();
+  // 歌词栏的设置键落到主视图歌词子页
+  await expect(page.locator('#settings-lyrics-title')).toContainText('主视图歌词');
+  const preset = settings.getByRole('combobox', { name: '动效预设' });
   const choosePreset = async (name: string) => {
     await preset.click();
     await page.getByRole('option', { name, exact: true }).click();
@@ -363,26 +411,16 @@ test('设置键进入歌词栏目，两档动效与自定义即时生效，字�
   await font.fill('28');
   await font.press('Enter');
   await expect(lyricsPlayer(page)).toHaveCSS('font-size', '28px');
-  await mainView(page).getByRole('switch', { name: '远处歌词模糊' }).check();
+  await lyricsSettings(page).getByRole('switch', { name: '远处歌词模糊' }).check();
   await expect(preset).toHaveText('自定义');
   await choosePreset('AMLL');
   await expect(lyricsPlayer(page).locator('..')).toHaveAttribute('data-spring', 'on');
   await expect(lyricsPlayer(page)).toHaveCSS('font-size', '28px');
   await choosePreset('自定义');
-  await expect(mainView(page).getByRole('switch', { name: '远处歌词模糊' })).toBeChecked();
+  await expect(lyricsSettings(page).getByRole('switch', { name: '远处歌词模糊' })).toBeChecked();
   await expect(lyricsPlayer(page).locator('..')).toHaveAttribute('data-spring', 'off');
-  await panel(page).hover();
-  await panel(page).getByRole('tab', { name: '预览', exact: true }).click();
-  const transcript = panel(page).locator('[data-lyrics-transcript]');
-  const line = transcript.getByRole('button', { name: '第一句 第一句译文' });
-  await expect(line).toHaveCSS('font-size', '22.4px');
-  await expect(line).toHaveAccessibleDescription('0:40');
-  await expect(transcript.locator('time')).toHaveText(['0:01', '0:40', '0:45', '0:50']);
   await font.fill('36');
   await font.press('Enter');
-  await expect(line).toHaveCSS('font-size', '28.8px');
-  await panel(page).hover();
-  await panel(page).getByRole('tab', { name: '歌词', exact: true }).click();
   await expect(lyricsPlayer(page)).toHaveCSS('font-size', '36px');
   await font.focus();
   await page.keyboard.press('Alt+ArrowLeft');
@@ -391,38 +429,55 @@ test('设置键进入歌词栏目，两档动效与自定义即时生效，字�
   expect(env.errors).toEqual([]);
 });
 
+// 位置就是这里要保护的行为：提示压到标题栏会盖住窗口三键
+test('歌词页右上角的键，悬停提示出在键的下方，不压到标题栏', async ({ page }) => {
+  await openLyrics(page);
+  await panel(page).hover();
+  const search = panel(page).getByRole('button', { name: '搜索歌词' });
+  await search.hover();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toHaveText('搜索歌词');
+  const [key, box] = [await search.boundingBox(), await tip.boundingBox()];
+  if (!key || !box) throw new Error('键或提示没有布局');
+  expect(box.y).toBeGreaterThanOrEqual(key.y + key.height);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`歌词设置按功能收起，控件在三档宽度内排列：${colorScheme}`, async ({ page }) => {
+  test(`歌词设置：分区页的整理与渲染缺省收起，子页的控件在三档宽度内排列：${colorScheme}`, async ({
+    page,
+  }) => {
     await page.emulateMedia({ colorScheme });
     const env = await openLyrics(page);
     await openLyricsSettings(page);
     const settings = page.locator('[data-lyrics-settings]');
-    const font = settings.getByRole('spinbutton', { name: '字号 (px)' });
-    await expect(font).toBeVisible();
+    await lyricsSectionPage(page);
     for (const name of ['歌词整理', '渲染']) {
       await expect(settings.getByRole('button', { name, exact: true })).toHaveAttribute(
         'aria-expanded',
         'false',
       );
     }
-    const control = mainView(page).getByRole('switch', { name: '远处歌词模糊', exact: true });
-    const label = mainView(page).getByText('远处歌词模糊', { exact: true });
+    await settings.getByRole('button', { name: '主视图歌词', exact: true }).click();
+    const font = settings.getByRole('spinbutton', { name: '字号 (px)' });
+    await expect(font).toBeVisible();
+    const control = lyricsSettings(page).getByRole('switch', { name: '远处歌词模糊', exact: true });
+    const label = lyricsSettings(page).getByText('远处歌词模糊', { exact: true });
     for (const width of [1280, 900, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
         .toBe(width);
-      const left = await label.boundingBox();
-      const right = await control.boundingBox();
-      expect(left).not.toBeNull();
-      expect(right).not.toBeNull();
-      if (!left || !right) throw new Error('歌词开关没有布局');
-      expect(right.x).toBeGreaterThan(left.x + left.width);
-      for (const number of [font, settings.getByRole('spinbutton', { name: '对齐位置 (%)' })]) {
-        const box = await number.boundingBox();
-        expect(box).not.toBeNull();
-        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-      }
+      // 换宽度后要重排一阵，标签与开关在同一刻量，重试到落点稳定
+      await expect(async () => {
+        const [left, right] = [await label.boundingBox(), await control.boundingBox()];
+        if (!left || !right) throw new Error('歌词开关没有布局');
+        expect(right.x).toBeGreaterThan(left.x + left.width);
+        for (const number of [font, settings.getByRole('spinbutton', { name: '对齐位置 (%)' })]) {
+          const box = await number.boundingBox();
+          if (!box) throw new Error('数字框没有布局');
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+        }
+      }).toPass({ timeout: 5000 });
     }
     expect(env.errors).toEqual([]);
   });
@@ -432,6 +487,8 @@ test('全部整理与渲染参数落盘，保存失败保留当前值并可重�
   const env = await openLyrics(page);
   await openLyricsSettings(page);
   const settings = page.locator('[data-lyrics-settings]');
+  // 整理与渲染在分区页，背景人声在主视图歌词子页
+  await lyricsSectionPage(page);
   await settings.getByText('歌词整理', { exact: true }).click();
   for (const name of [
     '合并连续空格',
@@ -446,10 +503,11 @@ test('全部整理与渲染参数落盘，保存失败保留当前值并可重�
   await settings.getByRole('textbox', { name: '替换字符' }).fill('#');
   await settings.getByText('渲染', { exact: true }).click();
   await settings.getByRole('switch', { name: '自动识别播放跳转' }).uncheck();
-  await mainView(page).getByRole('switch', { name: '背景人声始终放在主唱下方' }).check();
   const overscan = settings.getByRole('spinbutton', { name: '屏外渲染距离 (px)' });
   await overscan.fill('500');
   await overscan.press('Enter');
+  await settings.getByRole('button', { name: '主视图歌词', exact: true }).click();
+  await lyricsSettings(page).getByRole('switch', { name: '背景人声始终放在主唱下方' }).check();
   await expect
     .poll(() => env.host.config.get('defaultTheme.lyrics.mainView'))
     .toMatchObject({ backgroundLast: true });
@@ -469,7 +527,7 @@ test('全部整理与渲染参数落盘，保存失败保留当前值并可重�
       },
     });
   env.host.answer('config.set', hostFailure('OPERATION_FAILED'));
-  await mainView(page).getByRole('switch', { name: '背景人声始终放在主唱下方' }).uncheck();
+  await lyricsSettings(page).getByRole('switch', { name: '背景人声始终放在主唱下方' }).uncheck();
   await expect(settings).toContainText('设置已生效，但未能保存');
   env.host.answer('config.set', (params) => ({ success: true, key: String(params['key']) }));
   await settings.getByRole('button', { name: '重试保存' }).click();
@@ -480,13 +538,11 @@ test('全部整理与渲染参数落盘，保存失败保留当前值并可重�
 test('主视图与沉浸视图的显示设置各自保存，恢复默认只改所在视图', async ({ page }) => {
   const env = await openLyrics(page);
   await openLyricsSettings(page);
-  const immersive = page
-    .locator('[data-settings-expander]')
-    .filter({ has: page.getByText('沉浸视图歌词', { exact: true }) });
-  const size = mainView(page).getByRole('spinbutton', { name: '字号 (px)' });
+  const size = lyricsSettings(page).getByRole('spinbutton', { name: '字号 (px)' });
   await size.fill('30');
   await size.press('Enter');
-  const zoom = immersive.getByRole('spinbutton', { name: '歌词缩放 (%)' });
+  await lyricsSectionPage(page, '沉浸视图歌词');
+  const zoom = lyricsSettings(page).getByRole('spinbutton', { name: '歌词缩放 (%)' });
   await zoom.fill('150');
   await zoom.press('Enter');
   await expect
@@ -495,10 +551,11 @@ test('主视图与沉浸视图的显示设置各自保存，恢复默认只改�
   await expect
     .poll(() => env.host.config.get('defaultTheme.lyrics.immersiveView'))
     .toMatchObject({ fontSize: 33 });
-  await immersive.getByRole('button', { name: '恢复', exact: true }).click();
+  await lyricsSettings(page).getByRole('button', { name: '恢复', exact: true }).click();
   await expect
     .poll(() => env.host.config.get('defaultTheme.lyrics.immersiveView'))
     .toMatchObject({ fontSize: 22 });
+  await lyricsSectionPage(page, '主视图歌词');
   await expect(size).toHaveValue('30');
   await expect
     .poll(() => env.host.config.get('defaultTheme.lyrics.mainView'))
@@ -519,7 +576,6 @@ test('搜索入口打开候选选择器，选择在线歌词覆盖当前本地�
   if (!contentBox || !searchBox) throw new Error('歌词搜索区域不可见');
   expect(searchBox.y).toBe(contentBox.y);
   expect(searchBox.y + searchBox.height).toBe(contentBox.y + contentBox.height);
-  await expect(page.locator('[data-right-card-playback-state]')).toHaveCount(0);
   await expect(page.locator('[data-right-card-key="lyrics"]')).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -537,7 +593,7 @@ test('搜索入口打开候选选择器，选择在线歌词覆盖当前本地�
   await candidate.hover();
   await candidate.getByRole('button', { name: '使用', exact: true }).click();
   await expect(search).toHaveCount(0);
-  await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('LRCLIB');
+  await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('LRCLIB');
   await expect(lyricsPlayer(page).getByText('在线第一句', { exact: true })).toBeVisible();
   expect(env.host.callsTo('lyrics.save')).toHaveLength(0);
   await expect(panel(page).getByRole('button', { name: '搜索歌词', exact: true })).toBeVisible();
@@ -611,7 +667,6 @@ test('单框搜索处理中文组词、清空和失败，窄窗返回保留预�
   await input.focus();
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(panel(page)).toBeVisible();
-  await expect(page.locator('[data-right-card-playback-state]')).toHaveCount(0);
   expect(env.errors).toEqual([]);
 });
 
@@ -638,9 +693,14 @@ test('右卡历史独立，候选预览与使用分开', async ({ page }) => {
   await expect(panel(page).locator('[data-lyrics-candidate-preview]')).toBeVisible();
   await panel(page).getByRole('checkbox', { name: '设为本曲目的默认歌词' }).check();
   await panel(page).getByRole('button', { name: '使用歌词', exact: true }).click();
-  await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('LRCLIB');
-  await panel(page).getByRole('button', { name: '重新读取歌词' }).click();
-  await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('LRCLIB');
+  await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('LRCLIB');
+  // 设为默认的歌词跟着曲目：换走再换回来，不回到内嵌歌词
+  const chosen = env.state.track!;
+  await changeTrack(env, '另一首');
+  await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('内嵌歌词');
+  env.state.track = chosen;
+  await env.host.emit('playback:trackChanged', chosen);
+  await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('LRCLIB');
   await expect(page.locator('[data-right-card-back], [data-right-card-forward]')).toHaveCount(0);
   expect(env.host.callsTo('playback.setPosition')).toHaveLength(0);
   expect(env.errors).toEqual([]);
@@ -648,13 +708,11 @@ test('右卡历史独立，候选预览与使用分开', async ({ page }) => {
 
 test('显示面板与设置同步，校正应用于句首跳转且返回不重播', async ({ page }) => {
   const env = await openLyrics(page);
-  await panel(page).getByRole('button', { name: '显示', exact: true }).click();
+  await panel(page).getByRole('button', { name: '歌词显示', exact: true }).click();
   const surface = page
     .locator('[data-right-card-surface]')
-    .filter({ has: page.getByRole('spinbutton', { name: '字号 (px)', exact: true }) });
-  const size = surface.getByRole('spinbutton');
-  await size.fill('30');
-  await size.press('Enter');
+    .filter({ has: page.getByRole('slider', { name: '字号 (px)', exact: true }) });
+  await surface.getByRole('slider').fill('30');
   await surface.getByRole('switch', { name: '显示译文', exact: true }).uncheck();
   await surface.getByRole('button', { name: '歌词设置', exact: true }).click();
   const settings = page.locator('[data-lyrics-settings]');
@@ -664,7 +722,7 @@ test('显示面板与设置同步，校正应用于句首跳转且返回不重�
   // 点击「歌词设置」时显示浮层自行关闭，不留在歌词栏上
   await expect(surface).toHaveCount(0);
   await panel(page).hover();
-  await panel(page).getByRole('button', { name: '更多歌词操作' }).click();
+  await panel(page).getByRole('button', { name: '更多' }).click();
   await page.getByRole('menuitem', { name: '时间校正', exact: true }).click();
   const timing = panel(page).locator('[data-lyrics-timing]');
   const offset = timing.getByRole('spinbutton', { name: '延后时间 (秒)' });
@@ -676,7 +734,7 @@ test('显示面板与设置同步，校正应用于句首跳转且返回不重�
     .toEqual({ position: 41.5 });
   const count = env.host.callsTo('playback.setPosition').length;
   await page.keyboard.press('Alt+ArrowLeft');
-  await expect(panel(page).getByRole('tab', { name: '预览', exact: true })).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: '歌词显示', exact: true })).toBeVisible();
   expect(env.host.callsTo('playback.setPosition')).toHaveLength(count);
   expect(env.errors).toEqual([]);
 });
@@ -793,7 +851,7 @@ test('候选预览后后退回到搜索页，恢复查询、滚动与候选焦�
   expect(env.errors).toEqual([]);
 });
 
-test('含空格字体名与字号保存，预览按比例跟随', async ({ page }) => {
+test('含空格字体名与译文字号保存，纯文本歌词也用这个字体', async ({ page }) => {
   const env = await openLyrics(page);
   await openLyricsSettings(page);
   const settings = page.locator('[data-lyrics-settings]');
@@ -802,10 +860,9 @@ test('含空格字体名与字号保存，预览按比例跟随', async ({ page 
   // 字体名输入完成并离开输入框后才提交，输入过程中不逐键写入 config
   await family.blur();
   await expect(family).toHaveValue('Noto Sans');
-  // 桌面歌词的展开卡中也有同名的行。这里需要主视图歌词中的那一行，它排在前面
-  await settings.getByRole('combobox', { name: '译文字号', exact: true }).first().click();
+  await settings.getByRole('combobox', { name: '译文字号', exact: true }).click();
   await page.getByRole('option', { name: '自定义', exact: true }).click();
-  const size = settings.getByRole('spinbutton', { name: '译文字号 (px)', exact: true }).first();
+  const size = settings.getByRole('spinbutton', { name: '译文字号 (px)', exact: true });
   await size.fill('19');
   await size.press('Enter');
   await expect
@@ -815,12 +872,15 @@ test('含空格字体名与字号保存，预览按比例跟随', async ({ page 
     'font-size',
     '19px',
   );
-  await panel(page).hover();
-  await panel(page).getByRole('tab', { name: '预览', exact: true }).click();
-  await expect(panel(page).getByText('第一句译文', { exact: true })).toHaveCSS(
-    'font-size',
-    '15.2px',
-  );
+  env.host.answer('lyrics.get', {
+    success: true,
+    available: true,
+    path: '',
+    source: 'file',
+    lyrics: '没有时间轴的歌词',
+    synced: false,
+  });
+  await changeTrack(env, '纯文本歌词');
   await expect(panel(page).locator('[data-lyrics-transcript]')).toHaveCSS(
     'font-family',
     /Noto Sans/,
@@ -828,12 +888,12 @@ test('含空格字体名与字号保存，预览按比例跟随', async ({ page 
   expect(env.errors).toEqual([]);
 });
 
-test('文字对齐：居中与居右即时生效并单独保存，预览页签不跟随', async ({ page }) => {
+test('文字对齐：居中与居右即时生效并单独保存', async ({ page }) => {
   const env = await openLyrics(page);
   await openLyricsSettings(page);
   // 歌词设置所在的栏较窄时，对齐是单选，较宽时是页签。用例按实际出现的控件点击与断言
-  const choose = (name: string) => chooseOption(page, '文字对齐', name, mainView(page));
-  const selected = (name: string) => expectOption(page, '文字对齐', name, mainView(page));
+  const choose = (name: string) => chooseOption(page, '文字对齐', name, lyricsSettings(page));
+  const selected = (name: string) => expectOption(page, '文字对齐', name, lyricsSettings(page));
   const root = lyricsPlayer(page).locator('..');
   const mainLine = lyricsPlayer(page).locator('[class*="lyricMainLine"]').first();
   const duet = lyricsPlayer(page).locator('[class*="lyricDuetLine"]');
@@ -857,97 +917,55 @@ test('文字对齐：居中与居右即时生效并单独保存，预览页签�
     .toMatchObject({
       align: 'right',
     });
-  await panel(page).hover();
-  await panel(page).getByRole('tab', { name: '预览', exact: true }).click();
-  await expect(
-    panel(page)
-      .locator('[data-lyrics-transcript]')
-      .getByRole('button', { name: '第一句 第一句译文' }),
-  ).toHaveCSS('text-align', 'left');
-  await panel(page).hover();
-  await panel(page).getByRole('tab', { name: '歌词', exact: true }).click();
-  await expect(root).toHaveAttribute('data-lyrics-align', 'right');
   expect(env.errors).toEqual([]);
 });
 
-const LONG_TEXT = Array.from(
-  { length: 60 },
-  (_, index) => `[00:${String(index).padStart(2, '0')}]第${index}行歌词`,
-).join('\n');
+const LONG_TEXT = Array.from({ length: 60 }, (_, index) => `第${index}行歌词`).join('\n');
 
-test('主副标题超长时被裁切，页面不被撑宽；停靠的歌词页滚动区贴着窗口右缘', async ({ page }) => {
+test('停靠的歌词页滚动区贴着窗口右缘，工具与页脚留在原来的右缘以内', async ({ page }) => {
   const env = await openLyrics(page, LONG_TEXT);
-  env.state.track = makeTrack({
-    title: '超长的曲目标题'.repeat(12),
-    artist: 'AnExtremelyLongArtistNameWithoutSpaces'.repeat(3),
-    album: '专辑名也非常非常长'.repeat(8),
-  });
-  await env.host.emit('playback:trackChanged', env.state.track);
-  await expect(panel(page).getByText('超长的曲目标题', { exact: false }).first()).toBeAttached();
   await panel(page).hover();
-  const refresh = panel(page).getByRole('button', { name: '重新读取歌词' });
-  await expect(refresh).toBeEnabled();
-  const layout = await panel(page).evaluate((root) => {
-    const title = root.querySelector('strong');
-    const artist = [...root.querySelectorAll('span')].find(
-      (span) => !span.querySelector('span') && span.textContent?.startsWith('AnExtremelyLong'),
-    );
-    const button = root.querySelector('button[aria-label="重新读取歌词"]');
-    if (!title || !artist || !button) throw new Error('页头缺少标题、艺人或刷新键');
-    return {
-      overflowX: root.scrollWidth - root.clientWidth,
-      titleClipped: title.scrollWidth > title.clientWidth,
-      artistClipped: artist.scrollWidth > artist.clientWidth,
-      titleRight: title.getBoundingClientRect().right,
-      artistRight: artist.getBoundingClientRect().right,
-      buttonLeft: button.getBoundingClientRect().left,
-      buttonRight: button.getBoundingClientRect().right,
-      headRight: (title.closest('[data-lyrics-preview-controls]') ?? title).getBoundingClientRect()
-        .right,
-    };
-  });
-  expect(layout.overflowX).toBeLessThanOrEqual(0);
-  expect(layout.titleClipped).toBe(true);
-  expect(layout.artistClipped).toBe(true);
-  expect(layout.titleRight).toBeLessThanOrEqual(layout.buttonLeft);
-  expect(layout.artistRight).toBeLessThanOrEqual(layout.buttonLeft);
-  expect(layout.buttonRight).toBeLessThanOrEqual(layout.headRight);
-
-  await panel(page).getByRole('tab', { name: '预览', exact: true }).click();
+  // 几何本身就是被测行为：滚动条要贴着窗口右缘，浮在上面的控件不跟着伸出去
   const edges = await panel(page).evaluate((root) => {
     const transcript = root.querySelector('[data-lyrics-transcript]');
-    if (!transcript) throw new Error('没有找到预览文本');
-    const scroller = transcript.closest<HTMLElement>('[class*="root"]') ?? transcript;
-    const head = root.querySelector('[data-lyrics-preview-controls]');
+    if (!transcript) throw new Error('没有找到歌词文本');
     return {
-      scrollerRight: scroller.getBoundingClientRect().right,
-      headRight: head?.getBoundingClientRect().right ?? 0,
-      windowRight: window.innerWidth,
+      overflow: root.scrollWidth - root.clientWidth,
+      scroller: transcript.getBoundingClientRect().right,
+      controls: [...root.querySelectorAll('[data-lyrics-preview-controls]')].map(
+        (node) => node.getBoundingClientRect().right,
+      ),
+      window: window.innerWidth,
     };
   });
-  expect(edges.scrollerRight).toBe(edges.windowRight);
-  expect(edges.headRight).toBeLessThan(edges.windowRight);
+  expect(edges.overflow).toBeLessThanOrEqual(0);
+  expect(edges.scroller).toBe(edges.window);
+  expect(edges.controls).toHaveLength(2);
+  for (const right of edges.controls) expect(right).toBeLessThan(edges.window);
+  // 右上角的托盘在窗口三键下方，两者的点击范围不重叠
+  const caption = await page.getByRole('button', { name: '最小化' }).boundingBox();
+  const search = await panel(page).getByRole('button', { name: '搜索歌词' }).boundingBox();
+  expect(search!.y).toBeGreaterThanOrEqual(caption!.y + caption!.height);
   expect(env.errors).toEqual([]);
 });
 
 test('歌词页的滚动条闲置一点五秒隐藏，指针活动或滚动时显示，滚动不唤出控件', async ({ page }) => {
   const env = await openLyrics(page, LONG_TEXT);
   await panel(page).hover();
-  await panel(page).getByRole('tab', { name: '预览', exact: true }).click();
   const card = page.locator('[data-right-card]');
   const bounds = await card.boundingBox();
   if (!bounds) throw new Error('预览区域不可见');
   await page.mouse.move(bounds.x + 20, bounds.y + 200);
-  await expect(card).toHaveAttribute('data-scrollbars-visible', 'true');
-  await expect(card).not.toHaveAttribute('data-scrollbars-visible', 'true', { timeout: 4000 });
+  await expect(card).toHaveAttribute('data-lyrics-scrollbars', 'true');
+  await expect(card).not.toHaveAttribute('data-lyrics-scrollbars', 'true', { timeout: 4000 });
   await expect(card).not.toHaveAttribute('data-controls-visible', 'true');
   await panel(page).evaluate((root) => {
     const scroller = root.querySelector('[data-lyrics-transcript]')?.closest('[class*="root"]');
     if (!scroller) throw new Error('没有找到滚动区');
     scroller.scrollTop = 120;
   });
-  await expect(card).toHaveAttribute('data-scrollbars-visible', 'true');
+  await expect(card).toHaveAttribute('data-lyrics-scrollbars', 'true');
   await expect(card).not.toHaveAttribute('data-controls-visible', 'true');
-  await expect(card).not.toHaveAttribute('data-scrollbars-visible', 'true', { timeout: 4000 });
+  await expect(card).not.toHaveAttribute('data-lyrics-scrollbars', 'true', { timeout: 4000 });
   expect(env.errors).toEqual([]);
 });

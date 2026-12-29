@@ -1,0 +1,81 @@
+/* 标题键透明地坐在页头条或全窗口的标题条上，悬停、按下与展开只在键的范围里叠状态层；
+   负的外边距让文字与没有信息时的纯标题对齐。卡里的完整标题用同样的内边距与状态层，盖在键上原地展开 */
+.button,
+.expanded {
+  gap: var(--spacingHorizontalXS);
+  margin-inline: calc(-1 * var(--spacingHorizontalS));
+  padding: var(--spacingVerticalXXS) var(--spacingHorizontalS);
+  border: none;
+  border-radius: var(--radius-control);
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* 信息卡在全窗口时盖着标题条的拖动区，整张卡退出拖动 */
+.card {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* 模态卡的遮罩盖住整个窗口。拖动区不看层叠，遮罩在 DOM 里排在标题栏与标题条之后，重叠处以它为准：
+   点遮罩任何一处都只关卡，不拖动窗口 */
+.backdrop {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  /* 外层的宽度已扣掉两侧的负外边距，上限要加回来，否则放得下的标题也会被截短 */
+  max-width: calc(100% + 2 * var(--spacingHorizontalS));
+}
+/* 完整标题按词换行，没有空格的长串也能断开；箭头对齐第一行 */
+.expanded {
+  display: flex;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.button:hover,
+.button[aria-expanded='true'],
+.expanded:hover,
+.expanded[aria-expanded='true'] {
+  background-color: var(--state-hover);
+}
+/* 展开着再悬停、以及按下（含键盘按下）都深一档，与单纯展开分得开 */
+.button:active,
+.button[aria-expanded='true']:hover,
+.expanded:active,
+.expanded[aria-expanded='true']:hover {
+  background-color: var(--state-pressed);
+}
+.button:focus-visible,
+.expanded:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+.text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chevronLine {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 1lh;
+}
+.chevron {
+  flex: none;
+  color: var(--text-secondary);
+}
+@media (forced-colors: active) {
+  .button:focus-visible,
+  .expanded:focus-visible {
+    outline-color: Highlight;
+  }
+}

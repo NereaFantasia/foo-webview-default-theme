@@ -41,8 +41,8 @@ function literal(value: string): string {
     .join('');
 }
 
-// 双引号与控制字符均视为分词边界
-function wordsOf(text: string): string[] {
+/** 双引号与控制字符均视为分词边界 */
+export function wordsOf(text: string): string[] {
   return text
     .toLowerCase()
     .split(/[\s"\p{Cc}]+/u)

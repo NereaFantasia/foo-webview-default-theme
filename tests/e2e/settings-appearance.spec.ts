@@ -26,8 +26,19 @@ test('动效选择保存并跟随系统', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const settings = await openSettings(page, {}, '外观');
   await expect(settings.card('动效')).toContainText('当前：完整动效');
+  const root = page.locator('html');
+  await expect(root).not.toHaveAttribute('data-reduced-motion');
   await settings.choose('动效', '减弱');
   await expect.poll(() => stored(page, 'default-theme.motion.v1')).toBe('reduce');
+  // 系统没要求减弱，Fluent 控件的过渡也要缩短
+  await expect(root).toHaveAttribute('data-reduced-motion');
+  await expect
+    .poll(() =>
+      themeRoot(page).evaluate((node) =>
+        getComputedStyle(node).getPropertyValue('--durationNormal').trim(),
+      ),
+    )
+    .toBe('1ms');
   await page.reload();
   await enterSettings(page);
   await expect(settings.select('动效')).toHaveText('减弱');
@@ -36,6 +47,22 @@ test('动效选择保存并跟随系统', async ({ page }) => {
   await expect(settings.card('动效')).toContainText('当前：减弱');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(settings.card('动效')).toContainText('当前：完整动效');
+  await expect(root).not.toHaveAttribute('data-reduced-motion');
+  expect(settings.errors).toEqual([]);
+});
+
+test('主视图边框恢复默认：整张卡回到缺省，刷新后仍是', async ({ page }) => {
+  const settings = await openSettings(page, {}, '外观');
+  await settings.expand('主视图边框');
+  const stroke = page.getByRole('switch', { name: '边线', exact: true });
+  await stroke.click();
+  await expect(stroke).not.toBeChecked();
+  await settings.expander('主视图边框').getByRole('button', { name: '恢复', exact: true }).click();
+  await expect(stroke).toBeChecked();
+  await page.reload();
+  await enterSettings(page);
+  await settings.expand('主视图边框');
+  await expect(stroke).toBeChecked();
   expect(settings.errors).toEqual([]);
 });
 
@@ -134,29 +161,27 @@ test('窗口材质：换档即下发；跟随首选项时写出宿主报的实�
   expect(settings.errors).toEqual([]);
 });
 
-test('播放栏位置：换到标题栏，底部通栏即时收掉并记住，刷新后还在；换回窗口底部', async ({
-  page,
-}) => {
+test('播放栏位置：换到标题栏，底栏即时收掉并记住，刷新后还在；换回底栏', async ({ page }) => {
   const key = 'default-theme.player-bar.v1';
   const settings = await openSettings(page, { answers: { playback: PLAYING } }, '外观');
   const bar = page.locator('[data-player-bar]');
   await expect(
-    settings.radios('播放栏位置').getByRole('radio', { name: '窗口底部', exact: true }),
+    settings.radios('播放栏').getByRole('radio', { name: '底栏', exact: true }),
   ).toBeChecked();
   await expect(bar).toBeVisible();
 
-  await settings.choose('播放栏位置', '标题栏');
+  await settings.choose('播放栏', '标题栏');
   await expect(bar).toHaveCount(0);
   expect(await stored(page, key)).toBe('titlebar');
 
   await page.reload();
   await enterSettings(page);
   await expect(
-    settings.radios('播放栏位置').getByRole('radio', { name: '标题栏', exact: true }),
+    settings.radios('播放栏').getByRole('radio', { name: '标题栏', exact: true }),
   ).toBeChecked();
   await expect(bar).toHaveCount(0);
 
-  await settings.choose('播放栏位置', '窗口底部');
+  await settings.choose('播放栏', '底栏');
   await expect(bar).toBeVisible();
   expect(await stored(page, key)).toBe('bottom');
   expect(settings.errors).toEqual([]);

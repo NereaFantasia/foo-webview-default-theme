@@ -167,6 +167,18 @@ describe('「照片」键占位与头部图的信号', () => {
     expect(env.store.get(env.service.onlinePhoto.state).photo).not.toBeNull();
   });
 
+  it('Apple Music 的艺人按他的 ID 取简介，不搜索', async () => {
+    const env = setup({ enabled: true, probe: PIXELS });
+    apple(env.host, false);
+    await vi.advanceTimersByTimeAsync(100);
+    env.service.show({ platform: 'am', id: String(QUEEN.id) }, 'Queen');
+    env.service.setAlbums({ platform: 'am', id: String(QUEEN.id) }, OWNED);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // 替身里搜不到这位，照片只能来自按 ID 打开的艺人页
+    expect(env.store.get(env.service.input)?.sourceId).toBe(String(QUEEN.id));
+    expect(env.store.get(env.service.onlinePhoto.state).photo).not.toBeNull();
+  });
+
   it('艺术照已经到了、宽幅图还在取：仍算在拉，等宽幅图也到了才结束', async () => {
     const env = setup({ enabled: true, probe: PIXELS });
     apple(env.host, true);

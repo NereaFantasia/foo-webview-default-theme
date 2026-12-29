@@ -1,5 +1,6 @@
 import { atom, type Atom, type PrimitiveAtom } from 'jotai/vanilla';
 import type { Store } from '../../../kit/store.ts';
+import type { SearchPageCategory } from '../../../nav/places.ts';
 import {
   MusicClientError,
   type MusicClient,
@@ -11,17 +12,13 @@ import {
   type MusicSearchKind,
 } from '../../../server/musicProtocol.ts';
 import { MUSIC_PLATFORMS, type MusicPlatform } from '../../../server/musicObjects.ts';
+import { relevantFirst } from './onlineRelevance.ts';
 
 /** 没有给来源时搜的平台 */
 export const ONLINE_PLATFORM: MusicPlatform = 'wy';
 
-/** 各平台能搜哪几类：网易云四类都有，其他平台经 lxserver 只有曲目 */
-export function searchableKinds(platform: MusicPlatform): readonly MusicSearchKind[] {
-  return platform === 'wy' ? MUSIC_SEARCH_KINDS : ['track'];
-}
-
-/** 在线音乐范围的分类：照本地结果页，另加歌单 */
-export type OnlineCategory = 'all' | 'artists' | 'albums' | 'tracks' | 'playlists';
+/** 在线结果的分类：比媒体库多歌单与 MV */
+export type OnlineCategory = SearchPageCategory;
 
 export interface OnlineKindState<K extends MusicSearchKind> {
   /** idle 是还没要过这一类；failed 只指第一页没取到，续页失败记在 `moreFailed` */
@@ -62,12 +59,15 @@ const kindAtoms = (): KindAtoms => ({
   album: atom<OnlineKindState<'album'>>(IDLE),
   artist: atom<OnlineKindState<'artist'>>(IDLE),
   playlist: atom<OnlineKindState<'playlist'>>(IDLE),
+  mv: atom<OnlineKindState<'mv'>>(IDLE),
 });
 
 export interface OnlineSearch {
   readonly text: Atom<string>;
   /** `kinds` 读的是哪个平台的结果 */
   readonly platform: Atom<MusicPlatform>;
+  /** 当前平台能搜的种类；别的类别不取，界面里也选不上 */
+  readonly searchable: Atom<readonly MusicSearchKind[]>;
   /** 当前平台的各类结果；换平台时换成那个平台已取到的，不重取 */
   readonly kinds: { readonly [K in MusicSearchKind]: Atom<OnlineKindState<K>> };
   /** 换查询词：各平台各类清空，不发请求。与当前查询相同时不做任何处理 */
@@ -92,13 +92,16 @@ function failureOf(error: unknown): MusicClientFailureCode {
  * 换平台不取消别的平台在途的请求，应答写进各自平台的状态。
  * 续页的结果按身份去重，因为平台翻页时偶尔会把上一页的条目再给一次。
  * `port` 是本地后端连上的端口：当前平台因后端尚未连上而没取到的类别，连上后自动重取，上游失败不自动重取。
- * `platform` 是当前要看的平台，缺省网易云
+ * `platform` 是当前要看的平台，缺省网易云；`searchable` 是它能搜的种类，缺省各类都能搜
  */
 export function startOnlineSearch(
   store: Store,
   client: Pick<MusicClient, 'search'>,
   port?: Atom<number | null>,
   platform: Atom<MusicPlatform> = atom(ONLINE_PLATFORM),
+  searchable: Atom<readonly MusicSearchKind[]> = atom<readonly MusicSearchKind[]>(
+    MUSIC_SEARCH_KINDS,
+  ),
 ): OnlineSearch {
   const text = atom('');
   const states = new Map(MUSIC_PLATFORMS.map((one) => [one, kindAtoms()] as const));
@@ -120,6 +123,7 @@ export function startOnlineSearch(
     album: current('album'),
     artist: current('artist'),
     playlist: current('playlist'),
+    mv: current('mv'),
   };
 
   function patch<K extends MusicSearchKind>(
@@ -131,12 +135,16 @@ export function startOnlineSearch(
     if (!signal.aborted) store.set(atomOf(owner, kind), change(store.get(atomOf(owner, kind))));
   }
 
-  const page = <K extends MusicSearchKind>(
+  const page = async <K extends MusicSearchKind>(
     owner: MusicPlatform,
     kind: K,
     cursor: string | null,
     signal: AbortSignal,
-  ) => client.search({ platform: owner, kind, query: store.get(text), cursor }, { signal });
+  ) => {
+    const query = store.get(text);
+    const result = await client.search({ platform: owner, kind, query, cursor }, { signal });
+    return { ...result, items: relevantFirst(query, result.items) };
+  };
 
   async function first<K extends MusicSearchKind>(owner: MusicPlatform, kind: K) {
     const signal = round.signal;
@@ -159,7 +167,7 @@ export function startOnlineSearch(
     ? store.sub(port, () => {
         if (store.get(port) === null || disposed) return;
         const owner = store.get(platform);
-        for (const kind of searchableKinds(owner)) {
+        for (const kind of store.get(searchable)) {
           const { status, failure } = store.get(atomOf(owner, kind));
           if (status === 'failed' && failure === 'backend-unavailable') void first(owner, kind);
         }
@@ -169,6 +177,7 @@ export function startOnlineSearch(
   return {
     text,
     platform,
+    searchable,
     kinds,
     setText(next) {
       if (next === store.get(text)) return;
@@ -181,7 +190,7 @@ export function startOnlineSearch(
     load(wanted) {
       if (disposed || !store.get(text).trim()) return;
       const owner = store.get(platform);
-      const allowed = searchableKinds(owner);
+      const allowed = store.get(searchable);
       for (const kind of wanted) {
         if (!allowed.includes(kind)) continue;
         const { status } = store.get(atomOf(owner, kind));
@@ -190,7 +199,7 @@ export function startOnlineSearch(
     },
     more: async <K extends MusicSearchKind>(kind: K) => {
       const owner = store.get(platform);
-      if (!searchableKinds(owner).includes(kind)) return;
+      if (!store.get(searchable).includes(kind)) return;
       const state = store.get(atomOf(owner, kind));
       if (state.status !== 'ready' || state.cursor === null || state.loadingMore) return;
       const signal = round.signal;

@@ -1,21 +1,18 @@
-import { Tooltip, type PositioningVirtualElement } from '@fluentui/react-components';
+import type { PositioningVirtualElement } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-  type PointerEvent,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { createHoverReveal } from '../../playback/seek/hoverReveal.ts';
 import { currentTrackAtom } from '../../playback/playback.ts';
 import { playbackCanSeekAtom, playbackDurationAtom } from '../../playback/playerAtoms.ts';
 import styles from './ScrubSeek.module.css';
-import { SEEK_FOCUS } from './playerFocus.ts';
+import { SEEK_FOCUS } from '../../playback/controls/playerFocus.ts';
+import type { ScrubState } from '../../playback/now-playing/NowPlayingDisplay.tsx';
 import { SeekBar } from '../../playback/seek/SeekBar.tsx';
-import { clockText } from '../../playback/seekDraft.ts';
+import { seekDecorAtom } from '../../playback/seek/seekDecor.ts';
+import { clockText, endClockText } from '../../playback/seekDraft.ts';
+import { playerBarDisplayAtom } from '../../theme/playerBarDisplay.ts';
 import { usePointerPresence } from './usePointerPresence.ts';
 import { SeekLyrics } from '../../lyrics/SeekLyrics.tsx';
 
@@ -26,12 +23,11 @@ const SCRUB_CLOSE_MS = 100;
 /** 触屏点开之后多久没动作就收回，毫秒 */
 const TOUCH_IDLE_MS = 3000;
 
-/** 悬停态进出：`on` 进来，`off` 收回；从没进过时不给 */
-export type ScrubState = 'on' | 'off';
-
 export interface ScrubSeekProps {
   /** 放在哪一种形态里：几何不同（`ScrubSeek.module.css`） */
   readonly form: 'lcd' | 'capsule';
+  /** 胶囊的档位：小档封面 44，进度线的左右缘跟着变；缺省中档 */
+  readonly size?: 'medium' | 'small';
   onScrubChange(state: ScrubState): void;
 }
 
@@ -52,18 +48,23 @@ function hoverAt(root: HTMLElement | null, x: number): Hover | null {
  * 正在播放条与胶囊的紧凑进度线：悬停后轻抬并加粗，两端时间覆盖在轨道上方，鼠标位置用竖条标出
  * 命中区与轨道宽度不随显隐改变，时间和预览装饰不接指针；周围内容由外面按 `onScrubChange` 模糊变淡
  *
- * 起拖和键盘聚焦立即显示时间，拖动时竖条随目标位置移动。触屏点一下只展开、不跳，之后点哪跳哪，
+ * 起拖与按键立即展开、显示时间，拖动时竖条随目标位置移动。键盘只聚焦时不展开，只画焦点框；按键展开的寻轨态
+ * 与进度条的键盘预览同开同收，最后一次按键后约 1.5 秒收起。焦点在线上时 Esc 收起，焦点不动。触屏点一下只展开、不跳，之后点哪跳哪，
  * 3 s 没动作收回，拖着的时候不收。不能跳转时显示已播与说明，不画预览竖条
+ *
+ * 有视频的进度装饰（`seekDecorAtom`）时，指针处的时间写在装饰的预览里，不另出提示
  */
-export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
+export function ScrubSeek({ form, size = 'medium', onScrubChange }: ScrubSeekProps) {
   const t = useAtomValueRawSync(translateAtom);
   const track = useAtomValueRawSync(currentTrackAtom);
   const duration = useAtomValueRawSync(playbackDurationAtom);
   const canSeek = useAtomValueRawSync(playbackCanSeekAtom);
+  const decor = useAtomValueRawSync(seekDecorAtom);
+  const { remaining } = useAtomValueRawSync(playerBarDisplayAtom);
   const root = useRef<HTMLDivElement>(null);
   const [scrub, setScrub] = useState<ScrubState | undefined>(undefined);
   const [hover, setHover] = useState<Hover | null>(null);
-  const [focused, setFocused] = useState(false);
+  const [keyboard, setKeyboard] = useState(false);
   const [reveal] = useState(() =>
     createHoverReveal({
       openMs: SCRUB_OPEN_MS,
@@ -72,7 +73,8 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
     }),
   );
   const touchIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const pressing = useRef(false);
+  // Esc 收起时指针可能还停在线上：下一次移动重新算作进入，悬停照常展开
+  const rearm = useRef(false);
   const pointerType = useRef('');
   // 最近一次指针在线上的横坐标：没进悬停态时也记着，进来那一刻指针没动也能写出提示
   const lastX = useRef<number | null>(null);
@@ -112,13 +114,10 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
     reveal.hold('touch', true);
     touchIdle.current = setTimeout(() => reveal.hold('touch', false), TOUCH_IDLE_MS);
   };
-  // 按下时进度线自己调 focus()（`useSeekGesture`），聚焦事件发生在这次按下往回冒泡的途中：捕获时记下、冒泡回到
-  // 这一层时清掉。两段之间浏览器会先跑一轮微任务，不能靠微任务清
   const onPointerDownCapture = (event: PointerEvent<HTMLDivElement>) => {
-    pressing.current = true;
     pointerType.current = event.pointerType;
     lastX.current = event.clientX;
-    setFocused(false);
+    setKeyboard(false);
     reveal.hold('focus', false);
     if (event.pointerType !== 'touch') return;
     const opening = !reveal.open;
@@ -137,17 +136,15 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
       setHover(hoverAt(root.current, lastX.current));
     }
   };
-  // 按下引起的聚焦不算键盘聚焦：浏览器把脚本调的 focus() 按上一次聚焦的来路判 :focus-visible，页面上还没用鼠标
-  // 聚焦过、或刚按过键时也会判成是，悬停态就会一直按着不收
-  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
-    if (pressing.current || !event.target.matches(':focus-visible')) return;
-    setFocused(true);
-    reveal.hold('focus', true);
-    reveal.show();
+  const onKeyPreview = (open: boolean) => {
+    setKeyboard(open);
+    reveal.hold('focus', open);
+    if (open) reveal.show();
   };
-  const onBlur = () => {
-    setFocused(false);
-    reveal.hold('focus', false);
+  const onDismiss = () => {
+    setKeyboard(false);
+    reveal.dismiss();
+    rearm.current = true;
   };
   usePointerPresence(root, {
     enter: (event) => {
@@ -158,6 +155,7 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
     },
     leave: (event) => {
       if (event.pointerType !== 'touch') reveal.leave();
+      rearm.current = false;
       lastX.current = null;
       setHover(null);
     },
@@ -177,22 +175,26 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
     <Tooltip
       content={hover ? clockText(hover.fraction * duration) : ''}
       relationship="inaccessible"
-      visible={on && seekable && hover !== null}
+      visible={on && seekable && hover !== null && !decor}
       positioning={{ position: 'below', target }}
+      // 显示着的 Tooltip 先接走 Esc，转给这里收起寻轨态
+      onVisibleChange={(_, data) => {
+        if (data.documentKeyboardEvent) onDismiss();
+      }}
     >
       <div
         ref={root}
         className={styles.root}
         data-form={form}
+        data-size={size}
         data-scrub={scrub}
         onPointerDownCapture={onPointerDownCapture}
-        onPointerDown={() => {
-          pressing.current = false;
-        }}
-        onFocus={onFocus}
-        onBlur={onBlur}
         onPointerMoveCapture={(event) => {
           lastX.current = event.clientX;
+          if (rearm.current && event.pointerType !== 'touch') {
+            rearm.current = false;
+            reveal.enter();
+          }
         }}
       >
         <SeekBar
@@ -200,7 +202,11 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
           thickness={6}
           {...SEEK_FOCUS}
           className={styles.hit}
+          {...decor}
           onDragChange={onDragChange}
+          dismissible={on}
+          onDismiss={onDismiss}
+          onKeyPreview={onKeyPreview}
           onHover={(seconds, x) => {
             // 指针处的时间只在悬停态里写，平时不跟着指针重画
             if (seconds === null) setHover(null);
@@ -215,28 +221,30 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
               display.preview?.fraction ??
               (display.dragging
                 ? display.fraction
-                : (hover?.fraction ?? (focused ? display.fraction : undefined)));
+                : (hover?.fraction ?? (keyboard ? display.fraction : undefined)));
+            // 指针停在线上时竖条跟指针，其余时候跟播到或拖到的位置
+            const following = display.dragging || hover === null || display.preview?.keyboard;
             const digits = Math.max(
               clockText(display.position).length,
-              clockText(display.duration).length,
+              endClockText(0, display.duration, remaining).length,
             );
             return (
               <div className={styles.display}>
                 <div
                   className={styles.lyrics}
                   style={{
-                    left: `calc(${digits}ch + var(--spacingHorizontalS))`,
-                    right: `calc(${digits}ch + var(--spacingHorizontalS))`,
+                    left: `calc(var(--scrub-pad, 0px) + ${digits}ch + var(--spacingHorizontalS))`,
+                    right: `calc(var(--scrub-pad, 0px) + ${digits}ch + var(--spacingHorizontalS))`,
                   }}
                 >
-                  <SeekLyrics target={display.preview} />
+                  <SeekLyrics target={on ? display.preview : null} />
                 </div>
                 <div className={styles.clocks} aria-hidden="true">
                   <span data-seek-clock="position" data-dragging={display.dragging || undefined}>
                     {clockText(display.position)}
                   </span>
                   <span className={styles.total} data-seek-clock="duration">
-                    {seekable ? clockText(display.duration) : ''}
+                    {seekable ? endClockText(display.position, display.duration, remaining) : ''}
                   </span>
                   {!seekable && (
                     <span className={styles.note}>
@@ -247,18 +255,20 @@ export function ScrubSeek({ form, onScrubChange }: ScrubSeekProps) {
                 <div className={styles.line} data-seek-track aria-hidden="true">
                   {display.track}
                 </div>
-                <span
-                  className={styles.marker}
-                  data-seek-preview
-                  data-visible={(on && seekable && marker !== undefined) || undefined}
+                <div
+                  className={styles.follow}
+                  data-seek-follow={following || undefined}
                   style={{
-                    left:
-                      display.dragging || hover === null || display.preview?.keyboard
-                        ? 'calc(var(--seek-indicator, 0) * 100%)'
-                        : `${(marker ?? display.fraction) * 100}%`,
+                    transform: `translateX(${following ? 'calc(var(--seek-indicator, 0) * 100%)' : `${(marker ?? display.fraction) * 100}%`})`,
                   }}
                   aria-hidden="true"
-                />
+                >
+                  <span
+                    className={styles.marker}
+                    data-seek-preview
+                    data-visible={(on && seekable && marker !== undefined) || undefined}
+                  />
+                </div>
               </div>
             );
           }}

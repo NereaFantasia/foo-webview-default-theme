@@ -13,8 +13,6 @@ export const useContextMenuStyles = makeStyles({
     borderRadius: tokens.borderRadiusXLarge,
   },
   list: {
-    marginRight: `calc(-1 * ${tokens.spacingHorizontalXS})`,
-    paddingRight: tokens.spacingHorizontalXS,
     minWidth: 0,
     minHeight: 0,
     overflowY: 'auto',
@@ -28,27 +26,17 @@ export const useContextMenuStyles = makeStyles({
     '& [role^="menuitem"][data-fui-focus-visible]::after, & [role="option"][data-fui-focus-visible]::after':
       { top: 0, right: 0, bottom: 0, left: 0 },
   },
-  item: {
-    maxWidth: 'none',
-    minHeight: '32px',
-    flexShrink: 0,
-    '&[data-fui-focus-visible]::after': {
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
-    },
-  },
-  tooltip: {
-    pointerEvents: 'none',
-  },
   content: {
     minWidth: 0,
     whiteSpace: 'normal',
     overflowWrap: 'anywhere',
   },
-  badge: {
-    marginLeft: tokens.spacingHorizontalS,
+  // 名称后带徽章的条目：徽章与名称的行居中对齐
+  labelled: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    columnGap: tokens.spacingHorizontalS,
+    minWidth: 0,
   },
   secondary: {
     flexShrink: 0,
@@ -56,6 +44,7 @@ export const useContextMenuStyles = makeStyles({
     whiteSpace: 'normal',
     overflowWrap: 'anywhere',
   },
+  trailing: { display: 'flex', alignItems: 'center', columnGap: tokens.spacingHorizontalXS },
   back: {
     flexShrink: 0,
     justifyContent: 'flex-start',

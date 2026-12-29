@@ -1,4 +1,4 @@
-import { atom, type Atom } from 'jotai/vanilla';
+import type { Atom } from 'jotai/vanilla';
 import {
   browserStorage,
   defineLocalPref,
@@ -8,18 +8,28 @@ import {
 } from '../../kit/localPref.ts';
 import type { Store } from '../../kit/store.ts';
 import type { ColumnId } from '../../table/columns/columns.ts';
+import type { TableSort } from '../../table/TrackTableHeader.tsx';
+import { FACET_ORDER } from '../../track/filter-pane/linkedFacets.ts';
+import { definePaneLayout } from '../../track/filter-pane/paneLayout.ts';
+import type { TrackFacet } from '../../track/trackFacets.ts';
 import { isQueryScope, type QueryScope } from '../../track/trackQuery.ts';
 import { isTrackSortColumn, nextTrackSort } from '../../track/trackSort.ts';
 
 /**
- * 歌曲页在这台机器上的偏好：按哪一列排、过滤框的字段范围、分面条开没开、行的疏密。界面偏好，存 localStorage，
- * 不进宿主 config。读回逐项校验，坏了哪一项就用缺省补哪一项
+ * 歌曲页在这台机器上的偏好：按哪一列（或用户写的排序串）排、过滤框的字段范围、筛选栏开没开、行的疏密。
+ * 界面偏好，存 localStorage，不进宿主 config。读回逐项校验，坏了哪一项就用缺省补哪一项
  */
 export const SONGS_STORAGE_KEY = 'default-theme.songs.v1';
 
+/** `custom` 是按 `SongsPrefs.pattern` 排 */
 export interface SongsSort {
-  readonly column: ColumnId;
+  readonly column: ColumnId | 'custom';
   readonly descending: boolean;
+}
+
+/** 表头上的排序记号：按排序串排时没有对应的列 */
+export function tableSortOf(sort: SongsSort): TableSort | null {
+  return sort.column === 'custom' ? null : { column: sort.column, descending: sort.descending };
 }
 
 /** 行的疏密，从密到疏。行高与缩略图边长随它走 */
@@ -33,8 +43,11 @@ export function isSongsDensity(value: unknown): value is SongsDensity {
 export interface SongsPrefs {
   readonly sort: SongsSort;
   readonly scope: QueryScope;
+  /** 宽窗里左侧筛选栏开没开 */
   readonly facetsOpen: boolean;
   readonly density: SongsDensity;
+  /** 「自定义字符串」一档的排序串，交给宿主排；空串表示没有设置 */
+  readonly pattern: string;
 }
 
 export const DEFAULT_SONGS_PREFS: SongsPrefs = {
@@ -42,6 +55,7 @@ export const DEFAULT_SONGS_PREFS: SongsPrefs = {
   scope: 'all',
   facetsOpen: false,
   density: 'standard',
+  pattern: '',
 };
 
 /** 校验一份存档；不是 JSON、不是对象都当没有存档 */
@@ -51,14 +65,20 @@ export function parseSongsPrefs(raw: string | null): SongsPrefs {
   const column = sort['column'];
   const scope = source['scope'];
   const density = source['density'];
+  const pattern = typeof source['pattern'] === 'string' ? source['pattern'] : '';
   return {
     sort: {
-      column: isTrackSortColumn(column) ? column : DEFAULT_SONGS_PREFS.sort.column,
+      // 「自定义字符串」一档要有排序串才能用
+      column:
+        isTrackSortColumn(column) || (column === 'custom' && pattern.trim() !== '')
+          ? column
+          : DEFAULT_SONGS_PREFS.sort.column,
       descending: sort['descending'] === true,
     },
     scope: isQueryScope(scope) ? scope : DEFAULT_SONGS_PREFS.scope,
     facetsOpen: source['facetsOpen'] === true,
     density: isSongsDensity(density) ? density : DEFAULT_SONGS_PREFS.density,
+    pattern,
   };
 }
 
@@ -71,22 +91,8 @@ const PREF = defineLocalPref<SongsPrefs>({
 
 export const songsPrefsAtom: Atom<SongsPrefs> = PREF.atom;
 
-/**
- * 筛选是嵌入页面还是弹出浮层，单独一个键：歌曲偏好的旧格式不变。没有存档时按旧的分面展开偏好定，
- * 展开过的人仍看到嵌在页面里的分面
- */
-export const SONGS_FILTER_STORAGE_KEY = 'default-theme.songs-filter.v1';
-
-const DOCK = defineLocalPref<boolean | null>({
-  key: SONGS_FILTER_STORAGE_KEY,
-  fallback: null,
-  parse: (raw) => (raw === 'docked' ? true : raw === 'popover' ? false : undefined),
-  format: (docked) => (docked ? 'docked' : 'popover'),
-});
-
-export const songsFilterDockedAtom: Atom<boolean> = atom(
-  (get) => get(DOCK.atom) ?? get(PREF.atom).facetsOpen,
-);
+/** 筛选栏四节的次序与折叠，各存一个键：歌曲偏好的格式不变 */
+export const SONGS_PANE = definePaneLayout('songs', FACET_ORDER);
 
 export interface SongsPrefsService {
   /** 点了这一列的列头：同一列再点换方向，换一列按它的缺省方向起。能不能排由调用方先判断 */
@@ -95,10 +101,14 @@ export interface SongsPrefsService {
   setSort(sort: SongsSort): void;
   setScope(scope: QueryScope): void;
   setFacetsOpen(open: boolean): void;
-  setFilterDocked(docked: boolean): void;
+  /** 筛选栏里的一节折叠或展开 */
+  toggleFolded(facet: TrackFacet): void;
+  setFacetOrder(order: readonly TrackFacet[]): void;
   setDensity(density: SongsDensity): void;
   /** 排序回到缺省（艺术家升序） */
   resetSort(): void;
+  /** 改「自定义字符串」一档的排序串并切到这一档，方向不变 */
+  setPattern(pattern: string): void;
 }
 
 export function startSongsPrefs(
@@ -106,7 +116,7 @@ export function startSongsPrefs(
   storage: PrefStorage | null = browserStorage(),
 ): SongsPrefsService {
   PREF.load(store, storage);
-  DOCK.load(store, storage);
+  SONGS_PANE.load(store, storage);
 
   function save(change: Partial<SongsPrefs>): void {
     PREF.set(store, { ...store.get(PREF.atom), ...change }, storage);
@@ -114,7 +124,7 @@ export function startSongsPrefs(
 
   return {
     sortBy(column) {
-      save({ sort: nextTrackSort(store.get(PREF.atom).sort, column) });
+      save({ sort: nextTrackSort(tableSortOf(store.get(PREF.atom).sort), column) });
     },
     setSort(sort) {
       save({ sort });
@@ -125,14 +135,21 @@ export function startSongsPrefs(
     setFacetsOpen(open) {
       if (store.get(PREF.atom).facetsOpen !== open) save({ facetsOpen: open });
     },
-    setFilterDocked(docked) {
-      DOCK.set(store, docked, storage);
+    toggleFolded(facet) {
+      SONGS_PANE.toggle(store, facet, storage);
+    },
+    setFacetOrder(order) {
+      SONGS_PANE.setOrder(store, order, storage);
     },
     setDensity(density) {
       if (store.get(PREF.atom).density !== density) save({ density });
     },
     resetSort() {
       save({ sort: DEFAULT_SONGS_PREFS.sort });
+    },
+    setPattern(pattern) {
+      const { sort } = store.get(PREF.atom);
+      save({ pattern, sort: { column: 'custom', descending: sort.descending } });
     },
   };
 }

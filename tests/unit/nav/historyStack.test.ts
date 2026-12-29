@@ -2,8 +2,10 @@ import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createSnapshotSlot,
+  readSnapshot,
   startHistory,
   type HistoryEntry,
+  type HistoryStack,
   type HistoryState,
 } from '../../../src/nav/historyStack.ts';
 
@@ -13,7 +15,11 @@ interface Location {
   readonly candidate?: string;
 }
 
-function setup(store = createStore(), first?: HistoryEntry) {
+function setup(
+  store = createStore(),
+  first?: HistoryEntry,
+  initial?: HistoryStack<Location, 'tab' | 'step'>,
+) {
   const state = atom<HistoryState<Location, 'tab' | 'step'>>({
     entry: { key: 0 },
     place: { id: 'root' },
@@ -32,6 +38,7 @@ function setup(store = createStore(), first?: HistoryEntry) {
         left.candidate === right.candidate,
       transition: (place) => (place.id === 'root' ? 'tab' : 'step'),
       first,
+      initial,
     },
   );
   return { store, state: () => store.get(state), history };
@@ -198,5 +205,127 @@ describe('两个栈之间交接记录', () => {
     env.history.reenter();
     expect(enter).toHaveBeenCalledTimes(1);
     expect(enter).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('刷新后按导出的栈重建', () => {
+  const details = (subject: string) => ({
+    place: { id: 'details' as const, subject },
+    arrivedBy: 'step' as const,
+  });
+  const ROOT = { place: { id: 'root' as const }, arrivedBy: 'tab' as const };
+
+  it('停在原来的那条，不播过渡；记录换了新身份，后退、前进照旧', () => {
+    const before = setup();
+    before.history.navigate({ id: 'details', subject: 'a' });
+    before.history.navigate({ id: 'details', subject: 'b' });
+    before.history.back();
+    const saved = before.history.exportStack();
+    const after = setup(createStore(), undefined, saved);
+    expect(after.state()).toMatchObject({ place: { id: 'details', subject: 'a' }, arrival: null });
+    expect(saved.entries.some((item) => item.entry === after.state().entry)).toBe(false);
+    expect(after.history.back()).toBe(true);
+    expect(after.state().place).toEqual({ id: 'root' });
+    after.history.forward();
+    after.history.forward();
+    expect(after.state().place).toEqual({ id: 'details', subject: 'b' });
+  });
+
+  it('当前记录的主体等清单读回才核对：不在就退到还在的那条，不播过渡，之后不再核对', () => {
+    const { history, state } = setup(createStore(), undefined, {
+      index: 2,
+      entries: [ROOT, details('a'), details('gone')],
+    });
+    let settled = false;
+    const known = new Set(['a']);
+    const enter = vi.fn();
+    history.registerSubject('details', {
+      exists: (subject) => known.has(subject),
+      settled: () => settled,
+      enter,
+    });
+    history.subjectsChanged();
+    expect(state().place).toEqual({ id: 'details', subject: 'gone' });
+    settled = true;
+    history.subjectsChanged();
+    expect(state()).toMatchObject({ place: { id: 'details', subject: 'a' }, arrival: null });
+    expect(enter.mock.calls).toEqual([['a']]);
+    known.delete('a');
+    history.subjectsChanged();
+    expect(state().place).toEqual({ id: 'details', subject: 'a' });
+  });
+
+  it('主体还在时进入一次；没有可退的记录时落在起点；没给 settled 的主体不核对', () => {
+    const kept = setup(createStore(), undefined, { index: 0, entries: [details('a')] });
+    const enter = vi.fn();
+    kept.history.registerSubject('details', { exists: () => true, settled: () => true, enter });
+    expect(kept.state().place).toEqual({ id: 'details', subject: 'a' });
+    expect(enter.mock.calls).toEqual([['a']]);
+
+    const lost = setup(createStore(), undefined, { index: 0, entries: [details('gone')] });
+    lost.history.registerSubject('details', { exists: () => false, settled: () => true });
+    expect(lost.state().place).toEqual({ id: 'root' });
+    expect(lost.history.back()).toBe(false);
+
+    const unknown = setup(createStore(), undefined, { index: 0, entries: [details('gone')] });
+    unknown.history.registerSubject('details', { exists: () => false });
+    expect(unknown.state().place).toEqual({ id: 'details', subject: 'gone' });
+  });
+});
+
+describe('具名快照随刷新带走', () => {
+  const scroll = (name: string) =>
+    createSnapshotSlot<{ top: number }>({
+      name,
+      codec: {
+        encode: (saved) => ({ top: saved.top }),
+        decode(value) {
+          const top =
+            typeof value === 'object' && value !== null && 'top' in value ? value.top : null;
+          return typeof top === 'number' ? { top } : undefined;
+        },
+      },
+    });
+
+  it('导出时先取当前页的快照，重建后由槽解码交还；匿名槽不带走', () => {
+    const named = scroll('test.scroll');
+    const plain = createSnapshotSlot<{ top: number }>();
+    const before = setup();
+    before.history.registerSnapshot(before.state().entry, named, {
+      capture: () => ({ top: 120 }),
+      restore: () => {},
+    });
+    before.history.registerSnapshot(before.state().entry, plain, {
+      capture: () => ({ top: 5 }),
+      restore: () => {},
+    });
+    const saved = before.history.exportStack();
+    expect(saved.entries[0]?.snapshots).toEqual({ 'test.scroll': { top: 120 } });
+    const after = setup(createStore(), undefined, saved);
+    const restored = vi.fn();
+    after.history.registerSnapshot(after.state().entry, named, {
+      capture: () => ({ top: 0 }),
+      restore: restored,
+    });
+    expect(restored.mock.calls).toEqual([[{ top: 120 }]]);
+  });
+
+  it('没打开过的那页原样带到下一次刷新；认不出的快照当没有', () => {
+    const first = setup(createStore(), undefined, {
+      index: 1,
+      entries: [
+        { place: { id: 'root' }, arrivedBy: 'tab', snapshots: { 'test.later': { top: 7 } } },
+        {
+          place: { id: 'details', subject: 'a' },
+          arrivedBy: 'step',
+          snapshots: { 'test.broken': { top: 'x' } },
+        },
+      ],
+    });
+    const again = setup(createStore(), undefined, first.history.exportStack());
+    const later = scroll('test.later');
+    expect(again.history.back()).toBe(true);
+    expect(readSnapshot(later, again.state().entry)).toEqual({ top: 7 });
+    expect(readSnapshot(scroll('test.broken'), first.state().entry)).toBeUndefined();
   });
 });

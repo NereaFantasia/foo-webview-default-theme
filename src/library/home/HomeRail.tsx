@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -13,7 +14,15 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { STANDARD_GRID_SHAPE } from '../cover-tile/CoverGrid.tsx';
 import { translateAtom } from '../../i18n/locale.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
-import { RAIL_GAP, RAIL_PEEK, railLayout, type RailShape } from './homeRail.ts';
+import {
+  RAIL_GAP,
+  railItemSize,
+  railLayout,
+  railPages,
+  railStep,
+  railTarget,
+  type RailShape,
+} from './homeRail.ts';
 import styles from './HomeRail.module.css';
 
 /** 一排的翻页状态：是否已滚到两头、第几页与共几页，与翻一页的动作。横排行交给所在的行，由标题行画翻页组 */
@@ -65,15 +74,14 @@ export interface RailEdge {
 
 const UNMEASURED: RailEdge = { start: true, end: true, index: 1, total: 1 };
 
-/**
- * 量一排滚到了哪里。一页是翻一次的距离 `step`：最后一页是滚到底的那一屏，不足一整页也算一页；
- * 停在两页之间时按离得近的那一页算，滚到底时算最后一页
- */
+const roomOf = (track: HTMLElement): number => Math.max(0, track.scrollWidth - track.clientWidth);
+
+/** 量一排滚到了哪里。停在两页之间时按离得近的那一页算，滚到底时算最后一页 */
 function railEdge(track: HTMLElement, step: number, old: RailEdge): RailEdge {
-  const room = Math.max(0, track.scrollWidth - track.clientWidth);
+  const room = roomOf(track);
   const start = track.scrollLeft < 1;
   const end = track.scrollLeft >= room - 1;
-  const total = room > 1 && step > 0 ? Math.ceil((room - 1) / step) + 1 : 1;
+  const total = railPages(room, step);
   const index = end ? total : Math.min(total, Math.round(track.scrollLeft / step) + 1);
   return old.start === start && old.end === end && old.index === index && old.total === total
     ? old
@@ -84,7 +92,7 @@ export interface HomeRailProps<T> {
   /** 页面快照按它记这一排翻到了哪里，同一页里唯一 */
   readonly id: string;
   readonly label: string;
-  /** 所在行的宽度，像素；各行同宽，由页面量一次传下来 */
+  /** 页面上次确定列数时的行宽，用于首帧估算是否需要翻页 */
   readonly rowWidth: number;
   readonly shape: RailShape;
   readonly items: readonly T[];
@@ -92,9 +100,9 @@ export interface HomeRailProps<T> {
   render(item: T): ReactNode;
   /**
    * 翻页键压在这一排两侧的圆键，悬停时淡入；不给时翻页组画在所在行的标题行右端。没有标题行的横幅用它
-   * `at` 是圆键的中线离这一排顶边多远（像素），按条目宽度算
+   * 值为圆键中线距这一排顶边的 CSS 长度
    */
-  readonly sideArrows?: { readonly at: (width: number) => number };
+  readonly sideArrows?: string;
 }
 
 /**
@@ -116,32 +124,55 @@ export function HomeRail<T>({
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const track = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState<RailEdge>(UNMEASURED);
-  const layout = railLayout(rowWidth, items.length, shape, RAIL_GAP);
-  const step = rowWidth - RAIL_PEEK;
-  const measure = () => {
+  const { min, max, per } = shape;
+  const [paged, setPaged] = useState(
+    () => railLayout(rowWidth, items.length, shape, RAIL_GAP).paged,
+  );
+  const step = useRef(railStep(railLayout(rowWidth, items.length, shape, RAIL_GAP)));
+  /** 翻页的平滑滚动还没停时要去的位置：连着按时从这里接着翻 */
+  const going = useRef<number | null>(null);
+  const measure = useCallback(() => {
     const box = track.current;
-    if (box) setEdge((old) => railEdge(box, step, old));
-  };
+    if (box) setEdge((old) => railEdge(box, step.current, old));
+  }, []);
   useLayoutEffect(() => {
     const box = track.current;
-    if (box) setEdge((old) => railEdge(box, step, old));
-  }, [step, items.length]);
+    if (!box) return;
+    const resize = (width: number) => {
+      const layout = railLayout(width, items.length, { min, max, per }, RAIL_GAP);
+      step.current = railStep(layout);
+      going.current = null;
+      if (layout.paged !== paged) setPaged(layout.paged);
+      else measure();
+    };
+    // 轨道两侧的内边距与负外边距相抵，内容宽度等于外框宽度
+    resize(box.parentElement?.getBoundingClientRect().width ?? rowWidth);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) resize(entry.contentRect.width);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [min, max, per, items.length, paged, rowWidth, measure]);
   const page = useCallback(
-    (direction: 1 | -1) =>
-      track.current?.scrollBy({
-        left: direction * step,
-        behavior: reduced ? 'auto' : 'smooth',
-      }),
-    [step, reduced],
+    (direction: 1 | -1) => {
+      const box = track.current;
+      if (!box) return;
+      const from = going.current ?? box.scrollLeft;
+      const left = railTarget(from, roomOf(box), step.current, direction);
+      // 已经在那里时不会滚动，也就没有 `scrollend` 来清掉它
+      going.current = Math.abs(left - box.scrollLeft) < 1 ? null : left;
+      box.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
+    },
+    [reduced],
   );
   const publish = useContext(RailPagerContext);
   useLayoutEffect(() => {
     if (sideArrows || !publish) return;
     // 按公式要翻页、实际却刚好放下（两头都到了）时不出：两个键都置灰的翻页组没有用
-    const scrolls = layout.paged && !(edge.start && edge.end);
+    const scrolls = paged && !(edge.start && edge.end);
     publish(scrolls ? { ...edge, page } : null);
     return () => publish(null);
-  }, [publish, sideArrows, layout.paged, edge, page]);
+  }, [publish, sideArrows, paged, edge, page]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -158,11 +189,21 @@ export function HomeRail<T>({
     stops[Math.min(Math.max(index, 0), stops.length - 1)]?.focus();
   };
   const vars: CSSProperties & Record<`--${string}`, string> = {
-    '--rail-item': `${layout.width}px`,
+    '--rail-item': railItemSize(shape, items.length, paged),
     '--rail-gap': `${RAIL_GAP}px`,
-    ...(sideArrows ? { '--rail-arrow': `${sideArrows.at(layout.width)}px` } : {}),
+    ...(sideArrows ? { '--rail-arrow': sideArrows } : {}),
   };
-  const arrows = sideArrows && layout.paged;
+  const arrows = sideArrows && paged;
+  // 翻页只改变页码和两侧箭头，条目仍按原有顺序吸附和接收键盘焦点
+  const content = useMemo(
+    () =>
+      items.map((item) => (
+        <div key={keyOf(item)} role="listitem" className={styles.cell}>
+          {render(item)}
+        </div>
+      )),
+    [items, keyOf, render],
+  );
   return (
     <div className={styles.rail} style={vars}>
       <div
@@ -172,19 +213,19 @@ export function HomeRail<T>({
         className={styles.track}
         data-home-rail={id}
         onScroll={measure}
+        onScrollEnd={() => {
+          going.current = null;
+        }}
         onKeyDown={onKeyDown}
       >
-        {items.map((item) => (
-          <div key={keyOf(item)} role="listitem" className={styles.cell}>
-            {render(item)}
-          </div>
-        ))}
+        {content}
       </div>
       {arrows && !edge.start && (
         <button
           type="button"
           className={`${styles.arrow} ${styles.prev}`}
           aria-label={t('home.previousPage')}
+          data-tip={t('home.previousPage')}
           tabIndex={-1}
           onClick={() => page(-1)}
         >
@@ -196,6 +237,7 @@ export function HomeRail<T>({
           type="button"
           className={`${styles.arrow} ${styles.next}`}
           aria-label={t('home.nextPage')}
+          data-tip={t('home.nextPage')}
           tabIndex={-1}
           onClick={() => page(1)}
         >

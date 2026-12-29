@@ -15,10 +15,14 @@ import type { MenuPoint } from '../albumMenu.ts';
 import { browserPrefsAtom, TILE_SIZE_STEP } from '../albums/browserPrefs.ts';
 import { albumKeyOf, type Album, type AlbumKey } from '../../host/libraryContract.ts';
 import type { TypeSearch } from '../../kit/typeSearch.ts';
-import type { AlbumWallLayout } from './useAlbumWallLayout.ts';
-import { TILE_BOUNDS } from './useAlbumWallLayout.ts';
+import { tilesPerRow } from '../cover-tile/tileGeometry.ts';
+import { TILE_BOUNDS, type AlbumWallLayout } from './useAlbumWallLayout.ts';
 import type { AlbumWallRows } from './useAlbumWallRows.ts';
 import { useService } from '../../kit/useService.ts';
+import { translateAtom } from '../../i18n/locale.ts';
+import { beginTrackDrag } from '../../track/drop/beginTrackDrag.ts';
+import { dropsKey } from '../../track/drop/drops.ts';
+import { dragAlbums } from '../trackDrag.ts';
 import { useStore } from 'jotai/react';
 import { albumsKey } from '../albumServices.ts';
 
@@ -67,6 +71,7 @@ function sectionAt(items: readonly GridItem[], at: GridPosition): string | null 
  */
 export function useAlbumWallInput(options: AlbumWallInputOptions): AlbumWallInput {
   const albums = useService(albumsKey);
+  const drops = useService(dropsKey);
   const store = useStore();
   const { items } = options.layout;
   const [focus, setFocus] = useState<WallFocus | null>(null);
@@ -113,7 +118,9 @@ export function useAlbumWallInput(options: AlbumWallInputOptions): AlbumWallInpu
         albums.drag.prepare(albums.selection.targetsOf(album, reading(at)));
       },
       dragStart(album, at, event) {
-        albums.drag.start(event.dataTransfer, albums.selection.targetsOf(album, reading(at)));
+        const targets = albums.selection.targetsOf(album, reading(at));
+        beginTrackDrag(drops, event, dragAlbums(targets, store.get(translateAtom), albums.drag));
+        albums.drag.start(event.dataTransfer, targets);
       },
       acquire: (album) => albums.covers.acquire(album),
       settle: (album, outcome) => albums.covers.settle(album, outcome),
@@ -152,7 +159,10 @@ export function useAlbumWallInput(options: AlbumWallInputOptions): AlbumWallInpu
         play: (album) => void albums.actions.play(album),
         zoom(notches) {
           const size = store.get(browserPrefsAtom).tileSize;
-          const next = stepTileSize(size, notches, TILE_SIZE_STEP, TILE_BOUNDS);
+          const { width, metrics } = view().layout;
+          const next = stepTileSize(size, notches, TILE_SIZE_STEP, TILE_BOUNDS, (target) =>
+            tilesPerRow(width, target, metrics.gap),
+          );
           if (next !== undefined) albums.prefs.setTileSize(next);
         },
         scrollTo: (index) => view().rows.virtualizer.scrollToIndex(index, { align: 'auto' }),

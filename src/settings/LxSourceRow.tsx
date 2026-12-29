@@ -1,4 +1,5 @@
 import { Button, MenuItem, MenuList, MenuTrigger, Switch } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import {
   ArrowDown16Regular,
   ArrowUp16Regular,
@@ -9,7 +10,8 @@ import {
 import { useAtomValueRawSync } from 'jotai/react';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { Metadata, MetadataItem } from '../kit/Metadata.tsx';
-import { ScrollMenu as Menu, ScrollMenuPopover as MenuPopover } from '../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../theme/MenuSurface.tsx';
+import { Menu } from '../motion/Surfaces.tsx';
 import type { MusicLxSource } from '../server/musicLxSources.ts';
 import type { MusicPlatform } from '../server/musicObjects.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
@@ -105,29 +107,35 @@ export function LxSourceRow({
             onChange={(_, data) => onToggle(data.checked)}
           />
           {([-1, 1] as const).map((delta) => (
-            <Button
+            <Tooltip
               key={delta}
-              appearance="subtle"
-              className={controls.icon}
-              icon={delta < 0 ? <ArrowUp16Regular /> : <ArrowDown16Regular />}
-              aria-label={t(delta < 0 ? 'online.lxMoveUp' : 'online.lxMoveDown', {
+              content={t(delta < 0 ? 'online.lxMoveUp' : 'online.lxMoveDown', {
                 name: source.name,
               })}
-              disabled={busy || (delta < 0 ? first : last)}
-              onClick={() => onMove(delta)}
-            />
-          ))}
-          <Menu>
-            <MenuTrigger disableButtonEnhancement>
+              relationship="label"
+            >
               <Button
                 appearance="subtle"
                 className={controls.icon}
-                icon={<MoreHorizontal16Regular />}
-                aria-label={t('online.lxMore', { name: source.name })}
-                disabled={busy}
+                icon={delta < 0 ? <ArrowUp16Regular /> : <ArrowDown16Regular />}
+                disabled={busy || (delta < 0 ? first : last)}
+                onClick={() => onMove(delta)}
               />
+            </Tooltip>
+          ))}
+          <Menu origin="trigger">
+            <MenuTrigger disableButtonEnhancement>
+              <Tooltip content={t('common.more')} relationship="label">
+                <Button
+                  aria-label={t('online.lxMore', { name: source.name })}
+                  appearance="subtle"
+                  className={controls.icon}
+                  icon={<MoreHorizontal16Regular />}
+                  disabled={busy}
+                />
+              </Tooltip>
             </MenuTrigger>
-            <MenuPopover>
+            <MenuSurface>
               <MenuList>
                 <MenuItem disabled={!checkable(source) || checking.size > 0} onClick={onCheck}>
                   {t('online.lxCheck')}
@@ -135,7 +143,7 @@ export function LxSourceRow({
                 <MenuItem onClick={onReplace}>{t('online.lxReplace')}</MenuItem>
                 <MenuItem onClick={onRemove}>{t('online.lxRemove')}</MenuItem>
               </MenuList>
-            </MenuPopover>
+            </MenuSurface>
           </Menu>
         </>
       )}

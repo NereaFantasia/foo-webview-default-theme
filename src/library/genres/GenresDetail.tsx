@@ -2,7 +2,6 @@ import { mergeClasses, Button, Spinner, makeStyles, tokens } from '@fluentui/rea
 import {
   Play20Filled,
   ArrowShuffle20Regular,
-  RecordRegular,
   Clock16Regular,
   TextNumberListLtr16Regular,
 } from '@fluentui/react-icons';
@@ -15,7 +14,10 @@ import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
 import { rowsOf } from '../../table/rangeSelection.ts';
 import { TrackTable, type TrackTableHandle } from '../../table/TrackTable.tsx';
 import type { TablePoint, TableTrack } from '../../table/tableItems.ts';
-import { TrackMenu } from '../TrackMenu.tsx';
+import { dragTracks } from '../trackDrag.ts';
+import { batchNameOf, TrackMenu } from '../TrackMenu.tsx';
+import { tableRowHandlers } from '../tableList.ts';
+import { trackActionsKey } from '../../track/trackActions.ts';
 import { AlbumMenu } from '../AlbumMenu.tsx';
 import { albumArtwork, SongArt } from '../SongArt.tsx';
 import { GenreGroupHead } from './GenreGroupHead.tsx';
@@ -28,11 +30,14 @@ import { isTrackSortColumn, nextTrackSort } from '../../track/trackSort.ts';
 import { GENRE_GROUP_HEIGHT, GENRE_ROW_HEIGHT, type GenreGroup } from './genresGroups.ts';
 import { useGenresTable } from './useGenresTable.ts';
 import styles from './GenresDetail.module.css';
+import { AlbumIcon } from '../../kit/albumIcons.ts';
 import { useService } from '../../kit/useService.ts';
 import { genresKey } from './genresServices.ts';
 import { albumListKey } from '../album-list/albumList.ts';
 import { albumsKey } from '../albumServices.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
+import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
 
 const useStyles = makeStyles({
   actions: { flexShrink: 0 },
@@ -55,6 +60,7 @@ export function GenresDetail(props: GenresDetailProps) {
   const genres = useService(genresKey);
   const albumList = useService(albumListKey);
   const albums = useService(albumsKey);
+  const trackActions = useService(trackActionsKey);
   const classes = useStyles();
   const model = useGenresTable(props.closed);
   const toolsPrefs = useAtomValueRawSync(genresToolsPrefsAtom);
@@ -92,6 +98,15 @@ export function GenresDetail(props: GenresDetailProps) {
     if (playable && track && model.rows.fill)
       void genres.actions.play(keys, name, { row, handle: track.handle }, model.rows.fill);
   };
+  const batchOf = (tracks: readonly LibraryTrack[]) => {
+    const { fill, generation } = model.rows;
+    const picked = fill && {
+      generation,
+      query: fill.query,
+      handles: tracks.map((track) => track.handle),
+    };
+    return tableRowHandlers(trackActions, genres.actions.table, picked, batchNameOf(tracks, t));
+  };
   // 选中行的曲目菜单：表格右键与命令栏选区操作的 ⋯ 共用
   const openTracks = (
     tracks: readonly LibraryTrack[],
@@ -102,7 +117,7 @@ export function GenresDetail(props: GenresDetailProps) {
     if (tracks.length === 0) return;
     setMenuRows(model.rows.tracks);
     setMenuGroup(null);
-    void albumList.menu.prepare(tracks, anchor, model.rows.stamp, playHere);
+    void albumList.menu.prepare(tracks, anchor, model.rows.stamp, playHere, batchOf(tracks));
     setAt(point);
   };
   return (
@@ -116,7 +131,7 @@ export function GenresDetail(props: GenresDetailProps) {
         <div className={styles.summary}>
           <h2 className={styles.title}>{name}</h2>
           <Metadata className={styles.count}>
-            <MetadataItem icon={<RecordRegular />}>
+            <MetadataItem icon={<AlbumIcon />}>
               {t(plural(entry.albumCount, 'album.countOne', 'album.count'), {
                 count: entry.albumCount,
               })}
@@ -132,20 +147,21 @@ export function GenresDetail(props: GenresDetailProps) {
               {String(Math.floor(entry.duration) % 60).padStart(2, '0')}
             </MetadataItem>
           </Metadata>
-          <div className={styles.artists} title={entry.artists.join(' · ')}>
+          <div className={styles.artists} data-tip={entry.artists.join(' · ')}>
             {entry.artists.join(' · ')}
           </div>
         </div>
         <div className={styles.actions}>
-          <Button
+          <PrimaryPlayButton
+            raised
             className={classes.actions}
-            appearance="primary"
+            shape="circular"
             icon={<Play20Filled />}
             disabled={!playable}
             onClick={() => play(0)}
           >
             {t('genres.play')}
-          </Button>
+          </PrimaryPlayButton>
           <Button
             className={mergeClasses(classes.actions, controls.icon)}
             appearance="subtle"
@@ -166,22 +182,25 @@ export function GenresDetail(props: GenresDetailProps) {
         supported={supported}
         setClosed={props.setClosed}
         onSelectionMenu={(tracks, point) => openTracks(tracks, undefined, point)}
+        batchOf={batchOf}
       />
       {current && model.rows.status === 'failed' && (
-        <div role="alert" className={styles.notice}>
+        <PageNotice
+          className={styles.notice}
+          intent="error"
+          action={{ label: t('genres.retry'), run: () => void genres.rows.retry() }}
+        >
           {t(model.rows.invalid ? 'query.modeInvalid' : 'genres.rowsFailed')}
-          <Button className={controls.field} onClick={() => void genres.rows.retry()}>
-            {t('genres.retry')}
-          </Button>
-        </div>
+        </PageNotice>
       )}
       {current && model.statsFailed && (
-        <div role="alert" className={styles.notice}>
+        <PageNotice
+          className={styles.notice}
+          intent="error"
+          action={{ label: t('genres.retry'), run: model.retryStats }}
+        >
           {t(model.statsFailed)}
-          <Button className={controls.field} onClick={model.retryStats}>
-            {t('genres.retry')}
-          </Button>
-        </div>
+        </PageNotice>
       )}
       {(!current || model.rows.status === 'loading') && (
         <Spinner size="small" label={t('genres.loading')} />
@@ -207,6 +226,7 @@ export function GenresDetail(props: GenresDetailProps) {
           numberText={numberText}
           artwork={albumArtwork}
           scrollParent={scroller}
+          locate="items"
           loading={model.rows.status === 'loading'}
           renderGroup={(item, state) => (
             <GenreGroupHead
@@ -239,6 +259,18 @@ export function GenresDetail(props: GenresDetailProps) {
             const item = model.items[index];
             if (item?.kind === 'row') play(item.order);
             else if (item?.kind === 'group') play(item.data.start);
+          }}
+          onDrag={(target) => {
+            const item = model.items[target.index];
+            if (target.kind === 'group')
+              return item?.kind === 'group'
+                ? dragTracks(model.rows.tracks.slice(item.data.start, item.data.end), t)
+                : null;
+            return dragTracks(
+              rowsOf(target.rows).flatMap((index) => model.rows.tracks[index] ?? []),
+              t,
+              item?.kind === 'row' ? model.rows.tracks[item.order] : undefined,
+            );
           }}
           onMenu={(target, point) => {
             setMenuRows(model.rows.tracks);

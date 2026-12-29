@@ -28,7 +28,7 @@ export const SIDEBAR_STORAGE_KEY = 'default-theme.sidebar.v1';
 export const SIDEBAR_WIDTH = { min: 200, max: 360, initial: 260 } as const;
 
 export interface SidebarPrefs {
-  /** 用户用标题栏的键把它整个藏了起来；再按一次照 `rail` 与 `width` 摆回来。只在宽档里起作用 */
+  /** 用户用标题栏的键把它整个藏了起来；再按一次照 `rail` 与 `width` 摆回来。窗口宽于 640 时起作用 */
   readonly hidden: boolean;
   /** 用户把它拖成、或切成了图标态 */
   readonly rail: boolean;

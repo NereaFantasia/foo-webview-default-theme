@@ -1,0 +1,149 @@
+/* 编辑面板：停在右上，离右 32、离顶 20，与右上角的键齐平；宽 360，高随内容，最低到离窗底 24，超出时中段滚动。
+   底板是单独的一层，展开动画改它的四边，按住滑块或拖线时只让它与内容让位。
+   模糊画在底板上，不画在面板上：面板的 opacity 动画会让它成为 backdrop-filter 的背景根 */
+.panel {
+  /* 展开时底板的起始底色，与设置键相同 */
+  --bg-menu: var(--key-float-fill);
+
+  position: absolute;
+  top: 20px;
+  right: 32px;
+  box-sizing: border-box;
+  display: flex;
+  width: 360px;
+  max-height: calc(100% - 44px);
+  border-radius: var(--borderRadius3XLarge);
+  isolation: isolate;
+  outline: none;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 窄窗与竖版：停在底部，左右各留 24，最高为窗高的 40%，矮窗里不低于 280 */
+@media (max-width: 959px), (orientation: portrait) {
+  .panel {
+    top: auto;
+    right: 24px;
+    bottom: 24px;
+    left: 24px;
+    width: auto;
+    max-height: min(max(40%, 280px), calc(100% - 48px));
+  }
+}
+
+.plate {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--borderRadius3XLarge);
+  background-color: var(--key-panel-fill);
+  backdrop-filter: var(--capsule-filter);
+  box-shadow:
+    var(--shadow16),
+    var(--tray-shadow),
+    inset 0 var(--strokeWidthThin) 0 var(--key-stroke-top),
+    inset 0 0 0 var(--strokeWidthThin) var(--key-stroke);
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+/* 上沿一线高光，两端渐隐，同键 */
+.plate::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 var(--strokeWidthThin) 0 var(--key-highlight);
+  mask-image: linear-gradient(
+    90deg,
+    transparent 10%,
+    var(--colorNeutralForeground1) 50%,
+    transparent 90%
+  );
+  content: '';
+}
+
+/* 只留下的那一行的底板：左右比面板各窄 12，与行齐 */
+.rowPlate {
+  inset: auto 12px;
+  border-radius: var(--borderRadiusXLarge);
+}
+
+.panel[data-holding] .plate:not(.rowPlate),
+.panel[data-yielded] .plate {
+  opacity: 0;
+  transition-duration: var(--motion-faster);
+}
+
+/* 视图过渡进行时底板与正文各自具名，叠在封面与键的快照之上，规则见 `sceneTransition.css`。
+   收起中的面板会在过渡结束前卸下，让位的底板是透明的，这两种情形不具名 */
+:global(html[data-scene-transition]) .panel:not([inert], [data-holding], [data-yielded]) > .plate {
+  view-transition-name: scene-panel-glass;
+}
+
+:global(html[data-scene-transition])
+  .panel:not([inert], [data-holding], [data-yielded])
+  > .viewport {
+  view-transition-name: scene-panel;
+}
+
+/* 强制颜色模式下底与描边都不画，面板由系统色勾边 */
+@media (forced-colors: active) {
+  .plate {
+    border: var(--strokeWidthThin) solid CanvasText;
+  }
+}
+
+.viewport,
+.content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.panel[data-holding] .content,
+.panel[data-yielded] .content {
+  visibility: hidden;
+}
+
+.panel[data-holding] [data-held] {
+  visibility: visible;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  padding: var(--spacingVerticalM) var(--spacingHorizontalM) 0;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase400);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: var(--spacingVerticalM) var(--spacingHorizontalM) 0;
+  overflow-y: auto;
+}
+
+.foot {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--spacingHorizontalS);
+  padding: var(--spacingVerticalM) var(--spacingHorizontalM);
+}

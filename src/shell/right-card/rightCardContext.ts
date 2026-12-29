@@ -10,12 +10,9 @@ export const RightCardContext = createContext<RightCardServices | null>(null);
 export const RightCardBiographyContext = createContext<ReactNode>(null);
 export const RightCardLyricsContext = createContext<ReactNode>(null);
 
-export interface RightCardInformation {
-  readonly content: ReactNode;
-  readonly toolbar: ReactNode;
-}
-
-export const RightCardInformationContext = createContext<RightCardInformation | null>(null);
+export const RightCardInformationContext = createContext<ReactNode>(null);
+/** 借用卡的位置时画的面板，见 `RightCardService.lend` */
+export const RightCardLentContext = createContext<ReactNode>(null);
 
 export function useRightCard(): RightCardServices {
   const services = useContext(RightCardContext);

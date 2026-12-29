@@ -2,6 +2,7 @@ import { createStore } from 'jotai/vanilla';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { songsRowsAtom } from '../../../../src/library/songs/songsRows.ts';
 import {
+  songsFacetBaseAtom,
   songsFillAtom,
   startSongs,
   TYPING_DEBOUNCE_MS,
@@ -81,6 +82,20 @@ describe('歌曲页的装配', () => {
     });
   });
 
+  it('按排序串排时把它连同各列共用的稳定化尾缀交给宿主，方向照旧', async () => {
+    const { host, store, songs } = setup();
+    songs.rows.acquire();
+    await vi.waitFor(() => expect(store.get(songsRowsAtom).status).toBe('ready'));
+    songs.prefs.sortBy('artist');
+    songs.prefs.setPattern('[%date%]');
+    await vi.waitFor(() =>
+      expect(host.callsTo('library.query').at(-1)).toMatchObject({
+        sort: `[%date%] | ${TRACK_SORT.albumArtist ?? ''}`,
+      }),
+    );
+    expect(store.get(songsFillAtom).descending).toBe(true);
+  });
+
   it('打字等一阵再问宿主，勾预设与换排序马上问', async () => {
     const { host, store, songs, queries } = setup();
     songs.rows.acquire();
@@ -119,5 +134,25 @@ describe('歌曲页的装配', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(queries().at(-1)).toBe('%codec% IS mp3');
     expect(store.get(songsFilterAtom).text).toBe('not active');
+  });
+
+  it('筛选栏数取值用的曲目只受分面以外的条件限制；没勾分面时不另问宿主', async () => {
+    const { store, songs, queries } = setup();
+    songs.rows.acquire();
+    const release = songs.acquireFacetBase();
+    await vi.waitFor(() => expect(store.get(songsRowsAtom).status).toBe('ready'));
+    songs.filter.toggleFacet('genre', 'Jazz');
+    await vi.waitFor(() => expect(queries()).toEqual(['ALL', 'genre IS "Jazz"']));
+    expect(store.get(songsFacetBaseAtom)).toBeNull();
+    const lossless = '%__encoding% IS lossless';
+    songs.filter.togglePreset('lossless');
+    // 替身把查询串原样当成 handle 答回来
+    await vi.waitFor(() => expect(store.get(songsFacetBaseAtom)).toEqual([lossless]));
+    songs.filter.clearFacets();
+    await vi.waitFor(() => expect(store.get(songsRowsAtom).answered?.query).toBe(lossless));
+    expect(queries().filter((query) => query === lossless)).toHaveLength(2);
+    release();
+    songs.filter.clearConditions();
+    expect(store.get(songsFacetBaseAtom)).toBeNull();
   });
 });

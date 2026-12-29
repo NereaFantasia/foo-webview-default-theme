@@ -2,12 +2,13 @@
 //
 // 契约说明：
 // 1. 打包顺序：先打包前端资产（不含 installed.json），将资产哈希注入 release.json；
-//    随后将 release.json 的哈希注入首装包 installed.json，杜绝哈希循环依赖
+//    随后将 release.json 的哈希注入首装包 installed.json，杜绝哈希循环依赖；
+//    根清单最后生成，候选的 package 记首装包的地址、大小与哈希
 // 2. 验签闭环：签名私钥必须对应内置受信任公钥，产出工件通过客户端校验逻辑完成回读核验
 //
 // 用法：node scripts/release/build-release.mjs --out <目录> --key <keyId>=<私钥路径> [--key …]
 //   [--previous <上一份 manifest.json>] [--upgrade-from >=X.Y.Z] [--skip-build]
-//   [--runtime <runtime.json> --ncm <ncm.json> --lx <lxserver.json>]  带后端时三项都要给
+//   [--runtime <runtime.json> --package <包名>.json …]  带后端时都要给，描述里要有 ncm 与 lxserver
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,8 +25,15 @@ import {
 import { BUILT_IN_KEYS } from '../../src/update/contract.ts';
 import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
 import { verifyArtifacts } from './artifacts.mjs';
-import { candidateOf, downloadUrl, nextRootPayload, releaseManifest } from './manifests.mjs';
-import { checkVectors, publicSpki, signEnvelope } from './signing.mjs';
+import {
+  candidateOf,
+  downloadUrl,
+  nextRootPayload,
+  packageFile,
+  packageName,
+  releaseManifest,
+} from './manifests.mjs';
+import { checkVectors, readSigners, signEnvelope } from './signing.mjs';
 import { zipForRelease } from './zip.mjs';
 import { backendArtifacts } from './backend-artifacts.mjs';
 
@@ -39,14 +47,12 @@ const { values } = parseArgs({
     'skip-build': { type: 'boolean', default: false },
     dist: { type: 'string', default: 'dist' },
     runtime: { type: 'string' },
-    ncm: { type: 'string' },
-    lx: { type: 'string' },
+    package: { type: 'string', multiple: true },
   },
 });
 if (!values.out || !values.key?.length) throw new Error('需要 --out 与至少一个 --key');
-const withBackend = [values.runtime, values.ncm, values.lx];
-if (withBackend.some(Boolean) && !withBackend.every(Boolean))
-  throw new Error('--runtime、--ncm 与 --lx 要一起给：带后端的发行都要登记网易云与 lxserver 组件');
+if (Boolean(values.runtime) !== Boolean(values.package?.length))
+  throw new Error('--runtime 与 --package 要一起给：带后端的发行都要登记来源包');
 
 /** @type {{ version: string, hostRequirements: { foo_ui_webview2: string } }} */
 const metadata = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
@@ -56,14 +62,7 @@ const sha256 = (/** @type {Uint8Array} */ bytes) =>
   createHash('sha256').update(bytes).digest('hex');
 
 await checkVectors();
-const signers = values.key.map((entry) => {
-  const [keyId = '', path = ''] = entry.split(/=(.*)/s);
-  const privateKeyPem = readFileSync(path, 'utf8');
-  const builtIn = BUILT_IN_KEYS.find((key) => key.keyId === keyId);
-  if (!builtIn || builtIn.spki !== publicSpki(privateKeyPem))
-    throw new Error(`签名钥 ${keyId} 不是主题内置的公钥，客户端验不过`);
-  return { keyId, privateKeyPem };
-});
+const signers = readSigners(values.key);
 
 const changelog = parseChangelogSource(readFileSync(new URL('CHANGELOG.md', root), 'utf8'));
 const releaseEntry = changelog.find((item) => item.version === version);
@@ -77,12 +76,12 @@ if (!values['skip-build']) {
 const dist = new URL(`${values.dist}/`, root);
 const frontend = new URL(`fe/${version}/`, dist);
 const backend =
-  values.runtime && values.ncm && values.lx
+  values.runtime && values.package?.length
     ? await backendArtifacts(
         version,
         values.runtime,
         fileURLToPath(new URL(`be/${version}/`, dist)),
-        { ncm: values.ncm, lxserver: values.lx },
+        values.package,
       )
     : null;
 if (backend) writeFileSync(new URL('backend.json', frontend), backend.text);
@@ -141,11 +140,15 @@ if (previousText !== null) {
 }
 const changelogBytes = Buffer.from(changelogText, 'utf8');
 const manifest = await signEnvelope(
-  nextRootPayload(previousPayload, candidate, {
-    url: downloadUrl(version, 'changelog.json'),
-    size: changelogBytes.length,
-    sha256: sha256(changelogBytes),
-  }),
+  nextRootPayload(
+    previousPayload,
+    { ...candidate, package: packageFile(version, firstInstall) },
+    {
+      url: downloadUrl(version, 'changelog.json'),
+      size: changelogBytes.length,
+      sha256: sha256(changelogBytes),
+    },
+  ),
   signers,
 );
 
@@ -155,7 +158,7 @@ mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'release.json'), releaseText);
 writeFileSync(join(out, `fe-${version}.zip`), zip);
 if (backend) writeFileSync(join(out, backend.name), backend.bytes);
-writeFileSync(join(out, `foo-webview-default-theme-${version}.zip`), firstInstall);
+writeFileSync(join(out, packageName(version)), firstInstall);
 writeFileSync(join(out, 'manifest.json'), manifest);
 writeFileSync(join(out, 'changelog.json'), changelogBytes);
 // 回读本地工件并调用客户端校验管道执行一致性验收

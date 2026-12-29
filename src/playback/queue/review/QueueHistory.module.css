@@ -1,0 +1,68 @@
+.root {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--queue-pad-top, 0px) var(--queue-pad-inline, var(--spacingHorizontalS))
+    var(--queue-pad-bottom, var(--spacingVerticalS));
+}
+
+.notice {
+  margin-block: var(--spacingVerticalS);
+}
+
+/* 滚动位置由页面自己补，不要浏览器的滚动锚定 */
+.list {
+  position: relative;
+  overflow-anchor: none;
+}
+
+/* 有节头时，日期停在节头下沿；行从日期下沿淡出，节头下沿只裁切，不再淡一次，不然停在那里的日期会跟着变淡 */
+.root .underHead {
+  --queue-up-fade: 0px;
+  --queue-day-top: calc(var(--queue-sticky-top, 0px) + var(--queue-up-head-h, 56px));
+}
+
+/* 一天：日期粘在 `--queue-day-top`，被下一天的推走；行在它下沿淡出的画法与「接下来」的节头相同（见它的样式），
+   那里用的粘住位置与节头的高在这里换成日期的 */
+.section {
+  --queue-sticky-top: var(--queue-day-top, 0px);
+  --queue-up-head-h: 40px;
+
+  position: absolute;
+  top: var(--row-y, 0px);
+  inset-inline: 0;
+}
+
+.day {
+  position: sticky;
+  top: var(--queue-sticky-top);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--queue-up-head-h);
+  padding: var(--spacingVerticalS) var(--queue-row-pad, var(--spacingHorizontalS)) 0;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.rows {
+  position: relative;
+}
+
+.slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  transform: translateY(var(--row-y, 0px));
+}
+
+.empty {
+  margin: 0;
+  padding: var(--spacingVerticalXXL) var(--queue-row-pad, var(--spacingHorizontalS));
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  text-align: center;
+}

@@ -10,12 +10,12 @@ import {
   type OnlineTrackFilter,
 } from './onlineTrackFilter.ts';
 
-/** 音质分面档位到国际化文案键的映射表 */
+/** 音质分面档位到国际化文案键的映射表。同一档的比特率各平台不同，这里写档位名 */
 const QUALITY_LABELS: Readonly<Record<string, MessageKey>> = {
-  '128k': 'online.quality.128k',
-  '320k': 'online.quality.320k',
-  flac: 'online.quality.flac',
-  flac24bit: 'online.quality.flac24bit',
+  '128k': 'online.qualityName.128k',
+  '320k': 'online.qualityName.320k',
+  flac: 'online.qualityName.flac',
+  flac24bit: 'online.qualityName.flac24bit',
 };
 
 /** 解析分面候选值的显示文本：艺人与专辑保持原值，音质映射为国际化标签 */

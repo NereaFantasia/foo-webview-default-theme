@@ -208,12 +208,13 @@ describe('焦点', () => {
     expect(view.actions).toStrictEqual(['playOrPause']);
   });
 
-  test('焦点在视图外的元素上不认领；落回 body 时照常认', async () => {
+  test('焦点在视图外的元素上不认领，Esc 也不离开（视图上面打开的搜索框里按 Esc 归搜索框）；落回 body 时照常认', async () => {
     const view = await setup();
     const elsewhere: FakeElement = view.outside.append('button');
     elsewhere.focus();
     expect(view.press(' ')).toBe(false);
     expect(view.press('ArrowUp')).toBe(false);
+    expect(view.press('Escape')).toBe(false);
     view.doc.dropFocus();
     expect(view.press(' ')).toBe(true);
     expect(view.actions).toStrictEqual(['playOrPause']);

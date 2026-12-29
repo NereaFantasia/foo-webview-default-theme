@@ -7,9 +7,14 @@ import {
   startOnlineSources,
 } from '../../../../../src/library/search/online/onlineSources.ts';
 import type { MusicStatusRead } from '../../../../../src/playback/musicStatus.ts';
+import { PREFERRED_PLATFORM } from '../../../../../src/playback/preferredPlatform.ts';
 import type { MusicLxSource } from '../../../../../src/server/musicLxSources.ts';
 import type { MusicStatus } from '../../../../../src/server/musicProtocol.ts';
 import type { MusicPlatform } from '../../../../../src/server/musicObjects.ts';
+import { musicStatusSources } from '../../../../fixtures/music.ts';
+
+const ALL = ['track', 'album', 'artist', 'playlist', 'mv'];
+const TRACKS = ['track'];
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -29,15 +34,16 @@ function source(platforms: MusicPlatform[], enabled = true): MusicLxSource {
 }
 
 function status(patch: Partial<MusicStatus> = {}): MusicStatusRead {
+  const platforms = patch.platforms ?? ['wy', 'tx', 'kw', 'kg', 'mg'];
   return {
     status: 'ready',
     music: {
-      platforms: ['tx', 'kw', 'kg', 'mg'],
-      ncm: 'missing',
+      platforms,
+      sources: musicStatusSources(platforms),
+      ncm: platforms.includes('wy') ? 'loaded' : 'missing',
       lx: 'ready',
       lxServer: null,
       lxHosted: true,
-      account: null,
       unblock: false,
       ...patch,
     },
@@ -45,38 +51,93 @@ function status(patch: Partial<MusicStatus> = {}): MusicStatusRead {
 }
 
 describe('来源下拉的选项', () => {
-  it('网易云永远排第一，状态读不到时只有它', () => {
-    expect(onlineSourceOptions(null, null)).toEqual([{ platform: 'wy', available: true }]);
-    expect(onlineSourceOptions([], null)).toEqual([{ platform: 'wy', available: true }]);
+  it('网易云永远排第一，状态读不到或没装时也在，各类都能搜', () => {
+    const own = { platform: 'wy', available: true, kinds: ALL, logo: null, videos: false };
+    expect(onlineSourceOptions(null, null)).toEqual([own]);
+    expect(onlineSourceOptions([], null)).toEqual([own]);
   });
 
   it('后端报的平台里有网易云时不重复，其余按固定顺序', () => {
-    expect(onlineSourceOptions(['mg', 'wy', 'tx'], null).map((one) => one.platform)).toEqual([
+    const offered = musicStatusSources(['mg', 'wy', 'tx']);
+    expect(onlineSourceOptions(offered, null).map((one) => one.platform)).toEqual([
       'wy',
       'tx',
       'mg',
     ]);
   });
 
-  it('音源清单读不到时（自建、没读到）其他平台一律可选', () => {
-    expect(onlineSourceOptions(['kw', 'kg'], null)).toEqual([
-      { platform: 'wy', available: true },
-      { platform: 'kw', available: true },
-      { platform: 'kg', available: true },
+  it('音源清单读不到时（自建、没读到）其他平台一律可选，能搜的种类照平台声明', () => {
+    expect(onlineSourceOptions(musicStatusSources(['kw', 'kg']), null)).toEqual([
+      { platform: 'wy', available: true, kinds: ALL, logo: null, videos: false },
+      { platform: 'kw', available: true, kinds: TRACKS, logo: null, videos: false },
+      { platform: 'kg', available: true, kinds: TRACKS, logo: null, videos: false },
     ]);
   });
 
-  it('托管时只有被已启用的音源支持的平台可选', () => {
+  it('托管时 lxserver 提供的平台要有已启用的音源支持才可选', () => {
+    const offered = musicStatusSources(['tx', 'kw', 'kg', 'mg']);
     expect(
-      onlineSourceOptions(['tx', 'kw', 'kg', 'mg'], [source(['kw', 'mg']), source(['tx'], false)]),
+      onlineSourceOptions(offered, [source(['kw', 'mg']), source(['tx'], false)]).map((one) => [
+        one.platform,
+        one.available,
+      ]),
     ).toEqual([
-      { platform: 'wy', available: true },
-      { platform: 'tx', available: false },
-      { platform: 'kw', available: true },
-      { platform: 'kg', available: false },
-      { platform: 'mg', available: true },
+      ['wy', true],
+      ['tx', false],
+      ['kw', true],
+      ['kg', false],
+      ['mg', true],
     ]);
-    expect(onlineSourceOptions(['kw'], []).map((one) => one.available)).toEqual([true, false]);
+    expect(onlineSourceOptions(musicStatusSources(['kw']), []).map((one) => one.available)).toEqual(
+      [true, false],
+    );
+  });
+
+  it('此刻用不了的平台列出但不可选', () => {
+    const [kw] = musicStatusSources(['kw']);
+    expect(onlineSourceOptions([{ ...kw, unavailable: 'invalid-config' }], null)).toEqual([
+      { platform: 'wy', available: true, kinds: ALL, logo: null, videos: false },
+      {
+        platform: 'kw',
+        available: false,
+        kinds: kw.capabilities.search,
+        logo: null,
+        videos: false,
+      },
+    ]);
+  });
+
+  it('来源包提供的平台不看 lxserver 的音源，能搜的种类、LOGO 与是不是视频照包的声明', () => {
+    const [lx] = musicStatusSources(['tx']);
+    const qq = {
+      ...lx,
+      module: 'qq',
+      capabilities: { ...lx.capabilities, search: ['track', 'album'] as const },
+      brand: { color: '#00d26a', logo: 'https://y.qq.com/logo.png' },
+    };
+    const [other] = musicStatusSources(['bl']);
+    const bili = {
+      ...other,
+      module: 'bilibili',
+      capabilities: { ...other.capabilities, videos: true as const },
+    };
+    expect(onlineSourceOptions([qq, bili], [])).toEqual([
+      { platform: 'wy', available: true, kinds: ALL, logo: null, videos: false },
+      {
+        platform: 'tx',
+        available: true,
+        kinds: ['track', 'album'],
+        logo: 'https://y.qq.com/logo.png',
+        videos: false,
+      },
+      {
+        platform: 'bl',
+        available: true,
+        kinds: other.capabilities.search,
+        logo: null,
+        videos: true,
+      },
+    ]);
   });
 });
 
@@ -168,11 +229,49 @@ describe('来源服务', () => {
     const { store, state, sources } = setup({ status: 'unknown' }, 'kw');
     expect(store.get(sources.selected)).toBe('kw');
     expect(store.get(sources.options).map((one) => one.platform)).toEqual(['wy']);
-    store.set(state, status({ platforms: ['tx'] }));
+    store.set(state, status({ platforms: ['wy', 'tx'] }));
     expect(store.get(sources.selected)).toBe('wy');
     store.set(state, status());
     expect(store.get(sources.selected)).toBe('kw');
     store.set(state, { status: 'failed' });
+    expect(store.get(sources.selected)).toBe('wy');
+  });
+
+  it('没选过时用首选平台；它不可用时与「自动」一样用网易云，没装网易云时用第一家可用的', async () => {
+    const { store, state, sources, reads, written } = setup();
+    PREFERRED_PLATFORM.set(store, 'kg');
+    expect(store.get(sources.selected)).toBe('kg');
+    expect(written.has(ONLINE_SOURCE_PREF_KEY)).toBe(false);
+    reads[0]?.answer([source(['kw'])]);
+    await settle();
+    expect(store.get(sources.selected)).toBe('wy');
+    store.set(state, status({ platforms: ['tx', 'kw'], lxHosted: false }));
+    expect(store.get(sources.selected)).toBe('tx');
+    PREFERRED_PLATFORM.set(store, 'kw');
+    expect(store.get(sources.selected)).toBe('kw');
+    store.set(state, status({ platforms: [] }));
+    expect(store.get(sources.selected)).toBe('wy');
+  });
+
+  it('以最近一次指定的为准：更改首选平台后不沿用之前选的来源，之后再选来源又以它为准', () => {
+    const { store, sources, written } = setup(status({ lxHosted: false }), 'wy');
+    PREFERRED_PLATFORM.set(store, 'kw');
+    expect(store.get(sources.selected)).toBe('kw');
+    expect(
+      ONLINE_SOURCE_PREF.read({ getItem: (key) => written.get(key) ?? null, setItem() {} }),
+    ).toBe(null);
+    sources.choose('wy');
+    expect(store.get(sources.selected)).toBe('wy');
+  });
+
+  it('返回结果页时换回当时的平台；没选过来源时不换，也不记成选过', () => {
+    const { store, sources } = setup(status({ lxHosted: false }));
+    PREFERRED_PLATFORM.set(store, 'kw');
+    sources.restore('wy');
+    expect(store.get(sources.selected)).toBe('kw');
+    expect(store.get(ONLINE_SOURCE_PREF.atom)).toBeNull();
+    sources.choose('tx');
+    sources.restore('wy');
     expect(store.get(sources.selected)).toBe('wy');
   });
 

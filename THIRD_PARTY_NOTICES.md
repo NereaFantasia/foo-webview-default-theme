@@ -1,8 +1,8 @@
 # 第三方声明
 
-本主题的源码改写或收录了下面几个项目的代码与数据。随 npm 依赖打进产物的组件以各包自带的许可为准，这里不重复。
+本主题的源码改写或收录了下面几个项目的代码与数据。随 npm 依赖打进产物的组件，其许可文本由构建生成，随前端包放在 `THIRD_PARTY_LICENSES.md`，这里不重复。
 
-在线音乐用到的两个组件不在主题安装包里，由主题发行为单独的附件，用户在设置里确认后才下载，见下面的「网易云组件」与「lxserver 组件」。
+在线音乐用到的模块不在主题安装包里，由主题发行为单独的附件，用户在设置里确认后才下载，见下面的「网易云模块」、「QQ 音乐模块」、「酷狗音乐模块」、「哔哩哔哩模块」、「Apple Music 模块」与「lxserver 模块」。
 
 ## Lyricify Lyrics Helper
 
@@ -25,11 +25,11 @@
 
 ## foobox
 
-- 项目：https://github.com/dream7180 ，作者 dreamawake
-- 许可：GNU General Public License v3.0
+- 项目：https://github.com/dream7180/foobox-cn ，作者 dreamawake
+- 许可：GNU General Public License v3.0，见该仓库的 `LICENSE`
 - 用在：
   - `src/playback/volumeScale.ts`：音量条的听感曲线。
-  - `src/playlist/sortPatterns.ts`：排序用的标题格式化串，取自 `jsplaylist.js`。
+  - `src/playlist/sortPatterns.ts`：排序用的标题格式化串，取自 `script/js_panels/jsplaylist.js`。该文件头署名 Br3tt（JSPlaylist 原作者）、dreamawake、always_beta(cn)。
 
 ## Tabler Icons
 
@@ -63,25 +63,105 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 网易云组件
+## 致谢里的项目图标
 
-- 项目：https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced ，npm 包 `@neteasecloudmusicapienhanced/api` 4.41.1
-- 许可：MIT License，各依赖的许可原文随组件分发
-- 用在：在线音乐的网易云搜索、登录与取地址。组件作为单独的依赖目录存放在后端旁，用户可以替换。
+- 用在：设置「关于 › 致谢」里各项目的图标，放在 `src/settings/credit-logos/`。`amll.webp` 放在 `src/lyrics/`，另用作 AMLL TTML DB 歌词的来源标识。没有列在下表的项目用 Fluent 的通用图标。
+- 改动：都转成 64×64 以内的 WebP，原图是 SVG 的按 64 px 栅格化。three.js 与 OpenCC 的图标是单色的，显示时当遮罩，颜色随主题的文字色。
+- 这些图标是各项目的标识，只用来指认对应的项目。
+
+| 文件 | 来源 | 版权 | 许可 |
+|---|---|---|---|
+| `react-light.webp`、`react-dark.webp` | https://github.com/reactjs/react.dev 的 `public/images/brand/logo_light.svg`、`logo_dark.svg`，提交 3d9862b | Meta Platforms, Inc. 及其关联方 | CC BY 4.0，https://creativecommons.org/licenses/by/4.0/ |
+| `jotai.webp` | https://github.com/pmndrs/jotai 的 `img/jotai-mascot.png`，提交 cee5763 | Copyright (c) 2020 Poimandres | MIT License |
+| `three.webp` | https://github.com/mrdoob/three.js 的 `files/icon.svg`，提交 3fd1b8c | Copyright © 2010-2026 three.js authors | MIT License |
+| `amll.webp` | https://github.com/amll-dev/applemusic-like-lyrics 的 `packages/docs/public/favicon.ico`，提交 4d8e027 | Steve-xmh 与 AMLL 的贡献者 | GNU Affero General Public License v3.0 |
+| `lyricify.webp` | https://github.com/WXRIW/Lyricify-Lyrics-Helper 的 `Lyricify.Lyrics.Helper/Resources/icon.png`，提交 3fc579b | Copyright 2023 XY Wang, WXRIW | Apache License 2.0，全文见文末 |
+| `opencc.webp` | https://github.com/BYVoid/OpenCC 的 `data/icon/opencc.svg`，提交 d2d21fd | OpenCC 的作者与贡献者 | Apache License 2.0，全文见文末 |
+
+jotai 与 three 同时是主题的 npm 依赖，两者的 MIT 许可全文随前端包的 `THIRD_PARTY_LICENSES.md` 分发，图标所在仓库的许可与之相同。
+
+## 在线音乐平台的 LOGO
+
+- 用在：在线音乐模块列表里各平台的名称前面，放在 `src/settings/module-logos/`。
+- 这些图标是各平台的商标，权利归各平台所有，没有开放许可，不在本仓库的许可范围内。只用来指认模块对应的平台，不表示与这些平台有合作或得到其认可。
+- 改动：横图只取左边的图形，转成 WebP；酷狗的图标镂空处垫了白底。
+
+| 文件 | 来源 | 权利人 |
+|---|---|---|
+| `ncm.webp` | https://s1.music.126.net/style/favicon.ico | 网易云音乐 |
+| `qq.webp` | https://y.qq.com/mediastyle/yqq/img/logo.png | QQ 音乐 |
+| `kugou.webp` | https://staticssl.kugou.com/public/root/images/logo.png | 酷狗音乐 |
+| `bilibili.webp` | https://www.bilibili.com/favicon.ico | 哔哩哔哩 |
+
+## 字幕预览的风景照
+
+- 来源：https://commons.wikimedia.org/wiki/File:Lake_Mountain_Landscape.jpg ，原载 https://isorepublic.com/photo/lake-mountain-landscape/
+- 作者：Bonnie Moreland
+- 许可：CC0 1.0 公有领域贡献
+- 用在：`public/subtitle-preview.jpg`：设置里字幕样式的预览画面。
+- 改动：裁成 21:9，缩到 1680×720，重新压缩。
+
+## Draco
+
+- 项目：https://github.com/google/draco
+- 版权：Copyright 2016 The Draco Authors (Google Inc.)
+- 许可：Apache License 2.0，全文见文末
+- 用在：`public/jewel-case/draco/draco_decoder.wasm`、`public/jewel-case/draco/draco_wasm_wrapper.js`：CD 盒模式解压 Draco 压缩的 glb 模型。
+- 说明：取自 `three` 0.187.0 发行包中的 `examples/jsm/libs/draco/gltf/`，文件原样保留，未作修改。
+
+## 网易云模块
+
+- 项目：https://github.com/MFC-Creations/NeteaseCloudMusicApi ，npm 包 `@mf-creations/neteasecloudmusicapi` 4.42.1
+- 许可：MIT License，各依赖的许可原文随模块分发
+- 用在：在线音乐的网易云搜索、登录、推荐与取地址。模块作为单独的依赖目录存放在后端旁，用户可以替换。
 - 内容：该包及其依赖闭包的原始文件。其中：
-  - `@unblockneteasemusic/server` 0.28.0（https://github.com/UnblockNeteaseMusic/server ），LGPL-3.0-only，随 `COPYING`、`COPYING.LESSER` 分发。它由「解灰」功能使用；该功能默认关闭，但组件下载时仍会包含它。
+  - `@unblockneteasemusic/server` 0.28.0（https://github.com/UnblockNeteaseMusic/server ），LGPL-3.0-only，随 `COPYING`、`COPYING.LESSER` 分发。它由「解灰」功能使用；该功能默认关闭，但模块下载时仍会包含它。
   - `node-forge`，双许可（BSD-3-Clause 或 GPL-2.0），按 BSD-3-Clause 使用。
 - 改动：不改任何包的源码，只去掉 `.md`、`.d.ts`、`.map` 文件与 test、docs、example 目录，许可文件一律保留。
 
-## lxserver 组件
+## QQ 音乐模块
+
+- 项目：https://github.com/yakult-green-tea/qq-music-api ，npm 包 `@yakult-green-tea/qq-music-api` 3.3.9
+- 许可：MIT License，各依赖的许可原文随模块分发
+- 用在：在线音乐的 QQ 音乐搜索、扫码登录、发现与个人推荐、账号收藏与取地址。
+- 改动：不改任何包的源码，只去掉 `.md`、`.d.ts`、`.map` 文件与 test、docs、example 目录，许可文件一律保留。
+
+## 酷狗音乐模块
+
+- 项目：https://github.com/MakcRe/KuGouMusicApi ，提交 795b67b，包名 `kugoumusicapi` 1.6.3
+- 许可：MIT License，各依赖的许可原文随模块分发
+- 用在：在线音乐的酷狗音乐扫码登录、搜索、发现与个人推荐、账号收藏与取地址。
+- 内容：该包及其依赖闭包的原始文件。其中 `node-forge` 1.4.4 为双许可（BSD-3-Clause 或 GPL-2.0），按 BSD-3-Clause 使用。
+- 改动：不改任何包的源码，只去掉 `.md`、`.d.ts`、`.map` 文件与 test、docs、example 目录，许可文件一律保留。
+
+## 哔哩哔哩模块
+
+- 项目：https://github.com/renmu123/biliAPI ，npm 包 `@renmu/bili-api` 2.15.5
+- 许可：GNU General Public License v3.0，随模块附带完整许可原文
+- 扫码登录使用 `qrcode` 1.5.4（https://github.com/soldair/node-qrcode ，MIT License），各依赖的许可原文随模块分发。
+- 用在：在线音乐的哔哩哔哩视频搜索、扫码登录、多 P 视频与音频/视频流播放。
+- 改动：不改任何包的源码，只去掉 `.md`、`.d.ts`、`.map` 文件与 test、docs、example 目录，许可文件一律保留。
+
+## lxserver 模块
 
 - 项目：https://github.com/XCQ0607/lxserver ，提交 d428806，包名 `lx-music-sync-server` 2.1.3
-- 许可：Apache License 2.0，全文见文末；组件内附带 `LICENSE` 与各依赖的许可原文
+- 许可：Apache License 2.0，全文见文末；模块内附带 `LICENSE` 与各依赖的许可原文
 - 用在：QQ 音乐、酷我、酷狗、咪咕的搜索与取地址，由主题启动为只监听 127.0.0.1 的本机子进程。主题不附带任何音源脚本，音源由用户自行导入。
 - 改动：
   - 两处补丁：AES 算法名的兼容修复；监听地址改为读取 `BIND_IP`，缺省 127.0.0.1（上游写死 `0.0.0.0`）。
   - 只安装生产依赖；`music-tag-native` 换成用到时才报错的空壳，并去掉 `ws` 的两个可选原生包，包内没有原生文件。
   - 去掉 `.md`、`.d.ts`、`.map` 文件与 test、docs、example 目录和 `node_modules/.bin`。
+
+## Apple Music 模块
+
+- 项目：https://github.com/SyngUp/amcore-hiro-go ，版本 v1.41.0
+- 许可：GNU Affero General Public License v3.0（AGPL-3.0-only）；模块 `app/` 目录内附带 Go 运行时与各已链接依赖的许可原文
+- 用在：在线音乐的 Apple Music 目录与类别浏览、艺人资料补全、官方逐字歌词、云端媒体库与账号收藏读写、原生设备登录、ALAC 无损/Hi-Res 与杜比全景声双声道混音流式播放、MV 播放与识曲。模块将 Go 源码编译为 WebAssembly（`app/apple.wasm`），运行在后端隔离 Worker 中，不随主题自带账号凭据。
+- 包含的第三方依赖：
+  - `github.com/SyngUp/amcore-hiro-go` v1.41.0，AGPL-3.0-only，随 `app/LICENSE-amcore-hiro-go` 分发。
+  - `github.com/Eyevinn/mp4ff` v0.64.0（https://github.com/Eyevinn/mp4ff ），MIT License，随 `app/LICENSE-mp4ff` 分发。
+  - `golang.org/x/time` v0.16.0（https://cs.opensource.google/go/x/time ），BSD-3-Clause，随 `app/LICENSE-golang-x-time` 分发。
+  - Go 1.27.5 标准库运行时与 `app/wasm_exec.js`（https://go.dev ），BSD-3-Clause，随 `app/LICENSE-go` 分发。
 
 ## Apache License 2.0
 

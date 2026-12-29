@@ -1,48 +1,39 @@
-import { Toolbar, ToolbarRadioButton, Tooltip } from '@fluentui/react-components';
-import { Apps20Regular, TextBulletList20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../../i18n/locale.ts';
+import { SegmentedTabs } from '../../../kit/SegmentedTabs.tsx';
+import { FORM_ICONS, ViewPanel, ViewSection } from '../../../kit/ViewPanel.tsx';
 import type { SearchView } from './searchView.ts';
-import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 
+const VIEWS: readonly SearchView[] = ['list', 'grid'];
+
+/** 曲目以外各类结果的视图键：面板里只有列表与网格两种版式 */
 export function SearchViewSwitch({
   view,
+  labelled,
   onChange,
 }: {
   readonly view: SearchView;
+  /** 宽档键上带「视图」二字 */
+  readonly labelled: boolean;
   onChange(view: SearchView): void;
 }) {
   const t = useAtomValueRawSync(translateAtom);
-  const controls = useViewControlStyles();
   return (
-    <Toolbar
-      aria-label={t('search.view')}
-      checkedValues={{ view: [view] }}
-      onCheckedValueChange={(_, data) => {
-        const next = data.checkedItems[0];
-        if ((next === 'grid' || next === 'list') && next !== view) onChange(next);
-      }}
-    >
-      <Tooltip content={t('search.list')} relationship="label">
-        <ToolbarRadioButton
-          appearance="subtle"
-          className={controls.icon}
-          name="view"
-          value="list"
-          icon={<TextBulletList20Regular />}
-          aria-label={t('search.list')}
+    <ViewPanel labelled={labelled} form={view}>
+      <ViewSection label={t('search.view')}>
+        <SegmentedTabs
+          label={t('search.view')}
+          value={view}
+          options={VIEWS.map((value) => ({
+            value,
+            label: t(value === 'list' ? 'search.list' : 'search.grid'),
+            icon: FORM_ICONS[value],
+          }))}
+          onChange={(next) => {
+            if (next !== view) onChange(next);
+          }}
         />
-      </Tooltip>
-      <Tooltip content={t('search.grid')} relationship="label">
-        <ToolbarRadioButton
-          appearance="subtle"
-          className={controls.icon}
-          name="view"
-          value="grid"
-          icon={<Apps20Regular />}
-          aria-label={t('search.grid')}
-        />
-      </Tooltip>
-    </Toolbar>
+      </ViewSection>
+    </ViewPanel>
   );
 }

@@ -13,6 +13,14 @@ export const playbackConnectedAtom: Atom<boolean> = atom(
 /** 有当前曲目（播着或暂停）；只在起播与停止时变，换曲不叫醒读它的组件 */
 export const hasCurrentTrackAtom: Atom<boolean> = atom((get) => get(currentTrackAtom) !== null);
 
+/** 没有当前曲目时也画出播放栏。只由需要看到播放栏的界面在开着期间置真 */
+export const idlePlayerBarAtom = atom(false);
+
+/** 主窗的播放栏此刻画不画出来 */
+export const playerBarShownAtom: Atom<boolean> = atom(
+  (get) => get(hasCurrentTrackAtom) || get(idlePlayerBarAtom),
+);
+
 export const playbackMutedAtom: Atom<boolean> = atom((get) => get(playbackAtom).muted);
 
 /** 最近一次读取或命令失败了；重试或关掉提示后清掉 */

@@ -1,4 +1,6 @@
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import { ObjectLink } from '../../nav/ObjectLink.tsx';
+import type { ObjectRef } from '../../nav/objectRef.ts';
 import styles from './TopTrackList.module.css';
 
 /**
@@ -45,7 +47,7 @@ export function TopTrackItem({
   readonly more?: ReactNode;
 }) {
   return (
-    <li className={styles.item}>
+    <li className={styles.item} data-play-row>
       {row}
       {more}
     </li>
@@ -71,18 +73,39 @@ export function TopTrackButton({
       type="button"
       {...props}
       className={styles.row}
+      data-press="parent"
       data-dimmed={dimmed || undefined}
       data-playing={playing || undefined}
     />
   );
 }
 
-/** 曲名与副标题文本容器，超出单行自动截断 */
-export function TopTrackText({ title, sub }: { readonly title: string; readonly sub?: ReactNode }) {
+/** 曲名与副标题文本容器，超出单行自动截断；`badge` 跟在曲名后面，曲名再长也不被挤掉 */
+export function TopTrackText({
+  title,
+  to,
+  sub,
+  badge,
+}: {
+  readonly title: string;
+  /** 点曲名去的地方；不给时曲名不可点 */
+  readonly to?: ObjectRef | null | undefined;
+  readonly sub?: ReactNode;
+  readonly badge?: ReactNode;
+}) {
   return (
     <span className={styles.text}>
-      <span className={styles.title} title={title}>
-        {title}
+      <span className={styles.heading}>
+        <span className={styles.title} data-tip={title}>
+          {to ? (
+            <ObjectLink to={to} tabIndex={-1}>
+              {title}
+            </ObjectLink>
+          ) : (
+            title
+          )}
+        </span>
+        {badge}
       </span>
       {sub ? <span className={styles.album}>{sub}</span> : null}
     </span>

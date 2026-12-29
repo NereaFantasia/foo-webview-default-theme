@@ -4,6 +4,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useRef } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { useService } from '../../kit/useService.ts';
+import { LyricsPrivacy } from '../../lyrics/LyricsPrivacy.tsx';
 import { lyricsEmpty } from '../../lyrics/lyricsEmpty.ts';
 import { lyricsPrefsKey } from '../../lyrics/lyricsPrefs.ts';
 import { lyricsKey, type LyricsState } from '../../lyrics/lyricsService.ts';
@@ -33,7 +34,7 @@ export function LyricsEmpty({ state }: { readonly state: LyricsState }) {
   const empty = lyricsEmpty(state, { connected, trackStatus });
   const retry = empty.retry === 'playback' ? playback.retry : lyrics.refresh;
   return (
-    <div ref={box} className={styles.empty} tabIndex={-1}>
+    <div ref={box} className={styles.empty} tabIndex={-1} data-lyrics-empty>
       {empty.loading ? (
         <Spinner size="small" label={t(empty.message)} />
       ) : (
@@ -66,9 +67,7 @@ export function LyricsEmpty({ state }: { readonly state: LyricsState }) {
           >
             {t('lyrics.searchOnline')}
           </Button>
-          <p id={privacyId} className={styles.privacy}>
-            {t('lyrics.privacy')}
-          </p>
+          <LyricsPrivacy id={privacyId} />
         </>
       )}
     </div>

@@ -34,7 +34,7 @@ function withPoint(curve: LyricsCurve, index: number, value: number): LyricsCurv
 }
 
 /**
- * 一个视图的动效设置行，位于该视图的展开卡中。第一行选择预设，从属项只在条件满足时显示，不以禁用状态表示。
+ * 一个视图的动效设置，位于该视图子页的「动效」一节。第一行选择预设，从属项只在条件满足时显示，不以禁用状态表示。
  * 修改任何一项都会切换到自定义档，见 `LyricsMotionService.customize`
  */
 export function LyricsMotionRows({ view }: { readonly view: LyricsView }) {

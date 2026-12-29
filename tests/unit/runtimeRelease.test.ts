@@ -56,6 +56,8 @@ describe('运行时发行物', () => {
       format: 1,
       name: 'ncm',
       version: '4.41.1',
+      protocol: 1,
+      platforms: ['wy'],
       url: 'https://cnb.example.test/ncm-4.41.1/ncm-4.41.1.zip',
       size: 100,
       sha256: 'b'.repeat(64),
@@ -68,12 +70,28 @@ describe('运行时发行物', () => {
       version: '2.1.3',
       url: 'https://cnb.example.test/lxserver-2.1.3/lxserver-2.1.3.zip',
     });
+    const qq = JSON.stringify({
+      ...JSON.parse(ncm),
+      name: 'qq',
+      version: '0.1.0',
+      platforms: ['tx'],
+      url: 'https://cnb.example.test/qq-0.1.0/qq-0.1.0.zip',
+    });
+    const apple = JSON.stringify({
+      ...JSON.parse(ncm),
+      name: 'apple',
+      version: '0.1.0',
+      platforms: ['am'],
+      url: 'https://cnb.example.test/apple-0.1.0/apple-0.1.0.zip',
+      licenses: ['AGPL-3.0-only', 'BSD-3-Clause', 'MIT'],
+    });
     await writeFile(join(directory, 'ncm.json'), ncm);
     await writeFile(join(directory, 'lxserver.json'), lx);
-    const components = {
-      ncm: join(directory, 'ncm.json'),
-      lxserver: join(directory, 'lxserver.json'),
-    };
+    await writeFile(join(directory, 'qq.json'), qq);
+    await writeFile(join(directory, 'apple.json'), apple);
+    const components = ['ncm.json', 'lxserver.json', 'qq.json', 'apple.json'].map((file) =>
+      join(directory, file),
+    );
     const built = await backendArtifacts(
       '0.1.5',
       join(directory, 'runtime.json'),
@@ -86,11 +104,16 @@ describe('运行时发行物', () => {
     if (!zip.ok) return;
     expect(zip.files.map((file) => file.path).sort()).toEqual([
       'LICENSE',
+      'apple.json',
       'lxserver.json',
       'ncm.json',
+      'qq.json',
       'server.cjs',
       'updater.cjs',
     ]);
+    expect(
+      new TextDecoder().decode(zip.files.find((file) => file.path === 'apple.json')?.bytes),
+    ).toBe(apple);
     expect(
       new TextDecoder().decode(zip.files.find((file) => file.path === 'ncm.json')?.bytes),
     ).toBe(ncm);
@@ -106,6 +129,17 @@ describe('运行时发行物', () => {
     await expect(
       backendArtifacts('0.1.5', join(directory, 'runtime.json'), join(directory, 'be'), components),
     ).rejects.toThrow('lxserver 组件描述无效');
+    await writeFile(join(directory, 'lxserver.json'), lx);
+    await expect(
+      backendArtifacts('0.1.5', join(directory, 'runtime.json'), join(directory, 'be'), [
+        join(directory, 'ncm.json'),
+        join(directory, 'qq.json'),
+      ]),
+    ).rejects.toThrow('要登记 ncm 与 lxserver');
+    await writeFile(join(directory, 'qq.json'), JSON.stringify({ ...JSON.parse(qq), protocol: 2 }));
+    await expect(
+      backendArtifacts('0.1.5', join(directory, 'runtime.json'), join(directory, 'be'), components),
+    ).rejects.toThrow('qq 组件描述的协议版本不是 1');
     expect(
       new TextDecoder().decode(zip.files.find((file) => file.path === 'server.cjs')?.bytes),
     ).toContain('0.1.5');

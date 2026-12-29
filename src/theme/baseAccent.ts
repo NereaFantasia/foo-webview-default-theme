@@ -94,6 +94,10 @@ export function chooseCustomAccent(
   accentPref.set(store, { ...store.get(accentPref.atom), custom: color.toLowerCase() }, storage);
   return true;
 }
+/** 恢复缺省的基础色与自定义颜色，保留读到的 Windows 强调色 */
+export function resetBaseAccent(store: Store): void {
+  accentPref.set(store, { ...DEFAULT_PREFS, windows: store.get(accentPref.atom).windows });
+}
 export function refreshWindowsAccent(store: Store): void {
   store.set(refreshAtom, (value) => value + 1);
 }

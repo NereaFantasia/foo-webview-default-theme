@@ -1,5 +1,6 @@
 import { atom, createStore } from 'jotai/vanilla';
 import type { MusicPlatform } from '../../../../src/server/musicObjects.ts';
+import { MUSIC_SEARCH_KINDS, type MusicSearchKind } from '../../../../src/server/musicProtocol.ts';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startNavHistory } from '../../../../src/nav/navHistory.ts';
 import { startSearchServices } from '../../../../src/library/search/searchServices.ts';
@@ -13,6 +14,9 @@ type Music = Parameters<typeof startSearchServices>[1]['music'];
 
 function setup(music: Music = { search: () => Promise.reject(new Error('本组用例不搜在线')) }) {
   const selected = atom<MusicPlatform>('wy');
+  const kinds = atom<readonly MusicSearchKind[]>((get) =>
+    get(selected) === 'wy' ? MUSIC_SEARCH_KINDS : ['track'],
+  );
   const host = installFakeHost();
   const store = createStore();
   const history = startNavHistory(store);
@@ -35,7 +39,7 @@ function setup(music: Music = { search: () => Promise.reject(new Error('本组�
     actions: { playPaths },
     configWriter: createMemoryConfigWriter(host.fb),
     music,
-    sources: { selected },
+    sources: { selected, kinds },
     findAlbum: () => album,
     stamp: () => 0,
   });

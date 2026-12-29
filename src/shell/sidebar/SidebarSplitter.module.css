@@ -1,7 +1,8 @@
-/* 主内容区的左右与底部留白不属于卡片，手柄在卡片左缘骑缝并与卡片等高 */
+/* 主内容区的左右与底部留白不属于卡片，手柄在卡片左缘骑缝并与卡片等高；留白随主视图外框的档位变。
+   各栏各成一面时给出 `--splitter-shift`，手柄移到两块面的间隔正中 */
 .splitter {
   position: absolute;
   top: 0;
-  bottom: var(--spacingVerticalL);
-  left: calc(var(--spacingHorizontalL) - var(--spacingHorizontalS) / 2);
+  bottom: var(--content-bottom-gap);
+  left: calc(var(--content-gutter) - var(--spacingHorizontalS) / 2 - var(--splitter-shift, 0px));
 }

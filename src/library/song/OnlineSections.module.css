@@ -1,0 +1,14 @@
+.similar {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0 var(--spacingHorizontalXL);
+  margin: 0 calc(-1 * var(--spacingHorizontalS));
+  padding: 0;
+  list-style: none;
+}
+
+/* 影视与获奖可能有几条，各占一行，写不下时折行 */
+.wiki dl dd {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}

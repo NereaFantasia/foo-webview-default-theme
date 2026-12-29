@@ -18,7 +18,8 @@ export interface BiographyArtistImages {
   dispose(): void;
 }
 
-const IMAGE_SIZE = 64;
+/** 取图的边长，像素：艺人页的圆形头像要用 */
+const IMAGE_SIZE = 256;
 
 export function startBiographyArtistImages(
   store: ReturnType<typeof createStore>,

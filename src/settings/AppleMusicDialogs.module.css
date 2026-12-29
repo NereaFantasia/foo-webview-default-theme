@@ -1,0 +1,113 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalM);
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacingHorizontalXS);
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.noteIcon {
+  flex: none;
+  margin-top: var(--spacingVerticalXXS);
+}
+
+.error {
+  color: var(--colorStatusDangerForeground1);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.summary {
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.summaryLimit {
+  color: var(--colorStatusDangerForeground1);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--spacingVerticalXL) 0;
+}
+
+.empty {
+  padding: var(--spacingVerticalL) 0;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalM);
+  padding: var(--spacingVerticalS) 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.deviceInfo {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--spacingVerticalXXS);
+}
+
+.deviceNameRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+}
+
+.deviceName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fontWeightSemibold);
+}
+
+.currentTag {
+  flex: none;
+  padding: 0 var(--spacingHorizontalXS);
+  border-radius: var(--borderRadiusSmall);
+  background: var(--bg-selected);
+  color: var(--accent);
+  font-size: var(--fontSizeBase100);
+  line-height: var(--lineHeightBase200);
+}
+
+.deviceMeta {
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.rowActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}

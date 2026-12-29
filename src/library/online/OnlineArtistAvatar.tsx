@@ -1,13 +1,8 @@
-import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect, useRef, useState } from 'react';
-import { useService } from '../../kit/useService.ts';
-import { onlineListKey, onlineListsKey } from '../../playback/onlineLists.ts';
+import { useRef } from 'react';
 import { onlineCoverUrl } from '../../playback/onlineTracks.ts';
+import { useArtistAvatar } from '../../playback/useArtistAvatar.ts';
 import type { MusicRef } from '../../server/musicObjects.ts';
-import { ArtistAvatar } from '../detail/ArtistRow.tsx';
-
-/** 渲染头像基准尺寸（单位 px），拉取图像时结合设备像素比计算实际尺寸 */
-const AVATAR_SIZE = 28;
+import { ARTIST_AVATAR, ArtistAvatar } from '../detail/ArtistRow.tsx';
 
 /**
  * 在线艺术家头像组件
@@ -20,34 +15,14 @@ export function OnlineArtistAvatar({
   readonly artist: MusicRef | null;
   readonly active: boolean;
 }) {
-  const lists = useService(onlineListsKey);
-  const states = useAtomValueRawSync(lists.lists);
   const element = useRef<HTMLSpanElement>(null);
-  const [seen, setSeen] = useState(false);
-  const platform = artist?.platform;
-  const id = artist?.id;
-  useEffect(() => {
-    const target = element.current;
-    if (!target) return;
-    const observer = new IntersectionObserver((entries) =>
-      setSeen(entries.some((entry) => entry.isIntersecting)),
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (!active || !seen || !platform || !id) return;
-    return lists.want({ kind: 'artist', ref: { platform, id } });
-  }, [lists, active, seen, platform, id]);
-  const owner =
-    platform && id
-      ? states.get(onlineListKey({ kind: 'artist', ref: { platform, id } }))?.owner
-      : null;
-  const avatar = owner && 'avatar' in owner ? owner.avatar : null;
+  const avatar = useArtistAvatar(artist, element, active);
   return (
     <ArtistAvatar
       ref={element}
-      src={avatar ? onlineCoverUrl(avatar, AVATAR_SIZE * (globalThis.devicePixelRatio || 1)) : null}
+      src={
+        avatar ? onlineCoverUrl(avatar, ARTIST_AVATAR * (globalThis.devicePixelRatio || 1)) : null
+      }
     />
   );
 }

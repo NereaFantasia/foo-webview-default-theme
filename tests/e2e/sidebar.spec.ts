@@ -105,7 +105,7 @@ test('列表多时播放列表节自己滚动：页面不撑出窗口，设置�
 
 test('分节开合落盘：收起资料库后重新加载仍收着', async ({ page }) => {
   const { nav, errors } = await openSidebar(page);
-  const toggle = nav.getByRole('button', { name: '展开或收起「媒体库」' });
+  const toggle = nav.getByRole('button', { name: '展开或收起「foobar2000 媒体库」' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await toggle.click();
   await expect(albumsItem(page)).toHaveCount(0);
@@ -199,10 +199,14 @@ function expectWithinPath(result: IndicatorFrames): void {
 }
 
 for (const direction of ['往下', '往上'] as const) {
-  test(`选中条${direction}移：两根都播，整段不出旧项与新项之间，结束正好落在新项上`, async ({
+  test(`选中只有浅底；强制颜色下选中条${direction}移：两根都播，整段不出旧项与新项之间，结束正好落在新项上`, async ({
     page,
   }) => {
     const { lists, entry, errors } = await openSidebar(page);
+    await expect(page.locator('[data-nav-indicator="item:albums"]')).toBeHidden();
+    // 竖条只在强制颜色下显出，这时它是唯一的选中标记
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(page.locator('[data-nav-indicator="item:albums"]')).toBeVisible();
     const road = `playlist:${lists.guid('Road Trip')}`;
     if (direction === '往上') {
       await entry('Road Trip').click();

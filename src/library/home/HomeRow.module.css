@@ -1,13 +1,14 @@
 .row {
   min-width: 0;
+  container-type: inline-size;
 }
 
 .head {
   display: flex;
   align-items: center;
   gap: var(--spacingHorizontalS);
-  /* 与翻页胶囊同高：有没有胶囊，标题行都一样高 */
-  min-height: 36px;
+  /* 与翻页键同高：有没有翻页键，标题行都一样高 */
+  min-height: 28px;
   margin-bottom: var(--spacingVerticalM);
 }
 
@@ -35,6 +36,44 @@
   color: var(--text-secondary);
 }
 
+/* 按一张专辑推荐的行：小封面加两行字，箭头跟着专辑名 */
+.title[data-about] {
+  align-items: end;
+  gap: var(--spacingHorizontalS);
+}
+
+.title[data-about] svg {
+  margin-inline-start: calc(var(--spacingHorizontalXS) * -1);
+  margin-bottom: var(--spacingVerticalXXS);
+}
+
+.art {
+  --tile-size: 40px;
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: start;
+}
+
+.overline {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightRegular);
+  line-height: var(--lineHeightBase200);
+}
+
+.subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .title:hover svg {
   color: var(--colorNeutralForeground1);
 }
@@ -44,14 +83,11 @@
   outline-offset: 2px;
 }
 
-.source {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--spacingHorizontalXS);
+.note {
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-secondary);
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -62,30 +98,14 @@
   margin-inline-start: auto;
 }
 
-/*
- * 标题行右端的翻页胶囊：尺寸同导航行的胶囊（高 36，键离内侧四周 2），两键之间一道 1 × 16 的半透明竖线。
- * 它在阅读面上，底用轻量控件底，不加悬浮胶囊的阴影与背景模糊；前面有这一行自己的操作时隔开一点
- */
-.pager {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--spacingHorizontalXXS);
-  height: 36px;
-  margin-inline-start: auto;
-  border-radius: var(--borderRadiusCircular);
-  padding: var(--spacingVerticalXXS) var(--spacingHorizontalXXS);
-  background: var(--bg-view-control);
-}
-
-.divider {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  background: var(--line);
-}
-
-.tail + .pager {
+/* 翻页键前面有这一行自己的操作时隔开一点 */
+.head > .tail + * {
   margin-inline-start: var(--spacingHorizontalM);
+}
+
+/* 放不下时标题后的选项与操作换到下一行 */
+@container (max-width: 480px) {
+  .head {
+    flex-wrap: wrap;
+  }
 }

@@ -33,7 +33,13 @@ export interface MirrorClient {
   /** 开始整库重建，返回这一轮的代次 */
   rebuildBegin(): Promise<number>;
   rebuildPut(generation: number, rows: readonly MirrorTrack[], indexFrom: number): Promise<void>;
-  rebuildCommit(generation: number, epoch: string, revision: number): Promise<void>;
+  /** `grouping` 是这一轮写入的分组串所依据的归并字符串，空串是内置规则 */
+  rebuildCommit(
+    generation: number,
+    epoch: string,
+    revision: number,
+    grouping: string,
+  ): Promise<void>;
   page(request: MirrorPageRequest): Promise<MirrorPage>;
   order(request: MirrorOrderRequest): Promise<MirrorOrder>;
   rows(handles: readonly string[]): Promise<MirrorRow[]>;
@@ -68,8 +74,8 @@ export function createMirrorClient(backend: Pick<BackendConnection, 'request'>):
     async rebuildPut(generation, rows, indexFrom) {
       await send('rebuild-put', { generation, rows, indexFrom }, WRITE_TIMEOUT_MS);
     },
-    async rebuildCommit(generation, epoch, revision) {
-      await send('rebuild-commit', { generation, epoch, revision }, WRITE_TIMEOUT_MS);
+    async rebuildCommit(generation, epoch, revision, grouping) {
+      await send('rebuild-commit', { generation, epoch, revision, grouping }, WRITE_TIMEOUT_MS);
     },
     async page(request) {
       return need(readMirrorPage(await send('page', request)));

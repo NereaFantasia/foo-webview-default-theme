@@ -1,12 +1,22 @@
-import { useAtomValueRawSync } from 'jotai/react';
-import { useCallback, useId, useRef, type PointerEvent, type ReactNode } from 'react';
+import type { Track } from 'foo-webview-sdk';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { useCommand } from '../../nav/useCommand.ts';
 import { playbackAtom } from '../playback.ts';
 import { playbackKey } from '../playbackContract.ts';
 import { positionClockKey } from '../positionClock.ts';
 import styles from './SeekBar.module.css';
-import { clampSeconds, clockText, secondsAt, shownSeconds } from '../seekDraft.ts';
+import { clampSeconds, clockText, endClockText, secondsAt, shownSeconds } from '../seekDraft.ts';
+import { choosePlayerBarDisplay, playerBarDisplayAtom } from '../../theme/playerBarDisplay.ts';
 import { useSeekGesture } from './useSeekGesture.ts';
 import { useService } from '../../kit/useService.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
@@ -24,6 +34,20 @@ export interface SeekBarDisplay {
   readonly preview: SeekPreview | null;
 }
 
+/**
+ * 比这一首更长的一条时间轴，如被拆成多首的视频章节合起来的整个文件。线上的秒数 = 这一首在线上的起点 + 这一首里的秒数
+ */
+export interface SeekTimeline {
+  /** 换一条线时换值；同一条线上换曲不作废拖动与等待中的跳转 */
+  readonly key: string;
+  /** 整条线的长度，秒 */
+  readonly duration: number;
+  /** 这一首在线上的起点，秒；为 null 时这一首不在线上，进度条照常只画这一首 */
+  offsetOf(track: Track): number | null;
+  /** 跳到线上的某一秒；落在这一首之外时由提供方换曲再跳，跳不过去时 reject */
+  seek(seconds: number): Promise<void>;
+}
+
 export interface SeekBarProps {
   /** 能点能拖、能用键盘；为假时只显示 */
   readonly interactive: boolean;
@@ -33,8 +57,17 @@ export interface SeekBarProps {
   readonly thumb?: boolean;
   /** 线的左边写播到的时间、右边写总长；拖动中左边跟着拖到的位置 */
   readonly clock?: boolean;
+  /** 在这些位置把线断开一小段，单位秒，如章节的起点；有 `timeline` 时是线上的秒数 */
+  readonly marks?: readonly number[];
+  /** 画一条比这一首更长的时间轴；位置、时长、跳转与读屏的值都按这条线算 */
+  readonly timeline?: SeekTimeline;
   /** 时间先不露出来（`clock` 时）：悬停态之外的正在播放条与胶囊。版式不换，线照旧占满 */
   readonly clockHidden?: boolean;
+  /**
+   * 时间贴着行的外沿（`clock` 时），字号 12、次要色。`sides`：已播在左端、总长在右端，各自靠外；`end`：两个
+   * 时间并成「已播 / 总长」写在右端，线从左端直接起。供底部通栏与大档胶囊对齐下面的内容
+   */
+  readonly clockEdge?: 'sides' | 'end';
   /** 命中区撑满外面给的高度，线在正中（悬停态） */
   readonly fill?: boolean;
   /** 命中区往哪边伸：缺省上下各 8；`down` 往上只留 2（上面紧挨着一行字）；`up` 往下只留 2（下面就是外缘） */
@@ -45,7 +78,10 @@ export interface SeekBarProps {
   readonly className?: string;
   /** 自定义轨道周围的显示内容，共用同一命中区、操作状态与无障碍值 */
   children?(display: SeekBarDisplay): ReactNode;
+  /** 画在 slider 里面，经 Portal 挂出去也一样：要设成不接指针，否则它上面的指针移动会冒回来，当作还停在线上 */
   preview?(target: SeekPreview | null): ReactNode;
+  /** 指针停够多久才出预览，毫秒；缺省 50。预览占用别处的位置时调长，指针路过不闪 */
+  readonly previewDelay?: number;
   /** 写在 slider 上的属性，宿主用它找键、交接焦点 */
   readonly keyAttributes?: Readonly<Record<string, string>>;
   /**
@@ -56,6 +92,11 @@ export interface SeekBarProps {
   onDragChange?(dragging: boolean): void;
   /** 指针停在线上时，指针处是第几秒、指针的横坐标（CSS 像素）；离开线或拖起来时是 null */
   onHover?(seconds: number | null, clientX: number): void;
+  /** 外面另有随这条线展开的内容（如紧凑进度线的寻轨态）开着：焦点在线上时 Esc 一并收起，收起时调 `onDismiss` */
+  readonly dismissible?: boolean;
+  onDismiss?(): void;
+  /** 键盘寻轨的预览开合时告知；预览只随按键出现，停手一会儿或 Esc 收起 */
+  onKeyPreview?(open: boolean): void;
 }
 
 /**
@@ -68,9 +109,16 @@ export interface SeekBarProps {
 export function SeekBar(props: SeekBarProps) {
   const { interactive, thickness, thumb = false, clock = false, className, handOff } = props;
   const t = useAtomValueRawSync(translateAtom);
-  const { track, trackGeneration, state, position, duration, canSeek, resuming } =
-    useAtomValueRawSync(playbackAtom);
+  const host = useAtomValueRawSync(playbackAtom);
+  const { track, trackGeneration, state, canSeek, resuming } = host;
+  const offset = props.timeline && track ? props.timeline.offsetOf(track) : null;
+  const timeline = offset === null ? null : (props.timeline ?? null);
+  const position = host.position + (offset ?? 0);
+  const duration = timeline ? timeline.duration : host.duration;
+  const generation = useLineGeneration(timeline?.key ?? null, trackGeneration);
   const reduced = useAtomValueRawSync(reducedMotionAtom);
+  const { remaining } = useAtomValueRawSync(playerBarDisplayAtom);
+  const store = useStore();
   const playback = useService(playbackKey);
   // 命令按 id 登记，同名的会顶替；两套播放栏换形态时新旧两条同时在，各用各的
   const instance = useId();
@@ -92,8 +140,8 @@ export function SeekBar(props: SeekBarProps) {
     enabled,
     duration,
     position,
-    generation: trackGeneration,
-    seek: (seconds) => playback.seek(seconds),
+    generation,
+    seek: (seconds) => (timeline ? timeline.seek(seconds) : playback.seek(seconds)),
     onDragChange: (dragging) => {
       if (dragging) props.onHover?.(null, 0);
       props.onDragChange?.(dragging);
@@ -104,30 +152,38 @@ export function SeekBar(props: SeekBarProps) {
   const shown = shownSeconds(draft, position);
   const positionClock = useService(positionClockKey);
   /**
-   * 两拍进度事件之间按时钟逐帧插值；拖动、等待跳转与意图缓动照旧走草稿与缓动。在线曲目换地址续播时
+   * 两拍进度事件之间按时钟推算；拖动、等待跳转与意图缓动照旧走草稿与缓动。在线曲目换地址续播时
    * 时钟会跟着宿主归零再跳回，这期间停在播放服务给的位置
    */
   const fractionAt = (now: number) =>
-    duration > 0 ? clampSeconds(positionClock.position(now), duration) / duration : 0;
+    duration > 0
+      ? clampSeconds(positionClock.position(now) + (offset ?? 0), duration) / duration
+      : 0;
   const advancing = state === 'playing' && !resuming && !reduced && draft.phase === 'idle';
   const fraction = advancing
     ? fractionAt(performance.now())
     : duration > 0
       ? Math.min(1, Math.max(0, shown / duration))
       : 0;
-  const playhead: SeekPlayhead = { active: advancing, estimate: fractionAt };
+  const playhead: SeekPlayhead = {
+    active: advancing && duration > 0,
+    span: duration * 1000,
+    estimate: fractionAt,
+  };
   const preview = useSeekPreview(hit, {
     enabled: enabled && (props.preview !== undefined || props.children !== undefined),
-    generation: trackGeneration,
+    generation,
     duration,
     position: shown,
     dragging,
     descriptionId: `${instance}-lyrics`,
+    openMs: props.previewDelay,
+    onDismiss: props.onDismiss,
   });
   useSeekMotion(
     hit,
     {
-      generation: trackGeneration,
+      generation,
       fraction,
       // 时长未知（在线曲目开流前）也算在场：换曲的归零缓动不能等时长到，等到时位置已经是 0
       present: track !== null,
@@ -144,6 +200,24 @@ export function SeekBar(props: SeekBarProps) {
     early: true,
     enabled: () => hit.current?.hasAttribute('data-dragging') ?? false,
     run: () => void gesture.cancel(),
+  });
+  // 焦点在线上时 Esc 收起预览与外面随线展开的内容，焦点不动；拖动中的 Esc 归上面那条
+  useCommand({
+    id: `player.seek${instance}.dismiss`,
+    layer: 'widget',
+    keys: [{ key: 'Escape' }],
+    enabled: () =>
+      (preview.target !== null || props.dismissible === true) &&
+      document.activeElement === hit.current,
+    run: () => preview.escape(),
+  });
+  // 键盘预览开合时告知外面，只在变化的那一次
+  const keyPreview = preview.target?.keyboard === true;
+  const toldKeyPreview = useRef(false);
+  useEffect(() => {
+    if (toldKeyPreview.current === keyPreview) return;
+    toldKeyPreview.current = keyPreview;
+    props.onKeyPreview?.(keyPreview);
   });
   const seekKey = (key: string) => ({
     id: `player.seek${instance}.${key}`,
@@ -171,6 +245,17 @@ export function SeekBar(props: SeekBarProps) {
   const groove = (
     <div className={styles.track} style={{ height: thickness }}>
       <div className={styles.fill} data-seek-fill />
+      {duration > 0 &&
+        props.marks?.map((seconds) =>
+          seconds > 0 && seconds < duration ? (
+            <span
+              key={seconds}
+              className={styles.mark}
+              style={{ left: `${(seconds / duration) * 100}%` }}
+              data-seek-mark
+            />
+          ) : null,
+        )}
     </div>
   );
   // 轨道要裁掉已播那一段的圆角外沿，滑块只好与它并排放在一层定位盒里
@@ -189,7 +274,9 @@ export function SeekBar(props: SeekBarProps) {
   ) : thumb && duration > 0 ? (
     <div className={styles.rail}>
       {groove}
-      <div className={styles.thumb} data-seek-thumb />
+      <div className={styles.follow} data-seek-follow>
+        <div className={styles.thumb} data-seek-thumb />
+      </div>
     </div>
   ) : (
     groove
@@ -214,13 +301,17 @@ export function SeekBar(props: SeekBarProps) {
       data-dragging={dragging || undefined}
       data-reach={props.reach}
       {...props.keyAttributes}
-      onPointerDownCapture={preview.press}
-      onPointerDown={(event) => {
-        gesture.press(event);
-        preview.pressed();
+      onPointerDownCapture={(event) => {
+        // 按下时由脚本聚焦，浏览器可能当作键盘焦点。记下是指针给的，不画焦点框，按键后才画
+        event.currentTarget.dataset['pointerFocus'] = '';
+        preview.press(event);
       }}
-      onFocus={preview.focus}
-      onBlur={preview.blur}
+      onPointerDown={gesture.press}
+      onKeyDown={(event) => delete event.currentTarget.dataset['pointerFocus']}
+      onBlur={(event) => {
+        delete event.currentTarget.dataset['pointerFocus'];
+        preview.blur();
+      }}
       onPointerMove={hover}
       onPointerLeave={() => props.onHover?.(null, 0)}
     >
@@ -233,24 +324,53 @@ export function SeekBar(props: SeekBarProps) {
     </div>
   );
   if (!clock) return bar;
-  // 两边按总长的位数留宽：播到 10:00 这类进位时左边不变宽，线也就不挪位，拖动中按下时量的盒子一直对
-  const total = duration > 0 && !note ? clockText(duration) : '';
-  const clockWidth = { minWidth: `${Math.max(total.length, clockText(shown).length)}ch` };
+  // 两边按右端最长时的位数留宽：播到 10:00 这类进位、剩余时间减少位数时都不变宽，线也就不挪位，拖动中按下时量的盒子一直对
+  const total = duration > 0 && !note ? endClockText(shown, duration, remaining) : '';
+  const widest = total ? endClockText(0, duration, remaining).length : 0;
+  const places = Math.max(widest, clockText(shown).length);
+  const clockWidth = { minWidth: `${places}ch` };
+  // `end` 时已播后面跟着 ` /`，另留 0.6ch，进位时盒子才不变宽
+  const positionWidth = props.clockEdge === 'end' ? { minWidth: `${places + 0.6}ch` } : clockWidth;
   return (
     <div
       className={`${styles.timed} ${className ?? ''}`}
       data-fill={props.fill || undefined}
       data-clock-hidden={props.clockHidden || undefined}
+      data-clock-edge={props.clockEdge || undefined}
       data-dragging={dragging || undefined}
     >
       {/* 读屏从 slider 的 aria-valuetext 念时间，这两处只给眼睛看。 */}
-      <span className={styles.clock} style={clockWidth} aria-hidden data-seek-clock="position">
+      <span className={styles.clock} style={positionWidth} aria-hidden data-seek-clock="position">
         {clockText(shown)}
       </span>
       {bar}
-      <span className={styles.clock} style={clockWidth} aria-hidden data-seek-clock="duration">
+      {/* 点按在总长与剩余时间之间切换，与设置的「时长显示」共用一份偏好；只接指针，键盘经设置切换 */}
+      <span
+        className={styles.clock}
+        style={clockWidth}
+        aria-hidden
+        data-seek-clock="duration"
+        data-toggle={total ? true : undefined}
+        onClick={total ? () => choosePlayerBarDisplay(store, 'remaining', !remaining) : undefined}
+      >
         {total}
       </span>
     </div>
   );
+}
+
+/**
+ * 拖动、等待跳转与换曲缓动按这个轮次作废。没有外部时间轴时就是曲目的轮次；在一条线上时取上线那一刻的曲目轮次，
+ * 线上换曲不变，换线才变
+ */
+function useLineGeneration(key: string | null, trackGeneration: number): number {
+  const [line, setLine] = useState<{ readonly key: string; readonly generation: number } | null>(
+    null,
+  );
+  if (key !== (line?.key ?? null)) {
+    const next = key === null ? null : { key, generation: trackGeneration };
+    setLine(next);
+    return next?.generation ?? trackGeneration;
+  }
+  return line?.generation ?? trackGeneration;
 }

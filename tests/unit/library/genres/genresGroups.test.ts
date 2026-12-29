@@ -12,7 +12,7 @@ const tracks = [1, 2, 3].map((n) =>
 const albums = [albumRow('One', 'Artist')];
 
 it('专辑与碟号形成两层；折叠第一碟后第二碟的曲目仍保留原查询行号', () => {
-  const groups = buildGenreGroups(tracks, 'albumDisc', albums);
+  const groups = buildGenreGroups(tracks, 'albumDisc', albums, null);
   expect(groups.map(({ start, end, disc }) => ({ start, end, disc }))).toEqual([
     { start: 0, end: 3, disc: null },
     { start: 0, end: 2, disc: 1 },
@@ -28,10 +28,10 @@ it('专辑与碟号形成两层；折叠第一碟后第二碟的曲目仍保留�
 });
 it('只合并相邻同组行；不分组时没有组头和封面垫位', () => {
   const separated = [tracks[0]!, trackRow('Two', 'Else'), tracks[1]!];
-  const groups = buildGenreGroups(separated, 'album', albums);
+  const groups = buildGenreGroups(separated, 'album', albums, null);
   expect(groups.map((group) => group.label)).toEqual(['One', 'Two', 'One']);
   expect(new Set(groups.map((group) => group.key)).size).toBe(3);
-  expect(buildGenreGroups(tracks, 'none', albums)).toEqual([]);
+  expect(buildGenreGroups(tracks, 'none', albums, null)).toEqual([]);
   expect(genreTableItems(tracks, [], new Set(), 128).map((item) => item.kind)).toEqual([
     'row',
     'row',
@@ -43,7 +43,7 @@ it('四个碟号组头都折叠时，以真实高度补足封面，不能盖住�
   const discs = [1, 2, 3, 4].map((discNumber) =>
     trackRow('One', `Disc ${discNumber}`, { albumArtist: 'Artist', discNumber }),
   );
-  const groups = buildGenreGroups(discs, 'albumDisc', albums);
+  const groups = buildGenreGroups(discs, 'albumDisc', albums, null);
   const closed = new Set(groups.filter((group) => group.disc !== null).map((group) => group.key));
   const items = genreTableItems(discs, groups, closed, 160);
   const height = items
@@ -63,31 +63,31 @@ it('降序只在组内倒主键不同的段，碟序固定；组序另有升降�
   const fromHost = [x1, x2, x3, y1];
   const desc = { column: 'title' as const, descending: true };
   const titles = (list: readonly { readonly title: string }[]) => list.map((track) => track.title);
-  expect(titles(arrangeGenreTracks(fromHost, 'album', null, false))).toEqual([
+  expect(titles(arrangeGenreTracks(fromHost, 'album', null, false, null))).toEqual([
     'x1',
     'x2',
     'x3',
     'y1',
   ]);
-  expect(titles(arrangeGenreTracks(fromHost, 'album', desc, false))).toEqual([
+  expect(titles(arrangeGenreTracks(fromHost, 'album', desc, false, null))).toEqual([
     'x3',
     'x2',
     'x1',
     'y1',
   ]);
-  expect(titles(arrangeGenreTracks(fromHost, 'album', null, true))).toEqual([
+  expect(titles(arrangeGenreTracks(fromHost, 'album', null, true, null))).toEqual([
     'y1',
     'x1',
     'x2',
     'x3',
   ]);
-  expect(titles(arrangeGenreTracks(fromHost, 'albumDisc', desc, false))).toEqual([
+  expect(titles(arrangeGenreTracks(fromHost, 'albumDisc', desc, false, null))).toEqual([
     'x2',
     'x1',
     'x3',
     'y1',
   ]);
-  expect(titles(arrangeGenreTracks(fromHost, 'none', desc, true))).toEqual([
+  expect(titles(arrangeGenreTracks(fromHost, 'none', desc, true, null))).toEqual([
     'y1',
     'x3',
     'x2',

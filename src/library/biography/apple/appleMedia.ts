@@ -1,6 +1,6 @@
+import { appleHttpsUrl, appleVideoUrl } from '../../../covers/appleMotionVideo.ts';
 import type { ApplePhoto } from '../biographyModel.ts';
 
-const URL_LIMIT = 600;
 const DIMENSION_LIMIT = 20_000;
 
 /** 艺人页的图片模板（`{w}x{h}{c}.{f}`）或带了尺寸与格式的具体地址，二者都在地址末段 */
@@ -36,24 +36,6 @@ export interface AppleMotion {
   readonly wide?: AppleMotionClip;
 }
 
-function httpsUrl(value: unknown, host: (name: string) => boolean): URL | null {
-  if (typeof value !== 'string' || !value || value.length > URL_LIMIT) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' &&
-      !url.port &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash &&
-      host(url.hostname)
-      ? url
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 function isImageHost(name: string): boolean {
   return name === 'mzstatic.com' || name.endsWith('.mzstatic.com');
 }
@@ -64,10 +46,15 @@ function isImageHost(name: string): boolean {
  */
 export function appleImageBase(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const url = httpsUrl(value.replace(IMAGE_SIZE_SEGMENT, ''), isImageHost);
+  const url = appleHttpsUrl(value.replace(IMAGE_SIZE_SEGMENT, ''), isImageHost);
   return url && url.pathname.startsWith('/image/') && !/[{}]|%7[bd]/i.test(url.pathname)
     ? url.href
     : null;
+}
+
+/** 艺人头像的取图地址，正方形居中裁切；尺寸由取图方再改 */
+export function appleAvatarUrl(base: string): string {
+  return appleImageUrl(base, 600, 600, 'jpg', 'cc');
 }
 
 /** 艺术字图片的请求宽度，像素：比头部里画的大一些，高分屏上也清楚 */
@@ -120,18 +107,6 @@ export function readAppleWide(value: unknown): AppleWide | null {
   return url && typeof crop === 'string' && CROP_CODE.test(crop)
     ? { url, crop, ...(color ? { color } : {}) }
     : null;
-}
-
-/** 动态艺术照的 HLS 主列表，只认 mvod.itunes.apple.com */
-export function appleVideoUrl(value: unknown): string | null {
-  const url = httpsUrl(value, (name) => name === 'mvod.itunes.apple.com');
-  return url && url.pathname.endsWith('.m3u8') ? url.href : null;
-}
-
-/** 媒体列表指向的 mp4 文件，同样只认 mvod.itunes.apple.com */
-export function appleVideoFileUrl(value: unknown): string | null {
-  const url = httpsUrl(value, (name) => name === 'mvod.itunes.apple.com');
-  return url && url.pathname.toLowerCase().endsWith('.mp4') ? url.href : null;
 }
 
 function dimension(value: unknown): number | null {

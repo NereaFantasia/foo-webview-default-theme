@@ -39,6 +39,8 @@ export function useQueueCover(
     const element = target.current;
     if (!element) return;
     let release: (() => void) | undefined;
+    // 按列表自己的滚动区判断：列表放在有透视的面板里时，浏览器相对窗口算出的交集总是空的
+    const root = element.closest('[data-queue-page]')?.parentElement ?? null;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting && !release)
@@ -48,7 +50,7 @@ export function useQueueCover(
           release = undefined;
         }
       },
-      { rootMargin: '96px' },
+      { root, rootMargin: '96px' },
     );
     observer.observe(element);
     return () => {

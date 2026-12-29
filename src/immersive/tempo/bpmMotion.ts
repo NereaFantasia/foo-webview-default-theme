@@ -12,12 +12,12 @@ export const BEAT_DOTS = 4;
 const EDGE_ZONE = 0.08;
 
 export type BeatTimeline =
-  { kind: 'tracked'; beats: ArrayLike<number> } | { kind: 'uniform'; bpm: number; offset: number };
+  | { kind: 'tracked'; beats: ArrayLike<number>; segments?: readonly TempoSegment[] }
+  | { kind: 'uniform'; bpm: number; offset: number };
 
 export interface Tempo {
   /**
-   * 格里写的数，按播放位置取所在那段（`bpmAt`）：跟出来的是各段平均拍距折的 BPM（变速曲才有多段），
-   * 标签的只有一段、是标签值
+   * 格里按播放位置取当前段的 BPM（`bpmAt`）。标签只提供整曲的一个值
    */
   segments: readonly TempoSegment[];
   timeline: BeatTimeline;
@@ -26,7 +26,8 @@ export interface Tempo {
 /** 该用哪条时间线：跟出来且显著度够的拍点优先，其次是标签，都没有给 `null` */
 export function tempoOf(tracked: BeatTrack | null, tag: string | undefined): Tempo | null {
   if (tracked && tracked.bpm > 0 && tracked.confidence >= MIN_CONFIDENCE) {
-    return { segments: tracked.segments, timeline: { kind: 'tracked', beats: tracked.beats } };
+    const { beats, segments } = tracked;
+    return { segments, timeline: { kind: 'tracked', beats, segments } };
   }
   const value = Number(tag);
   return value > 0 && Number.isFinite(value)
@@ -43,7 +44,7 @@ export function bpmAt(tempo: Tempo, seconds: number): number {
 
 /**
  * 播到 `seconds` 时数到第几拍（带小数，正落在拍点上时是整数）；没有时间线给 `null`
- * 逐拍的时间线在第一拍之前、最后一拍之后（引子与结尾）按平均拍距往外数，摆锤不在曲首曲尾突然停住
+ * 第一拍之前和最后一拍之后按相邻段的拍距往外数，未分段的时间线按平均拍距
  */
 export function beatCount(timeline: BeatTimeline | null, seconds: number): number | null {
   if (!timeline || !Number.isFinite(seconds)) return null;
@@ -57,8 +58,14 @@ export function beatCount(timeline: BeatTimeline | null, seconds: number): numbe
   const last = beats[count - 1] ?? 0;
   const gap = (last - first) / (count - 1);
   if (!(gap > 0)) return null;
-  if (seconds < first) return (seconds - first) / gap;
-  if (seconds >= last) return count - 1 + (seconds - last) / gap;
+  if (seconds < first) {
+    const bpm = timeline.segments?.[0]?.bpm;
+    return (seconds - first) / (bpm ? 60 / bpm : gap);
+  }
+  if (seconds >= last) {
+    const bpm = timeline.segments?.at(-1)?.bpm;
+    return count - 1 + (seconds - last) / (bpm ? 60 / bpm : gap);
+  }
   let low = 0;
   let high = count - 1;
   while (high - low > 1) {

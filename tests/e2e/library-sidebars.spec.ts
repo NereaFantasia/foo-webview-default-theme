@@ -92,18 +92,18 @@ test('文件夹沿用原宽度存档，取消指针后还原且保留旧高度�
     await trigger.click();
     const drawer = page.getByRole('dialog', { name: `${title}列表` });
     await expect(drawer.locator(`${selected}[aria-selected="true"]`)).toHaveCount(2);
-    await drawer.getByRole('textbox', { name: `筛选${title}` }).fill('hop');
+    await drawer.getByRole('searchbox', { name: `筛选${title}` }).fill('hop');
     await page.keyboard.press('Escape');
     await expect(drawer).not.toBeVisible();
     await expect(trigger).toBeFocused();
     await trigger.click();
-    await expect(drawer.getByRole('textbox', { name: `筛选${title}` })).toHaveValue('hop');
+    await expect(drawer.getByRole('searchbox', { name: `筛选${title}` })).toHaveValue('hop');
     await env.view.evaluate((node) => {
       node.style.removeProperty('width');
     });
     await expect(drawer).not.toBeVisible();
     await expect(separator).toBeVisible();
-    await expect(env.view.getByRole('textbox', { name: `筛选${title}` })).toHaveValue('hop');
+    await expect(env.view.getByRole('searchbox', { name: `筛选${title}` })).toHaveValue('hop');
     await page.setViewportSize({ width: 390, height: 800 });
     await trigger.click();
     await expect(drawer).toBeVisible();

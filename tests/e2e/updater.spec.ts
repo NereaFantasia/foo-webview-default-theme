@@ -78,13 +78,18 @@ async function mountBackendFailure(page: Page, view: 'settings' | 'onboarding') 
   return disk;
 }
 
-test('引导的第 4 步显示本地服务状态，失败时可重试，恢复后整项消失', async ({ page }) => {
+test('引导的第 4 步显示本地服务状态，失败时可重试；没连上时在线音乐模块写明在等，恢复后两张卡都消失', async ({
+  page,
+}) => {
   const disk = await mountBackendFailure(page, 'onboarding');
   await expect(page.getByText('本地服务', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('本地服务未就绪', { exact: true }).first()).toBeVisible();
+  const modules = page.locator('[data-settings-expander]').filter({ hasText: '在线音乐模块' });
+  await expect(modules).toContainText('等待本地服务就绪');
   disk.write(`fe/${CURRENT_VERSION}/installed.json`, JSON.stringify({ files: {} }));
   await page.getByRole('button', { name: '重试本地服务', exact: true }).click();
   await expect(page.getByText('本地服务', { exact: true })).toHaveCount(0);
+  await expect(modules).toHaveCount(0);
 });
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -304,7 +309,7 @@ test('仅通知检查不安装，主动下载后才提交 pending @smoke', async
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`${colorScheme} 更新内容可切换、滚动、安装，尺寸固定且关闭档不进信息中心`, async ({
+  test(`${colorScheme} 更新内容可切换、滚动、安装，尺寸固定且关闭档不进消息中心`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
@@ -340,7 +345,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(trigger).toHaveAccessibleName(
       new RegExp(`^主题 ${NEXT_VERSION} 已下载，重启 foobar2000 后生效`),
     );
-    await expect(trigger.locator('[data-info-badge="accent"]')).toHaveCount(1);
+    await expect(page.locator('[data-info-level="update"]')).toHaveCount(1);
     expect(host.config.get('defaultTheme.update.mode')).toBe('off');
   });
 }
@@ -386,7 +391,7 @@ test('升级首次展示只用本机日志，关闭后重开页面不再自动�
   expect(host.callsTo('http.get')).toEqual([]);
 });
 
-test('提醒档的信息中心展示日志标题，查看后关闭信息中心并打开日志', async ({ page }) => {
+test('提醒档的消息中心展示日志标题，查看后关闭消息中心并打开日志', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const { host } = await run(page, await publish(), 'view');
   await page.getByRole('combobox', { name: '更新方式' }).click();
@@ -395,7 +400,7 @@ test('提醒档的信息中心展示日志标题，查看后关闭信息中心�
   await page.getByRole('button', { name: '检查更新 主题更新', exact: true }).click();
   const trigger = page.locator('[data-info-center-trigger]');
   await expect(trigger).toHaveAccessibleName(new RegExp(`^主题有新版本：${NEXT_VERSION}`));
-  await expect(trigger.locator('[data-info-badge="accent"]')).toHaveCount(1);
+  await expect(page.locator('[data-info-level="update"]')).toHaveCount(1);
   await trigger.click();
   const notice = page.locator('[data-info-kind="updateAvailable"]');
   await expect(notice).toContainText('Updates, your way');

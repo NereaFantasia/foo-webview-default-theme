@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: 56px;
+  height: var(--result-row, 56px);
   min-width: 0;
   padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
   gap: var(--spacingHorizontalM);
@@ -16,47 +16,33 @@
   cursor: pointer;
   transition: background-color var(--motion-faster) var(--curveLinear);
 }
-.row:hover,
-.tile:hover {
+.row:hover {
   background-color: var(--state-hover);
 }
-.row:active,
-.tile:active {
+.row:active {
   background-color: var(--state-pressed);
 }
-.row[data-selected],
-.tile[data-selected] {
+.row[data-selected] {
   background-image: linear-gradient(var(--bg-selected), var(--bg-selected));
 }
 @media (forced-colors: active) {
-  .row[data-selected],
-  .tile[data-selected] {
+  .row[data-selected] {
     border-block-end: var(--strokeWidthThick) solid Highlight;
   }
 }
-[role='listbox']:focus-visible .row[data-focused],
-[role='listbox']:focus-visible .tile[data-focused] {
+[role='listbox']:focus-visible .row[data-focused] {
   outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
   outline-offset: -2px;
 }
-.row:focus-visible,
-.tile:focus-visible {
+.row:focus-visible {
   outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
   outline-offset: -2px;
 }
-/* 艺人没有封面，画圆形占位；边长与封面缩略图一样由行给 */
+/* 艺人头像：圆形，边长与封面缩略图相同 */
 .avatar {
-  display: flex;
+  --tile-size: 40px;
+  --tile-radius: var(--borderRadiusCircular);
   flex: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--borderRadiusCircular);
-  background: var(--bg-hover);
-  color: var(--text-muted);
-}
-.avatar svg {
-  width: 50%;
-  height: 50%;
 }
 .labels {
   display: flex;
@@ -83,6 +69,14 @@
   color: var(--colorNeutralForeground3);
   line-height: var(--lineHeightBase200);
 }
+.line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fontSizeBase200);
+  color: var(--colorNeutralForeground3);
+  line-height: var(--lineHeightBase200);
+}
 .tail {
   flex: none;
   max-width: 80px;
@@ -90,27 +84,30 @@
   font-size: var(--fontSizeBase200);
   font-variant-numeric: tabular-nums;
 }
-.tile {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  width: 100%;
-  height: 208px;
-  gap: var(--spacingVerticalS);
-  padding: var(--spacingVerticalS) var(--spacingHorizontalS);
-  border: none;
+/* 更多键停在行上时露出；位置一直留着，时长不左右挪 */
+.more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   border-radius: var(--borderRadiusMedium);
-  background: transparent;
-  color: var(--colorNeutralForeground1);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--motion-faster) var(--curveLinear);
+  color: var(--colorNeutralForeground2);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility var(--motion-faster);
 }
-.tile .labels {
-  width: 100%;
+.row:hover .more {
+  opacity: 1;
+  visibility: visible;
+}
+.more:hover {
+  background-color: var(--state-hover);
+}
+.row[data-playing] .title {
+  color: var(--colorBrandForeground1);
 }
 @media (max-width: 640px) {
   .tail {

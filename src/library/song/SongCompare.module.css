@@ -1,0 +1,115 @@
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase300);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th {
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightRegular);
+  text-align: start;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+/* 单位占住一行，数值出来时列宽不变 */
+.table th small {
+  display: block;
+  min-height: var(--lineHeightBase200);
+  color: var(--colorNeutralForeground3);
+  font-size: inherit;
+}
+
+.table :is(th, td) {
+  padding: var(--spacingVerticalS) var(--spacingHorizontalS);
+}
+
+.table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.table tbody tr {
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.table .number {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.version {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--spacingHorizontalM);
+  width: 220px;
+}
+
+.version > div {
+  min-width: 0;
+}
+
+.name,
+.detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: var(--fontWeightSemibold);
+}
+
+.detail {
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.plot {
+  width: 100%;
+}
+
+.picture {
+  position: relative;
+  overflow: hidden;
+  min-width: 240px;
+  height: 84px;
+  border-radius: var(--radius-control);
+  background: var(--line-subtle);
+  cursor: pointer;
+}
+
+.picture > canvas {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.failed {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+}
+
+.note {
+  margin: var(--spacingVerticalM) 0 0;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+}

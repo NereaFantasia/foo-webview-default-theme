@@ -1,7 +1,7 @@
 /**
  * 满幅封面右缘的羽化：圆心钉在封面左缘中点的径向渐变做 mask，横向半径大，渐变弧线只落在右缘一条带，
- * 封面主体全程不透明。几何取自 nereal 的定稿参数（径向、弯曲 100、羽化 38–80–95）：
- * 清晰层从 38% 起渐隐、在 80% 处归零，模糊层晚一点、到 95% 才归零，中段露出纯模糊、尾段透出背景
+ * 封面主体全程不透明。弧度取自 nereal 的定稿参数（径向、弯曲 100）。
+ * 清晰层先归零，模糊层随后归零，中段露出纯模糊、尾段透出背景。封面居中时左右两缘都羽化，圆心在正中
  */
 
 /** 椭圆半径与内圈止点：半径是盒宽、盒高的百分数，内圈止点是半径的比例（0 到 1） */
@@ -28,7 +28,10 @@ const FADE_POINTS = 15;
  * 羽化带里透出的背景更少。两端斜率仍为零，端点不变（内圈内全不透明、100% 处全透明），只是中段更晚褪下去；
  * 1 就是纯五次平滑曲线
  */
-export const FEATHER_HOLD = 1.4;
+export const FEATHER_HOLD = 1;
+
+/** 羽化的一侧：`right` 为右缘，封面贴住窗口左缘时用；`both` 为左右两缘，封面居中时用 */
+export type FeatherSide = 'right' | 'both';
 
 function shapeOf(start: number, end: number): FeatherShape {
   return { rx: end, ry: end * ASPECT, inner: start / end };
@@ -56,10 +59,27 @@ export function featherShapes(
   };
 }
 
-/** 缺省的羽化：38 起、宽 42，清晰层 80 归零、模糊层 95 归零 */
-const DEFAULT_SHAPES = featherShapes(38, 42);
-export const SHARP_FEATHER: FeatherShape = DEFAULT_SHAPES.sharp;
-export const BLUR_FEATHER: FeatherShape = DEFAULT_SHAPES.blur;
+/** 两侧羽化时，每侧的宽度相对单侧宽度的比例 */
+const BOTH_SHARE = 0.5;
+/** 两侧羽化的椭圆纵向半径，盒高的百分数。取值较大，封面的顶边与底边不会褪掉 */
+const BOTH_HEIGHT = 170;
+/** 清晰层归零的位置，为距封面中线的距离，盒宽的百分数；50 是封面边界 */
+const BOTH_END = 48;
+
+/** 左右两缘都羽化时清晰层的几何，椭圆的圆心在盒子正中。`width` 同 `featherShapes`；褪去之后由 `extension.ts` 接续 */
+export function bothFeatherShape(width: number): FeatherShape {
+  return {
+    rx: BOTH_END,
+    ry: BOTH_HEIGHT,
+    inner: Math.max(0, (50 - width * BOTH_SHARE) / BOTH_END),
+  };
+}
+
+/**
+ * 封面两侧延续（`extension.ts`）的羽化，椭圆的圆心在正中。延续层的宽度为盒宽的三倍，
+ * 横向由盒宽的 36% 处起渐隐、97% 处归零，均为距中线的距离；四角褪得较早
+ */
+export const EXTENSION_FEATHER: FeatherShape = { rx: 97 / 3, ry: 145, inner: 36 / 97 };
 
 /** 五次平滑曲线 6t⁵ − 15t⁴ + 10t³，两端斜率为零 */
 function smoother(t: number): number {
@@ -74,7 +94,11 @@ const trim = (value: number): string => String(Math.round(value * 100) / 100);
  * 折线的斜率在转折处突变会露出台阶，Chromium 对 `mask-image` 的渐变又不做抖动，所以渐隐段取 15 个点，
  * 并按 `hold`（缺省 `FEATHER_HOLD`）偏向不透明。色取 Fluent 前景色，只用它的透明度，不写字面色值
  */
-export function featherMask(shape: FeatherShape, hold: number = FEATHER_HOLD): string {
+export function featherMask(
+  shape: FeatherShape,
+  hold: number = FEATHER_HOLD,
+  side: FeatherSide = 'right',
+): string {
   const stops = [`var(--colorNeutralForeground1) ${trim(shape.inner * 100)}%`];
   for (let index = 1; index < FADE_POINTS; index += 1) {
     const t = index / FADE_POINTS;
@@ -85,5 +109,5 @@ export function featherMask(shape: FeatherShape, hold: number = FEATHER_HOLD): s
     );
   }
   stops.push('transparent 100%');
-  return `radial-gradient(ellipse ${trim(shape.rx)}% ${trim(shape.ry)}% at 0% 50%, ${stops.join(', ')})`;
+  return `radial-gradient(ellipse ${trim(shape.rx)}% ${trim(shape.ry)}% at ${side === 'both' ? 50 : 0}% 50%, ${stops.join(', ')})`;
 }

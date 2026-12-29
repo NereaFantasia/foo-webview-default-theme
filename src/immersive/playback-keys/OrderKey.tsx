@@ -1,27 +1,28 @@
 import { useAtomValueRawSync } from 'jotai/react';
-import { OrderMenuButton } from '../../playback/order/OrderMenuButton.tsx';
+import { RepeatKey, ShuffleKey } from '../../playback/controls/OrderToggleKeys.tsx';
 import { playbackConnectedAtom } from '../../playback/playerAtoms.ts';
-import { ORDER_KEY_ICONS_XLARGE } from '../../playback/playerIcons.ts';
 import { keyClass, useKeyStyles } from './keyStyles.ts';
 import type { KeysProps } from './Transport.tsx';
 import styles from './Transport.module.css';
 
-/**
- * 播放顺序切换键
- *
- * 图标状态同步当前播放模式，左键点击或右键打开模式选择菜单；选择后向宿主发送切换命令，待宿主状态同步后再更新图标；
- * 复用 OrderMenuButton 核心逻辑并配置沉浸视图尺寸规格与按键外观
- */
-export function OrderKey({ size = 'regular' }: KeysProps) {
+/** 沉浸视图的乱序键，放在上一首左边；行为同播放栏的乱序键（`ShuffleKey`），图标 24 */
+export function OrderShuffleKey({ size = 'regular' }: KeysProps) {
   const connected = useAtomValueRawSync(playbackConnectedAtom);
   const classes = useKeyStyles();
   return (
-    <span className={styles.group} data-scene-element="order">
-      <OrderMenuButton
-        className={keyClass(classes, size)}
-        disabled={!connected}
-        keyIcons={ORDER_KEY_ICONS_XLARGE}
-      />
+    <span className={styles.group} data-scene-element="shuffle">
+      <ShuffleKey className={keyClass(classes, size)} disabled={!connected} iconSize={24} />
+    </span>
+  );
+}
+
+/** 沉浸视图的循环键，放在下一首右边；行为同播放栏的循环键（`RepeatKey`），图标 24 */
+export function OrderRepeatKey({ size = 'regular' }: KeysProps) {
+  const connected = useAtomValueRawSync(playbackConnectedAtom);
+  const classes = useKeyStyles();
+  return (
+    <span className={styles.group} data-scene-element="repeat">
+      <RepeatKey className={keyClass(classes, size)} disabled={!connected} iconSize={24} />
     </span>
   );
 }

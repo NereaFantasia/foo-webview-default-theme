@@ -34,9 +34,36 @@ export interface LyricsPrefs {
   readonly sources: readonly LyricsSourceId[] | null;
 }
 
-const DEFAULT_PREFS = { version: 1, enabled: false, sources: null };
+/**
+ * 存档。旧版读到不认识的来源会把整份当作无效，所以 `sources` 只写旧版认得的几家，
+ * Apple Music 排在第几位另存在 `appleAt`，没有选它时不写
+ */
+type StoredPrefs = {
+  version: 1;
+  enabled: boolean;
+  sources: LyricsSourceId[] | null;
+  appleAt?: number;
+};
 
-function parsePrefs(raw: unknown) {
+const DEFAULT_PREFS: StoredPrefs = { version: 1, enabled: false, sources: null };
+const LEGACY_SOURCES = LYRICS_SOURCE_IDS.filter((id) => id !== 'apple');
+
+const withApple = ({ sources, appleAt }: StoredPrefs): readonly LyricsSourceId[] | null =>
+  sources && appleAt !== undefined
+    ? [...sources.slice(0, appleAt), 'apple', ...sources.slice(appleAt)]
+    : sources;
+
+function storedSources(
+  all: readonly LyricsSourceId[] | null,
+): Pick<StoredPrefs, 'sources' | 'appleAt'> {
+  const at = all?.indexOf('apple') ?? -1;
+  return {
+    sources: all && all.filter((id) => id !== 'apple'),
+    ...(at >= 0 ? { appleAt: at } : {}),
+  };
+}
+
+function parsePrefs(raw: unknown): StoredPrefs | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   if (Reflect.get(raw, 'version') !== 1) return undefined;
   const enabled: unknown = Reflect.get(raw, 'enabled');
@@ -45,20 +72,24 @@ function parsePrefs(raw: unknown) {
     return undefined;
   if (
     Array.isArray(sources) &&
-    !sources.every((id: unknown) => LYRICS_SOURCE_IDS.some((known) => known === id))
+    !sources.every((id: unknown) => LEGACY_SOURCES.some((known) => known === id))
   )
     return undefined;
+  const appleAt: unknown = Reflect.get(raw, 'appleAt');
   return {
     version: 1,
     enabled,
     sources:
       sources === null
         ? null
-        : [...new Set(sources.flatMap((id: unknown) => LYRICS_SOURCE_IDS.filter((s) => s === id)))],
+        : [...new Set(sources.flatMap((id: unknown) => LEGACY_SOURCES.filter((s) => s === id)))],
+    ...(typeof appleAt === 'number' && Number.isSafeInteger(appleAt) && appleAt >= 0
+      ? { appleAt }
+      : {}),
   };
 }
 
-const ONLINE_PREF = defineConfigPref<NonNullable<ReturnType<typeof parsePrefs>>>(
+const ONLINE_PREF = defineConfigPref<StoredPrefs>(
   'defaultTheme.online.lyrics',
   DEFAULT_PREFS,
   parsePrefs,
@@ -85,23 +116,34 @@ export function startLyricsPrefs(
 ): LyricsPrefsService {
   const prefs = startConfigPrefs(store, [ONLINE_PREF, PRIORITY_PREF], host, writer);
   return {
-    pref: atom((get) => ({ ...get(ONLINE_PREF.atom), order: get(PRIORITY_PREF.atom) })),
+    pref: atom((get) => {
+      const stored = get(ONLINE_PREF.atom);
+      return {
+        enabled: stored.enabled,
+        sources: withApple(stored),
+        order: get(PRIORITY_PREF.atom),
+      };
+    }),
     ready: prefs.ready,
     persistence: prefs,
     setEnabled(enabled, locale) {
       const current = store.get(ONLINE_PREF.atom);
-      const sources: LyricsSourceId[] | null =
-        current.sources ??
+      const sources =
+        withApple(current) ??
         (enabled
           ? locale.toLowerCase().startsWith('zh')
-            ? ['netease', 'kugou', 'ttmlDb', 'lrclib', 'lrcmux']
-            : ['lrclib', 'ttmlDb', 'netease', 'kugou', 'lrcmux']
+            ? (['netease', 'kugou', 'ttmlDb', 'lrclib', 'lrcmux'] as const)
+            : (['lrclib', 'ttmlDb', 'netease', 'kugou', 'lrcmux'] as const)
           : null);
-      return prefs.set(ONLINE_PREF, { version: 1, enabled, sources });
+      return prefs.set(ONLINE_PREF, { version: 1, enabled, ...storedSources(sources) });
     },
     setOrder: (order) => prefs.set(PRIORITY_PREF, [...order]),
     setSources: (sources) =>
-      prefs.set(ONLINE_PREF, { ...store.get(ONLINE_PREF.atom), sources: [...sources] }),
+      prefs.set(ONLINE_PREF, {
+        version: 1,
+        enabled: store.get(ONLINE_PREF.atom).enabled,
+        ...storedSources(sources),
+      }),
     dispose: prefs.dispose,
   };
 }

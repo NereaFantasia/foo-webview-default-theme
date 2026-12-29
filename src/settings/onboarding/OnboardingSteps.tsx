@@ -15,18 +15,28 @@ import type { Translate } from '../../i18n/translate.ts';
 import { openLibraryPreferences } from '../../host/libraryContract.ts';
 import { useService } from '../../kit/useService.ts';
 import { LYRICS_PREFS_KEY, lyricsPrefsKey } from '../../lyrics/lyricsPrefs.ts';
-import { choosePlayerBarStyle, playerBarStyleAtom } from '../../theme/playerBarStyle.ts';
-import { ColorModeCard, CoverAccentCard } from '../AppearanceSection.tsx';
+import { useLyricsPrivacy } from '../../lyrics/useLyricsPrivacy.ts';
+import { chooseColorMode, COLOR_MODE_STORAGE_KEY, colorModeAtom } from '../../theme/colorScheme.ts';
+import {
+  choosePlayerBarStyle,
+  PLAYER_BAR_STORAGE_KEY,
+  playerBarStyleAtom,
+} from '../../theme/playerBarStyle.ts';
+import { CoverAccentCard, useColorModeOptions } from '../AppearanceSection.tsx';
 import { usePlayerBarOptions } from '../PlayerBarCard.tsx';
 import { TraySwitchCard } from '../GeneralSection.tsx';
 import { LanguageCard } from '../LanguageCard.tsx';
 import { SettingsCard } from '../SettingsCard.tsx';
-import { SettingsChoice } from '../SettingsChoice.tsx';
-import { SettingsSaveNotice } from '../SettingsSaveNotice.tsx';
+import { SettingsChoice, type SettingsChoiceProps } from '../SettingsChoice.tsx';
+import { LocalSaveNotice, SettingsSaveNotice } from '../SettingsSaveNotice.tsx';
 import { useSettingsLayout } from '../useSettingsLayout.ts';
 import { onboardingKey } from './onboarding.ts';
 import type { OnboardingLibrary } from './onboardingLibrary.ts';
-import { OnboardingOnlineContext, OnboardingUpdateContext } from './onboardingSlots.ts';
+import {
+  OnboardingBiographyContext,
+  OnboardingModulesContext,
+  OnboardingUpdateContext,
+} from './onboardingSlots.ts';
 import styles from './OnboardingSteps.module.css';
 
 const NUMBER = new Intl.NumberFormat();
@@ -128,43 +138,55 @@ const usePickerStyles = makeStyles({
   field: { paddingBottom: tokens.spacingVerticalM },
 });
 
-/**
- * 播放栏位置三选一：缩略图在上、单选在下，选项与设置页是同一份。换了即时生效，背后的外壳跟着变
- */
-function PlayerBarPicker() {
-  const t = useAtomValueRawSync(translateAtom);
-  const value = useAtomValueRawSync(playerBarStyleAtom);
-  const options = usePlayerBarOptions();
-  const store = useStore();
+interface ThumbPickerProps<T extends string> extends Pick<
+  SettingsChoiceProps<T>,
+  'options' | 'value' | 'onChange'
+> {
+  readonly label: string;
+  /** 这一组写入的偏好键，没存下时在选项下面写出来 */
+  readonly keys: readonly string[];
+}
+
+/** 一组缩略图单选，组名在上。各组同按四列排，项数不同缩略图也一样大。换了即时生效，背后的外壳跟着变 */
+function ThumbPicker<T extends string>({ label, keys, ...choice }: ThumbPickerProps<T>) {
   const classes = usePickerStyles();
   return (
-    <Field
-      className={classes.field}
-      label={{ children: t('settings.playerBar'), weight: 'semibold' }}
-    >
-      <SettingsChoice
-        options={options}
-        value={value}
-        onChange={(style) => choosePlayerBarStyle(store, style)}
-      />
+    <Field className={classes.field} label={{ children: label, weight: 'semibold' }}>
+      <SettingsChoice {...choice} columns={4} />
+      <LocalSaveNotice keys={keys} />
     </Field>
   );
 }
 
-/** 第 2 步：播放栏位置、颜色模式与跟随封面颜色。两张卡与设置页是同一张 */
+/** 第 2 步：播放栏位置、颜色模式与跟随封面颜色，选项与设置页是同一份 */
 export function AppearanceStep() {
+  const t = useAtomValueRawSync(translateAtom);
+  const store = useStore();
   return (
     <>
-      <PlayerBarPicker />
-      <ColorModeCard />
+      <ThumbPicker
+        label={t('settings.playerBar')}
+        keys={[PLAYER_BAR_STORAGE_KEY]}
+        options={usePlayerBarOptions()}
+        value={useAtomValueRawSync(playerBarStyleAtom)}
+        onChange={(style) => choosePlayerBarStyle(store, style)}
+      />
+      <ThumbPicker
+        label={t('settings.colorMode')}
+        keys={[COLOR_MODE_STORAGE_KEY]}
+        options={useColorModeOptions()}
+        value={useAtomValueRawSync(colorModeAtom)}
+        onChange={(mode) => chooseColorMode(store, mode)}
+      />
       <CoverAccentCard />
     </>
   );
 }
 
-/** 第 3 步：托盘的两只开关，与设置页是同一张卡 */
-export function TrayStep() {
+/** 第 3 步：托盘的两只开关、更新方式与主题更新卡 */
+export function SystemStep() {
   const t = useAtomValueRawSync(translateAtom);
+  const update = useContext(OnboardingUpdateContext);
   return (
     <>
       <TraySwitchCard
@@ -177,6 +199,7 @@ export function TrayStep() {
         icon={<DismissSquare20Regular />}
         title={t('settings.closeToTray')}
       />
+      {update}
     </>
   );
 }
@@ -187,11 +210,12 @@ function OnlineLyricsCard() {
   const locale = useAtomValueRawSync(localeAtom).active;
   const service = useService(lyricsPrefsKey);
   const pref = useAtomValueRawSync(service.pref);
+  const privacy = useLyricsPrivacy();
   return (
     <SettingsCard
       icon={<Globe20Regular />}
       title={t('lyrics.online')}
-      description={t('lyrics.privacy')}
+      description={privacy}
       feedback={<SettingsSaveNotice persistence={service.persistence} keys={[LYRICS_PREFS_KEY]} />}
     >
       {({ labelId, descriptionId }) => (
@@ -206,15 +230,15 @@ function OnlineLyricsCard() {
   );
 }
 
-/** 第 4 步：更新方式与主题更新卡、在线艺人简介由装配层放进来。在线歌词是下层的偏好，直接使用 */
-export function UpdateStep() {
-  const update = useContext(OnboardingUpdateContext);
-  const online = useContext(OnboardingOnlineContext);
+/** 第 4 步：本地服务与在线音乐模块、在线歌词、在线艺人简介。在线歌词是下层的偏好，直接使用 */
+export function OnlineStep() {
+  const modules = useContext(OnboardingModulesContext);
+  const biography = useContext(OnboardingBiographyContext);
   return (
     <>
-      {update}
+      {modules}
       <OnlineLyricsCard />
-      {online}
+      {biography}
     </>
   );
 }

@@ -7,14 +7,14 @@ import { createColumnsModel, type ColumnsModel } from '../table/columns/columnsM
 import { intersectRanges, rangesOfRows, sameRanges } from '../table/rangeSelection.ts';
 import { createRowSelection, type RowSelection } from '../table/rowSelection.ts';
 import type { TableSort } from '../table/TrackTableHeader.tsx';
-import { playlistListMenu, type ListMenu } from './playlistListMenu.ts';
+import { playlistListMenu, type ListMenu, type PlaylistPatternKind } from './playlistListMenu.ts';
 import type { PlaylistFilterState } from './filter/playlistFilter.ts';
 import type { PlaylistGroupsState } from './groups/playlistGroups.ts';
 import type { GroupsPrefs } from './groups/playlistGroupsPrefs.ts';
 import type { PlaylistRowsState } from './playlistRowSource.ts';
 import { playlistsAtom } from '../playback/playlists.ts';
 import { buildPlaylistView, type PlaylistView } from './playlistView.ts';
-import { COLUMN_SORT } from './sortPatterns.ts';
+import { COLUMN_SORT, type GroupChoice } from './sortPatterns.ts';
 import { useService } from '../kit/useService.ts';
 import { playlistRowsKey } from './playlistRows.ts';
 import { playlistPageKey } from './playlistPageServices.ts';
@@ -45,7 +45,7 @@ const FLAT_COLUMNS: readonly ColumnId[] = PLAYLIST_COLUMNS.map((id) =>
 /** 列头的排序记号，连同发出排序时的内容版本与分组依据 */
 interface SortMark extends TableSort {
   readonly since: number;
-  readonly mode: number;
+  readonly mode: GroupChoice;
 }
 
 export interface PlaylistPageModel {
@@ -68,6 +68,9 @@ export interface PlaylistPageModel {
   readonly onSort: ((column: ColumnId) => void) | undefined;
   /** 收起列头的排序记号：撤销、重做这类改了顺序、又不一定带来内容事件的命令之后调 */
   resetSort(): void;
+  /** 开着的串对话框；没开时为 null */
+  readonly pattern: PlaylistPatternKind | null;
+  closePattern(): void;
   /** 表格画出来的显示位区间：换成行号交给行服务取页 */
   onRange(start: number, end: number): void;
 }
@@ -156,6 +159,8 @@ export function usePlaylistPage(guid: string): PlaylistPageModel {
     };
   }, [store, selection, view]);
 
+  const [dialog, setDialog] = useState<PlaylistPatternKind | null>(null);
+
   // 排序记号只说明「宿主按这一列排过，之后没再动过」：撤销、重做、别处改序、增删行与换分组依据（那也是一次
   // 重排）之后收起。排序自己带来的那一次内容变化不算，所以比发出时的内容版本多一版以内还算数
   const [mark, setMark] = useState<SortMark | null>(null);
@@ -198,6 +203,7 @@ export function usePlaylistPage(guid: string): PlaylistPageModel {
     tracks: page.tracks,
     locked,
     onReordered: () => setMark(null),
+    openPattern: setDialog,
   });
   const grouped = view.shape === 'grouped' || view.shape === 'waiting';
   return {
@@ -215,6 +221,8 @@ export function usePlaylistPage(guid: string): PlaylistPageModel {
     sort,
     onSort: locked ? undefined : onSort,
     resetSort: () => setMark(null),
+    pattern: dialog,
+    closePattern: () => setDialog(null),
     onRange,
   };
 }

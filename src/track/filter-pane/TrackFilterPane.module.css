@@ -1,0 +1,26 @@
+.rating {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalS);
+  padding: var(--spacingVerticalS) var(--spacingHorizontalS) 0;
+}
+.presets {
+  flex: none;
+  padding: var(--spacingVerticalXXS) var(--spacingHorizontalS);
+}
+.conditions {
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--spacingHorizontalXS);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+}
+.condition {
+  max-width: 100%;
+}
+.conditionText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

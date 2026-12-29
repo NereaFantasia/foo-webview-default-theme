@@ -18,7 +18,7 @@ export interface AlbumWallRows {
   /** 可见行里的图块，按专辑键摊平成一层，换列时同一张专辑复用同一个元素。 */
   readonly tiles: readonly PlacedTile[];
   readonly totalSize: number;
-  /** 这次渲染换了列数时，滚动容器锚定之前的 scrollTop；没换列是 null。 */
+  /** 这次渲染换了列数或行高时，滚动容器锚定之前的 scrollTop；都没换是 null。 */
   readonly scrollBefore: number | null;
 }
 
@@ -38,7 +38,7 @@ function bottomPadding(element: HTMLElement): number {
  * 下拉开合时下面的行按旧位置平移，排版上已在视口外的几行看上去还在视口里；`reach` 是动画中的下拉
  * 面板高之和，按它多画几行，平移中不露白。
  *
- * 列数一变，滚动锚在换列前视口顶上那一行（`anchoredScrollTop`），夹到能滚到的最低处。锚定后的位置在渲染
+ * 列数或行高一变，滚动锚在变化前视口顶上那一行（`anchoredScrollTop`），夹到能滚到的最低处。锚定后的位置在渲染
  * 时就交给虚拟化器，这一次提交画的就是锚定后视口里的那几行；不这样的话要等滚动事件回来再画一次，中间一帧
  * 画的是按旧位置切出来的行，深处换列时整屏露白。
  */
@@ -83,7 +83,13 @@ export function useAlbumWallRows(
   const last = committed.current;
   const element = scroller.current;
   let anchor: { readonly from: number; readonly to: number } | null = null;
-  if (last && element && last.columns > 0 && columns > 0 && last.columns !== columns) {
+  if (
+    last &&
+    element &&
+    last.columns > 0 &&
+    columns > 0 &&
+    (last.columns !== columns || last.shape.rowHeight !== rowHeight)
+  ) {
     // 滚动容器的 scrollTop 要到提交之后才改，StrictMode 重跑这一次渲染时读到的还是同一个值。
     const from = element.scrollTop;
     const lowest = virtualizer.getTotalSize() + bottomPadding(element) - element.clientHeight;

@@ -4,6 +4,7 @@ import {
   Cloud20Regular,
   Code20Regular,
   Color20Regular,
+  Cube20Regular,
   Database20Regular,
   Headphones20Regular,
   Heart20Regular,
@@ -18,13 +19,40 @@ import {
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState, type ReactElement } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
+import { FadeImage } from '../kit/FadeImage.tsx';
+import { colorSchemeAtom } from '../theme/colorScheme.ts';
+import amllLogo from '../lyrics/amll.webp';
+import jotaiLogo from './credit-logos/jotai.webp';
+import lyricifyLogo from './credit-logos/lyricify.webp';
+import openccLogo from './credit-logos/opencc.webp';
+import reactDarkLogo from './credit-logos/react-dark.webp';
+import reactLightLogo from './credit-logos/react-light.webp';
+import threeLogo from './credit-logos/three.webp';
 import { CREDIT_SECTIONS, type CreditId } from './credits.ts';
 import styles from './CreditsCard.module.css';
 import { openExternal } from './hostActions.ts';
 import { SettingsExpander } from './SettingsExpander.tsx';
 import { useHostAbsent } from './useHostAbsent.ts';
 
-/** 各项前面的小图标只表意，不是它们的商标 */
+/**
+ * 项目自己的图标，取自各项目的仓库，与第三方声明里登记的一致。单色的当遮罩，颜色跟文字走；
+ * 有深浅两版的按当前一档取
+ */
+type Logo =
+  | { readonly kind: 'image'; readonly src: string }
+  | { readonly kind: 'mono'; readonly src: string }
+  | { readonly kind: 'scheme'; readonly light: string; readonly dark: string };
+
+const LOGOS: Readonly<Partial<Record<CreditId, Logo>>> = {
+  react: { kind: 'scheme', light: reactLightLogo, dark: reactDarkLogo },
+  jotai: { kind: 'image', src: jotaiLogo },
+  three: { kind: 'mono', src: threeLogo },
+  amll: { kind: 'image', src: amllLogo },
+  lyricify: { kind: 'image', src: lyricifyLogo },
+  opencc: { kind: 'mono', src: openccLogo },
+};
+
+/** 没有可用图标的项目用表意的图标，不是它们的商标 */
 const ICONS: Readonly<Record<CreditId, ReactElement>> = {
   foobar2000: <Headphones20Regular />,
   webview2: <Window20Regular />,
@@ -33,6 +61,7 @@ const ICONS: Readonly<Record<CreditId, ReactElement>> = {
   fluentIcons: <Shapes20Regular />,
   jotai: <Database20Regular />,
   tanstackVirtual: <RowTriple20Regular />,
+  three: <Cube20Regular />,
   neteaseApi: <Cloud20Regular />,
   materialColors: <Color20Regular />,
   amll: <TextQuote20Regular />,
@@ -74,14 +103,15 @@ export function CreditsCard() {
               type="button"
               className={styles.row}
               disabled={absent}
-              title={t('settings.creditOpen', { name: credit.name })}
+              data-tip={t('settings.creditOpen', { name: credit.name })}
+              aria-description={t('settings.creditOpen', { name: credit.name })}
               data-settings-credit={credit.id}
               onClick={() => {
                 void openExternal(credit.url).then((done) => setFailed(!done));
               }}
             >
               <span className={styles.tile} aria-hidden>
-                {ICONS[credit.id]}
+                <CreditMark id={credit.id} />
               </span>
               <span className={styles.text}>
                 <span className={styles.names}>
@@ -99,4 +129,14 @@ export function CreditsCard() {
       <p className={styles.note}>{t('settings.creditsNote')}</p>
     </SettingsExpander>
   );
+}
+
+function CreditMark({ id }: { readonly id: CreditId }) {
+  const scheme = useAtomValueRawSync(colorSchemeAtom);
+  const logo = LOGOS[id];
+  if (!logo) return ICONS[id];
+  if (logo.kind === 'mono')
+    return <span className={styles.mono} style={{ maskImage: `url("${logo.src}")` }} />;
+  const src = logo.kind === 'scheme' ? (scheme === 'dark' ? logo.dark : logo.light) : logo.src;
+  return <FadeImage className={styles.logo} src={src} alt="" />;
 }

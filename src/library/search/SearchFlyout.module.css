@@ -6,9 +6,8 @@
   box-sizing: border-box;
   overflow: hidden;
   padding: var(--spacingVerticalXS) var(--spacingHorizontalXS);
-  border: var(--strokeWidthThin) solid var(--colorNeutralStroke1);
-  border-radius: var(--borderRadiusLarge);
-  background: var(--bg-panel-overlay);
+  border-radius: var(--radius-overlay);
+  --result-row: 52px;
   box-shadow: var(--shadow16);
 }
 .input {
@@ -23,62 +22,175 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* 没有搜索词时「最近搜索」的标题 */
 .heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 32px;
-  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
-  font-size: var(--fontSizeBase200);
-  font-weight: var(--fontWeightSemibold);
-  color: var(--colorNeutralForeground3);
-}
-/* 媒体库、在线音乐两区的区标题，比组头高一级；第二区上方一条分隔线。高度改了要同步 searchSuggestions.ts 的 sectionHead */
-.section {
-  display: flex;
-  align-items: center;
   box-sizing: border-box;
   min-height: 36px;
   padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
   font-size: var(--fontSizeBase300);
-  line-height: var(--lineHeightBase300);
   font-weight: var(--fontWeightSemibold);
-  color: var(--colorNeutralForeground1);
+}
+/* 媒体库与在线平台两区的标题，标志与下面封面的中线对齐。高度改了要同步 searchSuggestions.ts 的 sectionHead */
+.section {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 36px;
+  gap: var(--spacingHorizontalXXS);
+  padding-inline: var(--spacingHorizontalS) var(--spacingHorizontalXXS);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
 }
 .section[data-second] {
-  margin-top: var(--spacingVerticalS);
+  height: 44px;
+  margin-top: var(--spacingVerticalXS);
+  padding-top: var(--spacingVerticalS);
   border-top: var(--strokeWidthThin) solid var(--line);
 }
-.history {
+.mark {
   display: flex;
-  min-width: 0;
-  align-items: center;
+  flex: none;
+  justify-content: center;
+  width: 40px;
+  color: var(--text-secondary);
 }
-.word {
+.name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: var(--spacingVerticalS) var(--spacingHorizontalS);
+  margin-inline-start: var(--spacingHorizontalMNudge);
+  font-weight: var(--fontWeightSemibold);
+}
+/* 平台键占标题的位置，键里的字与另一区的标题对齐 */
+.picker {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  margin-inline-start: calc(var(--spacingHorizontalMNudge) - var(--spacingHorizontalSNudge));
+}
+.link {
+  flex: none;
+  border: 0;
   border-radius: var(--borderRadiusMedium);
+  padding: var(--spacingVerticalXXS) var(--spacingHorizontalSNudge);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.word:hover {
-  background-image: linear-gradient(var(--state-hover), var(--state-hover));
+.link:hover {
+  background-color: var(--state-hover);
+  color: var(--colorNeutralForeground1);
 }
-.word:active {
-  background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
+.link:active {
+  background-color: var(--state-pressed);
 }
-.word[data-selected] {
-  background-color: var(--bg-selected);
+.link:focus-visible,
+.footer:focus-visible {
   outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
   outline-offset: -2px;
 }
-.footer {
+/* 键盘停着的一行：左侧一条强调色 */
+.root [data-selected] {
+  position: relative;
+}
+.root [data-selected]::before {
+  content: '';
+  position: absolute;
+  inset-block: 25%;
+  left: 0;
+  width: 3px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--colorCompoundBrandForeground1);
+}
+.pending {
+  padding-inline: var(--spacingHorizontalS);
+}
+.history {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  height: 36px;
+  border-radius: var(--borderRadiusMedium);
+  background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  transition: --hover-tint var(--motion-faster) var(--curveLinear);
+}
+.history:hover {
+  --hover-tint: var(--state-hover);
+}
+.history:active {
+  --hover-tint: var(--state-pressed);
+}
+.history[data-selected] {
+  background-color: var(--bg-selected);
+}
+/* 移除键停在这一行、选中它或键盘走到时才露出 */
+.history > button {
+  opacity: 0;
+}
+.history:is(:hover, [data-selected], :focus-within) > button {
+  opacity: 1;
+}
+.word {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  gap: var(--spacingHorizontalM);
+  padding-inline: var(--spacingHorizontalM) var(--spacingHorizontalS);
+  cursor: pointer;
+}
+.word > svg {
   flex: none;
-  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
-  border-top: var(--strokeWidthThin) solid var(--line);
+  color: var(--text-secondary);
+}
+.word > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 40px;
+  margin-top: var(--spacingVerticalS);
+  gap: var(--spacingHorizontalM);
+  border: 0;
+  border-radius: var(--borderRadiusMedium);
+  padding-inline: var(--spacingHorizontalS);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.footer:hover {
+  background-color: var(--state-hover);
+}
+.footer:active {
+  background-color: var(--state-pressed);
+}
+.footer > svg {
+  flex: none;
+  width: 40px;
+  color: var(--text-secondary);
+}
+.footer > span {
+  flex: 1;
+}
+.footer > kbd {
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
 }
 .notice {
   padding: var(--spacingVerticalS) var(--spacingHorizontalS);

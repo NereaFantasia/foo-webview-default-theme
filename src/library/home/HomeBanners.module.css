@@ -70,7 +70,9 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: filter var(--motion-faster) var(--curveLinear);
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    filter var(--motion-faster) var(--curveLinear);
 }
 
 .link:hover .art img {
@@ -81,7 +83,8 @@
   filter: brightness(0.94);
 }
 
-/* 播放键下面垫一段渐暗，图什么颜色都看得清键；随播放键一起出 */
+/* 播放键下面垫一段渐暗，图什么颜色都看得清键；随播放键一起出。
+   悬停认 data-hovered，不用 :hover：滚动中从指针下经过的不出键 */
 .scrim {
   position: absolute;
   inset: 55% 0 0;
@@ -96,20 +99,35 @@
   bottom: var(--spacingVerticalM);
   left: var(--spacingHorizontalM);
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
-.banner:hover .scrim,
+.banner[data-hovered] .scrim,
 .banner:focus-within .scrim,
-.banner:hover .play,
+.banner[data-hovered] .play,
 .banner:focus-within .play {
   opacity: 1;
+}
+
+.banner[data-hovered] .play,
+.banner:focus-within .play {
+  pointer-events: auto;
+}
+
+/* 没露出时不占图层，见 `global.css` */
+.banner:not([data-hovered]) .play {
+  --press-layer: auto;
 }
 
 @media (hover: none) {
   .scrim,
   .play {
     opacity: 1;
+  }
+
+  .play {
+    pointer-events: auto;
   }
 }
 

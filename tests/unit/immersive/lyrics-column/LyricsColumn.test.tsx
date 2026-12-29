@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { miniWindowAtom } from '../../../../src/host/miniWindow.ts';
 import { LyricsColumn } from '../../../../src/immersive/lyrics-column/LyricsColumn.tsx';
 import { setLyricsSearchOpen } from '../../../../src/immersive/scene/lyricsSearch.ts';
 import { PanelBackgroundContext } from '../../../../src/theme/PopoverSurface.tsx';
@@ -117,7 +118,8 @@ describe('LyricsColumn', () => {
     expect(html).toContain('data-lyrics-status="ready"');
   });
 
-  it('工具条小面板取自己的 Acrylic 着色：主题层交下来的面板实底不写到浮层上', async () => {
+  function installColumnDom() {
+    vi.stubGlobal('CSS', { supports: () => true });
     // jsdom 没有 ResizeObserver 与 matchMedia：条要量宽度定排法，浮层定位与动效也要用。量到的宽度给 400，
     // 是一行图标键的那一档，字号在小面板里；这里只看浮层的变量，不看位置与动效
     vi.stubGlobal('matchMedia', (media: string) => ({
@@ -161,6 +163,86 @@ describe('LyricsColumn', () => {
         removeEventListener() {},
       }),
     });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(Element.prototype, 'animate');
+    });
+  }
+
+  async function mountedLyrics() {
+    installColumnDom();
+    const env = await startSceneEnv();
+    await startSceneLyrics(env, { text: '[00:01]第一首\n[00:04]第二句', synced: true });
+    env.play(makeTrack());
+    await flush();
+    const root = env.mount(<LyricsColumn size="large" toolbarTop={64} />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    function mini(active: boolean) {
+      act(() => {
+        env.store.set(miniWindowAtom, {
+          ...env.store.get(miniWindowAtom),
+          active,
+          phase: active ? 'mini' : 'full',
+        });
+      });
+    }
+    const column = root.querySelector('[data-scene-element="lyrics"]');
+    if (!column) throw new Error('歌词栏未挂载');
+    return { env, column, mini };
+  }
+
+  it('短暂切到迷你播放器时复用歌词，停留较久才释放，恢复后重新显示', async () => {
+    const { column, mini } = await mountedLyrics();
+    const player = () => column.querySelector('.amll-lyric-player');
+    const first = player();
+    expect(first).not.toBeNull();
+    mini(true);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    mini(false);
+    expect(player()).toBe(first);
+    mini(true);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(player()).toBe(first);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(player()).toBeNull();
+    mini(false);
+    expect(player()).not.toBeNull();
+    expect(column.textContent).toContain('第一首');
+  });
+
+  it('切到迷你播放器后立即换曲，完整窗口等到还原才排新歌词', async () => {
+    const { env, column, mini } = await mountedLyrics();
+    mini(true);
+    env.host.answer('lyrics.get', {
+      success: true,
+      available: true,
+      source: 'embedded',
+      path: '',
+      lyrics: '[00:01]新曲目\n[00:04]第二句',
+      synced: true,
+    });
+    await act(async () => {
+      env.play(makeTrack({ path: 'file://E:/Music/Next.flac', title: '第二首' }));
+      await flush();
+    });
+    expect(column.querySelector('.amll-lyric-player')).toBeNull();
+    expect(column.textContent).not.toContain('新曲目');
+    mini(false);
+    expect(column.textContent).toContain('新曲目');
+    expect(column.textContent).not.toContain('第一首');
+  });
+
+  it('工具条小面板取自己的 Acrylic 着色：主题层交下来的面板实底不写到浮层上', async () => {
+    installColumnDom();
     const env = await startSceneEnv();
     await startSceneLyrics(env, { text: '[00:01]第一句', synced: true });
     env.play(makeTrack());
@@ -175,8 +257,6 @@ describe('LyricsColumn', () => {
     const surface = document.querySelector<HTMLElement>('.fui-PopoverSurface');
     expect(surface).not.toBeNull();
     expect(surface?.style.getPropertyValue('--bg-panel-overlay')).toBe('');
-    vi.unstubAllGlobals();
-    Reflect.deleteProperty(Element.prototype, 'animate');
   });
 });
 

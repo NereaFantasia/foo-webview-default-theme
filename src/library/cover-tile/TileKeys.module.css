@@ -12,6 +12,9 @@
 }
 
 .root[data-hidden] {
+  /* 没露出时不占图层，见 `global.css` */
+  --press-layer: auto;
+
   opacity: 0;
   display: none;
 }

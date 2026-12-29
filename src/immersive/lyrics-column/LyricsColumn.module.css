@@ -9,9 +9,11 @@
   padding-inline: var(--lyrics-edge-start) var(--lyrics-edge-end);
 }
 
+/* `--lyrics-hang` 由使用方给，正文向左伸出这么多，歌词行的文字与工具条左缘对齐；缺省不伸出 */
 .body {
   position: relative;
   height: 100%;
+  margin-inline-start: calc(-1 * var(--lyrics-hang, 0px));
   min-height: 0;
   overflow: hidden;
   mask-image: linear-gradient(

@@ -7,7 +7,7 @@ import {
   type SongsRun,
 } from '../../../../src/library/songs/songsActions.ts';
 import type { RecordedSource } from '../../../../src/playback/playbackSource.ts';
-import { hostFailure } from '../../../fixtures/hostAnswers.ts';
+import { hostFailure, libraryLists } from '../../../fixtures/hostAnswers.ts';
 import { playlistRow } from '../../../fixtures/libraryRows.ts';
 import { installFakeHost } from '../../../fixtures/unitHost.ts';
 
@@ -20,15 +20,7 @@ const RUN: SongsRun = {
 function setup() {
   const host = installFakeHost();
   host.answer('playlist.getAll', { success: true, playlists: [VIEW], count: 1 });
-  host.answer('library.query', {
-    success: true,
-    total: 1,
-    tracks: [{ handle: 'h', path: 'file://E:/h.flac', subsong: 0 }],
-  });
-  host.answer('library.addToPlaylist', (params) => ({
-    success: true,
-    added: (params['paths'] as unknown[] | undefined)?.length ?? 0,
-  }));
+  host.answerAll({ library: libraryLists(() => ['h']).answers });
   host.answer('playlist.getTracks', {
     success: true,
     playlist: 2,
@@ -45,9 +37,9 @@ function setup() {
 }
 
 describe('歌曲页的起播', () => {
-  it('向宿主要路径途中释放：不清空专用列表、不起播、不记来源', async () => {
+  it('宿主建表途中释放：不清空专用列表、不起播、不记来源', async () => {
     const { host, actions, recorded } = setup();
-    const held = host.hold('library.query');
+    const held = host.hold('library.createList');
     const pending = actions.play(RUN, 'shuffle');
     await vi.waitFor(() => expect(held.pending).toHaveLength(1));
     actions.dispose();

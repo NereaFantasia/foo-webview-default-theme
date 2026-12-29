@@ -18,18 +18,23 @@ import {
   type SurfaceKind,
   type SurfaceTransition,
 } from './surfaceTransition.ts';
+import type { MenuSource } from './menuGrowth.ts';
 import { reducedMotionAtom } from './reducedMotion.ts';
 
 interface SurfacePresenceProps extends PresenceComponentProps {
   readonly kind: SurfaceKind;
+  /** `growth` 从哪里长出来，开始播放时才读 */
+  readonly source?: () => MenuSource | null;
 }
 
+const NO_SOURCE = () => null;
 const NO_MOTION_CALLBACK: NonNullable<PresenceComponentProps['onMotionStart']> = () => {};
 
 /** 保留退场节点直到动画结束，关闭当帧移出指针、键盘和读屏的可访问范围 */
 export function SurfacePresence({
   children,
   kind,
+  source = NO_SOURCE,
   visible = false,
   appear = false,
   unmountOnExit = false,
@@ -54,6 +59,7 @@ export function SurfacePresence({
   const emitStart = useEventCallback(onMotionStart ?? NO_MOTION_CALLBACK);
   const emitFinish = useEventCallback(onMotionFinish ?? NO_MOTION_CALLBACK);
   const emitCancel = useEventCallback(onMotionCancel ?? NO_MOTION_CALLBACK);
+  const readSource = useEventCallback(source);
   const cancelPending = useEventCallback(() => {
     if (!busy.current) return;
     busy.current = false;
@@ -79,7 +85,7 @@ export function SurfacePresence({
     const pointers = node.style.pointerEvents;
     const visibility = node.style.visibility;
     inlineStyles.current = { pointers, visibility };
-    const motion = createSurfaceTransition(node, kind);
+    const motion = createSurfaceTransition(node, kind, readSource);
     const lifetime = generation;
     transition.current = motion;
     initialized.current = false;
@@ -94,7 +100,7 @@ export function SurfacePresence({
       node.style.pointerEvents = pointers;
       node.style.visibility = visibility;
     };
-  }, [cancelPending, kind, present]);
+  }, [cancelPending, kind, present, readSource]);
 
   useLayoutEffect(() => {
     if (visible !== initialVisibility.current) toggled.current = true;

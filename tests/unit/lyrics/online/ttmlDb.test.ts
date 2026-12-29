@@ -88,6 +88,66 @@ describe('AMLL TTML DB 来源', () => {
     });
   });
 
+  describe('按 Apple 曲目 ID 补认', () => {
+    const spring = { ...query, title: 'Haruyokoi', artists: ['Ayumi Hamasaki'], album: '' };
+    const titled = (name: string, ids: string[]) => ({
+      musicName: [name],
+      artists: ['浜崎あゆみ'],
+      appleMusicId: ids,
+    });
+    const APPLE_INDEX = [
+      line('1600000000000-1-old.ttml', {
+        ...titled('春よ、来い', ['11', '12']),
+        ncmMusicId: ['1'],
+      }),
+      line('1700000000000-1-new.ttml', { ...titled('春よ、来い', ['12']), ncmMusicId: ['2'] }),
+      line('1650000000000-1-other.ttml', titled('SEASONS', ['30'])),
+    ].join('\n');
+
+    function setupApple(identify: () => Promise<readonly string[]>) {
+      const http = installLyricsHttp({ [INDEX]: { body: APPLE_INDEX } });
+      let asked = 0;
+      const source = createTtmlDbSource(http.host, () => {
+        asked += 1;
+        return identify();
+      });
+      return { source, asked: () => asked };
+    }
+
+    it('标签是罗马字、按名字找不到时用 ID 认出，几份都标了同一个 ID 时取最新的', async () => {
+      const { source } = setupApple(() => Promise.resolve(['12', '99']));
+      expect(await source.search(spring)).toEqual([
+        {
+          source: 'ttmlDb',
+          ref: '1700000000000-1-new.ttml',
+          title: 'Haruyokoi',
+          artists: ['Ayumi Hamasaki'],
+          album: '',
+          durationMs: 213_000,
+        },
+      ]);
+    });
+
+    it('按名字找得到或手动搜索时不查 ID', async () => {
+      const { source, asked } = setupApple(() => Promise.resolve(['12']));
+      const named = { ...spring, title: 'SEASONS', artists: ['浜崎あゆみ'] };
+      expect(await source.search(named)).toMatchObject([
+        { ref: '1650000000000-1-other.ttml' },
+        {},
+        {},
+      ]);
+      await source.search({ ...spring, keywords: 'seasons' });
+      expect(asked()).toBe(0);
+    });
+
+    it('查 ID 失败时答失败，不当作没有歌词；没有认出时照旧', async () => {
+      const failing = setupApple(() => Promise.reject(new Error('断网')));
+      expect(await failing.source.search(spring)).toBe('failed');
+      const unknown = setupApple(() => Promise.resolve([]));
+      expect(await unknown.source.search(spring)).toEqual([]);
+    });
+  });
+
   it('索引只取一次，之后的搜索都用它', async () => {
     const { http, source } = setup();
     await source.search(query);
@@ -109,5 +169,26 @@ describe('AMLL TTML DB 来源', () => {
     // TTML 解析要 DOMParser，单测环境没有；这里用 LRC 正文只验证取词的路径。
     expect(await source.fetch(hit)).toMatchObject({ kind: 'synced' });
     expect(await source.fetch({ ...hit, ref: 'gone.ttml' })).toBe('missing');
+  });
+
+  it('索引很大时分段匹配，途中别的任务插得进来（切歌动画不卡）；切走后中止的搜索答失败', async () => {
+    const many = Array.from({ length: 6000 }, (_, k) =>
+      line(`1700000000000-${k}-x.ttml`, { musicName: [`第 ${k} 首歌`], artists: [`艺人 ${k}`] }),
+    ).join('\n');
+    const { source } = setup({ body: many });
+    // 先把索引取回来，下面量的只是匹配
+    await source.search(query);
+    const order: string[] = [];
+    const controller = new AbortController();
+    const searching = source.search(query, controller.signal).then((found) => {
+      order.push('search');
+      return found;
+    });
+    setTimeout(() => {
+      order.push('other');
+      controller.abort();
+    }, 0);
+    expect(await searching).toBe('failed');
+    expect(order).toEqual(['other', 'search']);
   });
 });

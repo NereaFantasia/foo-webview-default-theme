@@ -4,6 +4,7 @@ import type { ConfigValue } from '../fixtures/hostAnswers.ts';
 import { collectPageErrors, installPageHost, type PageHost } from '../fixtures/pageHost.ts';
 import { hostFailure } from '../fixtures/hostAnswers.ts';
 import { enterSettings } from '../fixtures/settingsPage.ts';
+import { openSidebar } from '../fixtures/sidebarPage.ts';
 import { DEFAULT_WIDTHS, DEFAULT_ORDER } from '../../src/table/columns/columns.ts';
 
 // 专辑页的列表形态：两层开合与落盘、批量入口（页头键、节头右键、修饰键、键盘）、排序切换、进详情页、
@@ -178,6 +179,26 @@ test('单击封面或专辑名进详情页，后退回到列表形态', async ({
   await expect(page.locator('[data-page="albums"]')).toHaveCount(0);
 });
 
+test('从侧边栏重新进入专辑页没有选中；后退回原来那条记录时恢复离开时的选中', async ({ page }) => {
+  await start(page);
+  const selected = table(page).locator('[role="row"][aria-selected="true"]');
+  const sidebar = page.getByRole('navigation', { name: '侧边栏' });
+  await track(page, 'Blue Train 1').click();
+  await track(page, 'Kind of Blue 1').click({ modifiers: ['Control'] });
+  await expect(selected).toHaveCount(2);
+  await sidebar.getByRole('button', { name: '歌曲', exact: true }).click();
+  await expect(page.locator('[data-page="albums"]')).toHaveCount(0);
+  await sidebar.getByRole('button', { name: '专辑', exact: true }).click();
+  await expect(track(page, 'Blue Train 1')).toBeVisible();
+  await expect(selected).toHaveCount(0);
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(page.locator('[data-page="songs"]')).toBeVisible();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(track(page, 'Blue Train 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(track(page, 'Kind of Blue 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(selected).toHaveCount(2);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`${colorScheme}：列头排序保留专辑分组，播放与落盘跟随组内次序`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
@@ -260,7 +281,7 @@ test('统计批次含受限路径时成功行仍能排序，提示部分失败�
   await expect(notice).toHaveCount(0);
 });
 
-test('hook 刷新只重取变化曲目的统计，不整库重拉；非 hook 的修改照拉', async ({ page }) => {
+test('hook 刷新只重取统计，不整库重拉曲目；非 hook 的修改照拉', async ({ page }) => {
   const host = await start(page, {
     'defaultTheme.browser.listTrackSort': { column: 'playCount', descending: false },
   });
@@ -308,9 +329,8 @@ test('hook 刷新只重取变化曲目的统计，不整库重拉；非 hook 的
     })
     .toBe(true);
   const libraryReads = () =>
-    host.callsTo('library.search').filter((call) => call['query'] === 'ALL').length;
+    host.callsTo('library.createList').filter((call) => call['query'] === 'ALL').length;
   const beforeLibrary = libraryReads();
-  const beforeEval = host.callsTo('titleformat.evalBatch').length;
   boosted = true;
   await host.emit('library:itemsModified', {
     count: 1,
@@ -326,9 +346,6 @@ test('hook 刷新只重取变化曲目的统计，不整库重拉；非 hook 的
     })
     .toBe(true);
   expect(libraryReads()).toBe(beforeLibrary);
-  const evalCalls = host.callsTo('titleformat.evalBatch');
-  expect(evalCalls).toHaveLength(beforeEval + 1);
-  expect(evalCalls.at(-1)?.['paths']).toEqual(['E:\\Music\\Blue Train\\Blue Train 2.flac']);
   await host.emit('library:itemsModified', {
     count: 1,
     handles: ['E:\\Music\\Blue Train\\Blue Train 1.flac'],
@@ -373,7 +390,7 @@ test('写评分失败时右下角出轻提示，关掉后提示清掉', async ({
   await track(page, 'Blue Train 1').getByRole('radio', { name: '4' }).click();
   const toast = page.locator('[data-app-toast="rating"]');
   await expect(toast).toContainText('评分保存失败');
-  await toast.getByText('关闭').click();
+  await toast.getByRole('button', { name: '关闭' }).click();
   await expect(toast).toHaveCount(0);
 });
 
@@ -402,4 +419,23 @@ test('横向滚动离开页面后从历史返回，恢复原来的水平位置',
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(table(page)).toBeVisible();
   await expect.poll(() => bar.evaluate((element) => element.scrollLeft)).toBe(350);
+});
+
+test('「视图」面板里展开分节下拉，列表盖住下方的滑块与分段键，每一项都点得到', async ({ page }) => {
+  await openSidebar(page);
+  await page.getByRole('button', { name: /^视图/ }).click();
+  await page.locator('[data-view-grouping]').click();
+  const options = page.getByRole('option');
+  await expect(options.last()).toBeVisible();
+  // 层叠次序本身就是被测行为：取每一项中点处最上面的元素
+  const covered = await options.evaluateAll((nodes) =>
+    nodes
+      .filter((node) => {
+        const box = node.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return !node.contains(top);
+      })
+      .map((node) => node.textContent),
+  );
+  expect(covered).toEqual([]);
 });

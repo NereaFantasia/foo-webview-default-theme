@@ -45,7 +45,7 @@ describe('表格行所属的专辑', () => {
   const otherAlbum = trackRow('Mezzanine', 'Angel', { albumArtist: 'Massive Attack' });
   const untagged = trackRow('', 'Untagged');
   const byHandle = new Map([inLibrary, otherAlbum, untagged].map((t) => [t.handle, t]));
-  const lookup = albumLookupOf([donuts], byHandle);
+  const lookup = albumLookupOf([donuts], byHandle, null);
 
   it('按整库曲目里的专辑与专辑艺人找到库里的那张专辑', () => {
     expect(lookup(inLibrary)).toBe(donuts);

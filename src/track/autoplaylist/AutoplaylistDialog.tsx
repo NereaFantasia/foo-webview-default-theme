@@ -1,6 +1,5 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
@@ -12,8 +11,10 @@ import {
   makeStyles,
   Switch,
   tokens,
-  Tooltip,
+  mergeClasses,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+import { Dialog, useDialogExit } from '../../motion/Surfaces.tsx';
 import { BookInformation20Regular, ErrorCircle16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useRef, useState } from 'react';
@@ -33,6 +34,7 @@ import {
 } from './autoplaylistForm.ts';
 import { autoplaylistPreviewAtom, autoplaylistPreviewKey } from './autoplaylistPreview.ts';
 import styles from './AutoplaylistDialog.module.css';
+import { useViewControlStyles } from '../../theme/controlStyles.ts';
 
 /** 预览条上不带位置的几种问题各写什么 */
 const ERROR_KEY = {
@@ -92,6 +94,7 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const buttonStyles = useButtonStyles();
+  const controls = useViewControlStyles();
   const preview = useService(autoplaylistPreviewKey);
   const previewState = useAtomValueRawSync(autoplaylistPreviewAtom);
   const [name, setName] = useState(initial.name);
@@ -104,6 +107,7 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [referenceButton, setReferenceButton] = useState<HTMLElement | null>(null);
+  const exit = useDialogExit(onClose);
   const editors = {
     query: useRef<QueryEditorHandle>(null),
     sort: useRef<QueryEditorHandle>(null),
@@ -125,7 +129,7 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
     setCreating(true);
     setOutcome(null);
     const result = await onSubmit({ name: name.trim(), query: query.trim(), sort, keepSorted });
-    if (result === 'done') return onClose();
+    if (result === 'done') return exit.close();
     setCreating(false);
     setOutcome(result);
   };
@@ -133,9 +137,10 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
 
   return (
     <Dialog
-      open
+      open={exit.open}
+      surfaceMotion={exit.surfaceMotion}
       onOpenChange={(_, data) => {
-        if (!data.open && !creating) onClose();
+        if (!data.open && !creating) exit.close();
       }}
     >
       <DialogSurface className={styles.surface} data-autoplaylist-dialog>
@@ -149,6 +154,7 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
                 {!editing && (
                   <Field label={t('autoplaylist.name')} required>
                     <Input
+                      className={controls.field}
                       value={name}
                       maxLength={120}
                       disabled={creating}
@@ -273,7 +279,7 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
             <div className={styles.buttons}>
               {editing && onNative && (
                 <Button
-                  className={buttonStyles.action}
+                  className={mergeClasses(controls.field, buttonStyles.action)}
                   appearance="secondary"
                   disabled={creating}
                   onClick={onNative}
@@ -292,10 +298,10 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
                 {t(editing ? 'autoplaylist.save' : 'autoplaylist.create')}
               </Button>
               <Button
-                className={buttonStyles.action}
+                className={mergeClasses(controls.field, buttonStyles.action)}
                 appearance="secondary"
                 disabled={creating}
-                onClick={onClose}
+                onClick={exit.close}
               >
                 {t('common.cancel')}
               </Button>

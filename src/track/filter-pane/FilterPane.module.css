@@ -1,0 +1,29 @@
+/* `--filter-gutter` 是栏的右侧留白，几节列表的滚动条画在里面；左侧由调用方留到与页面标题对齐 */
+.root {
+  --filter-gutter: var(--spacingHorizontalM);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-inline-end: var(--filter-gutter);
+}
+.sections {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacingVerticalXS);
+  min-height: 0;
+  /* 窗口矮、各节都到了最小高度时整栏滚动；滚动条画在右侧留白里，各节的拖动手柄画在左侧 8 的留白里 */
+  margin-inline: calc(-1 * var(--spacingHorizontalS)) calc(-1 * var(--filter-gutter));
+  padding-inline: var(--spacingHorizontalS) var(--filter-gutter);
+  overflow: hidden auto;
+}
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}

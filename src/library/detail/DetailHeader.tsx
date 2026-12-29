@@ -1,88 +1,51 @@
-import { Tag, Tooltip, makeStyles, shorthands, tokens } from '@fluentui/react-components';
-import { Person48Regular, Record48Regular } from '@fluentui/react-icons';
+import { makeStyles, mergeClasses, shorthands, tokens } from '@fluentui/react-components';
+import { Person48Regular } from '@fluentui/react-icons';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { FadeImage } from '../../kit/FadeImage.tsx';
+import { AlbumIcon48 } from '../../kit/albumIcons.ts';
 import { durationVar } from '../../motion/timing.ts';
-import { ObjectLink } from '../../nav/ObjectLink.tsx';
-import type { ObjectRef } from '../../nav/objectRef.ts';
+import { KEY_GLYPH_STATES, TRAY_SURFACE } from '../../theme/keyTray.ts';
+import { DetailChips, type DetailChip } from './DetailChips.tsx';
+import { TitleMarks } from '../../track/TitleMarks.tsx';
 import styles from './DetailHeader.module.css';
 
 export const useDetailHeaderStyles = makeStyles({
-  chip: {
-    maxWidth: '100%',
-    minWidth: 0,
-    backgroundColor: 'var(--bg-chip)',
-    height: '24px',
-    paddingLeft: tokens.spacingHorizontalMNudge,
-    paddingRight: tokens.spacingHorizontalMNudge,
-    color: 'var(--text-secondary)',
-    columnGap: tokens.spacingHorizontalSNudge,
-  },
-  chipIcon: {
-    padding: 0,
-    width: '12px',
-    fontSize: '12px',
-    '& svg': { width: '12px', height: '12px' },
-  },
-  chipText: {
-    padding: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontSize: tokens.fontSizeBase200,
-    lineHeight: tokens.lineHeightBase200,
-  },
+  /** 主操作键：底色与浮起的质感由 `PrimaryPlayButton` 给，投影用的 `--key-lift` 由 `useKeyTrayVarStyles` 挂上 */
   action: {
     height: '40px',
     flexShrink: 0,
     paddingLeft: tokens.spacingHorizontalXL,
     paddingRight: tokens.spacingHorizontalXL,
-    boxShadow: tokens.shadow2,
-    '@media (forced-colors: none)': {
-      '&:not(:disabled, [aria-disabled="true"])': {
-        ...shorthands.borderColor(
-          `color-mix(in srgb, ${tokens.colorNeutralForeground1} 12%, transparent)`,
-        ),
-      },
-    },
-    transitionProperty: 'background-color, color, box-shadow, scale',
-    transitionDuration: durationVar('faster'),
-    transitionTimingFunction: tokens.curveLinear,
-    '&:not(:disabled, [aria-disabled="true"]):active': { scale: '0.97', boxShadow: 'none' },
   },
-  secondary: {
-    height: '40px',
+  /** 主操作键以外的键：各自一颗与主操作键同高的圆，图标 24，质感见 `TRAY_SURFACE`，悬停、按下只改图标的明暗 */
+  key: {
+    position: 'relative',
     flexShrink: 0,
-    fontWeight: tokens.fontWeightRegular,
-    paddingLeft: tokens.spacingHorizontalL,
-    paddingRight: tokens.spacingHorizontalL,
-    boxShadow: tokens.shadow2,
-    transitionProperty: 'background-color, border-color, box-shadow, scale',
+    width: '40px',
+    minWidth: '40px',
+    height: '40px',
+    padding: 0,
+    transitionProperty: 'color, scale',
     transitionDuration: durationVar('faster'),
     transitionTimingFunction: tokens.curveLinear,
+    '& .fui-Button__icon': { width: '24px', height: '24px', fontSize: '24px' },
     '@media (forced-colors: none)': {
-      '&:not(:disabled, [aria-disabled="true"])': {
-        backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralForeground1} 10%, transparent)`,
-        ...shorthands.borderColor(
-          `color-mix(in srgb, ${tokens.colorNeutralForeground1} 10%, transparent)`,
-        ),
-        ':hover': {
-          backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralForeground1} 15%, transparent)`,
-        },
-        ':active,:hover:active,:active:focus-visible': { backgroundColor: 'var(--bg-chip)' },
-      },
-    },
-    '&:not(:disabled, [aria-disabled="true"]):active': {
-      boxShadow: 'none',
-      scale: '0.97',
-    },
-    ':disabled,[aria-disabled="true"]': {
-      boxShadow: 'none',
-      scale: '1',
+      ...shorthands.borderWidth(0),
+      ...TRAY_SURFACE,
+      ...KEY_GLYPH_STATES,
+      // 置灰的键悬停时 Fluent 另设透明底，也要盖过去
+      ':hover': { backgroundColor: 'var(--key-fill)' },
+      ':hover:active,:active:focus-visible': { backgroundColor: 'var(--key-fill)' },
     },
   },
-  icon: { width: '40px', minWidth: '40px', padding: 0 },
-  glyph: { width: '16px', height: '16px' },
+  /** 带字的键：圆拉长成胶囊，图标 20，与 `key` 合用 */
+  labelledKey: {
+    '& .fui-Button__icon': { width: '20px', height: '20px', fontSize: '20px' },
+    width: 'auto',
+    paddingLeft: tokens.spacingHorizontalM,
+    paddingRight: tokens.spacingHorizontalL,
+    whiteSpace: 'nowrap',
+  },
   link: {
     display: 'block',
     maxWidth: '100%',
@@ -98,39 +61,36 @@ export const useDetailHeaderStyles = makeStyles({
   },
 });
 
-/** 头部封面的边长，CSS 像素：宽的时候 350，内容卡窄于 760 时 96 */
-export const DETAIL_COVER = 350;
+/** 头部封面的边长，CSS 像素；内容卡窄于 760 时用 `DETAIL_COVER_NARROW` */
+export const DETAIL_COVER = 400;
 export const DETAIL_COVER_NARROW = 96;
-
-/** 名字下面的一枚信息胶囊；字为空的不画 */
-export interface DetailChip {
-  readonly text: string;
-  readonly icon: ReactNode;
-  /** 悬停时的说明；不给时写胶囊上的字 */
-  readonly tooltip?: string;
-  /** 胶囊上的字可点时给它的去向；打不开时只显示。给了之后键盘停在链接上，胶囊本身不再停 */
-  readonly to?: ObjectRef | null;
-}
 
 /** 头部的封面框：没有图或图坏了时画占位。图由页面取，加载回调也交给页面；艺人的头像是圆的 */
 export function DetailCoverFrame({
   size,
+  width = size,
   src,
   round = false,
   onLoad,
   onError,
+  children,
 }: {
+  /** 高度，缺省也是宽度 */
   readonly size: number;
+  /** 宽度，视频画面按 16:9 给 */
+  readonly width?: number;
   readonly src: string;
   readonly round?: boolean;
   readonly onLoad?: () => void;
   readonly onError?: () => void;
+  /** 叠在图上的一层，如动态封面 */
+  readonly children?: ReactNode;
 }) {
-  const Placeholder = round ? Person48Regular : Record48Regular;
+  const Placeholder = round ? Person48Regular : AlbumIcon48;
   return (
     <div
       className={styles.cover}
-      style={{ width: size, height: size }}
+      style={{ width, height: size }}
       data-round={round || undefined}
       data-detail-cover
     >
@@ -146,20 +106,32 @@ export function DetailCoverFrame({
       ) : (
         <Placeholder className={styles.placeholder} />
       )}
+      {children}
     </div>
   );
 }
 
 /** 详情页的名字：一行放不下时逐档缩小字号，最小一档仍放不下才截断 */
-export function DetailTitle({ name }: { readonly name: string }) {
+export function DetailTitle({
+  name,
+  copy,
+  mark,
+}: {
+  readonly name: string;
+  /** 给了时单击名字复制它；键盘用「更多」菜单里的同名命令 */
+  readonly copy?: ((text: string) => void) | null;
+  /** 名字后面的标记，名字截断时照常显示 */
+  readonly mark?: ReactNode;
+}) {
   const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const element = title.current;
     if (!element) return;
+    const text = element.firstElementChild;
     const fit = () => {
       for (const size of ['hero', 'title1', 'title2']) {
         element.dataset.size = size;
-        if (element.scrollWidth <= element.clientWidth) break;
+        if (!text || text.scrollWidth <= text.clientWidth) break;
       }
     };
     fit();
@@ -178,8 +150,14 @@ export function DetailTitle({ name }: { readonly name: string }) {
     };
   }, [name]);
   return (
-    <h1 ref={title} className={styles.name} title={name}>
-      {name}
+    <h1 ref={title} className={styles.name} data-tip={name}>
+      <span
+        className={mergeClasses(styles.text, copy ? styles.copies : undefined)}
+        onClick={copy ? () => copy(name) : undefined}
+      >
+        {name}
+      </span>
+      <TitleMarks>{mark}</TitleMarks>
     </h1>
   );
 }
@@ -187,33 +165,40 @@ export function DetailTitle({ name }: { readonly name: string }) {
 export interface DetailHeaderProps {
   readonly cover: ReactNode;
   readonly title: string;
+  readonly mark?: ReactNode;
   /** 名字下面一行，如专辑艺人的链接 */
   readonly subtitle?: ReactNode;
+  /** 介绍，见 `DetailIntro` */
+  readonly intro?: ReactNode;
   readonly chips: readonly DetailChip[];
-  /** 起播一组（播放、随机播放） */
+  /** 主操作键（播放），带 `action` 样式 */
   readonly play: ReactNode;
-  /** 去向一组（发送到或加入队列、⋯），与起播一组隔开 */
+  /** 其余的键（随机播放、收藏、⋯），逐颗排在主操作键后面，各带 `key` 样式。「更多」菜单里有的命令不另设键 */
   readonly more: ReactNode;
   readonly narrow: boolean;
   /** 工具行左端是页签或标题字：与页头多隔一档，免得它读成页头的一部分 */
   readonly tabsBelow?: boolean;
+  /** 给了时单击名字与没有去向的信息块复制上面的字 */
+  readonly copy?: ((text: string) => void) | null;
 }
 
 /**
- * 详情页的头部骨架：封面在左，名字、名字下一行、信息胶囊与两组动作键贴着封面底边；窄时封面缩小、与名字
+ * 详情页的头部骨架：封面在左，名字、名字下一行、介绍、信息块与动作键贴着封面底边；窄时封面缩小、与名字
  * 上沿对齐。名字一行放不下时逐档缩小字号，最小一档仍放不下才截断
  */
 export function DetailHeader({
   cover,
   title,
+  mark,
   subtitle,
+  intro,
   chips,
   play,
   more,
   narrow,
   tabsBelow = false,
+  copy,
 }: DetailHeaderProps) {
-  const classes = useDetailHeaderStyles();
   return (
     <header
       className={styles.head}
@@ -222,30 +207,16 @@ export function DetailHeader({
       data-detail-head
     >
       {cover}
-      <div className={styles.identity}>
-        <DetailTitle name={title} />
+      <div className={styles.identity} data-enter-parts>
+        <DetailTitle name={title} copy={copy} mark={mark} />
         {subtitle}
-        <div className={styles.facts} data-detail-facts>
-          {chips
-            .filter((chip) => chip.text !== '')
-            .map((chip, index) => (
-              <Tooltip key={index} content={chip.tooltip ?? chip.text} relationship="description">
-                <Tag
-                  size="small"
-                  shape="circular"
-                  icon={{ children: chip.icon, className: classes.chipIcon }}
-                  className={classes.chip}
-                  primaryText={{ className: classes.chipText }}
-                  tabIndex={chip.to ? undefined : 0}
-                >
-                  {chip.to ? <ObjectLink to={chip.to}>{chip.text}</ObjectLink> : chip.text}
-                </Tag>
-              </Tooltip>
-            ))}
+        {intro}
+        <div className={styles.facts} data-detail-facts data-enter-step="facts">
+          <DetailChips chips={chips} copy={copy} />
         </div>
-        <div className={styles.keys}>
-          <div className={styles.group}>{play}</div>
-          <div className={styles.group}>{more}</div>
+        <div className={styles.keys} data-enter-step="keys">
+          {play}
+          {more}
         </div>
       </div>
     </header>

@@ -1,6 +1,5 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
@@ -13,6 +12,9 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
+import { Dialog, useDialogExit } from '../../motion/Surfaces.tsx';
+import { ReasonTooltip } from '../../kit/ReasonTooltip.tsx';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useState } from 'react';
 import { ArrowClockwise20Regular } from '@fluentui/react-icons';
@@ -29,11 +31,17 @@ import {
 } from '../../track/queryPresets.ts';
 import { allOf, queryWords, wordsQuery, type QueryScope } from '../../track/trackQuery.ts';
 import { durationText } from '../../table/cellText.ts';
-import { CHANNEL_SORTS, type HomeChannel, type ChannelSort } from './homeChannels.ts';
+import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import {
+  CHANNEL_SORTS,
+  channelWithQuery,
+  type HomeChannel,
+  type ChannelSort,
+} from './homeChannels.ts';
 import { HOME_CHANNEL_TEMPLATES, type HomeChannelDraft } from './homeChannelTemplates.ts';
 import { useHomeServices } from './homeContext.ts';
 import { useChannelQuery } from './useChannelQuery.ts';
-import type { ChannelQueryService } from './channelQuery.ts';
+import { CHANNEL_PREVIEW_LIMIT, type ChannelQueryService } from './channelQuery.ts';
 import styles from './HomeChannelDialog.module.css';
 
 const useStyles = makeStyles({
@@ -50,7 +58,7 @@ interface HomeChannelDialogProps {
   readonly onClose: () => void;
 }
 export function HomeChannelDialog(props: HomeChannelDialogProps) {
-  const query = useChannelQuery(true);
+  const query = useChannelQuery(CHANNEL_PREVIEW_LIMIT);
   return query ? <ChannelEditor {...props} query={query} /> : null;
 }
 
@@ -64,10 +72,12 @@ function ChannelEditor({
 }) {
   const home = useHomeServices();
   const classes = useStyles();
+  const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
   const preview = useAtomValueRawSync(query.state);
   const saved = useAtomValueRawSync(home.channels.state);
   const feed = useAtomValueRawSync(home.feed.state);
+  const exit = useDialogExit(onClose);
   const initial = channel ?? draft;
   const [id] = useState(() => channel?.id ?? crypto.randomUUID());
   const [name, setName] = useState(initial?.name ?? '');
@@ -96,6 +106,9 @@ function ChannelEditor({
     [...presets].some((preset) => presetOf(preset).group === PLAYCOUNT_GROUP);
   const matchesPreview = preview.query === text && preview.sort === sort;
   const tooLong = text.length > 8000;
+  // 新建或改了查询时，查询与别的频道相同就不能保存
+  const duplicate =
+    text.trim() !== channel?.query.trim() ? channelWithQuery(saved.items, text, id) : undefined;
   useEffect(() => {
     query.setQuery(tooLong ? '' : text, sort);
   }, [query, text, sort, tooLong]);
@@ -103,6 +116,7 @@ function ChannelEditor({
     name.trim() &&
     !tooLong &&
     !missingStatistics &&
+    !duplicate &&
     preview.status === 'ready' &&
     matchesPreview &&
     !preview.dirty &&
@@ -110,13 +124,14 @@ function ChannelEditor({
   const save = async () => {
     if (!valid) return;
     if (await home.channels.save({ id, name: name.trim(), query: text, sort }, !!channel))
-      onClose();
+      exit.close();
   };
   return (
     <Dialog
-      open
+      open={exit.open}
+      surfaceMotion={exit.surfaceMotion}
       onOpenChange={(_, data) => {
-        if (!data.open && !saved.saving) onClose();
+        if (!data.open && !saved.saving) exit.close();
       }}
     >
       <DialogSurface>
@@ -127,6 +142,7 @@ function ChannelEditor({
               <Field label={t('home.template')}>
                 <ScrollDropdown
                   inlinePopup
+                  className={controls.field}
                   value={t(template?.label ?? 'home.templateCustom')}
                   selectedOptions={[templateId]}
                   disabled={saved.saving}
@@ -144,20 +160,25 @@ function ChannelEditor({
                   }}
                 >
                   <Option value="">{t('home.templateCustom')}</Option>
-                  {HOME_CHANNEL_TEMPLATES.map((template) => (
-                    <Option
-                      key={template.id}
-                      value={template.id}
-                      disabled={template.statistics && feed.available !== true}
-                    >
-                      {t(template.label)}
-                    </Option>
-                  ))}
+                  {HOME_CHANNEL_TEMPLATES.map((template) => {
+                    const missing = template.statistics && feed.available !== true;
+                    return (
+                      <ReasonTooltip
+                        key={template.id}
+                        reason={missing ? t('query.needsPlaycount') : undefined}
+                      >
+                        <Option value={template.id} disabled={missing}>
+                          {t(template.label)}
+                        </Option>
+                      </ReasonTooltip>
+                    );
+                  })}
                 </ScrollDropdown>
               </Field>
             )}
             <Field label={t('home.name')} required>
               <Input
+                className={controls.field}
                 value={name}
                 maxLength={120}
                 disabled={saved.saving}
@@ -166,16 +187,19 @@ function ChannelEditor({
             </Field>
             <Field
               label={t('home.query')}
-              validationState={tooLong || missingStatistics ? 'error' : 'none'}
+              validationState={tooLong || missingStatistics || duplicate ? 'error' : 'none'}
               validationMessage={
                 tooLong
                   ? t('home.queryTooLong')
                   : missingStatistics
                     ? t('query.needsPlaycount')
-                    : undefined
+                    : duplicate
+                      ? t('home.channelExists', { name: duplicate.name })
+                      : undefined
               }
             >
               <QueryBox
+                form
                 input={input}
                 scope={scope}
                 invalid={tooLong}
@@ -202,6 +226,7 @@ function ChannelEditor({
             <Field label={t('home.sort')}>
               <ScrollDropdown
                 inlinePopup
+                className={controls.field}
                 value={sortLabel}
                 selectedOptions={[sort]}
                 disabled={saved.saving}
@@ -219,13 +244,14 @@ function ChannelEditor({
             <section className={styles.preview} aria-label={t('home.preview')} aria-live="polite">
               <header className={styles['preview-header']}>
                 <span>{t('home.preview')}</span>
-                <Button
-                  icon={<ArrowClockwise20Regular />}
-                  aria-label={t('home.refreshPreview')}
-                  title={t('home.refreshPreview')}
-                  disabled={saved.saving || tooLong}
-                  onClick={() => query.setQuery(text, sort, true)}
-                />
+                <Tooltip content={t('home.refreshPreview')} relationship="label">
+                  <Button
+                    className={controls.field}
+                    icon={<ArrowClockwise20Regular />}
+                    disabled={saved.saving || tooLong}
+                    onClick={() => query.setQuery(text, sort, true)}
+                  />
+                </Tooltip>
               </header>
               {!tooLong && (!matchesPreview || preview.status === 'loading') && (
                 <Spinner size="tiny" label={t('album.loading')} />
@@ -240,7 +266,7 @@ function ChannelEditor({
                   {preview.tracks.map((track) => (
                     <div key={track.handle} className={styles['preview-row']}>
                       <div className={styles.metadata}>
-                        <span title={track.title}>{track.title || track.handle}</span>
+                        <span data-tip={track.title}>{track.title || track.handle}</span>
                         <small>{track.artist}</small>
                       </div>
                       <span>{durationText(track.duration ?? 0)}</span>
@@ -251,19 +277,25 @@ function ChannelEditor({
               {matchesPreview && ['failed', 'unavailable', 'disabled'].includes(preview.status) && (
                 <>
                   <p role="alert">{t('home.queryFailed')}</p>
-                  <Button onClick={() => query.retry()}>{t('album.retry')}</Button>
+                  <Button className={controls.field} onClick={() => query.retry()}>
+                    {t('album.retry')}
+                  </Button>
                 </>
               )}
-              {preview.dirty && <Button onClick={() => query.retry()}>{t('home.refresh')}</Button>}
+              {preview.dirty && (
+                <Button className={controls.field} onClick={() => query.retry()}>
+                  {t('home.refresh')}
+                </Button>
+              )}
               {saved.saveFailed && <p role="alert">{t('home.savedFailed')}</p>}
             </section>
           </DialogContent>
           <DialogActions>
-            <Button disabled={saved.saving} onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
             <Button appearance="primary" disabled={!valid} onClick={() => void save()}>
               {t('home.save')}
+            </Button>
+            <Button className={controls.field} disabled={saved.saving} onClick={exit.close}>
+              {t('common.cancel')}
             </Button>
           </DialogActions>
         </DialogBody>

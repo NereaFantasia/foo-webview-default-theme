@@ -1,3 +1,5 @@
+import { fetchImage } from '../host/fetchImage.ts';
+
 /**
  * 判两张封面是不是同一张图：各缩成 `COVER_PROBE_SIZE` 见方的像素，逐格逐通道比，最大差不超过
  * `SAME_COVER_TOLERANCE` 就算同一张
@@ -16,7 +18,7 @@ export { sameCoverPixels, SAME_COVER_TOLERANCE } from './sameCoverPixels.ts';
  * `samplePixels` 同理）
  */
 export async function probeCover(url: string): Promise<Uint8ClampedArray | null> {
-  const response = await fetch(url);
+  const response = await fetchImage(url);
   if (!response.ok) return null;
   const bitmap = await createImageBitmap(await response.blob(), {
     resizeWidth: COVER_PROBE_SIZE,

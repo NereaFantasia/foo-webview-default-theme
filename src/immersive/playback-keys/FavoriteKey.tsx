@@ -1,11 +1,12 @@
-import { Button, Tooltip, mergeClasses } from '@fluentui/react-components';
-import { Heart24Filled, Heart24Regular } from '@fluentui/react-icons';
+import { Button, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { onlineInfoOf, onlineRefOf, onlineTracksAtom } from '../../playback/onlineTracks.ts';
 import { currentTrackAtom } from '../../playback/playback.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
-import { useFavorite } from '../../track/useFavorite.ts';
+import { FavoriteGlyph } from '../../track/FavoriteGlyph.tsx';
+import { favoriteLabelKey, useFavorite } from '../../track/useFavorite.ts';
 import { keyClass, useKeyStyles } from './keyStyles.ts';
 import type { KeysProps } from './Transport.tsx';
 import styles from './FavoriteKey.module.css';
@@ -27,7 +28,7 @@ export function FavoriteKey({ size = 'regular' }: KeysProps) {
     path ? onlineInfoOf(path, infos) : null,
   );
   if (!favorite.available) return null;
-  const label = t(favorite.on ? 'favorite.remove' : 'favorite.add');
+  const label = t(favoriteLabelKey(favorite));
   return (
     <span className={styles.group} data-scene-element="favorite">
       <Tooltip content={label} relationship="label">
@@ -36,8 +37,8 @@ export function FavoriteKey({ size = 'regular' }: KeysProps) {
           shape="rounded"
           className={mergeClasses(keyClass(classes, size), controls.icon)}
           icon={{
-            className: favorite.on ? styles.on : undefined,
-            children: favorite.on ? <Heart24Filled /> : <Heart24Regular />,
+            className: favorite.on && !favorite.star ? styles.on : undefined,
+            children: <FavoriteGlyph favorite={favorite} size={24} />,
           }}
           aria-label={label}
           disabled={!favorite.enabled}

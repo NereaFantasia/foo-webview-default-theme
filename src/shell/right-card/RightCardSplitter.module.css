@@ -1,4 +1,4 @@
-/* 保留两栏间隔的布局占位，手柄向左移半宽，中心压在主内容卡右缘 */
+/* 保留两栏间隔的布局占位，手柄向左移半宽，中心压在主内容卡右缘；各栏各成一面时给出 `--splitter-shift`，留在间隔正中 */
 .splitter {
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--splitter-shift, 0px)));
 }

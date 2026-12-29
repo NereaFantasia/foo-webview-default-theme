@@ -1,5 +1,5 @@
 import { Button, Switch } from '@fluentui/react-components';
-import { ArrowSync20Regular, Database20Regular } from '@fluentui/react-icons';
+import { Database20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, type ReactNode } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
@@ -15,7 +15,11 @@ import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { SettingsExpander } from '../settings/SettingsExpander.tsx';
 import { SettingsRow } from '../settings/SettingsRow.tsx';
 import { SettingsSaveNotice } from '../settings/SettingsSaveNotice.tsx';
-import { LibraryMirrorSettingsContext } from '../settings/libraryMirrorSettingsContext.ts';
+import {
+  LibraryMirrorSettingsContext,
+  LibrarySectionSettingsContext,
+} from '../settings/libraryMirrorSettingsContext.ts';
+import { LibrarySection } from './AlbumGroupingCard.tsx';
 
 const MIB = 1024 * 1024;
 
@@ -47,7 +51,6 @@ function LibraryMirrorCard() {
       title={t('libraryMirror.title')}
       description={summary}
       error={failed}
-      defaultOpen={false}
       feedback={
         <SettingsSaveNotice persistence={mirror.persistence} keys={[LIBRARY_MIRROR_PREF_KEY]} />
       }
@@ -65,7 +68,6 @@ function LibraryMirrorCard() {
         {() => (
           <Button
             className={controls.field}
-            icon={<ArrowSync20Regular />}
             disabled={!available || !enabled || busy}
             onClick={() => void mirror.rebuild()}
           >
@@ -103,11 +105,15 @@ function usageText(
   }
 }
 
-/** 把媒体库缓存卡放进设置页「常规」的插槽；设置页不认识媒体库镜像，服务由装配层提供 */
+/**
+ * 把媒体库缓存卡与媒体库一节（专辑归并）放进设置页「常规」的插槽；设置页不认识媒体库镜像，服务由装配层提供
+ */
 export function LibraryMirrorRoot({ children }: { readonly children: ReactNode }) {
   return (
     <LibraryMirrorSettingsContext value={<LibraryMirrorCard />}>
-      {children}
+      <LibrarySectionSettingsContext value={<LibrarySection />}>
+        {children}
+      </LibrarySectionSettingsContext>
     </LibraryMirrorSettingsContext>
   );
 }

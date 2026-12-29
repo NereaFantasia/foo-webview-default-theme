@@ -4,7 +4,9 @@ import type { PrefStorage } from '../../../../src/kit/localPref.ts';
 import {
   DEFAULT_RIGHT_CARD_PREFS,
   parseRightCardPrefs,
+  readRightCardLocation,
   RIGHT_CARD_STORAGE_KEY,
+  shownPageOf,
   startRightCard,
 } from '../../../../src/shell/right-card/rightCard.ts';
 import { historyAtom, startNavHistory } from '../../../../src/nav/navHistory.ts';
@@ -28,15 +30,9 @@ describe('parseRightCardPrefs', () => {
         open: true,
         page: 'lyrics',
         width: 480,
-        coverCollapsed: true,
       },
     );
-    expect(
-      parseRightCardPrefs(JSON.stringify({ width: 'x', coverCollapsed: false })),
-    ).toMatchObject({
-      width: 320,
-      coverCollapsed: false,
-    });
+    expect(parseRightCardPrefs(JSON.stringify({ width: 'x' }))).toMatchObject({ width: 320 });
   });
 });
 
@@ -91,6 +87,42 @@ describe('startRightCard', () => {
     card.dispose();
   });
 
+  it('借出位置时宽窗停靠、窄窗盖住，不算停在哪一页，也不改存档；还回后恢复原来的开合', () => {
+    const store = createStore();
+    const wide = atom(true);
+    const storage = memoryStorage();
+    const card = startRightCard(store, { wide }, storage);
+    const before = storage.value();
+    card.lend(true);
+    expect(store.get(card.view)).toMatchObject({ form: 'docked', lent: true });
+    expect(shownPageOf(store.get(card.view))).toBeNull();
+    store.set(wide, false);
+    expect(store.get(card.view)).toMatchObject({ form: 'overlay', peeking: false, lent: true });
+    card.close();
+    expect(store.get(card.view)).toMatchObject({ form: 'none', lent: false });
+    expect(storage.value()).toBe(before);
+    store.set(wide, true);
+    card.toggle('queue');
+    card.lend(true);
+    card.close();
+    expect(shownPageOf(store.get(card.view))).toBe('queue');
+    card.dispose();
+  });
+
+  it('借出期间点四页的键：还回位置并开到那一页，点的是原来那一页也不收起', () => {
+    const store = createStore();
+    const card = startRightCard(store, { wide: atom(true) }, memoryStorage());
+    card.toggle('queue');
+    card.lend(true);
+    card.toggle('queue');
+    expect(store.get(card.view).lent).toBe(false);
+    expect(shownPageOf(store.get(card.view))).toBe('queue');
+    card.lend(true);
+    card.toggle('info');
+    expect(shownPageOf(store.get(card.view))).toBe('info');
+    card.dispose();
+  });
+
   it('四个页签与歌词子页使用独立历史，后退不改变主视图', () => {
     const store = createStore();
     const main = startNavHistory(store);
@@ -112,6 +144,49 @@ describe('startRightCard', () => {
     card.toggle('lyrics');
     expect(store.get(card.navigation).place.id).toBe('lyricsSearch');
     card.dispose();
+  });
+
+  it('播放历史是队列页的下一级：按队列键收起，后退回到队列', () => {
+    const store = createStore();
+    const card = startRightCard(store, { wide: atom(true) }, memoryStorage());
+    card.toggle('queue');
+    card.history.navigate({ id: 'queueHistory' });
+    expect(store.get(card.view).prefs.page).toBe('queue');
+    card.toggle('queue');
+    expect(store.get(card.view).form).toBe('none');
+    expect(card.history.back()).toBe(true);
+    expect(store.get(card.navigation).place.id).toBe('queue');
+    card.dispose();
+  });
+
+  it('刷新后按导出的换页历史重建，停在原来的子页', () => {
+    const store = createStore();
+    const before = startRightCard(store, { wide: atom(true) }, memoryStorage());
+    before.toggle('lyrics');
+    before.history.navigate({ id: 'lyricsSearch', subject: 'song-a' });
+    const initial = before.history.exportStack();
+    before.dispose();
+    const after = startRightCard(createStore(), { wide: atom(true), initial }, memoryStorage());
+    expect(after.history.exportStack().entries.map((item) => item.place)).toEqual([
+      { id: 'queue' },
+      { id: 'lyrics' },
+      { id: 'lyricsSearch', subject: 'song-a' },
+    ]);
+    expect(after.history.back()).toBe(true);
+    expect(after.history.exportStack().index).toBe(1);
+    after.dispose();
+  });
+
+  it('刷新记录里的位置逐项校验：认不出的页、不是字符串的主体都不要', () => {
+    expect(readRightCardLocation({ id: 'lyricsCandidate', subject: 's', candidate: 'c' })).toEqual({
+      id: 'lyricsCandidate',
+      subject: 's',
+      candidate: 'c',
+    });
+    expect(readRightCardLocation({ id: 'queue' })).toEqual({ id: 'queue' });
+    expect(readRightCardLocation({ id: 'video' })).toBeNull();
+    expect(readRightCardLocation({ id: 'info', subject: 3 })).toBeNull();
+    expect(readRightCardLocation(null)).toBeNull();
   });
 
   it('换曲后跳过旧曲目的候选，替换当前子页不新增记录', () => {
@@ -180,7 +255,7 @@ describe('startRightCard', () => {
     card.dispose();
   });
 
-  it('拖宽按整像素落盘，夹进 280–480；封面收起与展开落盘', () => {
+  it('拖宽按整像素落盘，夹进 280–480', () => {
     const store = createStore();
     const storage = memoryStorage();
     const card = startRightCard(store, { wide: atom(true) }, storage);
@@ -188,10 +263,6 @@ describe('startRightCard', () => {
     expect(store.get(card.view).prefs.width).toBe(480);
     card.setWidth(333.6);
     expect(store.get(card.view).prefs.width).toBe(334);
-    card.toggleCover();
-    expect(JSON.parse(storage.value() ?? '{}')).toMatchObject({
-      width: 334,
-      coverCollapsed: false,
-    });
+    expect(JSON.parse(storage.value() ?? '{}')).toMatchObject({ width: 334 });
   });
 });

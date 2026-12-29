@@ -41,6 +41,12 @@ describe('startPlace', () => {
     expect(store.get(startPlaceAtom)).toBe('songs');
   });
 
+  it('选「上次的页面」时，没有可用的记录就落在首页', () => {
+    const store = createStore();
+    expect(loadStartPlace(store, memoryStorage('last'))).toEqual({ id: 'home' });
+    expect(store.get(startPlaceAtom)).toBe('last');
+  });
+
   it('改了立即记进 store 并落盘，下次启动读回的是它', () => {
     const storage = memoryStorage();
     const store = createStore();
@@ -51,8 +57,9 @@ describe('startPlace', () => {
     expect(loadStartPlace(createStore(), storage)).toEqual({ id: 'genres' });
   });
 
-  it('可选的都是侧边栏里已上线的一级地点', () => {
+  it('「上次的页面」以外，可选的都是侧边栏里已上线的一级地点', () => {
     for (const choice of START_PLACE_CHOICES) {
+      if (choice === 'last') continue;
       expect(PLACES[choice].level).toBe(1);
       expect(SIDEBAR_ITEMS.find((item) => item.place === choice)?.ready).toBe(true);
     }

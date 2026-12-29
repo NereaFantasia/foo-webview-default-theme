@@ -14,7 +14,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  border-radius: var(--borderRadiusMedium);
+  border-radius: var(--radius-card);
   cursor: pointer;
   outline: none;
 }

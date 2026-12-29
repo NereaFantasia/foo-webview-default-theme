@@ -3,6 +3,7 @@ import type { Store } from '../kit/store.ts';
 import type { LyricsPrefs } from './lyricsPrefs.ts';
 import type { LyricsTarget } from './lyricsService.ts';
 import type { LyricsContent } from './lyricsText.ts';
+import type { AppleLyricsAccess } from './online/appleLyrics.ts';
 import type { LyricsHttpHost } from './online/lyricsHttp.ts';
 import { startLyricsCandidateCovers, type LyricsCoverTarget } from './lyricsCandidateCovers.ts';
 import type { FoundLyrics } from './online/lyricsSearch.ts';
@@ -50,6 +51,7 @@ export function startLyricsSearchSession(
     readonly prefs: Atom<LyricsPrefs>;
     readonly active: Atom<boolean>;
     readonly connected: Atom<boolean>;
+    readonly apple?: AppleLyricsAccess;
   },
 ) {
   const choices = atom<LyricsChoiceState>(EMPTY);
@@ -134,7 +136,10 @@ export function startLyricsSearchSession(
   ];
   follow();
   async function loadSources() {
-    sources ??= (await import('./online/lyricsOnline.ts')).createLyricsSources(deps.host);
+    sources ??= (await import('./online/lyricsOnline.ts')).createLyricsSources(
+      deps.host,
+      deps.apple,
+    );
     return sources;
   }
   function publishContent(candidate: LyricsCandidate, result: LyricsFetchResult | 'loading') {

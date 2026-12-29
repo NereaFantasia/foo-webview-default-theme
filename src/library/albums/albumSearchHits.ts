@@ -4,7 +4,12 @@ import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../../host/hostCall.ts';
 import type { HostReadyFace } from '../../host/waitForHost.ts';
 import type { Store } from '../../kit/store.ts';
-import { trackAlbumKeyOf, type AlbumKey } from '../../host/libraryContract.ts';
+import {
+  albumGroupsAtom,
+  groupedAlbumKeyOf,
+  type AlbumGroups,
+  type AlbumKey,
+} from '../../host/libraryContract.ts';
 import { TRACK_LIMIT } from '../libraryTracks.ts';
 
 /** 键入到发起搜索之间的静默期，毫秒 */
@@ -12,7 +17,7 @@ export const HIT_DEBOUNCE_MS = 300;
 /** 命中曲目数超过它就当词太宽，这一发作废：一个字母能命中半个库，传几万行对缩小范围没有帮助 */
 export const HIT_LIMIT = 5000;
 /** 只投影折成专辑键要的字段；不投影时宿主每行给全字段 */
-const HIT_FIELDS = ['album', 'albumArtists', 'artists', 'albumId'];
+const HIT_FIELDS = ['handle', 'album', 'albumArtists', 'artists', 'albumId'];
 
 export interface AlbumSearchHitsState {
   /** 曲目级命中折成的专辑键；null 为无有效命中（词空、超出上限、失败或未完成），调用方仅比对专辑字段 */
@@ -66,11 +71,14 @@ export function libraryQueryOf(term: string): string {
     .join(' ');
 }
 
-/** 命中行折成专辑键，口径与宿主折叠专辑一致（见 `trackAlbumKeyOf`）；没有专辑名的曲目不属于任何一张 */
-function foldHits(tracks: readonly LibraryTrackPartial[]): ReadonlySet<AlbumKey> {
+/** 命中行折成专辑键，口径与专辑清单一致（见 `groupedAlbumKeyOf`）；没有专辑名的曲目不属于任何一张 */
+function foldHits(
+  tracks: readonly LibraryTrackPartial[],
+  groups: AlbumGroups | null,
+): ReadonlySet<AlbumKey> {
   const keys = new Set<AlbumKey>();
   for (const track of tracks) {
-    const key = trackAlbumKeyOf(track);
+    const key = groupedAlbumKeyOf(track, groups);
     if (key) keys.add(key);
   }
   return keys;
@@ -106,7 +114,7 @@ export function startAlbumSearchHits(
       if (disposed || mine !== generation) return;
       const usable = answer && answer.success !== false && answer.total <= HIT_LIMIT;
       store.set(stateAtom, {
-        hits: usable ? foldHits(answer.tracks) : null,
+        hits: usable ? foldHits(answer.tracks, store.get(albumGroupsAtom)) : null,
         pending: false,
         invalid: false,
       });
@@ -117,7 +125,11 @@ export function startAlbumSearchHits(
     );
     if (disposed || mine !== generation) return;
     if (answer && answer.success !== false) {
-      store.set(stateAtom, { hits: foldHits(answer.tracks), pending: false, invalid: false });
+      store.set(stateAtom, {
+        hits: foldHits(answer.tracks, store.get(albumGroupsAtom)),
+        pending: false,
+        invalid: false,
+      });
     } else if (answer?.code === 'INVALID_PARAMS') {
       store.set(stateAtom, { ...store.get(stateAtom), pending: false, invalid: true });
     } else {

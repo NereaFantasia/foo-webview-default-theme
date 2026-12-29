@@ -5,20 +5,15 @@ import type { TrackFilter } from '../../track/trackFilter.ts';
 import { useService } from '../../kit/useService.ts';
 import { songsKey } from './songsServices.ts';
 
-export function SongsConditions({
-  filter,
-  hideWhenEmpty,
-}: {
-  readonly filter: TrackFilter;
-  readonly hideWhenEmpty: boolean;
-}) {
+/** 筛选栏没开时的条件行：没有条件就不出，添加条件在筛选栏里 */
+export function SongsConditions({ filter }: { readonly filter: TrackFilter }) {
   const songs = useService(songsKey);
   const { available } = useAtomValueRawSync(playStatsAtom);
   return (
     <FilterConditions
       filter={filter}
       playcount={available}
-      hideWhenEmpty={hideWhenEmpty}
+      hideWhenEmpty
       onAdd={songs.filter.addCondition}
       onClear={songs.filter.clearConditions}
       onRemove={({ ref }) => {

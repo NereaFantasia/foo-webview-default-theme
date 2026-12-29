@@ -27,9 +27,11 @@ export interface SidebarPage {
   readonly albumsPage: Locator;
 }
 
+/** `expanded` 为假时侧边栏不是展开态，不等列表行画出来 */
 export async function openSidebar(
   page: Page,
   initial: readonly PlaylistInfo[] = DEFAULT_LISTS,
+  expanded = true,
 ): Promise<SidebarPage> {
   const errors = collectPageErrors(page);
   const host = await installPageHost(page);
@@ -38,7 +40,7 @@ export async function openSidebar(
   const nav = page.getByRole('navigation', { name: '侧边栏' });
   const entry = (name: string) => nav.locator(`[data-playlist-entry="${lists.guid(name)}"]`);
   const first = initial[0];
-  if (first) await expect(entry(first.name)).toBeVisible();
+  if (first && expanded) await expect(entry(first.name)).toBeVisible();
   return {
     host,
     lists,

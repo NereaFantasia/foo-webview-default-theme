@@ -1,0 +1,395 @@
+/*
+ * 账号卡：强调色来自平台标识，经 `--account-accent` 由组件按内联样式给出；没有标识时用主题的品牌色
+ */
+
+/* 卡头 */
+.avatar {
+  position: relative;
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+
+/* 头像右下角认平台的小 LOGO：直接叠在头像上，探出 4px */
+.mini {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: flex;
+  width: 16px;
+  height: 16px;
+}
+
+.logo {
+  display: flex;
+  width: 32px;
+  height: 32px;
+}
+
+/* LOGO 图有的带字标：裁成方形时留左边的图形 */
+.logoImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+}
+
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--spacingHorizontalS);
+}
+
+.badgeImage {
+  display: block;
+  height: 20px;
+}
+
+/* 字形徽章是图标字体里的彩色字形，字号即大小 */
+.glyph {
+  display: inline-block;
+  font-size: 28px;
+  font-style: normal;
+  line-height: 1;
+}
+
+/* 展开区：文字与卡头标题左缘对齐，右边留同样的宽，居中排的统计与奖励落在卡的正中 */
+.panel {
+  --account-accent-fallback: var(--colorBrandBackground);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--spacingVerticalL);
+  overflow: hidden;
+  padding: var(--spacingVerticalL) var(--settings-row-start);
+  color: var(--text-primary);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  column-gap: var(--spacingHorizontalM);
+  color: var(--text-secondary);
+}
+
+/* hero 背景：同一张图的模糊底铺满展开区，顶部叠清楚的原图并渐隐进模糊底；外扩 60px 免得模糊边缘露底 */
+.backdropBlur {
+  position: absolute;
+  inset: -60px;
+  z-index: -3;
+  background-position: center;
+  background-size: cover;
+  filter: blur(40px) saturate(1.3);
+  opacity: 0.75;
+}
+
+.backdropScrim {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-color: color-mix(in srgb, var(--colorNeutralBackground1) 45%, transparent);
+}
+
+.backdropHero {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: -1;
+  height: 230px;
+  background-position: center 38%;
+  background-size: cover;
+  /* 遮罩只看不透明度，取任一不透明的色 */
+  mask-image: linear-gradient(to bottom, var(--colorNeutralForeground1) 50%, transparent 100%);
+}
+
+/* 清楚的原图上不压内容 */
+.heroSpacer {
+  height: 170px;
+}
+
+.banner {
+  height: 72px;
+  margin-inline: calc(var(--spacingHorizontalL) - var(--settings-row-start));
+  border-radius: var(--borderRadiusLarge);
+  background-position: center;
+  background-size: cover;
+}
+
+.stats {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  row-gap: var(--spacingVerticalXXS);
+  min-width: 0;
+}
+
+.stat + .stat {
+  border-left: var(--strokeWidthThin) solid var(--line);
+}
+
+.statValue {
+  font-size: var(--fontSizeHero700);
+  font-weight: var(--fontWeightBold);
+  line-height: var(--lineHeightHero700);
+}
+
+.secondary {
+  color: var(--text-secondary);
+}
+
+.accentText {
+  color: var(--account-accent, var(--account-accent-fallback));
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacingHorizontalS);
+}
+
+.tag {
+  padding: 0 var(--spacingHorizontalM);
+  border-radius: var(--borderRadiusCircular);
+  background-color: var(--bg-view-control);
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: 24px;
+}
+
+.tagAccent {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 var(--strokeWidthThin)
+    var(--account-accent, var(--account-accent-fallback));
+  color: var(--account-accent, var(--account-accent-fallback));
+}
+
+.sectionTitle {
+  margin-bottom: calc(-1 * var(--spacingVerticalS));
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+}
+
+/* 等级：有进度时是一张强调色斜向渐变底的卡，只有一行时不加底 */
+.level {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--spacingVerticalM);
+}
+
+.levelCard {
+  padding: var(--spacingHorizontalL);
+  border-radius: var(--borderRadiusXLarge);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--account-accent, var(--account-accent-fallback)) 14%, transparent),
+    color-mix(in srgb, var(--account-accent, var(--account-accent-fallback)) 3%, transparent) 60%
+  );
+}
+
+.levelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--spacingHorizontalS);
+}
+
+.strong {
+  font-weight: var(--fontWeightSemibold);
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  column-gap: var(--spacingHorizontalM);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.bar {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background-color: var(--line);
+}
+
+.barFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background-color: var(--account-accent, var(--account-accent-fallback));
+}
+
+/* 每日奖励：等分的一行圆 */
+.rewards {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  column-gap: var(--spacingHorizontalM);
+}
+
+.reward {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  row-gap: var(--spacingVerticalXS);
+  text-align: center;
+}
+
+.rewardDot {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: var(--colorNeutralForegroundOnBrand);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightBold);
+}
+
+.rewardChip {
+  padding: 0 var(--spacingHorizontalSNudge);
+  border-radius: var(--borderRadiusMedium);
+  background-color: var(--bg-view-control);
+  font-size: var(--fontSizeBase100);
+  line-height: 18px;
+}
+
+/* 任务卡：两列 */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--spacingHorizontalM);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--spacingVerticalM);
+  padding: var(--spacingHorizontalL);
+  border-radius: var(--borderRadiusXLarge);
+  background-color: var(--bg-view-control);
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--spacingHorizontalS);
+}
+
+/* 连签轨道：节点两端对齐，轨道从第一个节点中心画到最后一个 */
+.track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+}
+
+.trackLine,
+.trackFill {
+  position: absolute;
+  top: calc(50% - 2px);
+  left: 16px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.trackLine {
+  right: 16px;
+  background-color: var(--line);
+}
+
+.trackFill {
+  background-color: var(--account-accent, var(--account-accent-fallback));
+}
+
+.node,
+.day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  font-size: var(--fontSizeBase100);
+}
+
+.node {
+  background-color: var(--colorNeutralBackground3);
+  box-shadow: inset 0 0 0 var(--strokeWidthThin) var(--line);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.reached,
+.todayDone {
+  background-color: var(--account-accent, var(--account-accent-fallback));
+  box-shadow: none;
+  color: var(--colorNeutralForegroundOnBrand);
+}
+
+.nodeTag {
+  position: absolute;
+  top: -10px;
+  right: -14px;
+  padding: 0 var(--spacingHorizontalXS);
+  border-radius: var(--borderRadiusMedium);
+  background-color: var(--account-accent, var(--account-accent-fallback));
+  color: var(--colorNeutralForegroundOnBrand);
+  font-size: var(--fontSizeBase100);
+  line-height: 14px;
+}
+
+.days {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+}
+
+.day {
+  border: var(--strokeWidthThin) dashed
+    color-mix(in srgb, var(--colorNeutralForeground1) 30%, transparent);
+  color: var(--text-secondary);
+}
+
+.dayDone {
+  border-style: solid;
+}
+
+.today {
+  border: var(--strokeWidthThick) solid var(--account-accent, var(--account-accent-fallback));
+  color: var(--account-accent, var(--account-accent-fallback));
+}
+
+.todayDone {
+  border: none;
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  row-gap: var(--spacingVerticalXS);
+}
+
+.error {
+  color: var(--error);
+  font-size: var(--fontSizeBase200);
+}
+
+.value {
+  display: inline-flex;
+  align-items: center;
+  column-gap: var(--spacingHorizontalS);
+}

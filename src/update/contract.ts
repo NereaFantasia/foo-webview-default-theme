@@ -64,6 +64,10 @@ export interface RootPayload {
    * 两种情况都不影响主题候选。
    */
   readonly plugins: readonly PluginCandidate[];
+  /**
+   * 在线音乐来源包的发布描述，由后端逐项核对。不是数组或超过 64 项时整体忽略，不影响主题候选
+   */
+  readonly modules: readonly unknown[];
 }
 export type PluginArch = 'x64' | 'x86';
 /** URL 指向独立签名的插件发行清单；哈希绑定其原始字节。 */
@@ -303,6 +307,7 @@ export function readRootPayload(text: string): RootReading {
         Array.isArray(value.plugins) && value.plugins.length <= 64
           ? value.plugins.flatMap((item) => pluginCandidate(item) ?? [])
           : [],
+      modules: Array.isArray(value.modules) && value.modules.length <= 64 ? value.modules : [],
     },
   };
 }

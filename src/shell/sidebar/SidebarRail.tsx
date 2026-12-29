@@ -13,14 +13,12 @@ import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import { roleVar } from '../../theme/roles.ts';
 import { useShellSlots } from '../shellSlots.ts';
 import { playlistsAtom } from '../../playback/playlists.ts';
-import { createDragHover, type DragHoverSpot } from './dragHover.ts';
 import { historyAtom, historyKey } from '../../nav/navHistory.ts';
 import { PANE_ONLY_ATTR } from '../../nav/sidebar/paneFades.ts';
 import { PLACE_LABELS, type PlaceId } from '../../nav/places.ts';
 import styles from './SidebarRail.module.css';
 import { SidebarIcon } from '../../nav/sidebar/SidebarIcon.tsx';
 import { SidebarItem } from '../../nav/sidebar/SidebarItem.tsx';
-import { SIDEBAR_OPTICAL_OFFSET } from '../../nav/sidebar/useSidebarItemStyles.ts';
 import {
   itemKey,
   LIBRARY_ITEMS,
@@ -33,12 +31,18 @@ import {
 import { sidebarPrefsAtom } from '../../nav/sidebar/sidebarPrefs.ts';
 import { useSelectionIndicator } from '../../kit/useSelectionIndicator.ts';
 import { useService } from '../../kit/useService.ts';
+import { downloadsKey } from '../../track/download/service.ts';
+import { DROP_TARGET_ATTR, NEW_PLAYLIST_DROP } from '../../track/drop/dropTarget.ts';
+import { draggedBatchAtom } from '../../track/drop/drops.ts';
+import { useDragHover } from '../drag/useDragHover.ts';
+import { useListedEntry } from './useListedEntry.ts';
 
 /** 图标态里代表整个播放列表节的那一项的选中键 */
 const RAIL_PLAYLISTS = 'rail:playlists';
 
-// 宽 48：左留 8、右不留，按钮项 40 × 32。图标与细线共用向右的视觉补偿；放大镜与细线占的高度
-// 同展开态的搜索框与分节标题，下面各项与展开态同高
+// 宽 60，按钮 36 见方。图标中线落在窗口左缘与内容卡左缘的正中，即 (60 + 间隔) / 2；间隔随主视图外框
+// 在 8–24 之间，左右内边距按它此消彼长。展开态固定项与标题栏 ⋯ 的中线同在这里。放大镜与细线占的高度
+// 同展开态的搜索框与分节标题，下面各项与展开态同高。选中只留浅底，竖条只在强制颜色下显出
 const useStyles = makeStyles({
   nav: {
     alignItems: 'center',
@@ -46,13 +50,13 @@ const useStyles = makeStyles({
     height: '100%',
     minHeight: 0,
     boxSizing: 'border-box',
-    padding: `0 0 ${tokens.spacingVerticalS} ${tokens.spacingHorizontalS}`,
+    padding: `0 calc(${tokens.spacingHorizontalM} - var(--sidebar-gap) / 2) ${tokens.spacingVerticalS} calc(${tokens.spacingHorizontalM} + var(--sidebar-gap) / 2)`,
+    '@media (forced-colors: none)': { '& [data-nav-indicator]': { display: 'none' } },
   },
   search: { flex: 'none', marginBottom: tokens.spacingVerticalSNudge },
   divider: {
     flex: 'none',
-    width: `calc(100% - 2 * ${SIDEBAR_OPTICAL_OFFSET})`,
-    transform: `translateX(${SIDEBAR_OPTICAL_OFFSET})`,
+    width: '24px',
     height: '32px',
     margin: `${tokens.spacingVerticalSNudge} 0 0`,
     // Fluent 的 Divider 用两个伪元素画线，缺省取不透明的 Stroke2
@@ -65,14 +69,14 @@ const useStyles = makeStyles({
 const PANE_ONLY = { [PANE_ONLY_ATTR]: true };
 
 /**
- * 侧边栏的图标态：宽 48，只有图标，悬停出名字。分节标题换成细线，资料库各项不论那一节收没收起都画出来，
+ * 侧边栏的图标态：宽 60，只有图标，悬停出名字。分节标题换成细线，资料库各项不论那一节收没收起都画出来，
  * 开合的存档不动。搜索收成放大镜，点开带输入框的浮层。两种形态都有的项摆在与展开态同样的位置
  *
- * 播放列表节收成一个图标，点它在右边弹出列表浮层；拖着专辑或文件停在它上面也会弹出。有列表在播时它的
- * 右上角点小圆点。选中与展开态同一套：浅底加竖条，正在看一张列表时亮
+ * 播放列表节收成一个图标，点它在右边弹出列表浮层；拖着专辑或文件停在它上面也会弹出，文件直接落在它上面则加到
+ * 新列表。有列表在播时它的右上角点小圆点。选中与展开态同一套浅底，正在看一张列表时亮
  * 播放列表图标
  *
- * `omit` 里的地点不列出：浏览面板承载不了视频与设置
+ * 列出哪些项见 `useListedEntry`
  */
 export function SidebarRail({ omit }: { readonly omit?: ReadonlySet<PlaceId> }) {
   const slots = useShellSlots();
@@ -89,15 +93,17 @@ export function SidebarRail({ omit }: { readonly omit?: ReadonlySet<PlaceId> }) 
   const panel = useRef<HTMLDivElement>(null);
   const arrows = useArrowNavigationGroup({ axis: 'vertical', memorizeCurrent: true });
   const [flyout, setFlyout] = useState(false);
-  const openNow = useRef(flyout);
-  openNow.current = flyout;
-  const [hover] = useState(() =>
-    createDragHover({
-      isOpen: () => openNow.current,
-      open: () => setFlyout(true),
-      close: () => setFlyout(false),
-    }),
-  );
+  const queueOnly = useAtomValueRawSync(draggedBatchAtom)?.queueOnly;
+  const hover = useDragHover({
+    isOpen: () => flyout,
+    open: () => setFlyout(true),
+    close: () => setFlyout(false),
+    spotOf(target) {
+      if (queueOnly) return null;
+      if (anchor.current?.contains(target)) return 'anchor';
+      return panel.current?.contains(target) ? 'panel' : null;
+    },
+  });
 
   const focusAnchor = () => anchor.current?.querySelector<HTMLElement>('button')?.focus();
 
@@ -126,32 +132,8 @@ export function SidebarRail({ omit }: { readonly omit?: ReadonlySet<PlaceId> }) 
     setFlyout(false);
   }, [placeKey, hover]);
 
-  useEffect(() => {
-    const spotOf = (target: EventTarget | null): DragHoverSpot => {
-      if (!(target instanceof Node)) return null;
-      if (anchor.current?.contains(target)) return 'anchor';
-      return panel.current?.contains(target) ? 'panel' : null;
-    };
-    const onOver = (event: DragEvent) => hover.over(spotOf(event.target));
-    // 拖出窗口时 relatedTarget 为 null，当作到了别处
-    const onLeave = (event: DragEvent) => {
-      if (event.relatedTarget === null) hover.over(null);
-    };
-    const onEnd = () => hover.end();
-    document.addEventListener('dragover', onOver);
-    document.addEventListener('dragleave', onLeave);
-    document.addEventListener('drop', onEnd, true);
-    document.addEventListener('dragend', onEnd, true);
-    return () => {
-      document.removeEventListener('dragover', onOver);
-      document.removeEventListener('dragleave', onLeave);
-      document.removeEventListener('drop', onEnd, true);
-      document.removeEventListener('dragend', onEnd, true);
-      hover.dispose();
-    };
-  }, [hover]);
-
-  const listed = (item: SidebarEntry) => !omit?.has(item.place);
+  const remaining = useAtomValueRawSync(useService(downloadsKey).remaining);
+  const listed = useListedEntry(omit);
   const entry = (item: SidebarEntry, dot = false, paneOnly = false) => (
     <SidebarItem
       key={item.id}
@@ -188,7 +170,9 @@ export function SidebarRail({ omit }: { readonly omit?: ReadonlySet<PlaceId> }) 
         data-search-trigger
         onSelect={() => showSearch()}
       />
-      {TOP_ITEMS.map((item) => entry(item))}
+      {TOP_ITEMS.filter(listed).map((item) =>
+        entry(item, item.id === 'downloads' && remaining > 0),
+      )}
       <NavDivider className={classes.divider} {...PANE_ONLY} />
       {/* 资料库那一节在展开态里处于收起时，这几项只在图标态里出现 */}
       {LIBRARY_ITEMS.filter(listed).map((item) => entry(item, false, !sections.library))}
@@ -202,6 +186,7 @@ export function SidebarRail({ omit }: { readonly omit?: ReadonlySet<PlaceId> }) 
           compact
           dot={items.some((item) => item.isPlaying)}
           aria-haspopup="dialog"
+          {...{ [DROP_TARGET_ATTR]: NEW_PLAYLIST_DROP }}
           aria-expanded={flyout}
           onSelect={() => {
             hover.reset();

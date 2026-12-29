@@ -39,6 +39,27 @@ test('首帧前同步恢复完整档案，全局 off 不影响沉浸色与背景
   expect(store.get(coverProfileAtom)).toBeNull();
 });
 
+test('保存封面时只保留原色表，启动时仍能恢复主色和强调色', () => {
+  const data = Array.from({ length: 20 }, (_, index) => [
+    (index % 5) * 55,
+    Math.floor(index / 5) * 70,
+    120,
+    255,
+  ]).flat();
+  const profile = profileFromPixels(new Uint8ClampedArray(data));
+  const { paletteTail, ...saved } = profile;
+  expect(paletteTail?.length).toBeGreaterThan(0);
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+  saveCoverProfile(profile, storage);
+  const store = createStore();
+  initializeAccent(store, storage);
+  expect(store.get(coverProfileAtom)).toEqual(saved);
+});
+
 test.each([
   'broken',
   '{}',

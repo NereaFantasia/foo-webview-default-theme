@@ -1,144 +1,131 @@
-import { Record48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import styles from './AlbumDropdownArt.module.css';
 import { albumCoversVersionAtom } from '../../albumCovers.ts';
-import { albumKeyOf, type Album } from '../../../host/libraryContract.ts';
-import { useCoverLoad } from '../../../covers/useCoverLoad.ts';
+import type { Album } from '../../../host/libraryContract.ts';
+import { AlbumIcon48 } from '../../../kit/albumIcons.ts';
+import { FadeImage } from '../../../kit/FadeImage.tsx';
 import { useService } from '../../../kit/useService.ts';
 import { albumsKey } from '../../albumServices.ts';
+import { TILE_SIZE_MAX } from '../../albums/browserPrefs.ts';
+import { colorSchemeAtom } from '../../../theme/colorScheme.ts';
+import type { ColorScheme } from '../../../theme/themes.ts';
+import { DROPDOWN_COVER } from '../albumDropdown.ts';
 
-/** 换了专辑后，新封面最多等这么久，毫秒；过了还没画出来就撤掉旧图、先露占位。 */
-const COVER_WAIT_MS = 150;
+/** 底的 canvas 边长，像素：画一次，样式里拉满整条 */
+const BED_SIZE = 128;
+/** 模糊半径，canvas 像素；图往四边多画出两倍，边上不被模糊吃成透明 */
+const BED_BLUR = 16;
+/** 先提饱和、调亮度再模糊，颜色才不发灰 */
+const BED_FILTER: Readonly<Record<ColorScheme, string>> = {
+  dark: `blur(${BED_BLUR}px) saturate(1.7) brightness(0.62)`,
+  light: `blur(${BED_BLUR}px) saturate(1.6) brightness(1.25)`,
+};
+/** 整条很扁：只取封面中间这么高的一段，颜色才不会挤成横纹 */
+const BED_BAND = 0.6;
 
-interface LayerProps {
-  readonly album: Album;
-  readonly size: number;
-  /** 这一层的图画出了第一帧，开始淡入。 */
-  readonly onLoaded: () => void;
-  /** 淡入完了。 */
-  readonly onShown: () => void;
-}
-
-/** 把地址写成 CSS 的 `url("…")`：引号、反斜杠与换行写成转义，别的原样。 */
-function cssUrl(url: string): string {
-  const escaped = url.replace(/["\\\n\r]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `);
-  return `url("${escaped}")`;
-}
-
-/**
- * 一张专辑的一层：左边的大封面与它往右的延伸（`AlbumDropdownArt.module.css` 的 `.extend`），同一个地址。
- * 画出第一帧才淡入，淡入完报上去，下面的旧层随之撤掉。封面照图块的规矩向封面服务借名额、报结局
- * （`useCoverLoad`）；延伸用的是同一个地址，走浏览器缓存，不另记账。
- */
-function ArtLayer({ album, size, onLoaded, onShown }: LayerProps) {
+/** 这张专辑的封面地址，图块画的也是它；还没有时为空串 */
+function useCoverUrl(album: Album, width: number): string {
   const albums = useService(albumsKey);
   useAtomValueRawSync(albumCoversVersionAtom);
-  const cover = albums.covers.coverOf(album, size);
-  const ready = cover?.status === 'ready';
-  const image = useCoverLoad(ready ? cover.url : '', (ready && cover.previous) || '', {
-    acquire: () => albums.covers.acquire(album),
-    settle: (outcome) => albums.covers.settle(album, outcome),
-    wait: (retry) => albums.covers.wait(retry),
-  });
-  const [loaded, setLoaded] = useState(false);
-  const shown = loaded && image.src !== '';
-  const source: CSSProperties & Record<`--${string}`, string> = {
-    '--cover-image': cssUrl(image.src),
-  };
-  return (
-    <>
-      <div className={styles.extend} data-shown={shown || undefined} aria-hidden>
-        {image.src && (
-          <div className={styles.smear} style={source}>
-            <span className={styles.band} />
-            <span className={`${styles.band} ${styles.top}`} />
-            <span className={`${styles.band} ${styles.bottom}`} />
-          </div>
-        )}
-      </div>
-      <div
-        className={styles.cover}
-        data-dropdown-cover
-        data-shown={shown || undefined}
-        onTransitionEnd={(event) => {
-          if (shown && event.target === event.currentTarget) onShown();
-        }}
-      >
-        {image.src && (
-          <img
-            className={styles.image}
-            src={image.src}
-            alt=""
-            draggable={false}
-            onLoad={() => {
-              image.onLoad();
-              setLoaded(true);
-              onLoaded();
-            }}
-            onError={image.onError}
-          />
-        )}
-      </div>
-    </>
-  );
+  const cover = albums.covers.coverOf(album, width);
+  return cover?.status === 'ready' ? cover.url : '';
 }
 
-export interface AlbumDropdownArtProps {
-  readonly album: Album;
-  /**
-   * 取图的档位按它，CSS 像素：封面边长的上限，不随面板宽窄与首数变，每张专辑取同一档。框的实际边长由
-   * 面板经 `--cover-size` 给。
-   */
-  readonly size: number;
+function paintBed(
+  target: HTMLCanvasElement | null,
+  source: HTMLImageElement,
+  scheme: ColorScheme,
+): void {
+  const context = target?.getContext('2d');
+  const side = Math.min(source.naturalWidth, source.naturalHeight);
+  if (!context || side <= 0) return;
+  const spill = 2 * BED_BLUR;
+  context.filter = BED_FILTER[scheme];
+  context.drawImage(
+    source,
+    (source.naturalWidth - side) / 2,
+    (source.naturalHeight - side * BED_BAND) / 2,
+    side,
+    side * BED_BAND,
+    -spill,
+    -spill,
+    BED_SIZE + 2 * spill,
+    BED_SIZE + 2 * spill,
+  );
 }
 
 /**
- * 下拉的封面与它往右的延伸，最上面压一层给字垫底的渐变。同一行换一张时新旧两层叠着：新的一层画出第一帧
- * 才淡入（83 ms 线性），淡入完撤掉旧的；新封面过了 150 ms 还没画出来，就先撤掉旧的、露出占位，到了再
- * 淡入。窗口变宽变窄时不重新渲染。
+ * 墙上正显示着这张图的元素。新建的图片即使有缓存也要异步加载，底会晚于展开画出来，停稳后又变一次色；
+ * 用现成的就能赶在第一帧之前画好
  */
-export const AlbumDropdownArt = memo(function AlbumDropdownArt({
-  album,
-  size,
-}: AlbumDropdownArtProps) {
-  const [layers, setLayers] = useState<readonly Album[]>([album]);
-  const top = layers[layers.length - 1];
-  const key = albumKeyOf(album);
-  // 换回还压在下面的那一张时把它挪到最上面，不另起一层。
-  if (!top || albumKeyOf(top) !== key) {
-    setLayers([...layers.filter((layer) => albumKeyOf(layer) !== key), album]);
-  }
-  const stacked = layers.length > 1;
-  /** 已经画出第一帧的那一层；它自己淡入完会撤掉旧层，不必等时限。 */
-  const loaded = useRef<string | null>(null);
-  useEffect(() => {
-    if (!stacked) return;
-    const timer = setTimeout(() => {
-      if (loaded.current !== key) setLayers((all) => all.slice(-1));
-    }, COVER_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [stacked, key]);
-  return (
-    <>
-      <Record48Regular className={styles.placeholder} aria-hidden />
-      {layers.map((layer) => {
-        const layerKey = albumKeyOf(layer);
-        return (
-          <ArtLayer
-            key={layerKey}
-            album={layer}
-            size={size}
-            onLoaded={() => {
-              loaded.current = layerKey;
-            }}
-            onShown={() => {
-              if (layerKey === key) setLayers((all) => all.slice(-1));
-            }}
-          />
-        );
-      })}
-      <div className={styles.scrim} aria-hidden />
-    </>
+function shownImage(inside: Element | null, url: string): HTMLImageElement | undefined {
+  const images = inside?.closest('[data-album-wall]')?.querySelectorAll('img') ?? [];
+  return [...images].find(
+    (image) => image.getAttribute('src') === url && image.complete && image.naturalWidth > 0,
   );
-});
+}
+
+/** 整条的底：封面模糊后铺满，取图块那张图来画。没有封面时只剩底色 */
+export function DropdownBed({ album, enter }: { readonly album: Album; readonly enter: boolean }) {
+  const url = useCoverUrl(album, TILE_SIZE_MAX);
+  const scheme = useAtomValueRawSync(colorSchemeAtom);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  // 画了才显示。图来晚了才淡入
+  const [lit, setLit] = useState<'at-once' | 'late' | null>(null);
+  useLayoutEffect(() => {
+    if (!url) return;
+    const shown = shownImage(canvas.current, url);
+    if (shown) {
+      paintBed(canvas.current, shown, scheme);
+      setLit('at-once');
+      return;
+    }
+    const image = new Image();
+    image.onload = () => {
+      paintBed(canvas.current, image, scheme);
+      setLit((before) => before ?? 'late');
+    };
+    image.src = url;
+    return () => {
+      image.onload = null;
+    };
+  }, [url, scheme]);
+  return (
+    <div className={styles.bed} data-swap={enter ? 'bed' : undefined} data-scheme={scheme}>
+      <canvas ref={canvas} width={BED_SIZE} height={BED_SIZE} data-lit={lit ?? undefined} />
+    </div>
+  );
+}
+
+/** 封面。与图块用同一条记录：图块已经画出来的图第一帧就有，要更大一档时由封面服务原地换上 */
+export function DropdownCover({
+  album,
+  enter,
+}: {
+  readonly album: Album;
+  readonly enter: boolean;
+}) {
+  const url = useCoverUrl(album, DROPDOWN_COVER);
+  return (
+    <div
+      className={styles.cover}
+      data-swap={enter ? 'cover' : undefined}
+      data-dropdown-cover
+      aria-hidden
+    >
+      {url ? (
+        <FadeImage
+          steady
+          className={styles.image}
+          src={url}
+          decoding="sync"
+          alt=""
+          draggable={false}
+        />
+      ) : (
+        <AlbumIcon48 className={styles.placeholder} />
+      )}
+    </div>
+  );
+}

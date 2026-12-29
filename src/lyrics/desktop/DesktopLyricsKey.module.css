@@ -1,0 +1,18 @@
+/* 只为认出焦点在不在里面，不参与版式 */
+.slot {
+  display: contents;
+}
+
+/* 锁定时的角标：透明底的锁压在图标右下角，与键一样直接坐在窗口背景上，不接指针 */
+.lyrics-icon {
+  position: relative;
+  display: inline-grid;
+}
+
+.lyrics-lock {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  color: var(--accent);
+  pointer-events: none;
+}

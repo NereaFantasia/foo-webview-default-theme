@@ -1,6 +1,7 @@
 import { mergeClasses, Table, TableBody } from '@fluentui/react-components';
 import type { VirtualItem } from '@tanstack/react-virtual';
 import { useAtomValueRawSync } from 'jotai/react';
+import { atom } from 'jotai/vanilla';
 import {
   useCallback,
   useEffect,
@@ -15,10 +16,11 @@ import {
   type RefObject,
 } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
-import { useTableServices, type TableServices } from './tableContext.ts';
+import { useTableServices } from './tableContext.ts';
 import type { ColumnId } from './columns/columns.ts';
+import type { ColumnsLayout } from './columns/columnsLayout.ts';
 import type { ColumnsModel } from './columns/columnsModel.ts';
-import { containsRow } from './rangeSelection.ts';
+import { addRange, containsRow, NO_RANGES, type SelectionRanges } from './rangeSelection.ts';
 import type { RowSelection } from './rowSelection.ts';
 import {
   ariaRowsOf,
@@ -26,22 +28,24 @@ import {
   type TableItem,
   type TableArtwork,
   type TableTrack,
-  type TableRowItem,
 } from './tableItems.ts';
 import styles from './TrackTable.module.css';
 import { TrackTableGroup } from './TrackTableGroup.tsx';
 import { TrackTableHeader, type TableSort } from './TrackTableHeader.tsx';
-import { TrackTableRow, type PlayingState } from './TrackTableRow.tsx';
-import { atom } from 'jotai/vanilla';
-import { isTrackFieldId, type TrackFieldValues } from '../track/trackFields.ts';
-import { ratingsVersionAtom } from '../track/trackRatings.ts';
+import { TrackTableRow, type PlayingState, type RenderTrack } from './TrackTableRow.tsx';
 import { useScrollFrame } from './useScrollFrame.ts';
 import { useStickyViewport } from './useStickyViewport.ts';
 import { useTrackTableInput, type TableCallbacks } from './useTrackTableInput.ts';
 import { useTrackTableRows } from './useTrackTableRows.ts';
 import { useTrackTableStyles } from './useTrackTableStyles.ts';
+import { RowReorderGhost, RowReorderLine } from './RowReorderMarks.tsx';
+import { useRowReorder, type TableReorder } from './useRowReorder.ts';
 import { useTableGroupFold } from './useTableGroupFold.ts';
+import { useTableFields, useTableRatings, type TableRatingStamp } from './useTableRowData.ts';
 import { useTableHorizontalScroll } from './useTableHorizontalScroll.ts';
+import { LocateKey, type TableLocate } from './LocateKey.tsx';
+
+export type { TableRatingStamp };
 
 /** 表格交给调用方的句柄：离开页面时保存焦点行，回到页面时恢复，也供外部定位到某一行 */
 export interface TrackTableHandle {
@@ -66,14 +70,21 @@ export interface TrackTableHandle {
   horizontalScrollElement(): HTMLElement | null;
   /** 按条目键展开或折叠单个分组，沿用分组头的锚点与动效。条目已不在表内时不执行操作，并返回 false */
   toggleGroup(key: string): boolean;
+  /** 选中行的条目键，按显示顺序。折叠起来、不在条目流里的已选行不在内 */
+  selectedKeys(): string[];
+  /** 改为只选中这些键的行，不在条目流里的键略过；焦点与 Shift 扩选的锚不变 */
+  selectKeys(keys: readonly string[]): void;
+  /**
+   * 拖着的内容经过时，在指针处画落点线，答落点之后那一条的显示位，末尾为最后一条的显示位加一。`target` 是指针下的
+   * 元素，`y` 是视口纵坐标，CSS 像素。行下方的空白算末尾；`target` 在列头上、在表格外或为 null 时撤掉落点线，答 null
+   */
+  dropAt(target: Element | null, y: number): number | null;
+  /**
+   * 拖着的内容会加到末尾时，在末尾画落点线，由 `dropAt` 撤掉。末尾没有绘制出来时不画线。
+   * 答末尾连同下方留白的下沿，视口纵坐标，CSS 像素；表里没有行时答 null
+   */
+  dropAtEnd(): number | null;
 }
-
-/**
- * 表格行的评分戳，见 `TrackRatingsService.stamp`。可以整张表共用一个，也可以按行提供。
- * 分页取行的表，各页取回的时刻不同，因此戳按页各有一个。
- * 按行提供时必须是稳定的函数，并与条目流同时更换，它一变就会使整张表重新登记一次
- */
-export type TableRatingStamp = number | ((item: TableRowItem) => number);
 
 /** 调用方绘制分组头时收到的状态 */
 export interface TableGroupState {
@@ -83,8 +94,13 @@ export interface TableGroupState {
 }
 
 export interface TrackTableProps<G> extends TableCallbacks<G> {
-  /** 列模型，创建在摆放表格的那一层，每张表使用独立的存档键 */
-  readonly columns: ColumnsModel;
+  /**
+   * 列模型，创建在摆放表格的那一层，每张表使用独立的存档键。
+   * 给 null 时表格不分列、不画列头，行的内容由 `renderTrack` 画，排序要由调用方另给入口
+   */
+  readonly columns: ColumnsModel | null;
+  /** 不分列时画一行曲目的内容。必须是稳定的函数 */
+  readonly renderTrack?: RenderTrack;
   /**
    * 条目流，按显示顺序排列。分组、折叠与垫位由调用方排好。
    * 必须记忆化：每更换一份，就会整份重新计算行位置，并重新登记整条流的评分
@@ -136,9 +152,24 @@ export interface TrackTableProps<G> extends TableCallbacks<G> {
   readonly scrollParent?: HTMLElement | null;
   /** 读写焦点行的句柄，离开页面时保存，回到页面时恢复 */
   readonly handle?: Ref<TrackTableHandle>;
+  /** 行手柄重排的接口；不传则没有手柄。手柄在序号格里，没有序号列时在状态格里，两列都没有时不显示 */
+  readonly reorder?: TableReorder;
+  /** 正在播放的那一首滚出视口时给出定位键，见 `TableLocate` */
+  readonly locate?: TableLocate;
 }
 
 type TableVariables = CSSProperties & Record<`--${string}`, string>;
+
+/** 不分列时的版式：行占满表格的宽，没有列，也不横向滚动 */
+const NO_COLUMNS = atom<ColumnsLayout>({
+  header: [],
+  cells: [],
+  headerTemplate: '',
+  rowTemplate: 'minmax(0, 1fr)',
+  coverWidth: 0,
+  contentWidth: '0px',
+});
+const UNMEASURED = atom({ containerWidth: 0 });
 
 /** 缩略图上下各留出的空白，CSS 像素，使相邻两行的缩略图不贴在一起 */
 const ART_INSET = 4;
@@ -160,16 +191,25 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
   const services = useTableServices();
   const ratings = useTableRatings(items, props.ratingStamp, services.ratings);
   const t = useAtomValueRawSync(translateAtom);
-  const layout = useAtomValueRawSync(columns.layout);
+  const layout = useAtomValueRawSync(columns?.layout ?? NO_COLUMNS);
   const { ranges } = useAtomValueRawSync(selection.state);
   const playingKey = useAtomValueRawSync(services.playingKey);
+  // 定位键认行：分组标题与占位不是曲目，没取到的行还认不出
+  const { trackKey } = services;
+  const locateKeyOf = useCallback(
+    (item: TableItem<G>) =>
+      item.kind !== 'row' ? null : item.track ? trackKey(item.track) : undefined,
+    [trackKey],
+  );
   const audible = useAtomValueRawSync(services.audible);
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const horizontal = useRef<HTMLDivElement>(null);
-  const columnState = useAtomValueRawSync(columns.state);
+  const { containerWidth } = useAtomValueRawSync<{ readonly containerWidth: number }>(
+    columns?.state ?? UNMEASURED,
+  );
   useTableHorizontalScroll(root, horizontal);
   const id = useId();
   const rowId = useCallback((index: number) => `${id}-${index}`, [id]);
@@ -206,15 +246,35 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
     groupFocus: props.groupFocus ?? false,
     rows,
     scroller: scrolling,
+    body: scroller,
     rowId,
     rate: (track, value) => void services.ratings.setRating(track, value),
   });
+  const {
+    drag: dragging,
+    lineTop,
+    dropAt,
+    dropAtEnd,
+    rowReorder,
+  } = useRowReorder({
+    reorder: props.reorder,
+    items,
+    selection,
+    scroller: scrolling,
+    strip,
+    frame,
+    cells: layout.cells,
+  });
   useTableHandle(props.handle, {
     items,
+    selection,
+    ranges,
     focus: input.focus,
     setFocusKey: input.setFocusKey,
     reveal: input.reveal,
     toggleGroup: input.groupHandlers.toggle,
+    dropAt,
+    dropAtEnd,
     root,
     scroller: scrolling,
     horizontal,
@@ -234,7 +294,9 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
   // 焦点以行为单位移动，读屏整行朗读。按 ARIA 的模式只有 treegrid 的行能获得焦点，所以平铺表也是只有一层的树。
   // 调用方接入了展开折叠，才向读屏报告展开状态
   const expandable = props.onToggleGroup !== undefined;
-  const aria = useMemo(() => ariaRowsOf(items), [items]);
+  const header = columns !== null;
+  const columnCount = Math.max(layout.header.length, 1);
+  const aria = useMemo(() => ariaRowsOf(items, header ? 2 : 1), [items, header]);
   const focusShown = rows.visible.some((virtual) => virtual.index === input.focus);
   const pageScroll = scrollParent !== undefined;
   const artSize = Math.max(rowHeight - ART_INSET * 2, 0);
@@ -245,8 +307,7 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
     '--table-row-height': `${rowHeight}px`,
     '--table-art-size': `${artSize}px`,
     '--table-content-width': layout.contentWidth,
-    '--table-viewport-width':
-      columnState.containerWidth > 0 ? `${columnState.containerWidth}px` : '100%',
+    '--table-viewport-width': containerWidth > 0 ? `${containerWidth}px` : '100%',
   };
 
   return (
@@ -259,21 +320,23 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
       className={mergeClasses(classes.table, pageScroll && classes.pageScrollTable)}
       style={variables}
       aria-label={props.label}
-      aria-rowcount={aria.count + 1}
-      aria-colcount={layout.header.length}
+      aria-rowcount={aria.count + (header ? 1 : 0)}
+      aria-colcount={columnCount}
       aria-multiselectable
       aria-busy={props.loading || undefined}
       aria-activedescendant={focusShown ? rowId(input.focus) : undefined}
       onKeyDown={input.onKeyDown}
       onKeyUp={input.onKeyUp}
     >
-      <TrackTableHeader
-        columns={columns}
-        root={root}
-        sort={props.sort}
-        onSort={props.onSort}
-        sticky={pageScroll}
-      />
+      {columns && (
+        <TrackTableHeader
+          columns={columns}
+          root={root}
+          sort={props.sort}
+          onSort={props.onSort}
+          sticky={pageScroll}
+        />
+      )}
       <div
         ref={scroller}
         className={styles.scroller}
@@ -281,14 +344,17 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
         tabIndex={-1}
         onFocus={(event) => {
           const target = event.target;
-          const loose = target instanceof HTMLElement && target.tabIndex < 0;
-          if (target === event.currentTarget || loose) root.current?.focus({ preventScroll: true });
+          if (!(target instanceof HTMLElement) || target.tabIndex >= 0) return;
+          // 在焦点事件里当场移走焦点，浏览器会丢掉这次按下的后续处理，行就拖不起来
+          setTimeout(() => {
+            if (document.activeElement === target) root.current?.focus({ preventScroll: true });
+          });
         }}
       >
         {items.length === 0 ? (
           props.empty !== undefined && (
-            <div role="row" aria-rowindex={2} className={styles.empty}>
-              <div role="gridcell" aria-colspan={layout.header.length} className={styles.empty}>
+            <div role="row" aria-rowindex={header ? 2 : 1} className={styles.empty}>
+              <div role="gridcell" aria-colspan={columnCount} className={styles.empty}>
                 {props.empty}
               </div>
             </div>
@@ -301,7 +367,13 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
               role="none"
               style={{ top: frame.header }}
             >
-              <div ref={strip} className={styles.strip} role="none">
+              <div
+                ref={strip}
+                className={styles.strip}
+                role="none"
+                data-reordering={dragging !== null || undefined}
+                onPointerDownCapture={input.onPointerDownCapture}
+              >
                 {rows.visible.map((virtual) => {
                   const item = items[virtual.index];
                   const index = virtual.index;
@@ -318,8 +390,9 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
                         top={virtual.start - frame.margin}
                         height={virtual.size}
                         expandable={expandable}
-                        columns={layout.header.length}
+                        columns={columnCount}
                         focused={focused}
+                        draggable={props.onDrag !== undefined}
                         handlers={input.groupHandlers}
                       >
                         {renderGroup?.(item, {
@@ -343,6 +416,7 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
                       firstColumn={layout.header.length - layout.cells.length + 1}
                       selected={containsRow(ranges, item.order)}
                       focused={focused}
+                      draggable={props.onDrag !== undefined}
                       playing={track ? playingOf(track) : 'none'}
                       PlayingMark={services.PlayingMark}
                       rating={ratings.ratingOf(item)}
@@ -352,10 +426,13 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
                       artwork={props.artwork}
                       artSize={artSize}
                       handlers={input.rowHandlers}
+                      reorder={rowReorder}
+                      render={columns ? undefined : props.renderTrack}
                       t={t}
                     />
                   );
                 })}
+                <RowReorderLine top={lineTop} />
               </div>
             </div>
           </TableBody>
@@ -364,18 +441,40 @@ export function TrackTable<G>(props: TrackTableProps<G>) {
       <div ref={horizontal} className={styles.horizontal} data-table-horizontal aria-hidden>
         <div className={styles['horizontal-content']} />
       </div>
+      <RowReorderGhost drag={dragging} />
+      {props.locate && (
+        <LocateKey
+          locate={props.locate}
+          items={items}
+          visible={rows.visible}
+          scroller={scrolling}
+          frame={frame}
+          keyOf={locateKeyOf}
+          playingKey={playingKey}
+          typeSearch={props.typeSearch}
+          dragging={dragging !== null}
+          root={root}
+          reveal={input.reveal}
+          pageScroll={pageScroll}
+        />
+      )}
     </Table>
   );
 }
 
 interface TableHandleSource<G> {
   readonly items: readonly TableItem<G>[];
+  readonly selection: RowSelection;
+  readonly ranges: SelectionRanges;
   /** 焦点所在的显示位，没有焦点时为 -1 */
   readonly focus: number;
   readonly setFocusKey: (key: string | null) => void;
   /** 见 `TrackTableHandle.reveal`，必须是稳定的函数 */
   readonly reveal: (index: number, select: boolean) => boolean;
   readonly toggleGroup: (index: number) => void;
+  /** 见 `TrackTableHandle` 的同名方法，必须是稳定的函数 */
+  readonly dropAt: (target: Element | null, y: number) => number | null;
+  readonly dropAtEnd: () => number | null;
   /** 表格根元素，焦点只在它上面 */
   readonly root: RefObject<HTMLElement | null>;
   readonly scroller: RefObject<HTMLElement | null>;
@@ -391,13 +490,15 @@ function useTableHandle<G>(
   useLayoutEffect(() => {
     latest.current = source;
   });
-  const { setFocusKey, reveal } = source;
+  const { setFocusKey, reveal, dropAt, dropAtEnd } = source;
   useImperativeHandle(
     handle,
     () => ({
       focusedKey: () => latest.current.items[latest.current.focus]?.key ?? null,
       setFocusKey,
       reveal,
+      dropAt,
+      dropAtEnd,
       focus: () => latest.current.root.current?.focus({ preventScroll: true }),
       scrollElement: () => latest.current.scroller.current,
       horizontalScrollElement: () => latest.current.horizontal.current,
@@ -409,81 +510,36 @@ function useTableHandle<G>(
         latest.current.toggleGroup(index);
         return true;
       },
+      selectedKeys: () => {
+        const { items, ranges } = latest.current;
+        return items.flatMap((item) =>
+          item.kind === 'row' && containsRow(ranges, item.order) ? [item.key] : [],
+        );
+      },
+      selectKeys: (keys) => {
+        const wanted = new Set(keys);
+        let ranges = NO_RANGES;
+        for (const item of latest.current.items)
+          if (item.kind === 'row' && wanted.has(item.key))
+            ranges = addRange(ranges, item.order, item.order + 1);
+        latest.current.selection.replace(ranges);
+      },
     }),
-    [setFocusKey, reveal],
+    [setFocusKey, reveal, dropAt, dropAtEnd],
   );
-}
-
-interface TableRatings {
-  /** 这一行当前的星级。曲目尚未取到时为 0 */
-  ratingOf(item: TableRowItem): number;
-  canRate(item: TableRowItem): boolean;
-}
-
-/**
- * 表格的评分：评分的已知偏离一变就重新绘制，并登记条目流里已取到的曲目。
- * 一个文件里有多首曲目时，评分事件无法区分是哪一首，因此对登记着的曲目逐首补读。
- * 整张表一次登记，所以同一个文件落在两页里时，也能认出它不止一首
- */
-function useTableRatings<G>(
-  items: readonly TableItem<G>[],
-  stamp: TableRatingStamp,
-  ratings: TableServices['ratings'],
-): TableRatings {
-  useAtomValueRawSync(ratingsVersionAtom);
-  useEffect(() => {
-    const rows = items.flatMap((item) =>
-      item.kind === 'row' && item.track ? [{ item, track: item.track }] : [],
-    );
-    const stamps = typeof stamp === 'number' ? stamp : rows.map((row) => stamp(row.item));
-    return ratings.watch(
-      rows.map((row) => row.track),
-      stamps,
-    );
-  }, [ratings, items, stamp]);
-  const stampOf = (item: TableRowItem) => (typeof stamp === 'number' ? stamp : stamp(item));
-  return {
-    ratingOf: (item) => (item.track ? ratings.ratingOf(item.track, stampOf(item)) : 0),
-    canRate: (item) => (item.track ? ratings.canRate(item.track) : false),
-  };
-}
-
-const NO_FIELDS_VERSION = atom(0);
-
-/**
- * 按标签现算的列：屏幕上绘制的行缺少这些列的值时，由服务去取。
- * 值取回后服务的版本加一，表格重新绘制，行按新值显示。
- * 没有这些列显示，或装配层没有提供服务时，什么都不取
- */
-function useTableFields<G>(
-  visible: readonly VirtualItem[],
-  items: readonly TableItem<G>[],
-  cells: readonly ColumnId[],
-  service: TableServices['fields'],
-): (track: TableTrack) => TrackFieldValues | undefined {
-  const version = useAtomValueRawSync(service?.version ?? NO_FIELDS_VERSION);
-  const wanted = useMemo(() => cells.filter(isTrackFieldId), [cells]);
-  useEffect(() => {
-    if (!service || wanted.length === 0) return;
-    service.ensure(
-      visible.flatMap((virtual) => {
-        const item = items[virtual.index];
-        return item?.kind === 'row' && item.track ? [item.track] : [];
-      }),
-      wanted,
-    );
-  }, [service, visible, items, wanted, version]);
-  return (track) => service?.valuesOf(track);
 }
 
 /**
  * 把表格容器的内容宽度报给列模型，供旧比例列的换算与封面上限使用。
  * 列头与曲目行按同一个盒对齐
  */
-function useColumnsContainer(element: RefObject<HTMLElement | null>, columns: ColumnsModel): void {
+function useColumnsContainer(
+  element: RefObject<HTMLElement | null>,
+  columns: ColumnsModel | null,
+): void {
   useLayoutEffect(() => {
     const box = element.current;
-    if (!box) return;
+    if (!box || !columns) return;
     const observer = new ResizeObserver((entries) => {
       columns.setContainerWidth(entries[0]?.contentRect.width ?? 0);
     });

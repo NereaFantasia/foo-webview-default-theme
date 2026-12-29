@@ -5,6 +5,7 @@ import {
   manyAlbums,
   SAMPLE_ALBUMS,
 } from '../fixtures/albumLibrary.ts';
+import { STEADY_SCALE } from '../../src/motion/steadyText.ts';
 import { collectPageErrors, installPageHost, type PageHost } from '../fixtures/pageHost.ts';
 
 // 封面墙的下拉：单击开合、同一行换一张、换行、自动滚动、减弱动效、键盘与收起的几种情形
@@ -33,11 +34,15 @@ async function start(
   return host;
 }
 
-/** 面板此刻露出多高：开合的时钟逐帧写进 --fold-visible */
+/**
+ * 面板此刻露出多高：底的下沿离面板顶边多远。底比画面多出 2 像素，边画在图层里面
+ */
 function visibleOf(slot: Locator): Promise<number> {
-  return slot.evaluate((element) =>
-    parseFloat(getComputedStyle(element).getPropertyValue('--fold-visible')),
-  );
+  return slot.evaluate((element) => {
+    const sheet = element.querySelector('[data-dropdown-sheet]');
+    const bottom = sheet?.getBoundingClientRect().bottom ?? Number.NaN;
+    return Math.round(bottom - 2 - element.getBoundingClientRect().top);
+  });
 }
 
 /** 面板高：条目流里给它留的高，第 0 帧就到终值 */
@@ -48,36 +53,63 @@ function panelOf(slot: Locator): Promise<number> {
 }
 
 /**
- * 在页面里逐帧记一个值，直到连续几帧不变（动画停了）或超时，答每一帧的值
- * `read` 在页面里跑，读的是第一个匹配 `selector` 的元素
+ * 在页面里逐帧记一个值，直到下拉的动画播完、连续几帧不变或超时，答每一帧的值
+ * `visible` 是第一条下拉露出多高，还没有下拉时是 NaN；`scroll` 是墙看上去滚到哪：滚动位置起步时就到终值，
+ * 由整面墙的平移补回来，所以量内容顶边。给了 `after` 就等匹配它的元素出现以后才判断停没停：点击之前就开始
+ * 记时，点击前那几帧不变不算停
  */
-function sample(
-  page: Page,
-  selector: string,
-  read: 'visible' | 'top' | 'scroll',
-): Promise<number[]> {
+function sample(page: Page, read: 'visible' | 'scroll', after?: string): Promise<number[]> {
   return page.evaluate(
-    ({ selector, read }) =>
+    ({ read, after }) =>
       new Promise<number[]>((resolve) => {
         const values: number[] = [];
+        let armed = after === undefined ? 0 : -1;
         const end = performance.now() + 2000;
         const frame = () => {
-          const element = document.querySelector<HTMLElement>(selector);
           const wall = document.querySelector<HTMLElement>('[data-album-wall]');
+          const slot = wall?.querySelector('[data-fold-slot]');
+          const sheet = slot?.querySelector('[data-dropdown-sheet]');
+          const topOf = (element: Element) => element.getBoundingClientRect().top;
           let value = Number.NaN;
-          if (read === 'visible' && element)
-            value = parseFloat(getComputedStyle(element).getPropertyValue('--fold-visible'));
-          if (read === 'top' && element) value = element.getBoundingClientRect().top;
-          if (read === 'scroll' && wall) value = wall.scrollTop;
+          if (read === 'visible' && slot && sheet)
+            value = Math.round(sheet.getBoundingClientRect().bottom - 2 - topOf(slot));
+          if (read === 'scroll' && wall?.firstElementChild)
+            value = Math.round(topOf(wall) - topOf(wall.firstElementChild));
           values.push(value);
+          const moving = wall
+            ?.getAnimations({ subtree: true })
+            .some((one) => one.playState === 'running' && one.effect?.getTiming().fill === 'both');
+          if (armed < 0 && after !== undefined && document.querySelector(after))
+            armed = values.length - 1;
+          const recent = armed < 0 ? [] : values.slice(armed);
           const still =
-            values.length > 8 && values.slice(-8).every((seen) => seen === values.at(-1));
+            !moving &&
+            recent.length > 8 &&
+            recent.slice(-8).every((seen) => seen === values.at(-1));
           if (still || performance.now() > end) resolve(values);
           else requestAnimationFrame(frame);
         };
         requestAnimationFrame(frame);
       }),
-    { selector, read },
+    { read, after },
+  );
+}
+
+/** 等底开始平移，答它各个关键帧里的缩放，去掉重复 */
+function sheetScales(page: Page): Promise<unknown[]> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve) => {
+        const look = () => {
+          const effect = document
+            .querySelector('[data-dropdown-sheet]')
+            ?.getAnimations()[0]?.effect;
+          if (effect instanceof KeyframeEffect)
+            resolve([...new Set(effect.getKeyframes().map((frame) => frame['scale']))]);
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
   );
 }
 
@@ -90,11 +122,21 @@ test('单击封面在这一行下面展开下拉：先露出一截，逐帧长�
 }) => {
   await start(page);
   const below = tile(page, 'Revolver');
-  const before = (await below.boundingBox())?.y ?? 0;
+  // 按内容坐标量：面板到了高度上限时视口会跟着往下滚一点
+  const topOf = () =>
+    below.evaluate((element) => {
+      const wall = element.closest<HTMLElement>('[data-album-wall]');
+      return element.getBoundingClientRect().top + (wall?.scrollTop ?? 0);
+    });
+  const before = await topOf();
+  // 点击之前就开始逐帧记：等断言通过再记，展开已经走完了。下拉出现之前记的是 NaN，滤掉
+  const opening = sample(page, 'visible');
+  const steady = sheetScales(page);
   await tile(page, 'Blue Train').click();
   await expect(slots(page)).toHaveCount(1);
-  const opening = sample(page, '[data-fold-slot]', 'visible');
-  const values = await opening;
+  // 曲目在展开途中才画，平移不带这点缩放，停稳后文字发虚
+  expect(await steady).toEqual([String(STEADY_SCALE)]);
+  const values = (await opening).filter((value) => !Number.isNaN(value));
   const height = await panelOf(slots(page));
   expect(values.at(-1)).toBe(height);
   // 中间至少有一帧在半路上：不是一步到位
@@ -104,8 +146,8 @@ test('单击封面在这一行下面展开下拉：先露出一截，逐帧长�
   await expect(tracks(page)).toHaveCount(2);
   await expect(panel(page).getByText('1957', { exact: true })).toBeVisible();
   await expect(panel(page).getByText('Jazz', { exact: true })).toBeVisible();
-  const after = (await below.boundingBox())?.y ?? 0;
-  expect(after - before).toBeCloseTo(height + 12, 0);
+  const after = await topOf();
+  expect(after - before).toBeCloseTo(height + 16, 0);
 });
 
 test('再点同一张收起；双击的第二下不算，下拉开着、这张照样起播', async ({ page }) => {
@@ -121,39 +163,42 @@ test('再点同一张收起；双击的第二下不算，下拉开着、这张�
   await expect(panel(page)).toContainText('Kind of Blue');
 });
 
-test('同一行换一张：不收起，同一条下拉换成新的内容，箭头挪到新封面下', async ({ page }) => {
+test('同一行换一张：不收起，同一条下拉换成新的内容，不压暗的换成新的那张', async ({ page }) => {
   await start(page);
   await tile(page, 'Abbey Road').click();
   await expect(tracks(page)).toHaveCount(2);
   const id = await slots(page).getAttribute('data-fold-slot');
-  const caret = () =>
-    slots(page).evaluate((element) => getComputedStyle(element).getPropertyValue('--caret-x'));
-  const first = await caret();
+  await expect(tile(page, 'Abbey Road')).toHaveAttribute('data-unfolded', 'true');
   await tile(page, 'Kind of Blue').click();
   await expect(panel(page)).toHaveAttribute('data-album-dropdown', /^Kind of Blue/);
   await expect(slots(page)).toHaveCount(1);
   expect(await slots(page).getAttribute('data-fold-slot')).toBe(id);
-  expect(await caret()).not.toBe(first);
+  await expect(tile(page, 'Kind of Blue')).toHaveAttribute('data-unfolded', 'true');
+  await expect(page.locator('[data-unfolded]')).toHaveCount(1);
   await expect(
     panel(page).locator('[aria-hidden="true"]').filter({ hasText: 'Abbey' }),
   ).toHaveCount(0);
 });
 
-test('换到别的行：旧的收起、新的展开同时走，最后只剩新的一条', async ({ page }) => {
+test('换到别的行：旧的收起、新的展开，收完只剩新的一条；别的图块仍旧压暗', async ({ page }) => {
   await start(page);
   await tile(page, 'Abbey Road').click();
   await expect(tracks(page)).toHaveCount(2);
   await tile(page, 'Revolver').click();
-  await expect(slots(page)).toHaveCount(2);
   await expect(slots(page)).toHaveCount(1);
   await expect(panel(page)).toHaveAttribute('data-album-dropdown', /^Revolver/);
+  await expect(tile(page, 'Revolver')).toHaveAttribute('data-unfolded', 'true');
+  await expect(tile(page, 'Revolver')).toHaveCSS('opacity', '1');
+  await expect(tile(page, 'Abbey Road')).not.toHaveCSS('opacity', '1');
 });
 
-test('下拉放不下：展开的同时逐帧滚到下拉底边贴视口底边；用户一滚就停', async ({ page }) => {
+test('下拉放不下：展开的同时墙平滑滚到下拉底边贴视口底边；用户一滚就停', async ({ page }) => {
   await start(page, manyAlbums(60));
   const target = tiles(page).filter({ hasText: 'Album 00015' });
+  // 点击之前就开始逐帧记：等断言或点击返回再记，负载高时展开与跟滚已经走完
+  const opening = sample(page, 'scroll', '[data-fold-slot]');
   await target.click();
-  const scrolled = await sample(page, '[data-album-wall]', 'scroll');
+  const scrolled = await opening;
   expect(scrolled.at(-1)).toBeGreaterThan(0);
   expect(scrolled.some((value) => value > 0 && value < (scrolled.at(-1) ?? 0))).toBe(true);
   const bottom = await slots(page).evaluate((element) => element.getBoundingClientRect().bottom);
@@ -165,7 +210,7 @@ test('下拉放不下：展开的同时逐帧滚到下拉底边贴视口底边�
   await grid(page).evaluate((element) => element.scrollTo({ top: 0 }));
   await tiles(page).filter({ hasText: 'Album 00015' }).click();
   await page.mouse.wheel(0, -1);
-  const stopped = await sample(page, '[data-album-wall]', 'scroll');
+  const stopped = await sample(page, 'scroll');
   expect(stopped.at(-1)).toBeLessThan(scrolled.at(-1) ?? 0);
 });
 
@@ -173,7 +218,7 @@ test('减弱动效：展开直接到位，没有半路上的帧', async ({ page 
   await start(page, SAMPLE_ALBUMS, { reducedMotion: 'reduce' });
   await tile(page, 'Blue Train').click();
   await expect(slots(page)).toHaveCount(1);
-  const values = await sample(page, '[data-fold-slot]', 'visible');
+  const values = await sample(page, 'visible');
   const height = await panelOf(slots(page));
   expect(values.every((value) => value === height)).toBe(true);
 });
@@ -262,7 +307,7 @@ test('离开专辑页再从历史回来：下拉开着的那张直接到位，�
   await expect(page.locator('[data-page="album"] h1')).toHaveText('The Wall');
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(panel(page)).toHaveAttribute('data-album-dropdown', /^The Wall/);
-  const values = await sample(page, '[data-fold-slot]', 'visible');
+  const values = await sample(page, 'visible');
   const height = await panelOf(slots(page));
   expect(values.every((value) => value === height)).toBe(true);
 });
@@ -277,8 +322,14 @@ test('单曲的艺人署名很长：标题后面照样露出署名的开头，�
     return { ...answer, tracks: rows, items: rows };
   });
   await tile(page, 'The Wall').click();
-  const credit = tracks(page).first().getByRole('button');
+  // 按名字找：指针停在行上时行里的播放键也是按键
+  const credit = tracks(page)
+    .first()
+    .getByRole('button', { name: /^鸣潮先约电台/ });
   await expect(credit).toHaveCount(1);
+  // 展开到位再量：半路上署名还在墙下面
+  const height = await panelOf(slots(page));
+  await expect.poll(() => visibleOf(slots(page))).toBe(height);
   // 署名起点那一点落在署名上；署名被整个省略掉时，那一点是标题行本身
   const onCredit = await credit.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -286,5 +337,23 @@ test('单曲的艺人署名很长：标题后面照样露出署名的开头，�
     return hit?.closest('[role="button"]') === element;
   });
   expect(onCredit).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('单击下拉里的曲名去它的单曲页，按住 Ctrl 单击曲名是加选', async ({ page }) => {
+  const host = await start(page, SAMPLE_ALBUMS, { reducedMotion: 'reduce' });
+  await tile(page, 'The Wall').click();
+  const name = (index: number) =>
+    tracks(page)
+      .nth(index)
+      .getByRole('button', { name: /^The Wall/ });
+  await name(0).click({ modifiers: ['Control'] });
+  await name(1).click({ modifiers: ['Control'] });
+  await expect(tracks(page).and(page.locator('[aria-selected="true"]'))).toHaveCount(2);
+  await name(1).click();
+  await expect(
+    page.locator('[data-page="song"]').getByRole('heading', { name: 'The Wall 2' }),
+  ).toBeVisible();
+  expect(host.callsTo('playlist.playTrack')).toEqual([]);
   expect(errors).toEqual([]);
 });

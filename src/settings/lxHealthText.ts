@@ -24,6 +24,8 @@ function resultKey(health: MusicLxHealth | undefined): MessageKey {
       return 'online.lxStateUnreachable';
     case 'timeout':
       return 'online.lxStateTimeout';
+    case 'no-sample':
+    case null:
     default:
       return 'online.lxStateUnknown';
   }

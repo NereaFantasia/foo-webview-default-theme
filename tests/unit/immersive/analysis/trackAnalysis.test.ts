@@ -1,15 +1,24 @@
 import type { Track } from 'foo-webview-sdk';
+import { PcmDecodeError, type DecodePcmOptions } from 'foo-webview-sdk/bridge';
 import { atom } from 'jotai/vanilla';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { entries, resetEventLog } from '../../../../src/diagnostics/eventLog.ts';
+import {
+  createHostPcmSource,
+  type DecodedPcm,
+  type PcmHost,
+} from '../../../../src/immersive/analysis/hostPcmSource.ts';
 import type { BeatTrack } from '../../../../src/immersive/tempo/beatTracker.ts';
+import { tempoOf } from '../../../../src/immersive/tempo/bpmMotion.ts';
 import type { PcmPiece } from '../../../../src/immersive/waveform/segmentedBands.ts';
 import {
   PcmUnavailableError,
   startTrackAnalysis,
   trackAnalysisAtom,
+  type AnalysisResult,
   type PcmSource,
   type PcmTrack,
+  type ResultCache,
   type TrackAnalysisDeps,
 } from '../../../../src/immersive/analysis/trackAnalysis.ts';
 import type { BandSignals } from '../../../../src/immersive/waveform/waveformBands.ts';
@@ -25,11 +34,31 @@ const signalsOf = new Map<AudioBuffer, BandSignals>();
 
 beforeEach(resetEventLog);
 
-function pieceOf(level: number, range: { start: number; end: number }): PcmPiece {
-  const samples = new Float32Array(Math.round((range.end - range.start) * RATE)).fill(level);
-  const audio = { sampleRate: RATE, length: samples.length } as AudioBuffer;
+function pieceOf(level: number, range: { start: number; end: number }, rate = RATE): PcmPiece {
+  const samples = new Float32Array(Math.round((range.end - range.start) * rate)).fill(level);
+  const audio = { sampleRate: rate, length: samples.length } as AudioBuffer;
   signalsOf.set(audio, { low: samples, mid: samples, high: samples, weighted: samples });
   return { audio, start: range.start };
+}
+
+/** 每半秒一个脉冲，按曲目时间对齐，第二段的预滚也包含在内 */
+function pulsePcm(options: DecodePcmOptions | undefined, rate: number): DecodedPcm {
+  const start = options?.start ?? 0;
+  const { audio } = pieceOf(0, { start, end: options?.end ?? 0 }, rate);
+  const samples = signalsOf.get(audio)?.low;
+  if (!samples) throw new Error('缺少音频样本');
+  for (let i = 0; i < samples.length; i += 1) {
+    if ((start + i / rate) % 0.5 < 0.06) samples[i] = 1;
+  }
+  return {
+    start,
+    sampleRate: rate,
+    channels: 1,
+    frames: samples.length,
+    getChannelView: () => samples,
+    toAudioBuffer: () => audio,
+    release() {},
+  };
 }
 
 const render = async (audio: AudioBuffer): Promise<BandSignals> => {
@@ -70,6 +99,7 @@ async function setup(
     render?: TrackAnalysisDeps['render'];
     player?: PlayingTrack;
     first?: Track | null;
+    cache?: ResultCache<AnalysisResult>;
   } = {},
 ) {
   const player = options.player ?? (await startPlayingTrack());
@@ -79,9 +109,11 @@ async function setup(
   const service = startTrackAnalysis(player.store, {
     wanted,
     source,
+    cache: options.cache,
     deps: {
       render: options.render ?? render,
       segmentSeconds: options.segmentSeconds ?? 60,
+      pause: () => Promise.resolve(),
       beats: options.beats,
     },
   });
@@ -98,7 +130,7 @@ describe('startTrackAnalysis', () => {
   test('没有来源：恒为 unavailable', async () => {
     const { play, model } = await setup(null);
     await flush();
-    expect(model()).toStrictEqual({ status: 'unavailable', bands: null, beats: null });
+    expect(model()).toStrictEqual({ status: 'unavailable', bands: null, beats: null, drums: null });
     play(OTHER);
     await flush();
     expect(model().status).toBe('unavailable');
@@ -155,7 +187,7 @@ describe('startTrackAnalysis', () => {
     expect(model().status).toBe('failed');
     play(makeTrack({ path: 'file://E:/Music/untimed.flac', duration: 0 }));
     await flush();
-    expect(model()).toStrictEqual({ status: 'failed', bands: null, beats: null });
+    expect(model()).toStrictEqual({ status: 'failed', bands: null, beats: null, drums: null });
     expect(asked, '没有时长的那首不取').toStrictEqual([
       'E:/Music/empty.flac',
       'E:/Music/broken.flac',
@@ -176,6 +208,31 @@ describe('startTrackAnalysis', () => {
     expect(calls).toBe(1);
   });
 
+  test('前一首的解码任务不支持，下一首仍能以 48 kHz 分段找出拍点和鼓点', async () => {
+    const rate = 48000;
+    const path = 'http://127.0.0.1:51234/music/stream/wy/8.flac?q=flac';
+    const host: PcmHost = {
+      audio: {
+        async decodePcm(handle, options) {
+          if (handle !== path || options?.sampleRate !== undefined) {
+            throw new PcmDecodeError('NOT_SUPPORTED', 'unsupported conversion', 'pcm_2');
+          }
+          return pulsePcm(options, rate);
+        },
+      },
+    };
+    const source = createHostPcmSource(host, { mode: () => 'segments' });
+    const x = await setup(source, { segmentSeconds: 5 });
+    await flush();
+    expect(x.model().status).toBe('failed');
+    x.play(makeTrack({ path, duration: 10, sampleRate: rate }));
+    await flush();
+    const { status, beats, drums } = x.model();
+    expect(status).toBe('ready');
+    expect(beats?.bpm).toBeCloseTo(120, 0);
+    expect(drums?.times.at(-1)).toBeCloseTo(9.5, 1);
+  });
+
   test('换曲：中止在途的取数，晚到的结果不落到新曲目上', async () => {
     const source = controlledSource();
     const { play, model } = await setup(source.source);
@@ -191,6 +248,59 @@ describe('startTrackAnalysis', () => {
     expect(model().status).toBe('ready');
     expect(model().bands?.mid[0]).toBe(Math.fround(0.2));
   });
+
+  test.each([
+    { via: '播放状态', pending: false, reopen: false },
+    { via: '曲目信息', pending: false, reopen: false },
+    { via: '查缓存期间的曲目信息', pending: true, reopen: false },
+    { via: '查缓存期间重开的新地址', pending: true, reopen: true },
+  ])(
+    '按需分段读取：切歌后补齐时长（$via），新曲目能跟拍，后续编辑不重复解码',
+    async ({ via, pending, reopen }) => {
+      const path = 'http://127.0.0.1:51234/music/stream/wy/7.mp3?q=320k';
+      const next = makeTrack({ path, duration: 0 });
+      const ready = makeTrack({
+        path: reopen ? path.replace('51234', '51235') : path,
+        duration: 10,
+      });
+      const starts: number[] = [];
+      const pcm: PcmHost = {
+        audio: {
+          async decodePcm(handle, options) {
+            if (reopen && handle === next.handle) throw new Error('原来的端口已关闭');
+            if (handle === ready.handle) starts.push(options?.start ?? 0);
+            return pulsePcm(options, RATE);
+          },
+        },
+      };
+      const source = createHostPcmSource(pcm, { mode: () => 'segments' });
+      const x = await setup(source, { segmentSeconds: 5, cache: { open: async () => null } });
+      await flush();
+      x.play(next);
+      if (!pending) await flush();
+      expect(x.model().beats).toBeNull();
+      expect(starts).toEqual([]);
+      if (via === '播放状态') {
+        x.host.emit('playback:stateChanged', {
+          hostTime: Date.now(),
+          state: 'playing',
+          position: 0.1,
+          duration: 10,
+          canSeek: true,
+        });
+      } else if (reopen) x.play(ready);
+      else x.edit(ready);
+      await flush();
+      expect(x.model().status).toBe('ready');
+      expect(tempoOf(x.model().beats, undefined)?.timeline.kind).toBe('tracked');
+      expect(x.model().drums?.times.length).toBeGreaterThan(10);
+      const decoded = [...starts];
+      expect(decoded.length).toBeGreaterThan(1);
+      x.edit({ ...ready, title: '更新曲名' });
+      await flush();
+      expect(starts).toEqual(decoded);
+    },
+  );
 
   test('同一首只取一次：关掉再要、失败过的也都记得', async () => {
     const asked: string[] = [];
@@ -216,6 +326,45 @@ describe('startTrackAnalysis', () => {
     expect(model().status).toBe('failed');
   });
 
+  test('给了缓存：存着就不取数；没存过算完存下，取不了的不存', async () => {
+    const stored: AnalysisResult = {
+      bands: {
+        low: Float32Array.of(0.75),
+        mid: Float32Array.of(0.75),
+        high: Float32Array.of(0.75),
+        weighted: Float32Array.of(0.75),
+      },
+      beats: null,
+      drums: null,
+    };
+    const saved: AnalysisResult[] = [];
+    const answers = new Map<string, AnalysisResult | null>([[TRACK.handle, stored]]);
+    const cache: ResultCache<AnalysisResult> = {
+      open: async (track) => ({
+        value: answers.get(track.handle) ?? null,
+        save: (value) => saved.push(value),
+      }),
+    };
+    const source = controlledSource();
+    const { play, model } = await setup(source.source, { cache });
+    await flush();
+    expect(model().status).toBe('ready');
+    expect(model().bands?.low[0]).toBe(0.75);
+    expect(source.calls).toHaveLength(0);
+    play(OTHER);
+    await flush();
+    source.answer(0, 0.25);
+    await flush();
+    expect(model().status).toBe('ready');
+    expect(saved.map((value) => value.bands.low[0])).toStrictEqual([0.25]);
+    play(makeTrack({ path: 'file://E:/Music/c.flac', duration: 10 }));
+    await flush();
+    source.answer(1, null);
+    await flush();
+    expect(model().status).toBe('failed');
+    expect(saved).toHaveLength(1);
+  });
+
   test('释放：中止在途的取数，结果丢掉', async () => {
     const source = controlledSource();
     const { model, service } = await setup(source.source);
@@ -227,7 +376,7 @@ describe('startTrackAnalysis', () => {
     expect(model().status).toBe('idle');
   });
 
-  test('同一次分析也交出节拍：起音曲线按曲长与帧长对齐，这首取不了时没有节拍', async () => {
+  test('同一次分析也交出节拍与鼓点：起音曲线按曲长与帧长对齐，这首取不了时都没有', async () => {
     const seen: [number, number][] = [];
     const sentinel: BeatTrack = {
       beats: Float64Array.of(1, 2),
@@ -247,12 +396,180 @@ describe('startTrackAnalysis', () => {
     await flush();
     expect(model().status).toBe('ready');
     expect(model().beats).toBe(sentinel);
+    expect(model().drums).not.toBeNull();
     expect(seen).toStrictEqual([[Math.ceil((10 * 22050) / 256), 22050 / 256]]);
 
     play(makeTrack({ path: 'file://E:/Music/fail.flac', duration: 10 }));
     await flush();
-    expect(model()).toStrictEqual({ status: 'failed', bands: null, beats: null });
+    expect(model()).toStrictEqual({ status: 'failed', bands: null, beats: null, drums: null });
     expect(seen).toHaveLength(1);
+  });
+
+  test('跨解码段和频谱块的敲击各保留一次，预滚不重复触发，低频与拍速不受影响', async () => {
+    const rate = 22050;
+    const expected = [0, 0.75, 18.24, 18.46, 18.55, 35.62, 35.71, 36.95];
+    const saved: AnalysisResult[] = [];
+    const x = await setup(
+      async (_, range) => {
+        const piece = pieceOf(0, range, rate);
+        const samples = new Float32Array(piece.audio.length);
+        for (const at of expected) {
+          const index = Math.round((at - range.start) * rate);
+          if (index >= 0 && index < samples.length) samples[index] = 0.8;
+        }
+        Object.assign(piece.audio, { numberOfChannels: 1, getChannelData: () => samples });
+        return piece;
+      },
+      {
+        segmentSeconds: 18.5,
+        first: makeTrack({ ...TRACK, duration: 37 }),
+        cache: { open: async () => ({ value: null, save: (value) => saved.push(value) }) },
+      },
+    );
+    await vi.waitFor(() => expect(x.model().status).toBe('ready'), { timeout: 5000 });
+    const { drums, beats } = x.model();
+    expect(beats).toBeNull();
+    expect(drums?.times).toHaveLength(0);
+    expect(drums?.details?.times).toHaveLength(expected.length);
+    expected.forEach((at, i) => {
+      expect(Math.abs((drums?.details?.times[i] ?? -1) - at)).toBeLessThan(0.025);
+    });
+    expect(saved[0]?.drums?.details).toEqual(drums?.details);
+  });
+
+  test.each([44100, 48000, 96000])(
+    '原采样率 %i Hz 下，单个采样点的敲击不会因降采样被跳过',
+    async (rate) => {
+      const x = await setup(
+        async (_, range) => {
+          const piece = pieceOf(0, range, rate);
+          const samples = new Float32Array(piece.audio.length);
+          samples[Math.round(0.33 * rate) | 1] = 0.9;
+          samples[Math.round(0.8 * rate)] = 0.9;
+          Object.assign(piece.audio, { numberOfChannels: 1, getChannelData: () => samples });
+          return piece;
+        },
+        { first: makeTrack({ ...TRACK, duration: 1, sampleRate: rate }) },
+      );
+      await vi.waitFor(() => expect(x.model().status).toBe('ready'), { timeout: 5000 });
+      const times = x.model().drums?.details?.times;
+      expect(times).toHaveLength(2);
+      expect(times?.[0]).toBeCloseTo(0.33, 1);
+      expect(times?.[1]).toBeCloseTo(0.8, 1);
+    },
+  );
+
+  test('读声道失败仍给出分频和低频重音，重新需要同一首时补齐细节再缓存', async () => {
+    const saved: AnalysisResult[] = [];
+    let readable = false;
+    const x = await setup(
+      async (_, range) => {
+        const piece = pieceOf(0.25, range, 22050);
+        Object.assign(piece.audio, {
+          numberOfChannels: 1,
+          getChannelData() {
+            if (!readable) throw new Error('不能读取声道');
+            const samples = new Float32Array(piece.audio.length);
+            samples[Math.round(0.005 * 22050)] = 0.9;
+            return samples;
+          },
+        });
+        return piece;
+      },
+      { cache: { open: async () => ({ value: null, save: (value) => saved.push(value) }) } },
+    );
+    await flush();
+    expect(x.model().status).toBe('ready');
+    expect(x.model().bands?.high[0]).toBe(0.25);
+    expect(x.model().drums?.times).toBeDefined();
+    expect(x.model().drums?.details).toBeUndefined();
+    expect(saved).toHaveLength(0);
+    readable = true;
+    x.want(false);
+    x.want(true);
+    await vi.waitFor(() => expect(x.model().status).toBe('ready'), { timeout: 5000 });
+    expect(x.model().drums?.details?.times).toEqual(Float64Array.of(0));
+    expect(saved.map((entry) => entry.drums?.details?.times)).toEqual([Float64Array.of(0)]);
+  });
+
+  test('提取起音期间换曲，旧曲的鼓点不写缓存也不覆盖新曲的分频', async () => {
+    let reading = () => {};
+    const entered = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
+    const saved: string[] = [];
+    const x = await setup(
+      async (track, range) => {
+        if (track.handle === OTHER.handle) return pieceOf(0.25, range);
+        const piece = pieceOf(0, range, 22050);
+        Object.assign(piece.audio, {
+          numberOfChannels: 1,
+          getChannelData() {
+            reading();
+            return new Float32Array(piece.audio.length);
+          },
+        });
+        return piece;
+      },
+      {
+        cache: {
+          open: async (track) => ({ value: null, save: () => saved.push(track.handle) }),
+        },
+      },
+    );
+    await entered;
+    x.play(OTHER);
+    await flush();
+    expect(x.model().status).toBe('ready');
+    expect(x.model().bands?.mid[0]).toBe(0.25);
+    expect(saved).toEqual([OTHER.handle]);
+  });
+
+  test('找拍失败仍交回波形和鼓点，重新进入时再算，正常的无拍结果可缓存', async () => {
+    const saved: AnalysisResult[] = [];
+    let retry = false;
+    const x = await setup(async (_track, range) => pieceOf(retry ? 0.5 : 0.25, range), {
+      beats: async () => {
+        if (!retry) throw new Error('找拍失败');
+        return null;
+      },
+      cache: { open: async () => ({ value: null, save: (value) => saved.push(value) }) },
+    });
+    await flush();
+    expect(x.model().status).toBe('ready');
+    expect(x.model().bands?.low[0]).toBe(0.25);
+    expect(x.model().drums?.times).toBeDefined();
+    expect(x.model().beats).toBeNull();
+    expect(saved).toHaveLength(0);
+    expect(entries().map((entry) => entry.event)).toEqual(['analysis.tempoFailed']);
+    retry = true;
+    x.want(false);
+    x.want(true);
+    await flush();
+    expect(x.model().bands?.low[0]).toBe(0.5);
+    expect(saved.map((entry) => entry.beats)).toEqual([null]);
+    expect(saved[0].bands.low[0]).toBe(0.5);
+  });
+
+  test('换曲后旧曲找拍才失败，不覆盖新曲的波形也不报错', async () => {
+    let fail = () => {};
+    let answer = new Promise<null>((_resolve, reject) => {
+      fail = () => reject(new Error('旧曲找拍失败'));
+    });
+    const x = await setup(
+      async (track, range) => pieceOf(track.handle === OTHER.handle ? 0.5 : 0.25, range),
+      { beats: () => answer },
+    );
+    await flush();
+    expect(x.model().status).toBe('loading');
+    answer = Promise.resolve(null);
+    x.play(OTHER);
+    await flush();
+    fail();
+    await flush();
+    expect(x.model().status).toBe('ready');
+    expect(x.model().bands?.mid[0]).toBe(0.5);
+    expect(entries()).toHaveLength(0);
   });
 
   test('找拍还没跑完就换曲：告诉找拍停下，旧曲的节拍不落到新曲上', async () => {
@@ -326,7 +643,7 @@ describe('startTrackAnalysis', () => {
       expect(source.calls).toHaveLength(2);
       expect(source.calls[1]?.track).toEqual(OTHER);
       expect(source.calls[1]?.range.start).toBe(0);
-      expect(x.model()).toEqual({ status: 'loading', bands: null, beats: null });
+      expect(x.model()).toEqual({ status: 'loading', bands: null, beats: null, drums: null });
     },
   );
 
@@ -344,7 +661,7 @@ describe('startTrackAnalysis', () => {
     await flush();
     expect(y.model().status).toBe('ready');
     y.service.dispose();
-    expect(y.model()).toEqual({ status: 'idle', bands: null, beats: null });
+    expect(y.model()).toEqual({ status: 'idle', bands: null, beats: null, drums: null });
   });
 
   test('释放后离线渲染晚到不重启等待中的任务', async () => {
@@ -365,7 +682,7 @@ describe('startTrackAnalysis', () => {
     finish();
     await flush();
     expect(source).toHaveBeenCalledTimes(1);
-    expect(x.model()).toEqual({ status: 'idle', bands: null, beats: null });
+    expect(x.model()).toEqual({ status: 'idle', bands: null, beats: null, drums: null });
   });
 
   test('离开后立即重建也等待旧实例的离线渲染，不让旧结果覆盖新状态', async () => {
@@ -404,7 +721,7 @@ describe('startTrackAnalysis', () => {
     });
 
     test('整个页面取不了：记一次宿主给的原因，之后换曲不再取也不再记', async () => {
-      const reason = 'No resampler supports this sample rate conversion';
+      const reason = 'This WebView2 runtime cannot share buffers with pages';
       const { play } = await setup(async () => {
         throw new PcmUnavailableError(reason);
       });

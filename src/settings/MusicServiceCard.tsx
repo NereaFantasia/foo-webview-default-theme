@@ -2,10 +2,8 @@ import { Button } from '@fluentui/react-components';
 import {
   ArrowDownload16Regular,
   Box16Regular,
-  Checkmark16Regular,
   CheckmarkCircle16Regular,
   Cloud16Regular,
-  Copy16Regular,
   ErrorCircle16Regular,
   Hexagon16Regular,
   MusicNote216Regular,
@@ -22,10 +20,13 @@ import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { Metadata, MetadataItem } from '../kit/Metadata.tsx';
 import { useService } from '../kit/useService.ts';
 import { musicClientKey } from '../playback/musicClient.ts';
+import { platformName } from '../playback/musicPlatforms.ts';
 import { musicStatusKey } from '../playback/musicStatus.ts';
 import { failureReason, onlineFailuresAtom } from '../playback/onlineFailures.ts';
 import { onlineKey, onlineTracksAtom } from '../playback/onlineTracks.ts';
 import { backendStateKey } from '../server/backendConnection.ts';
+import { statusSource } from '../server/musicProtocol.ts';
+import { componentOf } from '../server/ncmComponent.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { musicServiceReport } from './about.ts';
 import styles from './MusicServiceCard.module.css';
@@ -52,7 +53,7 @@ function Value({ lines }: { readonly lines: readonly ReactNode[] }) {
 }
 
 /**
- * 「关于」里的「在线音乐服务」：后端、网易云组件、lxserver（配置了才出）与最近一次播放失败，只读，排障时用
+ * 「关于」里的「在线音乐服务」：后端、网易云组件、其他平台的模块、lxserver（装了或配置了才出）与最近一次播放失败，只读，排障时用
  * 卡头写正常或不可用，「复制」把这些放进剪贴板（`musicServiceReport`）。进页时重读一次在线音乐状态与组件版本，
  * 不轮询；后端连接与播放失败本来就跟着变
  */
@@ -82,8 +83,8 @@ export function MusicServiceCard() {
   useEffect(() => {
     if (!connected || phase === null) return;
     const request = new AbortController();
-    client.ncm({ signal: request.signal }).then(
-      (ncm) => setNcmVersion(ncm.package?.version ?? null),
+    client.components({ signal: request.signal }).then(
+      (list) => setNcmVersion(componentOf(list, 'ncm').installed),
       () => {},
     );
     return () => request.abort();
@@ -95,6 +96,7 @@ export function MusicServiceCard() {
     music: connected ? music : null,
     ncmVersion,
     lastFailure,
+    failures,
   };
   // 连着、还在读第一次时不写，免得进页先闪一下不对的状态
   const preview =
@@ -105,7 +107,9 @@ export function MusicServiceCard() {
         : null;
   const copyFailed = outcome === 'failed';
   const lx = snapshot.music && snapshot.music.lx !== 'unconfigured' ? snapshot.music : null;
-  const others = lx?.platforms.filter((platform) => platform !== 'wy') ?? [];
+  const others =
+    lx?.sources.filter((source) => source.module === 'lxserver').map((source) => source.platform) ??
+    [];
 
   return (
     <SettingsExpander
@@ -118,8 +122,6 @@ export function MusicServiceCard() {
         <Button
           className={viewControls.field}
           id={buttonId}
-          icon={outcome === 'copied' ? <Checkmark16Regular /> : <Copy16Regular />}
-          iconPosition="after"
           aria-labelledby={`${buttonId} ${labelId}`}
           aria-describedby={descriptionId}
           onClick={() => void copy(musicServiceReport(snapshot))}
@@ -180,7 +182,7 @@ export function MusicServiceCard() {
                   <>
                     <MetadataItem icon={<Person16Regular />}>
                       {t(
-                        snapshot.music.account
+                        statusSource(snapshot.music, 'wy')?.account
                           ? 'online.serviceSignedIn'
                           : 'online.serviceSignedOut',
                       )}
@@ -199,6 +201,21 @@ export function MusicServiceCard() {
           }
         </SettingsRow>
       )}
+      {snapshot.music?.sources
+        .filter((source) => source.module !== 'ncm' && source.module !== 'lxserver')
+        .map(({ platform, account }) => (
+          <SettingsRow key={platform} title={platformName(t, platform)}>
+            {() => (
+              <Value
+                lines={[
+                  <MetadataItem icon={<Person16Regular />}>
+                    {t(account ? 'online.signedIn' : 'online.serviceModuleSignedOut')}
+                  </MetadataItem>,
+                ]}
+              />
+            )}
+          </SettingsRow>
+        ))}
       {lx && (
         <SettingsRow title={t('online.serviceLx')}>
           {() => (

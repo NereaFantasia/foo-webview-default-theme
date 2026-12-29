@@ -1,4 +1,4 @@
-import { Button, makeStyles, mergeClasses, Spinner } from '@fluentui/react-components';
+import { Button, Spinner } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
 import { lastfmArtistUrl } from '../biographyModel.ts';
@@ -9,15 +9,6 @@ import type { MusicbrainzCandidate } from './musicbrainzArtist.ts';
 import styles from './BiographyIdentityChoice.module.css';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 
-const useStyles = makeStyles({
-  candidate: {
-    justifyContent: 'flex-start',
-    width: '100%',
-    textAlign: 'start',
-    fontWeight: 'inherit',
-  },
-});
-
 function years({ begin, end }: MusicbrainzCandidate): string {
   const from = begin.slice(0, 4);
   const to = end.slice(0, 4);
@@ -25,10 +16,8 @@ function years({ begin, end }: MusicbrainzCandidate): string {
 }
 
 /** 同名候选里帮用户辨认的一行：消歧说明、国家、起止年份，有哪项写哪项 */
-function describe(candidate: MusicbrainzCandidate): string {
-  return [candidate.disambiguation, candidate.country, years(candidate)]
-    .filter(Boolean)
-    .join(' · ');
+function describe(candidate: MusicbrainzCandidate): readonly string[] {
+  return [candidate.disambiguation, candidate.country, years(candidate)].filter(Boolean);
 }
 
 export interface BiographyIdentityChoiceProps {
@@ -48,7 +37,6 @@ export function BiographyIdentityChoice({
   prefs,
   t,
 }: BiographyIdentityChoiceProps) {
-  const classes = useStyles();
   const viewControls = useViewControlStyles();
   const state = useAtomValueRawSync(identity.state);
   const settings = useAtomValueRawSync(prefs.state);
@@ -84,20 +72,22 @@ export function BiographyIdentityChoice({
       <ul className={styles.list}>
         {state.candidates.map((candidate) => (
           <li key={candidate.mbid}>
-            <Button
-              appearance="subtle"
-              className={mergeClasses(classes.candidate, viewControls.icon)}
+            <button
+              type="button"
+              className={styles.row}
               disabled={!!busy || !settings.loaded || settings.busy}
-              icon={busy === candidate.mbid ? <Spinner size="extra-tiny" /> : undefined}
               onClick={() => void pick(candidate.mbid)}
             >
-              <span className={styles.candidate}>
-                <span className={styles.name}>{candidate.name}</span>
-                {describe(candidate) && <span className={styles.meta}>{describe(candidate)}</span>}
+              <span className={styles.name}>{candidate.name}</span>
+              <span className={styles.details}>
+                {describe(candidate).map((text) => (
+                  <span key={text}>{text}</span>
+                ))}
+                {busy === candidate.mbid && <Spinner size="extra-tiny" />}
               </span>
-            </Button>
+            </button>
             {failed === candidate.mbid && (
-              <span className={styles.meta} role="status">
+              <span className={styles.failed} role="status">
                 {t('biography.identityPickFailed')}
               </span>
             )}

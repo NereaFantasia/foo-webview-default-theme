@@ -1,12 +1,11 @@
 import type { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../host/hostCall.ts';
-import type { RatedTrack } from '../track/ratingLedger.ts';
 import type { SelectionRanges } from '../table/rangeSelection.ts';
-import { playlistRowOf, ROW_FIELDS } from './playlistRow.ts';
+import { playlistRowOf, ROW_FIELDS, type PlaylistRow } from './playlistRow.ts';
 import { HANDLE_PAGE } from './selectionHandles.ts';
 
 export interface PlaylistMenuTracks {
-  readonly tracks: readonly RatedTrack[];
+  readonly tracks: readonly PlaylistRow[];
   readonly stamps: readonly number[];
 }
 
@@ -17,7 +16,7 @@ export async function readPlaylistMenuTracks(
   stamp: () => number,
   current: () => boolean,
 ): Promise<PlaylistMenuTracks | null> {
-  const tracks: RatedTrack[] = [];
+  const tracks: PlaylistRow[] = [];
   const stamps: number[] = [];
   for (const range of ranges) {
     for (let start = range.start; start < range.end; start += HANDLE_PAGE) {

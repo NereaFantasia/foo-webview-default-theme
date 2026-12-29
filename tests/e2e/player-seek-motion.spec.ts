@@ -41,7 +41,8 @@ for (const form of ['bottom', 'titlebar', 'capsule'] as const) {
   test(`${form}：鼠标seek时指示器贴着光标，松手后也不退回尚未到位的填充末端`, async ({ page }) => {
     await freeze(page);
     await choosePlayerBar(page, form);
-    const env = await openPlayer(page);
+    // 胶囊在窄窗里是药丸，进度线贴底、悬停出寻轨指示；宽窗里的矩形版式用带时间的进度条
+    const env = await openPlayer(page, form === 'capsule' ? { width: 900 } : {});
     const seek = slider(page);
     await expect.poll(() => progress(seek)).toBeCloseTo(42 / 240);
     const box = await seek.boundingBox();
@@ -70,6 +71,8 @@ for (const form of ['bottom', 'titlebar', 'capsule'] as const) {
     expect(await progress(seek)).toBeLessThan(0.65);
     await page.clock.runFor(120);
     expect(await progress(seek)).toBeCloseTo(0.65);
+    const widths = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    expect(widths[0], '位置标记不撑宽页面').toBe(widths[1]);
     expect(env.errors).toEqual([]);
   });
 
@@ -369,30 +372,47 @@ test('新曲目时长未知（在线曲目开流前）也从旧位置缓动归�
   expect(env.errors).toEqual([]);
 });
 
-test('两拍进度事件之间按时钟逐帧前进，新一拍对准位置，暂停时停住', async ({ page }) => {
-  await freeze(page);
+test('两拍进度事件之间填充与滑块自己前进、不改样式，新一拍对准位置，暂停时停住', async ({
+  page,
+}) => {
   await choosePlayerBar(page, 'bottom');
   const env = await openPlayer(page);
   const seek = slider(page);
-  await expect.poll(() => progress(seek)).toBeCloseTo(42 / 240);
-  // 没有新的进度事件，时钟估计照样带着填充走；3 秒虚时大约走 3/240。
-  await page.clock.runFor(3000);
-  const ahead = await progress(seek);
-  expect(ahead).toBeGreaterThan((42 + 2.5) / 240);
-  expect(ahead).toBeLessThan((42 + 3.5) / 240);
-  // 新一拍对准：报来的位置接管估计，不再从上一帧续走。
-  env.state.position = 46;
-  await env.host.emit('playback:timeHighRes', { hostTime: await pageNow(page), position: 46 });
-  await page.clock.runFor(150);
-  const synced = await progress(seek);
-  expect(synced).toBeGreaterThanOrEqual(46 / 240 - 0.001);
-  expect(synced).toBeLessThan((46 + 0.3) / 240);
-  // 暂停：估计与画面都停住。
+  /** 画面上已播到第几秒：填充的右端与滑块的中心，按线的左右缘换算 */
+  const shown = () =>
+    seek.evaluate((element) => {
+      const fill = element.querySelector('[data-seek-fill]');
+      const line = fill?.parentElement?.getBoundingClientRect();
+      const thumb = element.querySelector('[data-seek-thumb]')?.getBoundingClientRect();
+      if (!fill || !line || !thumb) throw new Error('进度条没有显示');
+      const seconds = (x: number) => ((x - line.left) / line.width) * 240;
+      return {
+        fill: seconds(fill.getBoundingClientRect().right),
+        thumb: seconds(thumb.left + thumb.width / 2),
+      };
+    });
+  // 没有新的进度事件，画面照样前进；逐帧改样式会让浏览器每帧重划整页图层，这期间一次都不该改
+  await expect.poll(async () => (await shown()).fill).toBeGreaterThan(42.3);
+  await recordProgress(seek);
+  const before = await shown();
+  await expect.poll(async () => (await shown()).fill).toBeGreaterThan(before.fill + 0.8);
+  expect(await traceOf(seek)).toEqual([]);
+  const ahead = await shown();
+  expect(ahead.thumb).toBeCloseTo(ahead.fill, 0);
+  // 新一拍对准：报来的位置接管画面
+  env.state.position = 90;
+  await env.host.emit('playback:timeHighRes', { hostTime: await pageNow(page), position: 90 });
+  await expect.poll(async () => (await shown()).fill).toBeGreaterThan(89.9);
+  expect((await shown()).thumb).toBeLessThan(100);
+  // 暂停：画面停在报来的位置附近，不再前进
   env.state.state = 'paused';
   await env.host.emit('playback:paused', { paused: true });
-  await page.clock.runFor(100);
-  const held = await progress(seek);
-  await page.clock.runFor(1000);
-  expect(await progress(seek)).toBe(held);
+  await expect
+    .poll(() => seek.evaluate((element) => element.getAnimations({ subtree: true }).length))
+    .toBe(0);
+  const held = await shown();
+  expect(held.fill).toBeGreaterThan(89.9);
+  expect(held.fill).toBeLessThan(100);
+  expect(held.thumb).toBeCloseTo(held.fill, 0);
   expect(env.errors).toEqual([]);
 });

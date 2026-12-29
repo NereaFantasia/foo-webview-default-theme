@@ -1,0 +1,232 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.header {
+  display: grid;
+  gap: var(--spacingVerticalS);
+  padding: var(--spacingVerticalL) var(--spacingHorizontalXXL) var(--spacingVerticalXS);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalM);
+  min-height: 40px;
+}
+
+.title {
+  margin: 0;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingVerticalXS) var(--spacingHorizontalM);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
+.notice {
+  margin: var(--spacingVerticalXS) var(--spacingHorizontalXXL);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalL)
+    calc(var(--spacingVerticalXS) + var(--player-inset, 0px));
+}
+
+.row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  height: 56px;
+  padding: 0 var(--spacingHorizontalS);
+  border-radius: var(--borderRadiusMedium);
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  cursor: default;
+}
+
+.listHeader {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  height: 32px;
+  padding: 0 var(--spacingHorizontalS);
+  border-bottom: var(--strokeWidthThin) solid var(--line);
+  color: var(--text-muted);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.coverSpace {
+  flex: none;
+  width: 40px;
+}
+
+.sortable {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sortable:hover,
+.sortable[data-active] {
+  color: var(--colorNeutralForeground1);
+}
+
+.sortable:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: 2px;
+  border-radius: var(--borderRadiusSmall);
+}
+
+.arrow {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.titleLine {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  color: var(--colorNeutralForeground1);
+}
+
+.editionMark {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.row:hover {
+  background-color: var(--state-hover);
+}
+
+.row[data-selected] {
+  background-image: linear-gradient(var(--bg-selected), var(--bg-selected));
+}
+
+[role='listbox']:focus-visible .row[data-focused] {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+.row[data-playing] .title {
+  color: var(--colorBrandForeground1);
+}
+
+@media (forced-colors: active) {
+  .row[data-selected] {
+    border-block-end: var(--strokeWidthThick) solid Highlight;
+  }
+}
+
+.row[data-gone] > :first-child,
+.row[data-gone] .names {
+  opacity: 0.5;
+}
+
+.names {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.listHeader .names {
+  display: flex;
+}
+
+.platform {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  width: 104px;
+  white-space: nowrap;
+}
+
+.quality {
+  width: 88px;
+  white-space: nowrap;
+}
+
+.progress {
+  display: grid;
+  gap: var(--spacingVerticalXS);
+  width: 220px;
+}
+
+/* 放不下时速率换到第二行 */
+.progressText {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--spacingHorizontalS);
+  font-variant-numeric: tabular-nums;
+}
+
+.rate {
+  display: flex;
+  gap: var(--spacingHorizontalS);
+  margin-inline-start: auto;
+}
+
+.failed {
+  color: var(--colorPaletteRedForeground1);
+}
+
+.size,
+.time {
+  width: 80px;
+}
+
+.keys {
+  display: flex;
+  justify-content: flex-end;
+  width: 104px;
+}
+
+/* 窄时收起平台名之后的两列，进度条缩短 */
+@container (max-width: 720px) {
+  .quality,
+  .time {
+    display: none;
+  }
+
+  .progress {
+    width: 140px;
+  }
+}

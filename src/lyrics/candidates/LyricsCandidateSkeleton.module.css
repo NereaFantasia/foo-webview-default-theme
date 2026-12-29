@@ -15,19 +15,3 @@
   border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
   border-radius: var(--radius-card);
 }
-
-.cover {
-  grid-row: 1 / 4;
-}
-
-.title {
-  width: 62%;
-}
-
-.byline {
-  width: 44%;
-}
-
-.meta {
-  width: 30%;
-}

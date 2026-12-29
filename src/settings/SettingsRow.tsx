@@ -1,9 +1,11 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactElement, type ReactNode } from 'react';
 import { ErrorAnnouncer, type SettingsCardIds } from './SettingsCard.tsx';
 import styles from './SettingsRow.module.css';
 import { useSettingsLayout } from './useSettingsLayout.ts';
 
 export interface SettingsRowProps {
+  /** 这一行自己的图标，画在让出的图标列里，与卡头的图标对齐。只在展开卡里用 */
+  readonly icon?: ReactElement;
   readonly title: string;
   /** 跟在标题后面的附注，如版本、作者；不算进控件的无障碍名 */
   readonly meta?: ReactNode;
@@ -26,11 +28,17 @@ export interface SettingsRowProps {
   readonly children: (ids: SettingsCardIds) => ReactNode;
 }
 
+/** 子页的卡列表：放进来的每个 `SettingsRow` 自成一张卡，从属行贴在上一张卡下面 */
+export function SettingsCardList({ children }: { readonly children: ReactNode }) {
+  return <div className={styles.list}>{children}</div>;
+}
+
 /**
- * 可展开卡里的一行设置：没有图标，文字缩进到卡头标题的左缘，与上一行之间一条分隔线。版式与无障碍名的
+ * 可展开卡里的一行设置：一般没有图标，文字缩进到卡头标题的左缘，与上一行之间一条分隔线。版式与无障碍名的
  * 挂法同设置卡，状态与读写归放进来的控件
  */
 export function SettingsRow({
+  icon,
   title,
   meta,
   description,
@@ -59,7 +67,13 @@ export function SettingsRow({
         .filter(Boolean)
         .join(' ')}
       data-settings-row
+      data-settings-item={title}
     >
+      {icon && (
+        <span className={styles.icon} aria-hidden>
+          {icon}
+        </span>
+      )}
       <div className={styles.text}>
         <div className={styles.heading}>
           <div id={labelId} className={styles.title}>
@@ -75,7 +89,7 @@ export function SettingsRow({
                   .filter(Boolean)
                   .join(' ')}
                 aria-hidden={error || undefined}
-                title={clamp ? description : undefined}
+                data-tip={clamp ? description : undefined}
               >
                 {description}
               </div>

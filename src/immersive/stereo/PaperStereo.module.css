@@ -96,8 +96,8 @@
 .width {
   top: 62px;
   left: 64px;
-  font-size: 13px;
-  line-height: 16px;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
 }
 
 .balance-key {

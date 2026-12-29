@@ -1,10 +1,8 @@
 import {
-  BookOpen20Regular,
-  Copy20Regular,
-  Heart20Regular,
-  HeartBroken20Regular,
-  PersonAdd20Regular,
-  PersonSubtract20Regular,
+  ArrowDownload16Regular,
+  ArrowShuffle16Regular,
+  BookOpen16Regular,
+  Copy16Regular,
 } from '@fluentui/react-icons';
 import { fb } from 'foo-webview-sdk/bridge';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -13,9 +11,9 @@ import type { MessageKey } from '../../../i18n/en.ts';
 import { translateAtom } from '../../../i18n/locale.ts';
 import { ContextMenu } from '../../../kit/context-menu/ContextMenu.tsx';
 import { useService } from '../../../kit/useService.ts';
-import { platformName } from '../../../playback/musicPlatforms.ts';
-import { onlineFavoritesKey } from '../../../playback/onlineFavorites.ts';
-import { canFavorite } from '../../../server/musicFavorites.ts';
+import { musicClientKey } from '../../../playback/musicClient.ts';
+import { allOnlineTracks } from '../../../playback/onlineLists.ts';
+import { playNextBlockedAtom } from '../../../playback/playSequence.ts';
 import { MENU_SURFACE_MOTION } from '../../../motion/MenuMotion.tsx';
 import { objectOpenerKey } from '../../../nav/objectOpener.ts';
 import { onlineListSubject, type OnlineListSubject } from '../../../nav/places.ts';
@@ -26,14 +24,13 @@ import type {
   MusicTrack,
 } from '../../../server/musicObjects.ts';
 import type { TablePoint } from '../../../table/tableItems.ts';
-import { divider, trackMenuEntries } from '../../../track/trackMenuEntries.ts';
+import type { FavoritePlace } from '../../../playback/accountFavorites.ts';
+import { useFavoriteMenu } from '../../../track/useFavoriteMenu.ts';
+import { arrangeTrackMenu, trackMenuEntries } from '../../../track/trackMenuEntries.ts';
+import { downloadsKey } from '../../../track/download/service.ts';
+import { canDownloadAtom } from '../../../track/download/prefs.ts';
 import { artistNames } from './OnlineItems.tsx';
-import {
-  favoriteLabelKey,
-  isFavoriteObject,
-  isFollowable,
-  toggleFavoriteObject,
-} from './objectFavorite.ts';
+import { objectFavoriteEntries } from './objectFavorite.ts';
 import { useOnlineObjectActions } from './useOnlineObjectActions.ts';
 
 /** 菜单头第二行的种类名 */
@@ -41,6 +38,7 @@ export const ONLINE_LIST_KIND_LABELS = {
   album: 'onlineList.kind.album',
   playlist: 'onlineList.kind.playlist',
   artist: 'onlineList.kind.artist',
+  daily: 'onlineList.kind.daily',
 } as const satisfies Record<OnlineListSubject['kind'], MessageKey>;
 
 export interface OnlineObjectTarget {
@@ -73,6 +71,8 @@ export interface OnlineObjectMenuProps {
   onClose(): void;
   /** 起播或入队没成，由页面写提示 */
   onFailed(message: MessageKey): void;
+  /** 收藏页用：「收藏」固定管这一处 */
+  readonly favoritePlace?: FavoritePlace | undefined;
 }
 
 /**
@@ -80,79 +80,99 @@ export interface OnlineObjectMenuProps {
  * 歌单只带已取到的那些曲目。在线曲目不进 fb2k 的播放列表，宿主也不给它们建命令树，所以没有发送到、
  * 属性与更多命令
  */
-export function OnlineObjectMenu({ menu, here = false, onClose, onFailed }: OnlineObjectMenuProps) {
+export function OnlineObjectMenu({
+  menu,
+  here = false,
+  onClose,
+  onFailed,
+  favoritePlace,
+}: OnlineObjectMenuProps) {
   const t = useAtomValueRawSync(translateAtom);
+  const playNextBlocked = useAtomValueRawSync(playNextBlockedAtom);
   const actions = useOnlineObjectActions(onFailed);
   const objects = useService(objectOpenerKey);
-  const favorites = useService(onlineFavoritesKey);
+  const favoriteMenu = useFavoriteMenu();
+  const downloads = useService(downloadsKey);
+  const canDownload = useAtomValueRawSync(canDownloadAtom);
+  const music = useService(musicClientKey);
   const target = menu?.target;
   const list = target?.list;
   const item = target?.item;
-  const on = item ? isFavoriteObject(favorites, item) : false;
   const noop = () => {};
   const run = (queue: boolean | null) => async () => {
     if (target) await actions.run(target, queue);
   };
+  /** 把整张列表取全了交给下载 */
+  const downloadAll = async (subject: OnlineListSubject) => {
+    const tracks = await allOnlineTracks(music, { kind: subject.kind, ref: subject.ref }).catch(
+      () => null,
+    );
+    if (tracks) await downloads.download(tracks);
+    else onFailed('download.listFailed');
+  };
   const items = trackMenuEntries(
-    [
-      ...(here
+    arrangeTrackMenu({
+      lead: here
         ? []
         : [
             {
-              kind: 'command' as const,
+              kind: 'command',
               id: 'open-list',
               label: t('onlineList.open'),
-              icon: <BookOpen20Regular />,
+              icon: <BookOpen16Regular />,
               onSelect: () => {
                 if (list) void objects.open({ kind: 'onlineList', list });
               },
             },
-            divider('open-divider'),
-          ]),
-      'play',
-      'play-next',
-      'enqueue',
-      ...(item && favorites.isReady()
-        ? [
-            {
-              kind: 'command' as const,
-              id: 'favorite',
-              disabled: !canFavorite(item.ref),
-              reason: canFavorite(item.ref)
-                ? undefined
-                : t('favorite.unsupported', { platform: platformName(t, item.ref.platform) }),
-              label: t(favoriteLabelKey(item, on)),
-              icon: isFollowable(item) ? (
-                on ? (
-                  <PersonSubtract20Regular />
-                ) : (
-                  <PersonAdd20Regular />
-                )
-              ) : on ? (
-                <HeartBroken20Regular />
-              ) : (
-                <Heart20Regular />
-              ),
-              onSelect: () => void toggleFavoriteObject(favorites, item),
-            },
-          ]
-        : []),
-      divider('copy-divider'),
-      {
-        kind: 'command',
-        id: 'copy-name',
-        label: t('onlineList.copyName'),
-        icon: <Copy20Regular />,
-        onSelect: () => {
-          if (list) void settle(() => fb.clipboard.write(list.title));
+          ],
+      play: [
+        'play',
+        {
+          kind: 'command',
+          id: 'shuffle',
+          label: t('albumDetail.shuffle'),
+          icon: <ArrowShuffle16Regular />,
+          disabled: !list,
+          onSelect: () => {
+            if (target) void actions.run(target, null, true);
+          },
         },
-      },
-    ],
+        'play-next',
+        'enqueue',
+      ],
+      keep: [
+        ...(item ? objectFavoriteEntries(favoriteMenu, item, favoritePlace) : []),
+        ...(list && list.kind !== 'artist' && canDownload(list.ref)
+          ? [
+              {
+                kind: 'command' as const,
+                id: 'download-all',
+                label: t('download.all'),
+                icon: <ArrowDownload16Regular />,
+                onSelect: () => void downloadAll(list),
+              },
+            ]
+          : []),
+      ],
+      info: [
+        {
+          kind: 'command',
+          id: 'copy-name',
+          label: t('onlineList.copyName'),
+          icon: <Copy16Regular />,
+          onSelect: () => {
+            if (list) void settle(() => fb.clipboard.write(list.title));
+          },
+        },
+      ],
+    }),
     {
       t,
       usable: !!list,
       multiple: false,
+      playNextBlocked,
       targets: [],
+      sendToMore: () => undefined,
       handlers: {
         play: () => void run(null)(),
         next: () => void run(true)(),
@@ -174,6 +194,7 @@ export function OnlineObjectMenu({ menu, here = false, onClose, onFailed }: Onli
       title={list?.title ?? ''}
       subtitle={target?.detail ? t('onlineList.kindDetail', { kind, detail: target.detail }) : kind}
       surfaceAttributes={{ 'data-online-object-menu': true }}
+      modal
       items={items}
       backLabel={t('context.back')}
       surfaceMotion={MENU_SURFACE_MOTION}

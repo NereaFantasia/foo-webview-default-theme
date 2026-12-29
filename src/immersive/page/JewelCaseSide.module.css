@@ -1,0 +1,131 @@
+/* 透视容器铺满舞台，只提供镜头，不接指针；透视距离由组件写 */
+.space {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* 宽高由组件写；靠哪边、倾斜与滑出由 `jewelSidePose.ts` 逐帧写。转轴在外侧边，`data-left` 表示面板在左边 */
+.panel {
+  position: absolute;
+  transform-origin: 100% 50%;
+  pointer-events: auto;
+  transition:
+    opacity var(--motion-fast) var(--curveLinear),
+    visibility 0s;
+}
+
+.panel[data-left] {
+  transform-origin: 0 50%;
+}
+
+/* 设置编辑时编辑面板占着这个位置：侧栏藏起，舞台照旧让位，盒子不动 */
+:global([data-editing]) .panel {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility 0s linear var(--motion-faster);
+}
+
+/* 失焦随面板一起倾斜。外侧直接伸出窗口，另外三边由无到有；面板在左边时左右对调 */
+.haze {
+  --haze-tint: var(--side-tint, var(--colorNeutralBackground1));
+  --haze-toward: 90deg;
+
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.panel[data-left] .haze {
+  --haze-toward: 270deg;
+}
+
+.blur {
+  position: absolute;
+  inset: var(--haze-end) -80px var(--haze-end) var(--haze-side);
+  backdrop-filter: blur(var(--haze-blur));
+  mask-image:
+    linear-gradient(
+      var(--haze-toward),
+      transparent,
+      color-mix(in srgb, var(--colorNeutralForeground1) 16%, transparent)
+        calc(var(--haze-rise) * 0.25),
+      color-mix(in srgb, var(--colorNeutralForeground1) 84%, transparent)
+        calc(var(--haze-rise) * 0.75),
+      var(--colorNeutralForeground1) var(--haze-rise)
+    ),
+    linear-gradient(
+      transparent,
+      color-mix(in srgb, var(--colorNeutralForeground1) 16%, transparent)
+        calc(var(--haze-fade) * 0.25),
+      color-mix(in srgb, var(--colorNeutralForeground1) 84%, transparent)
+        calc(var(--haze-fade) * 0.75),
+      var(--colorNeutralForeground1) var(--haze-fade),
+      var(--colorNeutralForeground1) calc(100% - var(--haze-fade)),
+      color-mix(in srgb, var(--colorNeutralForeground1) 84%, transparent)
+        calc(100% - var(--haze-fade) * 0.75),
+      color-mix(in srgb, var(--colorNeutralForeground1) 16%, transparent)
+        calc(100% - var(--haze-fade) * 0.25),
+      transparent
+    );
+  mask-composite: intersect;
+}
+
+.panel[data-left] .blur {
+  inset: var(--haze-end) var(--haze-side) var(--haze-end) -80px;
+}
+
+.blur:last-child {
+  background: color-mix(in srgb, var(--haze-tint) 48%, transparent);
+}
+
+/* 不能模糊时加深着色，亮片才不干扰文字 */
+.haze[data-plain] .blur {
+  backdrop-filter: none;
+}
+
+.haze[data-plain] .blur:last-child {
+  background: color-mix(in srgb, var(--haze-tint) 78%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .blur {
+    backdrop-filter: none;
+  }
+
+  .blur:last-child {
+    background: color-mix(in srgb, var(--haze-tint) 78%, transparent);
+  }
+}
+
+/* 页签、歌词文字、队列封面的左缘对齐在 40 处：队列行自带 16 的左右留白，歌词行自带一个字宽的留白。
+   歌词栏与队列列把边距写在各自根上的行内变量里，只能在这里压过去 */
+.panel [data-scene-element='lyrics'] {
+  --lyrics-edge-start: 40px !important;
+  --lyrics-edge-end: 40px !important;
+  --lyrics-hang: var(--lyrics-line-pad);
+}
+
+.panel [data-scene-element='queue'] {
+  --column-start: var(--spacingHorizontalXXL) !important;
+  --column-end: var(--spacingHorizontalXXL) !important;
+}
+
+/* 随控制层闲置淡出，页签里有键盘焦点时不淡。队列的滚动区向上多伸出一条渐隐带，伸到这一行底下：
+   这一行要叠在它上面，页签才点得到 */
+.head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding-inline: calc(var(--spacingHorizontalXXL) + var(--spacingHorizontalL));
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+:global([data-idle]) .head:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}

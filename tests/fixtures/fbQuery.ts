@@ -3,8 +3,9 @@ import type { PlaylistTrack } from 'foo-webview-sdk';
 /**
  * 宿主替身用的 fb2k 查询求值，只覆盖主题会生成的子集：`HAS`、`IS`、`EQUAL`、`GREATER`、`LESS`、`PRESENT`、
  * `MISSING`、`DURING LAST`（替身里没有时间，一律不命中）、`AND`、`OR`、`NOT`、括号与 `ALL`。字段只认标题、艺人、
- * 专辑艺人、专辑、流派、日期（含前四位）、注释、文件名、评分、时长、编码；别的字段当没有值。语法认不出时答
- * `'invalid'`，与宿主答 `INVALID_PARAMS` 对应。文字比较不分大小写，足够测试用，不模仿宿主对大小写的规则
+ * 专辑艺人、专辑、流派、日期（含前四位）、注释、文件名、评分、时长、编码、原样路径、绝对路径与子曲目号；
+ * 别的字段当没有值。语法认不出时答 `'invalid'`，与宿主答 `INVALID_PARAMS` 对应。文字比较不分大小写，
+ * 足够测试用，不模仿宿主对大小写的规则
  */
 export type QueryVerdict = boolean | 'invalid';
 
@@ -66,6 +67,12 @@ function valuesOf(row: PlaylistTrack, field: string): string[] {
       return present(text(row.duration));
     case 'codec':
       return present(text(row.codec));
+    case '_path_raw':
+      return present(text(row.path));
+    case 'path':
+      return present(text(row.handle).replace(/\|subsong:\d+$/, ''));
+    case 'subsong':
+      return [String(row.subsong ?? 0)];
     default:
       return [];
   }

@@ -270,6 +270,8 @@ test('正在播放的那一行：序号格画记号，整行文字取品牌色�
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect.poll(() => tokenColor(page, '--colorBrandForeground1')).not.toBe(light);
   await expectBrand();
+  // 悬停时播放键盖住记号，移开再看
+  await page.mouse.move(0, 0);
 
   await host.waitForListener('playback:stateChanged');
   await host.emit('playback:stateChanged', {

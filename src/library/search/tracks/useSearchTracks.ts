@@ -1,7 +1,7 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Album } from '../../../host/libraryContract.ts';
+import { albumGroupsAtom, type Album } from '../../../host/libraryContract.ts';
 import { choiceCodec, defineLocalPref } from '../../../kit/localPref.ts';
 import { useService } from '../../../kit/useService.ts';
 import { EXTENDED_COLUMNS, type ColumnId } from '../../../table/columns/columns.ts';
@@ -11,7 +11,12 @@ import { createRowSelection, type RowSelection } from '../../../table/rowSelecti
 import type { TablePoint, TableRowItem, TableTrack } from '../../../table/tableItems.ts';
 import type { TableMenuTarget } from '../../../table/useTrackTableInput.ts';
 import type { TableSort } from '../../../table/TrackTableHeader.tsx';
-import { trackFacetOptions, type TrackFacetOptions } from '../../../track/trackFacets.ts';
+import {
+  facetIndexOf,
+  linkedFacetOptions,
+  type FacetIndexRow,
+} from '../../../track/filter-pane/linkedFacets.ts';
+import { EMPTY_TRACK_FACETS, TRACK_FACETS, type TrackFacet } from '../../../track/trackFacets.ts';
 import type { TrackFilter } from '../../../track/trackFilter.ts';
 import { TRACK_SORT, TRACK_STATS_COLUMNS } from '../../../track/trackSort.ts';
 import { albumListKey } from '../../album-list/albumList.ts';
@@ -70,8 +75,10 @@ export interface SearchTracksModel {
   readonly density: SongsDensity;
   setDensity(density: SongsDensity): void;
   readonly rowHeight: number;
-  /** 分面统计选项；基于当前检索词的全部命中结果计算，不受后续过滤条件影响 */
-  readonly facets: TrackFacetOptions;
+  /** 全部命中曲目在各分面栏里的值。第一次调用时才算，命中换了要重新算 */
+  readonly facetIndex: () => readonly FacetIndexRow<TrackFacet>[];
+  /** 命中里满足预设与自定义条件的曲目；null 是全部命中 */
+  readonly facetBase: ReadonlySet<string> | null;
   readonly loading: boolean;
   /** 数据完全就绪标记；检索结果句柄与整库曲目索引均已完成首次加载 */
   readonly settled: boolean;
@@ -100,6 +107,7 @@ export function useSearchTracks(service: SearchTracksService, active: boolean): 
   const library = useAtomValueRawSync(libraryTracksAtom);
   const stats = useAtomValueRawSync(playStatsAtom);
   const { albums } = useAtomValueRawSync(albumsAtom);
+  const albumGroups = useAtomValueRawSync(albumGroupsAtom);
   const [density, setDensity] = useState(() => densityPref.read());
   const [columns] = useState(() =>
     createColumnsModel(store, { key: COLUMNS_KEY, offered: OFFERED, hidden: HIDDEN }),
@@ -119,18 +127,28 @@ export function useSearchTracks(service: SearchTracksService, active: boolean): 
     [rows.handles, library.byHandle, statsShown, stats.byHandle],
   );
   const valuesOf = useGenreValues(active);
-  const facets = useMemo(() => {
-    const hits = matches.handles.flatMap((handle): LibraryTrack[] => {
-      const track = library.byHandle.get(handle);
-      return track ? [track] : [];
-    });
-    return trackFacetOptions(hits, valuesOf ?? undefined);
+  const facetIndex = useMemo(() => {
+    let index: readonly FacetIndexRow<TrackFacet>[] | undefined;
+    return () => {
+      if (index) return index;
+      const hits = matches.handles.flatMap((handle): LibraryTrack[] => {
+        const track = library.byHandle.get(handle);
+        return track ? [track] : [];
+      });
+      return (index = facetIndexOf(hits, valuesOf ?? undefined));
+    };
   }, [matches.handles, library.byHandle, valuesOf]);
+  const based = useAtomValueRawSync(service.facetBase);
+  const facetBase = useMemo(() => based && new Set(based), [based]);
   // 真实流派值加载完成前暂不修剪勾选项，避免因初始显示串不完整误剔已选分面
   useEffect(() => {
-    if (library.status === 'ready' && matches.answered && valuesOf)
-      service.filter.pruneFacets(facets);
-  }, [service, facets, library.status, matches.answered, valuesOf]);
+    const { facets } = store.get(service.filter.state);
+    const picked = TRACK_FACETS.some((facet) => facets[facet].size > 0);
+    if (picked && library.status === 'ready' && matches.answered && valuesOf)
+      service.filter.pruneFacets(
+        linkedFacetOptions(facetIndex(), EMPTY_TRACK_FACETS, null, TRACK_FACETS),
+      );
+  }, [store, service, facetIndex, library.status, matches.answered, valuesOf]);
 
   const [selection] = useState(() => createRowSelection(store, { total: 0 }));
   useEffect(() => {
@@ -139,8 +157,8 @@ export function useSearchTracks(service: SearchTracksService, active: boolean): 
   }, [selection, rows.generation, rows.handles.length]);
 
   const albumOf = useMemo(
-    () => albumLookupOf(albums, library.byHandle),
-    [albums, library.byHandle],
+    () => albumLookupOf(albums, library.byHandle, albumGroups),
+    [albums, library.byHandle, albumGroups],
   );
 
   const [menuAt, setMenuAt] = useState<TablePoint | null>(null);
@@ -168,7 +186,8 @@ export function useSearchTracks(service: SearchTracksService, active: boolean): 
       densityPref.write(next);
     },
     rowHeight: ROW_HEIGHTS[density],
-    facets,
+    facetIndex,
+    facetBase,
     loading: !settled || rows.status === 'loading' || library.status === 'loading',
     settled,
     stats: statsStatus,

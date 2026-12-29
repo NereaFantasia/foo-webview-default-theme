@@ -10,7 +10,7 @@ import { makeTrack } from '../fixtures/tracks.ts';
 
 for (const scheme of ['light', 'dark'] as const) {
   for (const choice of ['mica', 'mica-alt', 'acrylic', 'inherit']) {
-    test(`Win10 回退及信息中心：${scheme} / ${choice}`, async ({ page }) => {
+    test(`Win10 回退写在设置里，不进消息中心：${scheme} / ${choice}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.addInitScript((saved) => {
         localStorage.setItem('default-theme.backdrop.v1', saved);
@@ -39,16 +39,15 @@ for (const scheme of ['light', 'dark'] as const) {
         choice,
       );
       const trigger = page.locator('[data-info-center-trigger]');
-      await expect(trigger).toHaveAccessibleName('未安装播放统计组件，另有 1 条消息');
-      await expect(trigger.locator('[data-info-badge]')).toHaveCount(0);
+      await expect(trigger).toHaveAccessibleName('未安装播放统计组件');
+      await expect(page.locator('[data-info-level="reminder"]')).toHaveCount(1);
       await trigger.click();
-      const message = page.locator('[data-info-kind="windowEffectsLimited"]');
-      await expect(message).toContainText('Mica、Mica Alt');
-      await expect(message).toContainText('原生窗口保留直角');
-      await expect(message).toHaveCount(1);
-      await message.getByRole('button', { name: '不再提示' }).click();
-      await expect(message).toHaveCount(0);
+      await expect(page.locator('[data-info-kind="playcountMissing"]')).toBeVisible();
+      await expect(page.locator('[data-info-kind="windowEffectsLimited"]')).toHaveCount(0);
       await page.keyboard.press('Escape');
+      // 只剩可以忽略的提醒，看过之后键就收起；键盘停在键上时先留着，移走才收
+      await page.keyboard.press('Tab');
+      await expect(trigger).toHaveCount(0);
       await settings.choose('窗口背景', '正在播放的封面');
       await expect(page.locator('[data-window-background="cover"]')).toBeVisible();
       expect(settings.errors).toEqual([]);
@@ -64,10 +63,7 @@ test('检测失败与 Windows 10 分开提示，主窗口和托盘都使用纯�
   const settings = await openSettings(page, {}, '外观');
   await expect(page.locator('[data-window-background="solid"]')).toBeVisible();
   await expect(settings.card('窗口背景')).toContainText('无法确认系统材质支持情况');
-  await page.locator('[data-info-center-trigger]').click();
-  const message = page.locator('[data-info-kind="windowEffectsLimited"]');
-  await expect(message).toContainText('无法确认系统是否支持窗口材质');
-  await expect(message).not.toContainText('Windows 10');
+  await expect(settings.card('窗口背景')).not.toContainText('Windows 10');
   await expect
     .poll(() => settings.host.callsTo('tray.setMenuZones').at(-1)?.['config'])
     .toMatchObject({ backdrop: 'none' });
@@ -149,10 +145,25 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('slider', { name: '内容区域不透明度', exact: true }).press('End');
       await page.getByRole('slider', { name: '磨砂模糊', exact: true }).press('End');
       await page.getByRole('slider', { name: '磨砂颗粒', exact: true }).press('End');
-      await expect(pane).toHaveCSS('backdrop-filter', 'blur(60px) saturate(1.1)');
+      // 纯色背景模糊后还是纯色，不叠毛玻璃
+      await expect(pane).toHaveCSS('backdrop-filter', 'none');
       await expect
         .poll(() => pane.evaluate((element) => getComputedStyle(element, '::before').opacity))
         .toBe('0.1');
+      // 界面先于存档生效，偏好随后在写锁里按请求顺序落盘；等最后改的两项写进存储再重载，否则会丢掉没写完的值
+      await expect
+        .poll(() =>
+          page.evaluate((mode) => {
+            const raw = localStorage.getItem('default-theme.background-appearance.v1');
+            const saved: unknown = raw ? JSON.parse(raw) : null;
+            const values: unknown =
+              saved && typeof saved === 'object' ? Reflect.get(saved, mode) : null;
+            return values && typeof values === 'object'
+              ? [Reflect.get(values, 'surfaceBlur'), Reflect.get(values, 'grain')]
+              : null;
+          }, scheme),
+        )
+        .toEqual([60, 10]);
       await page.reload();
       await enterSettings(page);
       await settings.expand('窗口背景');

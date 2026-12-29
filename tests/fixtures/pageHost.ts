@@ -11,6 +11,7 @@ import {
 import { BIOGRAPHY_SOURCE_KEY } from '../../src/library/biography/biographySourcePrefs.ts';
 import { LIBRARY_MIRROR_PREF_KEY } from '../../src/library/mirror/libraryMirror.ts';
 import { START_PLACE_STORAGE_KEY } from '../../src/nav/startPlace.ts';
+import { MUSIC_SOURCES_KEY } from '../../src/playback/musicStatus.ts';
 import { ONBOARDING_KEY } from '../../src/settings/onboarding/onboarding.ts';
 
 // e2e 里把替身接到页面里真实的 SDK 上：页面脚本运行前先放一个原生桥，调用经 Playwright 的绑定回到
@@ -108,6 +109,25 @@ export async function installPageHost(page: Page, options?: FakeHostOptions): Pr
     if (localStorage.getItem(key) === null) localStorage.setItem(key, 'albums');
   }, START_PLACE_STORAGE_KEY);
   return host;
+}
+
+/**
+ * 页面打开时就认定没有在线音乐的来源，须在 `page.goto` 之前调用。主窗的用例没有后端，读不到状态，
+ * 这个记录一直不变
+ */
+export async function withoutMusicSources(page: Page): Promise<void> {
+  await page.addInitScript((key) => {
+    if (location.protocol !== 'about:') localStorage.setItem(key, 'off');
+  }, MUSIC_SOURCES_KEY);
+}
+
+/**
+ * 冷启动：先离开再导航回当前地址，页面照启动落点打开。`page.reload()` 是刷新，会回到刷新前的页面与前进后退
+ */
+export async function coldStart(page: Page): Promise<void> {
+  const url = page.url();
+  await page.goto('about:blank');
+  await page.goto(url);
 }
 
 /** 收集页面错误与控制台 error，断言零错误时检查返回的数组是否为空 */

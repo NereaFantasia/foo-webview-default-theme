@@ -1,0 +1,69 @@
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--spacingVerticalXS);
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.row dt {
+  color: var(--text-secondary);
+}
+
+.row dd {
+  margin: 0;
+}
+
+.swatches {
+  display: flex;
+  gap: var(--spacingHorizontalXS);
+}
+
+.swatch {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: var(--strokeWidthThin) solid var(--line);
+  border-radius: var(--borderRadiusMedium);
+  cursor: pointer;
+}
+
+/* 色块自身就是颜色，悬停与焦点用外圈表示 */
+.swatch:hover {
+  outline: var(--strokeWidthThin) solid var(--text-secondary);
+  outline-offset: 1px;
+}
+
+.swatch:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: 1px;
+}
+
+.tip {
+  display: flex;
+  align-items: stretch;
+  gap: var(--spacingHorizontalMNudge);
+}
+
+.sample {
+  flex: none;
+  width: 48px;
+  border: var(--strokeWidthThin) solid var(--line);
+  border-radius: var(--borderRadiusMedium);
+}
+
+.notations {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: var(--spacingHorizontalM);
+  font-variant-numeric: tabular-nums;
+}
+
+.notations > span {
+  display: contents;
+}
+
+.notations > span > :first-child {
+  color: var(--text-secondary);
+}

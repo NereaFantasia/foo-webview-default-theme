@@ -4,24 +4,73 @@
  */
 .root {
   --bg-chip: color-mix(in oklab, var(--colorNeutralForeground1) 6%, transparent);
+
+  /* 键的质感变量由 `useKeyTrayVarStyles` 挂在这一层，强调色取封面的。这里另给页头的封面：
+     内缘压一圈细线，图的边不融进页面，外面一圈投影 */
+  --cover-rim:
+    inset 0 0 0 1px color-mix(in srgb, var(--colorNeutralStroke1) 16%, transparent),
+    inset 0 0 2px color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 26%, transparent);
+  --cover-shadow:
+    0 1px 3px color-mix(in srgb, var(--colorNeutralShadowAmbient) 50%, transparent),
+    0 6px 22px var(--colorNeutralShadowAmbient);
   display: grid;
   position: relative;
   isolation: isolate;
   overflow: clip;
+  overflow-clip-margin: var(--page-bleed, 0px);
   min-width: 0;
   min-height: 0;
 }
 
+/* 分栏开合时光晕横向缩放到旧的宽度，会伸出页面，见 `paneShift.ts` */
+[data-pane-loose] .root {
+  overflow-clip-margin: 100vw;
+}
+
 .root[data-scheme='dark'] {
   --bg-chip: color-mix(in oklab, var(--colorNeutralForeground1) 8%, transparent);
+  --cover-rim: inset 0 0 0 1px
+    color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 16%, transparent);
+  --cover-shadow: 0 8px 40px var(--colorNeutralShadowKeyDarker);
+}
+
+/*
+ * 封面背后有灯时：投影背着灯，朝灯的外沿亮起一圈细线。`--lit-size` 是封面的边长，`--lit-side` 是灯靠封面哪一侧，
+ * 右侧为 1，左侧为 -1
+ * 投影横向伸出封面边长的 0.1，短于页面两侧的留白：再长会在滚动区的边缘被切断，而主视图边缘羽化时光还在那条线之外，
+ * 切口会显出来
+ */
+.root[data-lit] {
+  --lit-color: color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 85%, transparent);
+  --lit-unit: var(--lit-size, 0px);
+  --lit-away: calc(-1 * var(--lit-side, 1) * var(--lit-unit));
+  --lit-near-ink: var(--colorNeutralShadowAmbientDarker);
+  --lit-deep-ink: var(--colorNeutralShadowKey);
+  --cover-lit: radial-gradient(
+    circle calc(1.05 * var(--lit-unit)) at calc(50% + 43% * var(--lit-side, 1)) 7%,
+    var(--lit-color),
+    color-mix(in srgb, var(--lit-color) 45%, transparent) 30%,
+    transparent
+  );
+  --cover-shadow:
+    calc(0.025 * var(--lit-away)) calc(0.045 * var(--lit-unit)) calc(0.075 * var(--lit-unit))
+      var(--lit-near-ink),
+    calc(0.03 * var(--lit-away)) calc(0.15 * var(--lit-unit)) calc(0.17 * var(--lit-unit))
+      calc(-0.1 * var(--lit-unit)) var(--lit-deep-ink);
+}
+.root[data-lit][data-scheme='dark'] {
+  --lit-color: var(--accent);
+  --lit-near-ink: var(--colorNeutralShadowKeyDarker);
+  --lit-deep-ink: var(--colorNeutralShadowKeyDarker);
 }
 
 .scroller {
   --table-inset-start: var(--detail-side-inset);
   --table-inset-end: var(--detail-side-inset);
   --table-bottom-inset: calc(var(--spacingVerticalL) + var(--player-inset, 0px));
-  --detail-side-inset: var(--spacingHorizontalXXXL);
   --detail-top-inset: calc(var(--spacingVerticalXXXL) + var(--spacingVerticalL));
+  /* 宽时封面离卡片左边与离顶边一样远，曲目表跟着它对齐 */
+  --detail-side-inset: var(--detail-top-inset);
   position: relative;
   isolation: isolate;
   min-width: 0;
@@ -29,6 +78,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  scroll-timeline: --page-scroll block;
   padding: calc(var(--detail-top-inset) + var(--nav-inset, 0px)) var(--detail-side-inset)
     var(--table-bottom-inset);
   scroll-padding-top: var(--nav-inset, 0px);
@@ -46,16 +96,16 @@
 
 /*
  * 背景全幅图与光晕处于同一层：覆盖滚动条预留区域，高度跟随页头
- * 背景图随内容同步滚动，不应用 --header-background-scroll（该系数仅控制光晕，悬浮导航形态下外壳设为 0 以固定光晕）；
  * 环境不支持滚动时间线时，背景图回退至随内容 1:1 同步平移
  */
 .root > .backdrop {
   position: absolute;
   z-index: -1;
-  inset: 0 0 auto;
+  inset: 0 calc(-1 * var(--page-bleed, 0px)) auto;
   overflow: clip;
   pointer-events: none;
   translate: 0 var(--detail-scroll-y, 0px);
+  mask: var(--feather-mask, none);
 }
 
 /*
@@ -64,19 +114,19 @@
  * 由滚动时间线驱动；开启减弱动态效果时退回常规平移；淡出区间取页头高与总滚动范围较小值，避免页面偏短时停留于半透明状态
  */
 @supports (animation-timeline: scroll()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .root {
-      timeline-scope: --detail-scroll;
-    }
-    .scroller {
-      scroll-timeline: --detail-scroll block;
-    }
-    .root > .backdrop {
-      translate: none;
-      animation: recede linear both;
-      animation-timeline: --detail-scroll;
-      animation-range: 0px min(var(--detail-intro-height, 520px), 100%);
-    }
+  :where(:root:not([data-reduced-motion])) .root {
+    timeline-scope: --detail-scroll;
+  }
+  :where(:root:not([data-reduced-motion])) .scroller {
+    scroll-timeline:
+      --detail-scroll block,
+      --page-scroll block;
+  }
+  :where(:root:not([data-reduced-motion])) .root > .backdrop {
+    translate: none;
+    animation: recede linear both;
+    animation-timeline: --detail-scroll;
+    animation-range: 0px min(var(--detail-intro-height, 520px), 100%);
   }
 }
 @keyframes recede {
@@ -86,17 +136,40 @@
   }
 }
 
-/* 光晕背景跟随页头与工具栏高度收尾，在曲目表列头前过渡至完全透明 */
+/*
+ * 光晕随页头滚走，始终从封面背后透出来，在页头底边之前淡完。主视图的边缘羽化时
+ * （--feather-mask）两侧一并渐隐，与阅读面同起同止：错开一截，侧栏与光晕之间会露出一道暗沟
+ */
 .root > .glow {
-  translate: 0 calc(var(--detail-scroll-y, 0px) * var(--header-background-scroll, 1));
+  --opaque: var(--colorNeutralForeground1);
+  inset-inline: calc(-1 * var(--page-bleed, 0px));
+  translate: 0 var(--detail-scroll-y, 0px);
   overflow: clip;
-  mask-image: linear-gradient(
-    to bottom,
-    var(--colorNeutralForeground1) 20%,
-    color-mix(in srgb, var(--colorNeutralForeground1) 75%, transparent) 50%,
-    color-mix(in srgb, var(--colorNeutralForeground1) 20%, transparent) 80%,
-    transparent
-  );
+  mask:
+    linear-gradient(
+        var(--opaque) 62%,
+        color-mix(in srgb, var(--opaque) 90%, transparent) 68%,
+        color-mix(in srgb, var(--opaque) 65%, transparent) 76%,
+        color-mix(in srgb, var(--opaque) 35%, transparent) 85%,
+        color-mix(in srgb, var(--opaque) 10%, transparent) 94%,
+        transparent
+      )
+      intersect,
+    var(--feather-mask, linear-gradient(var(--opaque) 0 0));
+}
+
+/* 灯光单独成层，滚动时不重画 */
+.root[data-lit] > .glow {
+  will-change: translate;
+}
+
+/* 艺人图铺成横幅时头像隐藏，没有东西挡住灯：灯移到页头顶边正中，由横幅遮住 */
+.root:has([data-artist-header][data-shape='rect']) > .glow {
+  --lamp-x: 50%;
+  --lamp-y: 0px;
+  --lamp-unit: 200px;
+  --lamp-from-x: 0px;
+  --lamp-from-y: 0px;
 }
 
 /*
@@ -106,16 +179,18 @@
 .root[data-backdrop] > .glow {
   /*
    * 滚动平移至色块顶边接触视口顶部后保持吸附（由 --detail-glow-stick 指定距离），后续内容在上方滑过
-   * 此处不应用 --header-background-scroll，确保光晕与头图平移同步并在吸附后贴合于顶部导航栏下方
    */
   translate: 0 max(var(--detail-scroll-y, 0px), -1 * var(--detail-glow-stick, 0px));
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    var(--colorNeutralForeground1) 30%,
-    var(--colorNeutralForeground1) 80%,
-    transparent
-  );
+  mask:
+    linear-gradient(
+        to bottom,
+        transparent,
+        var(--colorNeutralForeground1) 30%,
+        var(--colorNeutralForeground1) 80%,
+        transparent
+      )
+      intersect,
+    var(--feather-mask, linear-gradient(var(--colorNeutralForeground1) 0 0));
 }
 
 .root[data-backdrop] > .glow > :first-child {

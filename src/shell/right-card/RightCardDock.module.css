@@ -7,7 +7,8 @@
   min-height: 0;
 }
 
-/* 停靠时直接露出窗口背景；次要文字提高对比，行级状态保留局部底色。透明边框维持与内容卡的内缘对齐 */
+/* 停靠时直接露出窗口背景；次要文字提高对比，行级状态保留局部底色。四周的 1 维持与内容卡的内缘对齐，
+   左右的取整到设备像素，内容的左缘不落在小数位置上 */
 .card[data-form='docked'] {
   --colorNeutralForeground3: var(--colorNeutralForeground2);
   --colorNeutralForeground4: var(--colorNeutralForeground2);
@@ -21,24 +22,35 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: var(--strokeWidthThin) solid transparent;
+  box-sizing: border-box;
+  margin-top: var(--docked-card-top, 0px);
+  padding: var(--strokeWidthThin) round(var(--strokeWidthThin), var(--device-pixel));
+}
+
+/* 播放栏在内容卡里时内容离工具条 8（`--side-panel-gap`），顶边与主视图工具栏那一行齐平；歌词页没有这段间隔 */
+.card[data-form='docked'] > [data-right-card]:not([data-right-card-lent]) > :last-child {
+  margin-top: var(--side-panel-gap, 0px);
+}
+
+.card[data-form='docked'][data-card-page='lyrics'] {
+  --side-panel-gap: 0px;
 }
 
 /*
- * 歌词页的卡没有自己的底，滚动条要贴着窗口右缘：卡向右伸进内容区的右留白，右边的透明边框也去掉
+ * 歌词页的卡没有自己的底，滚动条要贴着窗口右缘：卡向右伸进内容区的右留白，右边的 1 也去掉
  * 页面里滚动区的右内边距加上 --edge-bleed，正文留在原来的位置，其余内容用同一个值把右缘退回去
  */
 .card[data-form='docked'][data-card-page='lyrics'] {
   --edge-bleed: calc(var(--content-gutter) + var(--strokeWidthThin));
-  margin-right: calc(-1 * var(--content-gutter));
-  border-right-width: 0;
+  margin-right: calc(var(--strokeWidthThin) - var(--edge-bleed));
+  padding-right: 0;
 }
 
-/* 收起那一程：版式已经只剩内容卡一列，卡按收起前的宽贴着右缘浮在原位，播完卸下 */
+/* 收起那一程：版式已经只剩内容卡一列，卡按收起前的宽从原位滑出，播完卸下 */
 .card[data-form='docked'][data-leaving] {
   position: absolute;
   top: 0;
-  right: 0;
+  right: var(--leaving-card-inset, 0);
   bottom: 0;
   z-index: 1;
 }

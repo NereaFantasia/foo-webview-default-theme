@@ -1,11 +1,12 @@
-import { useAtomValueRawSync } from 'jotai/react';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
 import type { RefObject } from 'react';
 import { BACK_BUTTON, BACK_KEYS, FORWARD_BUTTON, FORWARD_KEYS } from '../../nav/navCommands.ts';
 import { useCommand } from '../../nav/useCommand.ts';
 import { useRightCard } from './rightCardContext.ts';
 
 export function RightCardNavigation({ scope }: { readonly scope: RefObject<HTMLElement | null> }) {
-  const { card } = useRightCard();
+  const { card, recall } = useRightCard();
+  const store = useStore();
   const { form } = useAtomValueRawSync(card.view);
   const focused = () => {
     const element = document.activeElement;
@@ -51,7 +52,7 @@ export function RightCardNavigation({ scope }: { readonly scope: RefObject<HTMLE
     id: 'rightCard.mouseForward',
     layer: 'widget',
     buttons: [FORWARD_BUTTON],
-    enabled: pointed,
+    enabled: () => pointed() && !store.get(recall.forwardsMain),
     run: () => {
       card.history.forward();
     },

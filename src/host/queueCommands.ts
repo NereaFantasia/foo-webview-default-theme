@@ -1,5 +1,6 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { settle } from './hostCall.ts';
+import { trackOrigin } from './trackOrigin.ts';
 
 /**
  * `queue.insertNext` 单批入队上限数量（256 条）
@@ -11,6 +12,13 @@ export interface QueueCommandsFace {
   queue: Pick<typeof fb.queue, 'insertNext' | 'getCount' | 'playNow'>;
   playlist: Pick<typeof fb.playlist, 'getAll' | 'getTracks' | 'playTrack'>;
 }
+
+/**
+ * 交给 `queue.insertNext` 的路径。在线曲目写明分轨 0，宿主直接用地址建条目；
+ * 不写分轨时宿主在主线程逐首打开，打开期间 foobar2000 弹出「正在处理文件」
+ */
+export const queuePath = (path: string): string =>
+  trackOrigin(path) === 'online' ? `${path}|subsong:0` : path;
 
 /** 队列插入位置：`next` 插在播放队列的队首（下一首播放），`last` 追加至播放队列末尾 */
 export type EnqueuePlace = 'next' | 'last';
@@ -45,11 +53,13 @@ export function serializeQueue<T>(run: () => Promise<T>): Promise<T> {
  * - 该模式不改变各播放列表内容，队列播放完毕后原列表自动衔接
  * - 若曲目已在队列中，宿主将执行移动而非重复插入
  * - 超过分批上限的请求自动拆分为多批串行提交，中途若单批失败即终止，已成功入队的批次不执行回滚
+ *
+ * `place` 是数字时插在队列里的这个位置，从 0 数起
  */
 export function enqueuePaths(
   host: { queue: Pick<typeof fb.queue, 'insertNext' | 'getCount'> },
   paths: readonly string[],
-  place: EnqueuePlace,
+  place: EnqueuePlace | number,
   current: () => boolean = () => true,
 ): Promise<boolean> {
   return serializeQueue(() => insertPaths(host, paths, place, current));
@@ -58,11 +68,11 @@ export function enqueuePaths(
 async function insertPaths(
   host: { queue: Pick<typeof fb.queue, 'insertNext' | 'getCount'> },
   paths: readonly string[],
-  place: EnqueuePlace,
+  place: EnqueuePlace | number,
   current: () => boolean,
 ): Promise<boolean> {
   if (!current() || paths.length === 0) return false;
-  let position = 0;
+  let position = typeof place === 'number' ? place : 0;
   if (place === 'last') {
     const count = await settle(() => host.queue.getCount());
     if (!current() || count?.success !== true) return false;
@@ -70,7 +80,7 @@ async function insertPaths(
   }
   for (let start = 0; start < paths.length; start += QUEUE_BATCH) {
     if (!current()) return false;
-    const batch = paths.slice(start, start + QUEUE_BATCH);
+    const batch = paths.slice(start, start + QUEUE_BATCH).map(queuePath);
     const answer = await settle(() => host.queue.insertNext(batch, position));
     if (!current() || answer?.success !== true || answer.invalidCount > 0) return false;
     position += answer.insertedCount + answer.movedCount;

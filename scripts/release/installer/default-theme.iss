@@ -53,7 +53,7 @@ en.NotWritable=Setup cannot write to %1, where the component and the theme are i
 en.NoWebView2=Microsoft Edge WebView2 Runtime was not found. The foo_ui_webview2 component requires it.%n%nDownload the WebView2 Runtime installer now? Setup continues either way.
 en.ThemeKept=The template "%1" already contains this theme, and its files were kept. To update the theme, use Settings > About in the theme.
 en.PickUi=Start foobar2000. When it asks which user interface module to use, select Webview2 UI and confirm. If it does not ask and the interface does not change, set the user interface to Webview2 UI in File > Preferences > Display.
-en.PickTemplate=If foobar2000 shows a different theme, select the template "%1" in File > Preferences > Display > WebView2 UI, apply, and restart foobar2000.
+en.PickTemplate=If foobar2000 shows a different theme, select the template "%1" in File > Preferences > Display > WebView2 UI and apply.
 en.RunFoobar=Start foobar2000
 zh.NotFoobar=所选文件夹中没有 foobar2000.exe。
 zh.UnknownExe=无法识别所选的 foobar2000.exe。
@@ -63,7 +63,7 @@ zh.NotWritable=无法写入组件与主题的安装位置 %1。请以管理员�
 zh.NoWebView2=未检测到 Microsoft Edge WebView2 运行时，foo_ui_webview2 组件需要它。%n%n是否现在下载 WebView2 运行时的安装程序？无论选择哪项，安装都会继续。
 zh.ThemeKept=模板「%1」中已装有此主题，现有文件保持不变。如需更新主题，请使用主题的「设置 > 关于」。
 zh.PickUi=启动 foobar2000。出现询问用户界面模块的对话框时，选择 Webview2 UI 并确认。如果没有出现该对话框，界面也没有变化，请在 File > Preferences > Display 中将用户界面改为 Webview2 UI。
-zh.PickTemplate=如果 foobar2000 显示的是其他主题，请在 File > Preferences > Display > WebView2 UI 中选择模板「%1」，应用后重启 foobar2000。
+zh.PickTemplate=如果 foobar2000 显示的是其他主题，请在 File > Preferences > Display > WebView2 UI 中选择模板「%1」并应用。
 zh.RunFoobar=启动 foobar2000
 
 [Files]
@@ -77,6 +77,7 @@ Filename: "{app}\foobar2000.exe"; Description: "{cm:RunFoobar}"; Flags: postinst
 
 [Code]
 const
+  FOOBAR_KEY = 'Software\foobar2000';
   WEBVIEW2_KEY = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   WEBVIEW2_INSTALLER = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
   MACHINE_X64 = $8664;
@@ -89,9 +90,29 @@ var
   KeepTheme: Boolean;
   OtherTemplates: Boolean;
 
-{ 64 位与 32 位 foobar2000 的标准安装通常分别位于 Program Files 与 Program Files (x86) }
+{ foobar2000 的官方安装程序把安装目录写入 Software\foobar2000 的 InstallDir，根键为 HKLM 或当前用户，
+  32 位版经注册表重定向写入 32 位视图。值指向的目录里没有 foobar2000.exe 时视为失效 }
+function RegisteredFoobarDir(RootKey: Integer): String;
+var
+  Dir: String;
+begin
+  Result := '';
+  if RegQueryStringValue(RootKey, FOOBAR_KEY, 'InstallDir', Dir) then
+  begin
+    Dir := RemoveBackslashUnlessRoot(Dir);
+    if FileExists(Dir + '\foobar2000.exe') then
+      Result := Dir;
+  end;
+end;
+
+{ 缺省目录取标准安装在注册表中登记的位置，没有登记时再看 Program Files 与 Program Files (x86)，
+  64 位与 32 位 foobar2000 通常分别安装在这两处 }
 function DefaultFoobarDir(Param: String): String;
 begin
+  Result := RegisteredFoobarDir(HKLM64);
+  if Result = '' then Result := RegisteredFoobarDir(HKLM32);
+  if Result = '' then Result := RegisteredFoobarDir(HKCU);
+  if Result <> '' then Exit;
   Result := ExpandConstant('{commonpf64}\foobar2000');
   if not FileExists(Result + '\foobar2000.exe')
     and FileExists(ExpandConstant('{commonpf32}\foobar2000\foobar2000.exe')) then
@@ -179,6 +200,29 @@ begin
   end;
 end;
 
+{ 返回装有本主题的模板名，没有时返回空串。default 与 default-theme 优先。
+  其他名称来自手动解压，或组件引导页按安装包文件名建立的模板 }
+function InstalledTheme(const Base: String): String;
+var
+  Entry: TFindRec;
+begin
+  Result := '';
+  if HasTheme(Base + 'default') then
+    Result := 'default'
+  else if HasTheme(Base + 'default-theme') then
+    Result := 'default-theme'
+  else if FindFirst(Base + '*', Entry) then
+  try
+    repeat
+      { 组件的模板列表不含以点开头的目录 }
+      if (Entry.Name[1] <> '.') and HasTheme(Base + Entry.Name) then
+        Result := Entry.Name;
+    until (Result <> '') or not FindNext(Entry);
+  finally
+    FindClose(Entry);
+  end;
+end;
+
 { 宿主的活动模板缺省为 default，从未更改过模板的用户把主题放进 default 即可生效。default 已被其他主题占用时改放 default-theme。
   已有本主题的模板保持不变，因为覆盖版本指针可能使主题退回旧版 }
 procedure PlanTarget(const Dir: String);
@@ -190,14 +234,10 @@ begin
   else
     ProfileDir := ExpandConstant('{userappdata}\foobar2000-v2');
   Base := ProfileDir + '\webview-ui\';
-  KeepTheme := True;
-  if HasTheme(Base + 'default') then
-    TemplateName := 'default'
-  else if HasTheme(Base + 'default-theme') then
-    TemplateName := 'default-theme'
-  else
+  TemplateName := InstalledTheme(Base);
+  KeepTheme := TemplateName <> '';
+  if not KeepTheme then
   begin
-    KeepTheme := False;
     if FileExists(Base + 'default\index.html') then
       TemplateName := 'default-theme'
     else

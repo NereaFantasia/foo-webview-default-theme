@@ -1,9 +1,9 @@
-import { trackAbilities, trackOrigin } from './trackOrigin.ts';
+import { sourceKeepsAudioSegments, trackAbilities, trackOrigin } from './trackOrigin.ts';
 
 /**
  * 在线曲目的整轨分析（整轨波形、波形分频与 BPM、DR）怎么取：
- * - `hold`：先通知后端把整首留在内存里，几项分析共用这一份，上游只多下一遍，后端多占约一首的内存
- * - `segments`：不留，宿主按段直接向上游读，每项各读一遍，最多三遍，不占后端内存
+ * - `hold`：通知后端预取整首，几项分析共用一份数据，大文件使用临时文件
+ * - `segments`：分析不主动预取，宿主按段读取，播放已经预取的部分仍可复用
  * - `off`：不做
  *
  * 只管在线曲目：本地文件照常读，电台流没有整轨，不论选哪档都不做
@@ -19,5 +19,6 @@ export type AnalysisPlan = 'skip' | 'read' | 'hold';
 export function analysisPlan(path: string, online: OnlineAnalysis): AnalysisPlan {
   if (!trackAbilities(path).decodesAudio) return 'skip';
   if (trackOrigin(path) !== 'online') return 'read';
-  return online === 'off' ? 'skip' : online === 'segments' ? 'read' : 'hold';
+  if (online === 'off') return 'skip';
+  return online === 'segments' || sourceKeepsAudioSegments(path) ? 'read' : 'hold';
 }

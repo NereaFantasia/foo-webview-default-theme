@@ -1,4 +1,4 @@
-import type { Place, PlaceId } from '../places.ts';
+import { readSongSubject, type Place, type PlaceId } from '../places.ts';
 
 /**
  * 侧边栏的固定导航项：每一项是一个一级地点，点它经全局历史切过去，与后退、前进走同一条路
@@ -8,7 +8,9 @@ import type { Place, PlaceId } from '../places.ts';
  */
 export type SidebarItemId =
   | 'home'
+  | 'discover'
   | 'favorites'
+  | 'downloads'
   | 'recent'
   | 'artists'
   | 'albums'
@@ -23,11 +25,18 @@ export interface SidebarEntry {
   readonly id: SidebarItemId;
   readonly place: PlaceId;
   readonly ready: boolean;
+  /** 在线音乐的入口：没有在线音乐的来源时不列出 */
+  readonly online?: true;
 }
 
 const item = (id: SidebarItemId, ready = false): SidebarEntry => ({ id, place: id, ready });
 
-export const TOP_ITEMS: readonly SidebarEntry[] = [item('home', true), item('favorites', true)];
+export const TOP_ITEMS: readonly SidebarEntry[] = [
+  item('home', true),
+  { ...item('discover', true), online: true },
+  { ...item('favorites', true), online: true },
+  { ...item('downloads', true), online: true },
+];
 
 export const LIBRARY_ITEMS: readonly SidebarEntry[] = [
   item('recent'),
@@ -55,6 +64,7 @@ export const SIDEBAR_ITEMS: readonly SidebarEntry[] = [
 const PARENT_ITEM: Partial<Record<PlaceId, SidebarItemId>> = {
   channel: 'home',
   album: 'albums',
+  song: 'songs',
 };
 
 /**
@@ -69,6 +79,9 @@ export function sidebarSelectionOf(place: Place): SidebarSelection | null {
   if (place.id === 'playlist') {
     return place.subject === undefined ? null : { kind: 'playlist', subject: place.subject };
   }
+  // 在线曲目不在媒体库里
+  const song = place.id === 'song' ? readSongSubject(place.subject ?? '') : null;
+  if (song && 'ref' in song) return null;
   const own = SIDEBAR_ITEMS.find((candidate) => candidate.place === place.id);
   const id = own?.id ?? PARENT_ITEM[place.id];
   return id ? { kind: 'item', id } : null;

@@ -4,6 +4,10 @@ import { startOnlineSearch } from '../../../../../src/library/search/online/onli
 import { startMusicClient } from '../../../../../src/playback/musicClient.ts';
 import { BackendRequestError } from '../../../../../src/server/backendConnection.ts';
 import type { MusicPlatform } from '../../../../../src/server/musicObjects.ts';
+import {
+  MUSIC_SEARCH_KINDS,
+  type MusicSearchKind,
+} from '../../../../../src/server/musicProtocol.ts';
 import { musicAlbum, musicTrack } from '../../../../fixtures/music.ts';
 
 interface Call {
@@ -44,7 +48,11 @@ function setup() {
   });
   const store = createStore();
   const port = atom<number | null>(null);
-  const search = startOnlineSearch(store, client, port, platform);
+  // 照网易云四类都能搜、经 lxserver 的平台只能搜曲目的声明
+  const searchable = atom<readonly MusicSearchKind[]>((get) =>
+    get(platform) === 'wy' ? MUSIC_SEARCH_KINDS : ['track'],
+  );
+  const search = startOnlineSearch(store, client, port, platform, searchable);
   onTestFinished(() => {
     search.dispose();
     client.dispose();
@@ -231,7 +239,7 @@ describe('在线搜索按平台分开', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('其他平台只搜曲目：别的类别不发请求，也不进失败', async () => {
+  it('平台声明里搜不了的类别不发请求，也不进失败', async () => {
     const { calls, store, platform, search } = setup();
     store.set(platform, 'kg');
     search.setText('Nujabes');

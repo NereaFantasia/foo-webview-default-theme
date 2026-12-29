@@ -93,7 +93,12 @@ const hostArtworkUrl = {
   selector: 'MemberExpression[property.name=/^getFb2kUrlByPath(Batch)?$/]',
   message: 'Request track artwork through covers/trackArtwork.ts so online tracks get their cover.',
 };
-const artworkOwners = ['src/covers/trackArtwork.ts', 'src/library/**/*.{ts,tsx}'];
+// 单项诊断要的正是宿主自己的应答，在线曲目在它之前已经分开
+const artworkOwners = [
+  'src/covers/trackArtwork.ts',
+  'src/covers/coverDiagnosis.ts',
+  'src/library/**/*.{ts,tsx}',
+];
 
 // 曲目来源与能力查询统一查验 host/trackOrigin.ts 能力表
 const onlineAddressReaders = {
@@ -117,17 +122,35 @@ const browserStores = ['localStorage', 'sessionStorage', 'indexedDB'].map((name)
 }));
 
 // Jotai 状态读取统一采用 useAtomValueRawSync 确保外部存储快照一致性
-const atomReaders = {
-  paths: ['jotai', 'jotai/react'].map((name) => ({
-    name,
-    importNames: ['useAtomValue', 'useAtom'],
-    message: 'Read atoms with useAtomValueRawSync; write with useSetAtom.',
-  })),
+const atomReaders = ['jotai', 'jotai/react'].map((name) => ({
+  name,
+  importNames: ['useAtomValue', 'useAtom'],
+  message: 'Read atoms with useAtomValueRawSync; write with useSetAtom.',
+}));
+
+// 悬停提示统一从 kit/Tooltip.tsx 导入，外观、延迟、按下与 Esc 的行为才一致
+const fluentTooltip = {
+  name: '@fluentui/react-components',
+  importNames: ['Tooltip'],
+  message: 'Import Tooltip from kit/Tooltip.tsx.',
 };
+// Fluent 的进度条在减弱动效且进度未知时会抛错
+const fluentProgressBar = {
+  name: '@fluentui/react-components',
+  importNames: ['ProgressBar'],
+  message: 'Import ProgressBar from kit/ProgressBar.tsx.',
+};
+// 浏览器自带的提示外观与节奏都不同，也不管文字有没有被截断
+const nativeTitle = {
+  selector:
+    "JSXOpeningElement[name.name=/^([a-z].*|Button|ToggleButton|Link|Tag|Text|Title[123]|Option|Metadata|MetadataItem)$/] > JSXAttribute[name.name='title']",
+  message: 'Use data-tip (kit/TextTips.tsx) for text, or Tooltip (kit/Tooltip.tsx) for icon keys.',
+};
+const restrictedPaths = { paths: [...atomReaders, fluentTooltip, fluentProgressBar] };
 
 export default [
   {
-    // 忽略构建产物、测试输出与第三方依赖目录
+    // 忽略构建产物、测试输出、第三方依赖与原样拷贝的静态资源
     ignores: [
       'node_modules/**',
       'dist/**',
@@ -135,8 +158,8 @@ export default [
       'test-results/**',
       'playwright-report/**',
       'vendor/**',
+      'public/**',
       'docs/**',
-      '.kiro/**',
       '.claude/**',
     ],
   },
@@ -188,8 +211,9 @@ export default [
         windowKeydown,
         hostConfigWrite,
         hostArtworkUrl,
+        nativeTitle,
       ],
-      'no-restricted-imports': ['error', { ...atomReaders, patterns: [onlineAddressReaders] }],
+      'no-restricted-imports': ['error', { ...restrictedPaths, patterns: [onlineAddressReaders] }],
     },
   },
   {
@@ -198,11 +222,28 @@ export default [
   },
   {
     files: artworkOwners,
-    rules: { 'no-restricted-syntax': ['error', doubleAssertion, windowKeydown, hostConfigWrite] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        doubleAssertion,
+        windowKeydown,
+        hostConfigWrite,
+        nativeTitle,
+      ],
+    },
   },
   {
     files: onlineAddressOwners,
-    rules: { 'no-restricted-imports': ['error', atomReaders] },
+    rules: { 'no-restricted-imports': ['error', restrictedPaths] },
+  },
+  {
+    // 后两个文件里是跟着进度条走的歌词与画面预览，自带版式，自己处理 Esc
+    files: ['src/kit/Tooltip.tsx', 'src/lyrics/SeekLyrics.tsx', 'src/video/VideoChapters.tsx'],
+    rules: { 'no-restricted-imports': ['error', { paths: atomReaders }] },
+  },
+  {
+    files: ['src/kit/ProgressBar.tsx'],
+    rules: { 'no-restricted-imports': ['error', { paths: [...atomReaders, fluentTooltip] }] },
   },
   {
     files: ['src/**/*.{ts,tsx}'],
@@ -210,6 +251,7 @@ export default [
       'src/kit/browserDataStorage.ts',
       'src/kit/prefStorage.ts',
       'src/kit/loaderStorage.ts',
+      'src/kit/sessionResume.ts',
       'src/boot/main.ts',
     ],
     rules: {

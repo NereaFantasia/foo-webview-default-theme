@@ -73,7 +73,13 @@ function track(name: string, over: Partial<MirrorTrack> = {}): MirrorTrack {
   };
 }
 
-function rebuild(mirror: Mirror, tracks: readonly MirrorTrack[], epoch = 'E1', revision = 1) {
+function rebuild(
+  mirror: Mirror,
+  tracks: readonly MirrorTrack[],
+  epoch = 'E1',
+  revision = 1,
+  grouping?: string,
+) {
   const begun = mirror.request('rebuild-begin', {}) as { generation: number };
   for (let at = 0; at < tracks.length; at += 50) {
     mirror.request('rebuild-put', {
@@ -82,7 +88,12 @@ function rebuild(mirror: Mirror, tracks: readonly MirrorTrack[], epoch = 'E1', r
       indexFrom: at,
     });
   }
-  mirror.request('rebuild-commit', { generation: begun.generation, epoch, revision });
+  mirror.request('rebuild-commit', {
+    generation: begun.generation,
+    epoch,
+    revision,
+    ...(grouping === undefined ? {} : { grouping }),
+  });
 }
 
 function titles(mirror: Mirror, sort: MirrorSortColumn, descending = false, limit = 7): string[] {
@@ -212,6 +223,7 @@ describe('媒体库镜像：整库重建', () => {
       count: 2,
       ready: true,
       bytes: expect.any(Number),
+      grouping: '',
     });
   });
 
@@ -370,8 +382,25 @@ describe('媒体库镜像：增量', () => {
     expect(apply('E2', 5)).toEqual({ stale: true });
     expect(apply('E1', 4)).toEqual({ stale: true });
     expect(status(mirror)).toMatchObject({ revision: 5, count: 1 });
-    expect(apply('E1', 5)).toEqual({ stale: false, count: 2 });
+    expect(apply('E1', 5)).toEqual({ stale: false, count: 2, changed: true });
     expect(status(mirror)).toMatchObject({ revision: 6, count: 2 });
+  });
+
+  it('取回的行与现有的相同时只推进修订号，答内容没变；分组串变了算变', async () => {
+    const mirror = open(await directory());
+    rebuild(mirror, [track('a', { group: 'G' }), track('b')], 'E1', 1);
+    const apply = (since: number, upsert: MirrorTrack[], remove: string[] = []) =>
+      readMirrorApply(
+        mirror.request('apply', { epoch: 'E1', since, revision: since + 1, upsert, remove }),
+      );
+    expect(apply(1, [track('a', { group: 'G' }), track('b')], ['不在库里'])).toEqual({
+      stale: false,
+      count: 2,
+      changed: false,
+    });
+    expect(status(mirror)).toMatchObject({ revision: 2 });
+    expect(apply(2, [track('a', { group: 'H' })])).toMatchObject({ changed: true });
+    expect(apply(3, [], [track('b').handle])).toMatchObject({ changed: true, count: 1 });
   });
 
   it('改标题、删曲目、加曲目后，列表次序就是新的', async () => {
@@ -592,10 +621,95 @@ describe('媒体库镜像：分组清单', () => {
     const y = artists?.find((artist) => artist.name === 'Y');
     expect(y).toMatchObject({ trackCount: 3, albumCount: 2, totalDuration: 50 + 5 + 180.4 });
     expect(y?.albums).toEqual([
-      { name: 'A', artist: 'X' },
-      { albumId: 'opaque-1', name: 'B', artist: 'Y' },
+      { key: 'A\0X', name: 'A', artist: 'X' },
+      { key: 'opaque-1', albumId: 'opaque-1', name: 'B', artist: 'Y' },
     ]);
     expect(artists?.map((artist) => artist.name)).toEqual(['X', 'Y', 'Z']);
+  });
+
+  it('带分组串的行按它归并，空串不进任何专辑；专辑行与参与专辑带键，名字取首曲的；收尾记下归并字符串', async () => {
+    const mirror = open(await directory());
+    rebuild(
+      mirror,
+      [
+        track('g1', { album: 'A', albumArtists: ['X'], group: 'A' }),
+        track('g2', { album: 'A', albumArtists: ['Z'], artists: ['Z'], group: 'A' }),
+        track('g3', { album: 'C', group: '' }),
+        track('g4', { album: 'D' }),
+      ],
+      'E1',
+      1,
+      '%album%',
+    );
+    const albums = readMirrorAlbums(mirror.request('albums', {}));
+    expect(
+      albums?.map((album) => [album.key, album.name, album.albumArtist, album.trackCount]),
+    ).toEqual([
+      ['\0A', 'A', 'X', 2],
+      ['D\0Artist', 'D', 'Artist', 1],
+    ]);
+    const z = readMirrorArtists(mirror.request('artists', {}))?.find(
+      (artist) => artist.name === 'Z',
+    );
+    expect(z?.albums).toEqual([{ key: '\0A', name: 'A', artist: 'X' }]);
+    expect(status(mirror)).toMatchObject({ grouping: '%album%' });
+    rebuild(mirror, [track('g1', { album: 'A' })], 'E1', 2);
+    expect(status(mirror)).toMatchObject({ grouping: '' });
+  });
+
+  it('按归并字符串建成时专辑行带成员句柄与它们的内置键，按宿主规则建成时不带', async () => {
+    const mirror = open(await directory());
+    const tracks = [
+      track('m1', { album: 'A', albumArtists: ['X'] }),
+      track('m2', { album: 'A', albumArtists: ['Z'] }),
+      track('m3', { album: 'A', albumArtists: ['X'] }),
+    ];
+    rebuild(
+      mirror,
+      tracks.map((item) => ({ ...item, group: 'A' })),
+      'E1',
+      1,
+      '%album%',
+    );
+    expect(readMirrorAlbums(mirror.request('albums', {}))).toMatchObject([
+      {
+        key: '\0A',
+        handles: tracks.map((item) => item.handle),
+        builtins: ['A\0X', 'A\0Z'],
+      },
+    ]);
+    rebuild(mirror, tracks, 'E1', 2);
+    expect(readMirrorAlbums(mirror.request('albums', {}))?.[0]).not.toHaveProperty('handles');
+  });
+
+  it('按归并字符串合成的专辑写曲目最多的专辑艺人，并列时取库序靠前的；只有一位时就是它', async () => {
+    const mirror = open(await directory());
+    const rows = [
+      // 多位：首曲是只有一首的 W，曲目最多的是 X
+      track('a1', { album: 'A', albumArtists: ['W'] }),
+      track('a2', { album: 'A', albumArtists: ['X'] }),
+      track('a3', { album: 'A', albumArtists: ['Y'] }),
+      track('a4', { album: 'A', albumArtists: ['X'] }),
+      // 并列：P 与 Q 各两首，P 在库序里先出现；首曲的 W 只有一首
+      track('b1', { album: 'B', albumArtists: ['W'] }),
+      track('b2', { album: 'B', albumArtists: ['P'] }),
+      track('b3', { album: 'B', albumArtists: ['Q'] }),
+      track('b4', { album: 'B', albumArtists: ['Q'] }),
+      track('b5', { album: 'B', albumArtists: ['P'] }),
+      track('c1', { album: 'C', albumArtists: ['S'] }),
+      track('c2', { album: 'C', albumArtists: ['S'] }),
+    ].map((item) => ({ ...item, group: item.album }));
+    rebuild(mirror, rows, 'E1', 1, '%album%');
+    const artists = readMirrorAlbums(mirror.request('albums', {}))?.map((album) => [
+      album.name,
+      album.albumArtist,
+      album.artist,
+    ]);
+    expect(artists).toEqual([
+      ['A', 'X', 'X'],
+      ['B', 'P', 'P'],
+      ['C', 'S', 'S'],
+    ]);
   });
 });
 
@@ -618,7 +732,7 @@ describe('媒体库镜像：持久与清空', () => {
           remove: [],
         }),
       ),
-    ).toEqual({ stale: false, count: 3 });
+    ).toEqual({ stale: false, count: 3, changed: true });
   });
 
   const CURRENT_LOCALE = new Intl.Collator().resolvedOptions().locale;

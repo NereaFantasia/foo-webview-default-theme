@@ -67,35 +67,29 @@ function byCount(counts: ReadonlyMap<string, number>): TrackFacetValue[] {
     .sort((a, b) => b.count - a.count || collator.compare(a.name, b.name));
 }
 
-const bump = (counts: Map<string, number>, name: string) =>
+export const bump = (counts: Map<string, number>, name: string) =>
   counts.set(name, (counts.get(name) ?? 0) + 1);
 
-/**
- * 四栏的取值：流派、艺人与专辑按首数多的在前、同数按名字；年代新的在前，「未知」垫底。`valuesOf` 给每首的
- * 流派值，缺省按显示串拆
- */
-export function trackFacetOptions<T extends FacetTrack>(
-  tracks: Iterable<T>,
-  valuesOf: (track: T) => readonly string[] = genresOf,
-): TrackFacetOptions {
-  const genres = new Map<string, number>();
-  const decades = new Map<string, number>();
-  const artists = new Map<string, number>();
-  const albums = new Map<string, number>();
-  for (const track of tracks) {
-    for (const genre of new Set(valuesOf(track))) bump(genres, genre);
-    const decade = decadeOf(track.date);
-    if (decade !== null) bump(decades, decade);
-    for (const artist of new Set(artistsOf(track))) bump(artists, artist);
-    const album = albumFacetValueOf(track);
-    if (album !== null) bump(albums, album);
-  }
-  return facetOptionsOf({ genre: genres, decade: decades, artist: artists, album: albums });
+export type TrackFacetValues = Readonly<Record<TrackFacet, readonly string[]>>;
+
+/** 一首曲目在四栏里各带哪些值，同一栏内不重复；`genres` 是这首的流派值 */
+export function trackFacetValues(
+  track: FacetTrack,
+  genres: readonly string[] = genresOf(track),
+): TrackFacetValues {
+  const decade = decadeOf(track.date);
+  const album = albumFacetValueOf(track);
+  return {
+    genre: genres.length > 1 ? [...new Set(genres)] : genres,
+    decade: decade === null ? [] : [decade],
+    artist: [...new Set(artistsOf(track))],
+    album: album === null ? [] : [album],
+  };
 }
 
 /**
- * 四栏已经数好的取值（名字到首数）排成清单，排法同 `trackFacetOptions`。取值不是逐首数出来、而是宿主按游程
- * 给的页面用它：年代的名字要先按 `decadeOf` 的口径归成 `1990s` 这样的档；专辑的名字是 `albumFacet.ts` 的编码
+ * 四栏已经数好的取值（名字到首数）排成清单：流派、艺人与专辑按首数多的在前、同数按名字；年代新的在前，「未知」
+ * 垫底。年代的名字要先按 `decadeOf` 的口径归成 `1990s` 这样的档；专辑的名字是 `albumFacet.ts` 的编码
  */
 export function facetOptionsOf(
   counts: Readonly<Record<TrackFacet, ReadonlyMap<string, number>>>,

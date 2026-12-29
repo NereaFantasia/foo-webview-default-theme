@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   favoriteKeyOf,
   readFavoriteKeys,
+  readAccountFavoriteKeys,
+  readAccountFavoriteList,
   readFavoriteList,
   readFavoriteRemoved,
   readFavoriteStamps,
@@ -68,6 +70,41 @@ describe('本地收藏的协议读取', () => {
       expect(readFavoriteList({ items, nextCursor: null, total: 1 }, 'track')).toBeNull();
     expect(readFavoriteList({ ...page, nextCursor: 'has space' }, 'track')).toBeNull();
     expect(readFavoriteList({ ...page, total: -1 }, 'track')).toBeNull();
+  });
+
+  it('账号收藏的身份：四类都要有，同一类里重复的只留一个，空串或缺一类整份不要', () => {
+    const keys = { track: ['1', '1'], album: [], artist: ['2'], playlist: [] };
+    expect(readAccountFavoriteKeys(keys)).toEqual({ ...keys, track: ['1'] });
+    expect(readAccountFavoriteKeys({ ...keys, track: [''] })).toBeNull();
+    expect(readAccountFavoriteKeys({ track: [], album: [], artist: [] })).toBeNull();
+    expect(readAccountFavoriteKeys({ ...keys, created: ['9', '9'] })).toEqual({
+      ...keys,
+      track: ['1'],
+      created: ['9'],
+    });
+    expect(readAccountFavoriteKeys({ ...keys, created: [9] })).toBeNull();
+  });
+
+  it('账号收藏的一页允许没有收藏时间，本机收藏不允许', () => {
+    const page = {
+      items: [{ kind: 'track', item: musicTrack('1'), addedAt: null }],
+      nextCursor: '1',
+      total: 2,
+    };
+    expect(readAccountFavoriteList(page, 'track')).toEqual(page);
+    expect(readFavoriteList(page, 'track')).toBeNull();
+  });
+
+  it('自建标记只在账号收藏里认，值只能是 true', () => {
+    const entry = { kind: 'track', item: musicTrack('1'), addedAt: 1 };
+    const page = (created: unknown) => ({
+      items: [{ ...entry, created }],
+      nextCursor: null,
+      total: 1,
+    });
+    expect(readAccountFavoriteList(page(true), 'track')?.items[0]?.created).toBe(true);
+    expect(readAccountFavoriteList(page(false), 'track')).toBeNull();
+    expect(readFavoriteList(page(true), 'track')).toBeNull();
   });
 
   it('各项的收藏时间与取消数：形状不对不要', () => {

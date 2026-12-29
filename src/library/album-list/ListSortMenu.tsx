@@ -3,6 +3,7 @@ import { translateAtom } from '../../i18n/locale.ts';
 import { listPrefsAtom, listTrackSortAtom } from './listPrefs.ts';
 import { albumSortOptions } from '../albums/albumSortOptions.ts';
 import { playStatsAtom } from '../playStats.ts';
+import { useCustomSortField } from '../albums/AlbumPatternDialog.tsx';
 import { useService } from '../../kit/useService.ts';
 import { albumListKey } from './albumList.ts';
 import { SortMenu } from '../../kit/SortMenu.tsx';
@@ -18,6 +19,7 @@ export function ListSortMenu({ labelled }: { readonly labelled: boolean }) {
   const trackSort = useAtomValueRawSync(listTrackSortAtom);
   const { available } = useAtomValueRawSync(playStatsAtom);
   const albumList = useService(albumListKey);
+  const custom = useCustomSortField(sort.field, albumList.prefs.setField);
   if (!albumGroups)
     return (
       <TrackSortMenu
@@ -34,10 +36,10 @@ export function ListSortMenu({ labelled }: { readonly labelled: boolean }) {
     <SortMenu
       buttonAttributes={{ 'data-album-tool': 'sort' }}
       tool={{ labelled }}
-      groups={albumSortOptions(t, available)}
+      groups={albumSortOptions(t, available, custom.command)}
       field={sort.field}
       descending={sort.descending}
-      onField={albumList.prefs.setField}
+      onField={custom.onField}
       onDescending={albumList.prefs.setDescending}
       shuffle={{
         value: 'random',

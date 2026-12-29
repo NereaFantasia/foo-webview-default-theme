@@ -157,14 +157,14 @@ describe('startLocale', () => {
     const store = createStore();
     await startLocale(store, makeHost({ saved: 'zh-CN' }).host, 'en-US').ready;
     expect(store.get(localeAtom)).toMatchObject({ active: 'zh-CN', chosen: 'zh-CN', base: 'en' });
-    expect(store.get(translateAtom)('host.readFailed')).toBe('组件版本读取失败');
+    expect(store.get(translateAtom)('common.cancel')).toBe('取消');
   });
 
   it('外部语言包只收已知键与字符串值，缺的键回落基准语言', async () => {
     const store = createStore();
     const content = JSON.stringify({
       'host.unavailable': 'Pas connecté',
-      'host.readFailed': 42,
+      'common.cancel': 42,
       'no.such.key': 'x',
     });
     const { host } = makeHost({ saved: 'fr', files: { 'fr.json': content } });
@@ -173,7 +173,7 @@ describe('startLocale', () => {
     expect(store.get(localeAtom)).toMatchObject({ active: 'fr', chosen: 'fr' });
     expect(store.get(localeAtom).overlay).toEqual({ 'host.unavailable': 'Pas connecté' });
     expect(t('host.unavailable')).toBe('Pas connecté');
-    expect(t('host.readFailed')).toBe(en['host.readFailed']);
+    expect(t('common.cancel')).toBe(en['common.cancel']);
   });
 
   it('存档指向读不到或不成形的文件、或存了坏值时仍跟随宿主', async () => {

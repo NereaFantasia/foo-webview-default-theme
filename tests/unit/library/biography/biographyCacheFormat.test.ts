@@ -119,19 +119,29 @@ describe('Apple 来源的缓存项', () => {
     expect(read?.motion).toBeUndefined();
   });
 
-  it('Apple 的附加资料没有听众数与相似艺人，读回时一律为空', () => {
+  it('Apple 的附加资料没有听众数，相似艺人只留合法的其他 Apple 艺人页链接', () => {
+    const otherUrl = 'https://music.apple.com/hk/artist/david-bowie/551695';
     const details = readAppleCacheEntry(
       {
         ...APPLE_ENTRY,
         details: {
           ...APPLE_ENTRY.details,
           counters: [{ label: 'x', value: 1 }],
-          similar: [{ artist: 'Other', url: APPLE_URL }],
+          similar: [
+            { artist: 'Other', url: APPLE_URL },
+            { artist: 'David Bowie', url: otherUrl },
+            { artist: 'Bad', url: 'https://evil.test/artist/1' },
+          ],
         },
       },
       NOW,
     )?.details;
-    expect(details).toMatchObject({ source: 'apple', tags: ['Rock'], counters: [], similar: [] });
+    expect(details).toMatchObject({
+      source: 'apple',
+      tags: ['Rock'],
+      counters: [],
+      similar: [{ artist: 'David Bowie', url: otherUrl }],
+    });
   });
 
   it('两个来源的读回函数互不收对方的项', () => {

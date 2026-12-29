@@ -1,34 +1,24 @@
-import { useMemo } from 'react';
 import type { LibraryTrack } from 'foo-webview-sdk';
-import { TrackFacets } from '../../../track/TrackFacets.tsx';
-import { trackFacetOptions } from '../../../track/trackFacets.ts';
-import type { TrackFilter } from '../../../track/trackFilter.ts';
+import { useAtomValueRawSync } from 'jotai/react';
+import { useMemo } from 'react';
 import { useService } from '../../../kit/useService.ts';
-import { foldersKey } from '../foldersServices.ts';
+import { facetIndexOf } from '../../../track/filter-pane/linkedFacets.ts';
+import { TrackFacets } from '../../../track/TrackFacets.tsx';
 import { useGenreValues } from '../../useGenreValues.ts';
+import { foldersKey } from '../foldersServices.ts';
+import { foldersFacetBaseAtom } from './foldersResults.ts';
 
 export function FoldersFacets({
   tracks,
-  filter,
   tabs,
 }: {
   readonly tracks: readonly LibraryTrack[];
-  readonly filter: TrackFilter;
   readonly tabs: boolean;
 }) {
   const folders = useService(foldersKey);
+  const base = useAtomValueRawSync(foldersFacetBaseAtom);
   // 显示串里有逗号才需要补读；补读要整库曲目，没有这种曲目时不去读
   const valuesOf = useGenreValues(tracks.some((track) => track.genre.includes(', ')));
-  const options = useMemo(
-    () => trackFacetOptions(tracks, valuesOf ?? undefined),
-    [tracks, valuesOf],
-  );
-  return (
-    <TrackFacets
-      filter={filter}
-      options={options}
-      onToggle={folders.results.toggleFacet}
-      tabs={tabs}
-    />
-  );
+  const index = useMemo(() => facetIndexOf(tracks, valuesOf ?? undefined), [tracks, valuesOf]);
+  return <TrackFacets service={folders.results} index={index} base={base} tabs={tabs} />;
 }

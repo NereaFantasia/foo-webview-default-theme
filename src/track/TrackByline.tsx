@@ -15,7 +15,7 @@ export interface TrackBylineProps {
  * 播放栏曲名下面那一行：艺人与专辑，中间隔一个「-」，没写的那一项不出。读屏按字段名分成两组，
  * 免得两个名字连在一起分不清；名字可点，转到艺人、专辑也可以走菜单
  *
- * 放不下时艺人与专辑均分宽度，各自用省略号截断，不滚动，每个名字自带浏览器的 `title` 提示；艺人几位铺不开时
+ * 放不下时艺人与专辑均分宽度，各自用省略号截断，不滚动，悬停出全文；艺人几位铺不开时
  * 收成整串一个点击目标，点了弹菜单选人
  */
 export function TrackByline({ track, className, pointerOnly = false }: TrackBylineProps) {

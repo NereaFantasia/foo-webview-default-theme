@@ -1,13 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { startDragOut, type DragData } from '../../../src/host/dragOut.ts';
 import {
-  ALBUM_DRAG_TYPE,
   DRAG_OUT_ALBUM_LIMIT,
   DRAG_OUT_TRACK_LIMIT,
-  readAlbumDrag,
   startAlbumDrag,
 } from '../../../src/library/albumDrag.ts';
-import { albumKeyOf } from '../../../src/host/libraryContract.ts';
 import { albumTracksAnswer } from '../../fixtures/albumLibrary.ts';
 import { hostFailure, listParam, stringParam } from '../../fixtures/hostAnswers.ts';
 import { albumRow } from '../../fixtures/libraryRows.ts';
@@ -57,15 +54,21 @@ const singles = (count: number) =>
   Array.from({ length: count }, (_, at) => albumRow(`S${at}`, 'X', { trackCount: 1 }));
 
 describe('startAlbumDrag', () => {
-  it('没有凭证时只写页面里的载荷：专辑键，只许复制', () => {
+  it('没有凭证时不带文件，拖动数据不动', () => {
     const { drag } = setup(dragHost());
     const transfer = dataTransfer();
     expect(drag.start(transfer, [A, B])).toBe(false);
-    expect(transfer.effectAllowed).toBe('copy');
-    expect(readAlbumDrag({ getData: (type) => transfer.data.get(type) ?? '' })).toEqual([
-      albumKeyOf(A),
-      albumKeyOf(B),
-    ]);
+    expect(transfer.data.size).toBe(0);
+  });
+
+  it('拖到页面里时按专辑的次序给出曲目路径，有一张取不到就都不给', async () => {
+    const host = dragHost();
+    const { drag } = setup(host);
+    const paths = await drag.paths([B, A]);
+    expect(paths).toHaveLength(4);
+    expect(paths?.slice(0, 2)).toEqual(await drag.paths([B]));
+    host.answer('library.getAlbumTracks', hostFailure('OPERATION_FAILED'));
+    expect(await drag.paths([albumRow('C', 'X')])).toBeNull();
   });
 
   it('按下时几张一起取曲目、按阅读顺序换好凭证，拖起时交给宿主；凭证只用一次', async () => {
@@ -90,7 +93,6 @@ describe('startAlbumDrag', () => {
     const first = dataTransfer();
     expect(drag.start(first, [A, B])).toBe(true);
     expect(first.data.get('text/plain')).toContain('t4');
-    expect(first.data.has(ALBUM_DRAG_TYPE)).toBe(true);
     expect(drag.start(dataTransfer(), [A, B])).toBe(false);
   });
 
@@ -208,14 +210,5 @@ describe('startAlbumDrag', () => {
     drag.prepare(box);
     await settled();
     expect(drag.start(dataTransfer(), box)).toBe(true);
-  });
-});
-
-describe('readAlbumDrag', () => {
-  it('不是专辑拖放或内容坏了答 null', () => {
-    expect(readAlbumDrag({ getData: () => '' })).toBeNull();
-    expect(readAlbumDrag({ getData: () => '{"a":1}' })).toBeNull();
-    expect(readAlbumDrag({ getData: () => '[]' })).toBeNull();
-    expect(readAlbumDrag({ getData: () => '["k", 3]' })).toEqual(['k']);
   });
 });

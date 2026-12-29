@@ -1,10 +1,20 @@
 .root {
+  position: relative;
   display: grid;
   place-items: center;
   flex-shrink: 0;
   overflow: hidden;
   color: var(--colorNeutralForeground3);
-  border-radius: var(--borderRadiusMedium);
+  border-radius: var(--tile-radius, var(--borderRadiusMedium));
+}
+/* 只有封面描边，文件夹图标没有底，不描 */
+.root:has(img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--tile-rim, none);
+  pointer-events: none;
 }
 .root img {
   width: 100%;

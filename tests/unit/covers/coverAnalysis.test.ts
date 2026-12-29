@@ -153,7 +153,7 @@ test('读取者都中止后，没开始的排队请求不再采样；有人还�
   const second = new AbortController();
   const dropped = service.read('dropped', first.signal);
   const droppedRejected = expect(dropped).rejects.toThrow('已取消');
-  service.read('shared', first.signal);
+  void service.read('shared', first.signal);
   const shared = service.read('shared', second.signal);
   first.abort();
   gate.resolve(pixels());
@@ -230,7 +230,7 @@ test('作废的请求不占队列名额', async () => {
   expect(await fresh).not.toBeNull();
 });
 
-test('读取超时会中止信号，后续请求仍能继续', async () => {
+test('读得慢时 10 秒后让后面的先读，自己继续；一分钟仍未读到才中止', async () => {
   vi.useFakeTimers();
   const sample = (url: string, signal: AbortSignal) =>
     url === 'slow'
@@ -249,6 +249,22 @@ test('读取超时会中止信号，后续请求仍能继续', async () => {
   const slow = expect(service.read('slow')).rejects.toThrow('超时');
   const next = service.read('next');
   await vi.advanceTimersByTimeAsync(10_000);
-  await slow;
   expect((await next)?.accent).not.toBeNull();
+  await vi.advanceTimersByTimeAsync(50_000);
+  await slow;
+});
+
+test('超过 10 秒才下载完的封面照样取到颜色', async () => {
+  vi.useFakeTimers();
+  const service = createCoverAnalysis({
+    sample: () => new Promise((resolve) => setTimeout(() => resolve(pixels()), 25_000)),
+    analyze: async (data) => profileFromPixels(data),
+  });
+  onTestFinished(() => {
+    service.dispose();
+    vi.useRealTimers();
+  });
+  const late = service.read('late');
+  await vi.advanceTimersByTimeAsync(25_000);
+  expect((await late)?.accent).not.toBeNull();
 });

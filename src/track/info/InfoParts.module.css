@@ -1,0 +1,216 @@
+/* 单曲页的字号大一档，由它在外层给 `--info-heading-size`、`--info-figure-size` 与 `--info-section-gap` */
+.section {
+  margin-top: var(--info-section-gap, var(--spacingVerticalXL));
+}
+
+/* 内容陆续取得，各项出现时淡入；新的一节等已有内容开始让位后再淡入，见 `useArrivalMotion` */
+.section,
+.figures > div,
+.reading,
+.figures small,
+.row {
+  animation: arrive var(--motion-normal) var(--curveLinear) backwards;
+}
+
+/* 图层一直留着：淡入时自成一层，起点按整像素算，播完拆掉图层，半格上的文字会挪一格 */
+.section {
+  animation-delay: var(--motion-faster);
+  will-change: opacity;
+}
+
+/* 还在算的占位，一明一暗地呼吸 */
+.waiting,
+.reading[data-waiting] {
+  animation: breathe calc(var(--durationUltraSlow) * 4) var(--curveEasyEase) infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+:where(:root[data-reduced-motion]) .waiting,
+:where(:root[data-reduced-motion]) .reading[data-waiting] {
+  animation: none;
+}
+
+/* 文字还没到时的几行骨架 */
+.bars {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalL);
+  margin-bottom: var(--spacingVerticalSNudge);
+}
+
+.heading {
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--info-heading-size, var(--fontSizeBase300));
+  font-weight: var(--fontWeightSemibold);
+  line-height: 1.43;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold {
+  margin: 0;
+}
+
+/* 标题与别节对齐，悬停的底向两侧多出 8 */
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  width: calc(100% + 2 * var(--spacingHorizontalS));
+  margin-inline: calc(-1 * var(--spacingHorizontalS));
+  padding: var(--spacingVerticalSNudge) var(--spacingHorizontalS);
+  border: none;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--state-hover);
+}
+
+.toggle:active {
+  background: var(--state-pressed);
+}
+
+.toggle:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.note {
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightRegular);
+}
+
+.chevron {
+  margin-inline-start: auto;
+  transition: transform var(--motion-fast) var(--curveDecelerateMid);
+}
+
+.toggle[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+.folded {
+  display: flow-root;
+}
+
+.action {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  cursor: pointer;
+}
+
+.action:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.action:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  border-radius: var(--borderRadiusSmall);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(var(--figure-columns), minmax(0, 1fr));
+  gap: var(--spacingVerticalM) var(--spacingHorizontalM);
+  margin: 0;
+}
+
+.figures > div {
+  display: flex;
+  flex-direction: column-reverse;
+  min-width: 0;
+}
+
+.figures dt {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.figures dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--info-figure-size, 18px);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fontWeightSemibold);
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.figures small {
+  margin-inline-start: var(--spacingHorizontalXS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase100);
+  /* 不撑高这一行，有单位与没单位的数字基线才对齐 */
+  line-height: 1;
+}
+
+.table {
+  margin: 0;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.figures + .table {
+  margin-top: var(--spacingVerticalS);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--spacingHorizontalL);
+  padding-block: var(--spacingVerticalSNudge);
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.row:first-child {
+  border-top: none;
+}
+
+.row dt {
+  color: var(--text-secondary);
+}
+
+.row dd {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}

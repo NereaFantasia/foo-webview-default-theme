@@ -130,7 +130,7 @@ describe('开发服务器的后端短路', () => {
     });
   });
 
-  it('源码直跑：带上类型转换、版本与组件描述', async () => {
+  it('源码直跑：带上类型转换与版本', async () => {
     const env = setup();
     const service = startDevBackend(
       { connectManual: env.connectManual },
@@ -161,12 +161,6 @@ describe('开发服务器的后端短路', () => {
     expect(args[2]).toContain('__BACKEND_VERSION__');
     expect(args[3]).toBe(SOURCE);
     expect(args[args.indexOf('--allow-origin') + 1]).toBe('http://localhost:5190');
-    expect(args[args.indexOf('--ncm') + 1]).toBe(
-      `${TEMPLATE_DIRECTORY}\\be\\0.2.0_da690f\\ncm.json`,
-    );
-    expect(args[args.indexOf('--lx') + 1]).toBe(
-      `${TEMPLATE_DIRECTORY}\\be\\0.2.0_da690f\\lxserver.json`,
-    );
     expect(params.cwd).toBe(TEMPLATE_DIRECTORY);
     expect(env.connectManual).toHaveBeenCalledWith({
       port: 60333,
@@ -201,8 +195,7 @@ describe('开发服务器的后端短路', () => {
     expect(spawned).toContain('a92576');
   });
 
-  it('源码直跑时仓库里有现成的组件就直接用，不再传组件描述', async () => {
-    // 假的文件系统只认模板目录下的路径，仓库就放在那下面
+  it('源码直跑时不交模板里的旧组件描述，也不用仓库里现成的组件：在线音乐都来自构建好的来源包', async () => {
     const repo = `${TEMPLATE_DIRECTORY}\\repo`;
     const env = setup({
       'repo/node_modules/@neteasecloudmusicapienhanced/api/package.json': '{}',
@@ -229,10 +222,40 @@ describe('开发服务器的后端短路', () => {
     );
     await expect(service.ready).resolves.toBe(true);
     const args = (env.spawn.mock.calls[0]?.[0] as { args?: string[] }).args ?? [];
-    expect(args[args.indexOf('--ncm-dir') + 1]).toBe(repo);
-    expect(args[args.indexOf('--lx-dir') + 1]).toBe(`${repo}\\release\\lxserver`);
-    expect(args).not.toContain('--ncm');
-    expect(args).not.toContain('--lx');
+    for (const option of ['--ncm', '--lx', '--ncm-dir', '--lx-dir'])
+      expect(args).not.toContain(option);
+  });
+
+  it('源码直跑时把仓库里构建好的来源包交给后端，没有包说明的目录不算', async () => {
+    const repo = `${TEMPLATE_DIRECTORY}\\repo`;
+    const env = setup({
+      'repo/release/sources/qq/source.json': '{}',
+      'repo/release/sources/kugou/index.cjs': '',
+    });
+    const service = startDevBackend(
+      { connectManual: env.connectManual },
+      {
+        host: {
+          file: env.host.fb.file,
+          shell: env.host.fb.shell,
+          getSource: async () => ({
+            success: true,
+            source: 'devServer' as const,
+            activeTemplateName: 'default',
+            templatesDirectory: TEMPLATE_DIRECTORY.slice(0, -'default'.length - 1),
+          }),
+        },
+        storage: storage(),
+        url: url(),
+        page: page(`${repo}\\backend\\main.ts`),
+        log: env.log,
+      },
+    );
+    await expect(service.ready).resolves.toBe(true);
+    const args = (env.spawn.mock.calls[0]?.[0] as { args?: string[] }).args ?? [];
+    expect(args.filter((arg, at) => args[at - 1] === '--source-dir')).toEqual([
+      `${repo}\\release\\sources\\qq`,
+    ]);
   });
 
   it('没有注入源码时退回 backend-src 指的构建', async () => {

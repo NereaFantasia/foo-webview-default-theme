@@ -17,7 +17,7 @@ import { LASTFM_SOURCE_CONFIG } from '../fixtures/biographySource.ts';
 import { openPlayer, type PlayerPage } from '../fixtures/playerPage.ts';
 import { enterSettings } from '../fixtures/settingsPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
-import { expandBiographyArticle } from '../fixtures/biographyActions.ts';
+import { chooseBiographyAction } from '../fixtures/biographyActions.ts';
 import { openRightCardPage } from '../fixtures/rightCardPage.ts';
 
 const QUEEN = '0383dadf-2a4e-4d10-a46a-e9e041da8eb3';
@@ -130,9 +130,8 @@ test('本地专辑对上一位就自动认定，不用手动确认；资料来�
   await openBiography(page);
   await expect(panel(page).getByText('Queen 的正文')).toBeVisible();
   await expect(panel(page).getByRole('button', { name: '确认艺人', exact: true })).toHaveCount(0);
-  await expandBiographyArticle(page);
   await expect(panel(page).getByText('成立', { exact: true })).toBeVisible();
-  await expect(panel(page).getByText('1970 · London')).toBeVisible();
+  await expect(panel(page).getByText('1970 London')).toBeVisible();
   const urls = musicbrainzUrls(player);
   expect(urls.some((url) => url.includes(`/ws/2/artist/${QUEEN}`))).toBe(true);
   expect(urls.join(' ')).not.toMatch(/Opera/i);
@@ -147,7 +146,7 @@ test('同名的都对不上时列出候选，选中一位后取他的正文并�
   await openBiography(page);
   const list = panel(page).getByRole('region', { name: '同名艺人' });
   await expect(list.getByRole('button')).toHaveCount(2);
-  await expect(list.getByText('rapper · US')).toBeVisible();
+  await expect(list.getByText('rapper', { exact: true })).toBeVisible();
   await list.getByRole('button', { name: /rapper/ }).click();
   await expect(panel(page).getByText('Queen (2) 的正文')).toBeVisible();
   await expect
@@ -155,7 +154,7 @@ test('同名的都对不上时列出候选，选中一位后取他的正文并�
     .toMatchObject({
       identities: [{ artist: 'Queen', sourceArtist: 'Queen (2)', mbid: OTHER_QUEEN }],
     });
-  await panel(page).getByRole('button', { name: '重新确认艺人' }).click();
+  await chooseBiographyAction(page, '更换关联艺人');
   await expect(list.getByRole('button')).toHaveCount(2);
   await expect(panel(page).getByText('Queen (2) 的正文')).toHaveCount(0);
 });
@@ -186,7 +185,6 @@ test('Last.fm key：在线关着时不能填，格式不对就地提示；填对
   await expect(input).toHaveAttribute('type', 'text');
   await openBiography(page);
   await expect(panel(page).getByText('API 给的正文')).toBeVisible();
-  await expandBiographyArticle(page);
   await expect(panel(page).getByText('Last.fm 听众', { exact: true })).toBeVisible();
   const urls = player.host.callsTo('http.get').map((call) => String(call['url']));
   expect(urls.some((url) => url.endsWith('/+wiki'))).toBe(false);

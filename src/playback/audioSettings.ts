@@ -1,6 +1,6 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
-import { settle } from '../host/hostCall.ts';
+import { hostCommand, settle } from '../host/hostCall.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
@@ -50,6 +50,8 @@ export interface AudioSettingsState {
   readonly presets: readonly DspPresetEntry[];
   /** 选着的预设的位置；一个都没选时为 null */
   readonly activePreset: number | null;
+  /** 正在使用的 DSP 个数；读不到时为 null。没选预设而个数不为 0，说明用户自己改过 DSP */
+  readonly dspCount: number | null;
   /** 输出缓冲长度，毫秒；读不到时为 null */
   readonly bufferMs: number | null;
   /** 最近一次写被宿主拒了或没有应答的几项；之后一次写成功时收起 */
@@ -61,6 +63,7 @@ const INITIAL: AudioSettingsState = {
   replayGain: null,
   presets: [],
   activePreset: null,
+  dspCount: null,
   bufferMs: null,
   failed: [],
 };
@@ -68,6 +71,16 @@ const INITIAL: AudioSettingsState = {
 const stateAtom = atom<AudioSettingsState>(INITIAL);
 
 export const audioSettingsAtom: Atom<AudioSettingsState> = atom((get) => get(stateAtom));
+
+/** 自动来源随播放顺序使用曲目或专辑增益，宿主的 active 字段不涵盖这种情况 */
+export const replayGainEnabledAtom = atom((get) => {
+  const settings = get(audioSettingsAtom).replayGain;
+  return (
+    !!settings &&
+    settings.source !== 'none' &&
+    (settings.processing === 'gain' || settings.processing === 'gain_and_peak')
+  );
+});
 
 export interface AudioSettingsFace extends HostReadyFace {
   on: typeof fb.on;
@@ -80,11 +93,14 @@ export interface AudioSettingsFace extends HostReadyFace {
     | 'getOutputConfig'
     | 'setOutputBuffer'
   >;
+  dsp: Pick<typeof fb.dsp, 'getChain' | 'setChain'>;
 }
 
 export interface AudioSettingsService {
   /** 连上宿主后的订阅与初读都做完时兑现，不会拒绝 */
   readonly ready: Promise<void>;
+  /** 开关增益时保留已有来源与峰值限制，前置增益不变 */
+  setReplayGainEnabled(enabled: boolean): Promise<void>;
   /**
    * 改 ReplayGain 的来源与处理，没给的那项保持原值。不乐观更新：成败都回读，以宿主为准。
    * 上一次写还没答时再写，把几次合成一次，答了再发。没连上宿主时什么都不发。其余三个写入口同理
@@ -98,8 +114,8 @@ export interface AudioSettingsService {
     readonly withRg?: number;
     readonly withoutRg?: number;
   }): Promise<void>;
-  /** 选用某个 DSP 预设；宿主没有「不选」，选了就不能退回无预设 */
-  selectPreset(index: number): Promise<void>;
+  /** 选用某个 DSP 预设，null 是停用全部 DSP；正在使用的 DSP 都被替换 */
+  selectPreset(index: number | null): Promise<void>;
   /** 设输出缓冲长度，毫秒；值夹在 `BUFFER_RANGE_MS` 里 */
   setBufferMs(ms: number): Promise<void>;
   /** 现读一次；输出缓冲宿主不发变更事件，打开设置页时靠它 */
@@ -145,15 +161,17 @@ export function startAudioSettings(
   async function readPresets(): Promise<void> {
     if (disposed || !connected) return;
     const mine = ++reads.presets;
-    const [list, active] = await Promise.all([
+    const [list, active, chain] = await Promise.all([
       settle(() => host.config.getDspPresets()),
       settle(() => host.config.getActiveDspPreset()),
+      settle(() => host.dsp.getChain()),
     ]);
     if (disposed || mine !== reads.presets) return;
     if (!list || list.success === false) return;
     update({
       presets: list.presets.map((preset) => ({ index: preset.index, name: preset.name })),
       activePreset: active && active.success !== false ? active.index : null,
+      dspCount: chain && chain.success !== false ? chain.dsps.length : null,
     });
   }
 
@@ -204,14 +222,38 @@ export function startAudioSettings(
     };
   }
 
-  const writeModes = serial<{ source?: ReplayGainSource; processing?: ReplayGainProcessing }>(
+  const writeModes = serial<{
+    source?: ReplayGainSource;
+    processing?: ReplayGainProcessing;
+    enabled?: boolean;
+  }>(
     'replayGain',
-    async ({ source, processing }) => {
+    async ({ source, processing, enabled }) => {
       const base = current().replayGain;
-      const chosen = source ?? base?.source;
+      let chosen = source ?? base?.source;
       if (!chosen) return false;
+      if (enabled !== undefined && (enabled || chosen !== 'none')) {
+        // 等上一笔应答后再切换增益，保留刚选的来源和峰值限制
+        const mode = processing ?? base?.processing;
+        if (!mode) return false;
+        const protect =
+          mode === 'gain_and_peak' || mode === 'peak' || (chosen === 'none' && mode === 'none');
+        if (enabled && chosen === 'none') chosen = 'track';
+        processing = enabled ? (protect ? 'gain_and_peak' : 'gain') : protect ? 'peak' : 'none';
+      }
+      if (base && chosen === base.source && (!processing || processing === base.processing))
+        return true;
       const answer = await settle(() => host.replaygain.setMode(chosen, processing));
-      return answer?.success === true;
+      if (!answer || answer.success === false) return false;
+      const saved = current().replayGain;
+      if (saved) {
+        // 队列排空后才完整回读。下一笔局部变更先采用宿主已确认的模式
+        reads.replayGain += 1;
+        update({
+          replayGain: { ...saved, source: answer.sourceMode, processing: answer.processingMode },
+        });
+      }
+      return true;
     },
     readReplayGain,
   );
@@ -228,10 +270,12 @@ export function startAudioSettings(
     },
     readReplayGain,
   );
-  const writePreset = serial<{ index: number }>(
+  const writePreset = serial<{ index: number | null }>(
     'preset',
-    async ({ index }) =>
-      (await settle(() => host.config.setActiveDspPreset(index)))?.success === true,
+    ({ index }) =>
+      hostCommand(() =>
+        index === null ? host.dsp.setChain([]) : host.config.setActiveDspPreset(index),
+      ),
     readPresets,
   );
   const writeBuffer = serial<{ ms: number }>(
@@ -261,7 +305,15 @@ export function startAudioSettings(
 
   return {
     ready: connect(),
-    setReplayGainModes: writeModes,
+    setReplayGainEnabled(enabled) {
+      return current().replayGain ? writeModes({ enabled }) : Promise.resolve();
+    },
+    setReplayGainModes(modes) {
+      // 后选的处理方式或「不使用」优先于还在排队的开关
+      return writeModes(
+        modes.processing || modes.source === 'none' ? { ...modes, enabled: undefined } : modes,
+      );
+    },
     setReplayGainPreamps: writePreamps,
     selectPreset: (index) => writePreset({ index }),
     setBufferMs: (ms) => writeBuffer({ ms }),

@@ -2,6 +2,7 @@ import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom } from 'jotai/vanilla';
 import { settle } from '../../../host/hostCall.ts';
+import { activateAutoplaylist, type AutoplaylistFace } from '../../../host/hostPlaylists.ts';
 import { localeAtom } from '../../../i18n/locale.ts';
 import { historyAtom } from '../../../nav/navHistory.ts';
 import {
@@ -32,7 +33,7 @@ interface SearchMenuDeps {
   stamp(): number;
 }
 interface SearchMenuHost extends AlbumTracksFace, ContextMenuFace {
-  playlist: Pick<typeof fb.playlist, 'getAll' | 'createAutoplaylist' | 'setActive'>;
+  playlist: AutoplaylistFace['playlist'];
 }
 interface SearchMenuState {
   readonly hit: MediaHit | null;
@@ -206,16 +207,9 @@ export function startSearchMenu(
       const query = albumAutoplaylistQuery(albums);
       if (!query) return;
       store.set(notice, false);
-      const created = await settle(() =>
-        host.playlist.createAutoplaylist(albums.map((album) => album.name).join(', '), query),
-      );
-      if (disposed) return;
-      if (!created || created.success === false) {
-        store.set(notice, true);
-        return;
-      }
-      const activated = await settle(() => host.playlist.setActive(created.index));
-      if (!disposed && (!activated || activated.success === false)) store.set(notice, true);
+      const name = albums.map((album) => album.name).join(', ');
+      const guid = await activateAutoplaylist(host, name, { query });
+      if (!disposed && guid === null) store.set(notice, true);
     },
     dispose() {
       disposed = true;

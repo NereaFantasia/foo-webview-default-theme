@@ -2,10 +2,8 @@ import { MenuList, MenuTrigger, makeStyles } from '@fluentui/react-components';
 import { ChevronRight16Regular, Column20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../i18n/locale.ts';
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { Menu } from '../../motion/Surfaces.tsx';
 import { ViewPanelButton } from '../../kit/ViewPanel.tsx';
 import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { useColumnChecklist } from './ColumnChecklist.tsx';
@@ -35,9 +33,9 @@ export function ColumnsPicker({ columns }: { readonly columns: ColumnsModel }) {
           <ChevronRight16Regular />
         </ViewPanelButton>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuSurface>
         <MenuList aria-label={t('query.columns')}>{checklist.items}</MenuList>
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }

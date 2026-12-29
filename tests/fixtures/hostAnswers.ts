@@ -2,6 +2,7 @@ import type {
   ApiErrorCode,
   ApiFailure,
   ConfigOutputDevice,
+  LibraryTrackPartial,
   OutputGetEntriesSuccess,
   PlaylistInfo,
 } from 'foo-webview-sdk';
@@ -16,7 +17,7 @@ import type { AnswerTable, HostParams, HostResponse } from './fakeHost.ts';
 export type ConfigValue = Extract<HostResponse<'config.get'>, { success: true }>['value'];
 
 /** 缺省应答报的组件版本，与 package.json 的 hostRequirements 下限一致。 */
-export const HOST_VERSION = '2.2.0';
+export const HOST_VERSION = '2.4.0';
 
 /**
  * 一像素透明 PNG。普通浏览器打不开宿主的 fb2k:// 地址，缺省的封面地址换成它，`<img>` 才能真的加载完。
@@ -131,8 +132,99 @@ const DEFAULT_PLAYLIST: PlaylistInfo = {
   isActive: true,
   isPlaying: false,
   isLocked: false,
+  canReorder: true,
   isAutoplaylist: false,
 };
+
+type LibraryAnswers = NonNullable<AnswerTable['library']>;
+
+/** 宿主持有的曲目列表（`library.createList` 那一组）的替身 */
+export interface LibraryLists {
+  /** 四个方法的应答，放进应答表的 `library` 里 */
+  readonly answers: Pick<
+    LibraryAnswers,
+    'createList' | 'getListTracks' | 'addListToPlaylist' | 'releaseList'
+  >;
+  /** 还没释放的 listId */
+  held(): string[];
+}
+
+/** 列表里的一行：只给 handle 时，读行只答 handle 与 index */
+export type ListRow = string | LibraryTrackPartial;
+
+/** 按 `fields` 只留下要的键，与宿主的字段投影一致 */
+function project(row: LibraryTrackPartial, fields: readonly unknown[]): LibraryTrackPartial {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => fields.includes(key)));
+}
+
+/**
+ * `createList` 按 `resolve` 给的行建表，`resolve` 答 null 时建表失败；`resolve` 的 `library` 按此刻 `library.search`
+ * 对同一串查询的应答取全部行，供照媒体库建表的替身用。`getListTracks` 照表分页并按 `fields` 投影；
+ * `addListToPlaylist` 把选中行的 handle 交给 `add`。没建过或已释放的 listId 答 NOT_FOUND，序号越界答 INVALID_PARAMS，
+ * 与宿主一致。缺省是空的媒体库
+ */
+export function libraryLists(
+  resolve: (
+    query: string,
+    sort: string,
+    library: () => Promise<readonly ListRow[] | null>,
+  ) => readonly ListRow[] | null | Promise<readonly ListRow[] | null> = () => [],
+  add: (handles: readonly string[], params: HostParams) => void = () => {},
+): LibraryLists {
+  const lists = new Map<string, readonly LibraryTrackPartial[]>();
+  let issued = 0;
+  const missing = () => hostFailure('NOT_FOUND', 'Unknown list');
+  return {
+    held: () => [...lists.keys()],
+    answers: {
+      createList: async (params, host) => {
+        const query = stringParam(params, 'query');
+        const library = async () => (host ? host.libraryRows(query) : []);
+        const found = await resolve(query, stringParam(params, 'sort'), library);
+        if (!found) return hostFailure('OPERATION_FAILED');
+        issued += 1;
+        const listId = issued.toString(16).padStart(32, '0');
+        const rows = found.map((row) => (typeof row === 'string' ? { handle: row } : row));
+        lists.set(listId, rows);
+        return { success: true, listId, total: rows.length };
+      },
+      getListTracks: (params) => {
+        const rows = lists.get(stringParam(params, 'listId'));
+        if (!rows) return missing();
+        const offset = numberParam(params, 'offset') ?? 0;
+        const limit = numberParam(params, 'limit') ?? 100;
+        const fields = params['fields'] === undefined ? null : listParam(params, 'fields');
+        const tracks = rows
+          .slice(offset, offset + limit)
+          .map((row, at) => ({ index: offset + at, ...(fields ? project(row, fields) : row) }));
+        const hasMore = offset + tracks.length < rows.length;
+        return { success: true, tracks, total: rows.length, offset, limit, hasMore };
+      },
+      addListToPlaylist: (params) => {
+        const rows = lists.get(stringParam(params, 'listId'));
+        if (!rows) return missing();
+        const handles = rows.map((row) => row.handle ?? '');
+        const indices = params['indices'] === undefined ? null : listParam(params, 'indices');
+        const picked =
+          indices === null
+            ? handles
+            : indices.flatMap((index) => {
+                const handle = typeof index === 'number' ? handles[index] : undefined;
+                return handle === undefined ? [] : [handle];
+              });
+        if (indices !== null && picked.length !== indices.length) {
+          return hostFailure('INVALID_PARAMS', 'Index outside the list');
+        }
+        add(picked, params);
+        return { success: true, added: picked.length };
+      },
+      releaseList: (params) => {
+        lists.delete(stringParam(params, 'listId'));
+        return OK;
+      },
+    },
+  };
+}
 
 /**
  * 每个替身实例一份，config 的读写落在传入的 Map 里。
@@ -150,6 +242,20 @@ export function defaultAnswers(config: Map<string, ConfigValue>): AnswerTable {
         path: stringParam(params, 'path'),
         dataUrl: TINY_PNG,
       }),
+    },
+    // 缺省答成文件没有可选的音频流
+    audio: {
+      getAudioStreams: (params) => ({
+        success: true,
+        path: stringParam(params, 'path'),
+        streams: [],
+      }),
+      getAudioStreamSelection: (params) => ({
+        success: true,
+        path: stringParam(params, 'path'),
+        selectedIndex: null,
+      }),
+      setAudioStream: hostFailure('NOT_SUPPORTED'),
     },
     config: {
       getComponents: { success: true, count: 0, components: [] },
@@ -183,6 +289,10 @@ export function defaultAnswers(config: Map<string, ConfigValue>): AnswerTable {
       remove: (params) => {
         const key = stringParam(params, 'key');
         return { success: true, key, existed: config.delete(key) };
+      },
+      getAll: () => {
+        const items = Object.fromEntries(config);
+        return { success: true, items, configs: items, count: config.size };
       },
       getOutputDevices: {
         success: true,
@@ -434,6 +544,7 @@ export function defaultAnswers(config: Map<string, ConfigValue>): AnswerTable {
       setMenuZones: OK,
       setMinimizeToTray: OK,
       setCloseToTray: OK,
+      setClickAction: OK,
     },
     window: {
       setBackdropPolicy: (params) => {
@@ -460,6 +571,8 @@ export function defaultAnswers(config: Map<string, ConfigValue>): AnswerTable {
           },
         };
       },
+      getCornerPreference: { success: true, mode: 'default', preference: 'default' },
+      setCornerPreference: { success: true },
       getZoom: () => ({ success: true, zoom, textScaleFactor: 1 }),
       setZoom: (params) => {
         const next = numberParam(params, 'zoom');

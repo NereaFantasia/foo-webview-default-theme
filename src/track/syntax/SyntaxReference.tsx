@@ -1,20 +1,20 @@
 import {
   Button,
-  Input,
   Popover,
   ToggleButton,
-  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+// 固定后的参考面板开着时页面照常可用，不用会挡住整页指针的包装件 Popover，只借它的浮层动效
+import { FLYOUT_MOTION } from '../../motion/Surfaces.tsx';
 import {
   Checkmark16Regular,
   Copy16Regular,
   Dismiss20Regular,
   Pin20Filled,
   Pin20Regular,
-  Search16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { Fragment, useMemo, useState } from 'react';
@@ -22,6 +22,7 @@ import { translateAtom } from '../../i18n/locale.ts';
 import { useSectionNav, type SectionSpec } from '../../kit/useSectionNav.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import { PopoverSurface } from '../../theme/PopoverSurface.tsx';
+import { FindBox } from '../../kit/FindBox.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { DescriptionCell, EntryDetail } from './SyntaxPopups.tsx';
 import { useCopied } from './syntaxCopy.ts';
@@ -90,14 +91,12 @@ function ReferenceBody({
   return (
     <div className={styles['body']}>
       <div className={styles['head']}>
-        <Input
-          className={mergeClasses(styles['search'], controls.field)}
+        <FindBox
+          className={styles['search']}
           size="small"
-          contentBefore={<Search16Regular />}
-          placeholder={t('query.syntax.search')}
-          aria-label={t('query.syntax.search')}
+          label={t('query.syntax.search')}
           value={query}
-          onChange={(_, data) => setQuery(data.value)}
+          onText={setQuery}
           data-syntax-search
         />
         {onPinned && (
@@ -265,6 +264,7 @@ export function SyntaxReferencePanel(props: SyntaxReferencePanelProps) {
     <Popover
       open={open}
       trapFocus={false}
+      surfaceMotion={FLYOUT_MOTION}
       onOpenChange={(_, data) => {
         if (!data.open && !pinned) onClose();
       }}

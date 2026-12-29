@@ -79,6 +79,19 @@ describe('parseLyricsText', () => {
     });
   });
 
+  it('纯文本里 JSON 写的制作信息还原成文字；以大括号开头的其他行原样保留', () => {
+    const text = [
+      '{"t":0,"c":[{"tx":"作曲: "},{"tx":"甲"},{"tx":"/"},{"tx":"乙","li":"头像"}]}',
+      '{"c":[{"li":"没有文字"}]}',
+      '{轻声}第一行',
+      '{"不是":"制作信息"}',
+    ].join('\n');
+    expect(parseLyricsText(text)).toStrictEqual({
+      kind: 'plain',
+      lines: ['作曲: 甲/乙', '{轻声}第一行', '{"不是":"制作信息"}'],
+    });
+  });
+
   it('解析不出一行字时答 null', () => {
     for (const text of ['', '   \n\n', '[ar:某人]\n[ti:标题]', '[00:01.00]\n[00:02.00]'])
       expect(parseLyricsText(text)).toBeNull();

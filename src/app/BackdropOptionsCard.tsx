@@ -1,5 +1,5 @@
 import { Button, Switch } from '@fluentui/react-components';
-import { ArrowClockwise20Regular, Options20Regular } from '@fluentui/react-icons';
+import { Options20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { translateAtom } from '../i18n/locale.ts';
 import { PALETTE_CHOICES, type PaletteChoice } from '../immersive/backdrop/backdropOptions.ts';
@@ -87,19 +87,13 @@ export function BackdropOptionsCard() {
     <SettingsExpander
       icon={<Options20Regular />}
       title={t('settings.immersiveBackdropOptions')}
-      defaultOpen={false}
       feedback={<LocalSaveNotice keys={[BACKDROP_OPTIONS_KEY]} />}
     >
       {backdropRowsOf(choice, stored).map((row) => (
         <OptionRow key={`${row.target}.${row.key}`} row={row} />
       ))}
       <div className={styles.footer}>
-        <Button
-          className={viewControls.icon}
-          appearance="secondary"
-          icon={<ArrowClockwise20Regular />}
-          onClick={() => resetBackdropOptions(store, choice)}
-        >
+        <Button className={viewControls.field} onClick={() => resetBackdropOptions(store, choice)}>
           {t('settings.immersiveBackdropReset')}
         </Button>
       </div>

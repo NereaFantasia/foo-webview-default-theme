@@ -10,6 +10,9 @@ import { useSceneFrame } from '../scene/sceneContext.ts';
 
 // 面板背景对齐 scene/acrylic.ts 规范；着色提升至 60%，降级或减弱透明度时回退至 94% 不透明度纯色
 
+/** 小面板的宽（CSS 像素） */
+export const PANEL_WIDTH = 240;
+
 /**
  * 歌词工具条与它的小面板的样式覆盖与几何规格
  *
@@ -35,6 +38,8 @@ export const useToolsStyles = makeStyles({
     '& .fui-Button__icon': { width: '22px', height: '22px', fontSize: '22px' },
     '& svg': { width: '22px', height: '22px' },
   },
+  // 搜索框占满关闭键以外的宽度，不受 Fluent 缺省的 468px 上限
+  query: { flex: '1 1 0', minWidth: 0, maxWidth: 'none' },
   // 时间轴校正重置按键
   resetKey: {
     minWidth: '24px',
@@ -49,10 +54,17 @@ export const useToolsStyles = makeStyles({
   // 下拉面板尺寸与内边距规格
   panel: {
     boxSizing: 'border-box',
-    width: '240px',
+    width: `${PANEL_WIDTH}px`,
     padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalL}`,
     borderRadius: tokens.borderRadius2XLarge,
     border: 'none',
+  },
+  // 挂在工具条里的小面板：位置由工具条给出，压过 Fluent 按屏幕矩形算出的行内样式。工具条自己不接指针，面板要接
+  attached: {
+    top: 'var(--panel-y) !important',
+    left: 'var(--panel-x) !important',
+    transform: 'none !important',
+    pointerEvents: 'auto',
   },
   // 面板步进调节按钮排布适配
   stepButton: {

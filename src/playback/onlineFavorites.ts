@@ -11,7 +11,7 @@ import {
   type FavoriteKind,
   type FavoriteList,
 } from '../server/musicFavorites.ts';
-import type { MusicRef } from '../server/musicObjects.ts';
+import type { MusicPlatform, MusicRef } from '../server/musicObjects.ts';
 import { MusicClientError, type MusicClient, type MusicClientFailureCode } from './musicClient.ts';
 
 /** `has` 的原子缓存超过这个数就清空重来：原子本身从成员表算，清掉不影响正确性 */
@@ -46,6 +46,8 @@ export interface OnlineFavoritesService {
   readonly state: Atom<FavoritesState>;
   /** 各类收藏了几项；读到之前都是 0 */
   readonly counts: Atom<Readonly<Record<FavoriteKind, number>>>;
+  /** 各平台收藏了几项，各类合计；没有收藏的平台不列 */
+  readonly platformCounts: Atom<ReadonlyMap<MusicPlatform, number>>;
   /** 最近一次写失败的原因（改动没有生效）；界面读了写完提示就调 `clearNotice`。读不出来看 `state` 与 `snapshotPhase` */
   readonly notice: Atom<MusicClientFailureCode | null>;
   clearNotice(): void;
@@ -108,6 +110,12 @@ export function startOnlineFavorites(
   const counts = atom((get) => {
     const total = { track: 0, album: 0, artist: 0, playlist: 0 };
     for (const member of get(members).values()) total[member.kind] += 1;
+    return total;
+  });
+  const platformCounts = atom((get) => {
+    const total = new Map<MusicPlatform, number>();
+    for (const { ref } of get(members).values())
+      total.set(ref.platform, (total.get(ref.platform) ?? 0) + 1);
     return total;
   });
   /** 收藏页的条目：收藏时间新到旧，只含已经读到快照的 */
@@ -273,6 +281,7 @@ export function startOnlineFavorites(
   return {
     state: stateAtom,
     counts,
+    platformCounts,
     notice: noticeAtom,
     clearNotice: () => store.set(noticeAtom, null),
     has(kind, ref) {

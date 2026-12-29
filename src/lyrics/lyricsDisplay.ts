@@ -202,6 +202,7 @@ export const LYRICS_PROCESSING_KEY = 'defaultTheme.lyrics.processing';
 export const LYRICS_VIEW_KEYS = {
   main: 'defaultTheme.lyrics.mainView',
   immersive: 'defaultTheme.lyrics.immersiveView',
+  mini: 'defaultTheme.lyrics.miniView',
 } as const;
 
 const DISPLAY_PREF = defineConfigPref(
@@ -214,21 +215,31 @@ const DISPLAY_PREF = defineConfigPref(
   },
 );
 
+/** 迷你播放器窄而矮：字号比主视图小，译文按比例算会过小，所以单设字号 */
+const MINI_DEFAULTS = { fontSize: 20, translationFontSize: 13, alignPosition: 0.4 } as const;
+
 export function parseLyricsViewAppearance(raw: unknown, view: LyricsView): LyricsViewAppearance {
   const display = parseLyricsDisplay(raw);
   const source = field(raw, 'fontSource');
   const anchor = field(raw, 'alignAnchor');
+  const typography = parseTypography(raw);
+  const mini = view === 'mini';
   return {
-    ...parseTypography(raw),
+    ...typography,
+    // null 是选了自动，与没有存过不同
+    translationFontSize:
+      mini && field(raw, 'translationFontSize') === undefined
+        ? MINI_DEFAULTS.translationFontSize
+        : typography.translationFontSize,
     fontSource:
       source === 'custom' || source === 'interface'
         ? source
-        : view === 'immersive'
-          ? 'main'
-          : 'interface',
+        : view === 'main'
+          ? 'interface'
+          : 'main',
     fontSize: number(
       field(raw, 'fontSize'),
-      DEFAULT_LYRICS_DISPLAY.fontSize,
+      mini ? MINI_DEFAULTS.fontSize : DEFAULT_LYRICS_DISPLAY.fontSize,
       view === 'immersive' ? (22 * LYRICS_SCALE_RANGE.min) / 100 : LYRICS_FONT_SIZE_RANGE.min,
       view === 'immersive' ? (22 * LYRICS_SCALE_RANGE.max) / 100 : LYRICS_FONT_SIZE_RANGE.max,
     ),
@@ -237,7 +248,12 @@ export function parseLyricsViewAppearance(raw: unknown, view: LyricsView): Lyric
     positionMode:
       view === 'immersive' && field(raw, 'positionMode') !== 'custom' ? 'layout' : 'custom',
     alignAnchor: LYRICS_ALIGN_ANCHORS.find((value) => value === anchor) ?? 'center',
-    alignPosition: number(field(raw, 'alignPosition'), 0.35, 0, 1),
+    alignPosition: number(
+      field(raw, 'alignPosition'),
+      mini ? MINI_DEFAULTS.alignPosition : 0.35,
+      0,
+      1,
+    ),
   };
 }
 
@@ -252,7 +268,11 @@ function viewPref(view: LyricsView) {
   );
 }
 
-const VIEW_PREFS = { main: viewPref('main'), immersive: viewPref('immersive') };
+const VIEW_PREFS = {
+  main: viewPref('main'),
+  immersive: viewPref('immersive'),
+  mini: viewPref('mini'),
+};
 const COMMON_FIELDS = ['autoSeek', 'overscan', 'maskMode', 'maskChar', 'optimize'] as const;
 
 export function startLyricsDisplay(
@@ -260,13 +280,12 @@ export function startLyricsDisplay(
   host?: ConfigPrefFace,
   writer?: Pick<ConfigWriter, 'set'>,
 ) {
-  const prefs = startConfigPrefs(
-    store,
-    [DISPLAY_PREF, VIEW_PREFS.main, VIEW_PREFS.immersive],
-    host,
-    writer,
-  );
-  const views = { main: VIEW_PREFS.main.atom, immersive: VIEW_PREFS.immersive.atom };
+  const prefs = startConfigPrefs(store, [DISPLAY_PREF, ...Object.values(VIEW_PREFS)], host, writer);
+  const views = {
+    main: VIEW_PREFS.main.atom,
+    immersive: VIEW_PREFS.immersive.atom,
+    mini: VIEW_PREFS.mini.atom,
+  };
   const displayFor = (view: LyricsView) =>
     atom<LyricsDisplay>((get) => {
       const main = get(views.main);
@@ -294,6 +313,7 @@ export function startLyricsDisplay(
     });
   const display = displayFor('main');
   const immersiveDisplay = displayFor('immersive');
+  const displays = { main: display, immersive: immersiveDisplay, mini: displayFor('mini') };
   function updateView(view: LyricsView, patch: Partial<LyricsViewAppearance>) {
     return prefs.set(VIEW_PREFS[view], {
       ...parseLyricsViewAppearance({ ...store.get(views[view]), ...patch }, view),
@@ -303,6 +323,7 @@ export function startLyricsDisplay(
     ready: prefs.ready,
     display,
     immersiveDisplay,
+    displays,
     views,
     updateView,
     persistence: prefs,

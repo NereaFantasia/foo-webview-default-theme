@@ -84,4 +84,45 @@ describe('简介附加资料缓存', () => {
       { label: 'x', value: '<p>纯文本</p>' },
     ]);
   });
+
+  it('Apple 来源的附加资料只接受合法 Apple 艺人页链接的相似艺人，过滤自身与非 Apple 链接；头像只收 Apple 的图', () => {
+    const appleDetails = {
+      source: 'apple',
+      artist: '周杰伦',
+      language: 'zh',
+      url: 'https://music.apple.com/cn/artist/jay-chou/300117743',
+      fetchedAt: NOW - 100,
+      expiresAt: NOW + 1000,
+      tags: ['国语流行'],
+      counters: [{ label: '听众', value: 100 }],
+      similar: [
+        {
+          artist: '林俊杰',
+          url: 'https://music.apple.com/hk/artist/jj-lin/216635866?l=zh',
+          image: 'https://is1-ssl.mzstatic.com/image/thumb/a/JJ.jpg/300x300bb.jpg',
+        },
+        {
+          artist: '陶喆',
+          url: 'https://music.apple.com/hk/artist/david-tao/1',
+          image: 'https://evil.example/a.jpg/300x300bb.jpg',
+        },
+        { artist: '周杰伦', url: 'https://music.apple.com/hk/artist/jay-chou/300117743' },
+        { artist: '王力宏', url: lastfmArtistUrl('王力宏', 'zh') },
+        { artist: '陈奕迅', url: 'javascript:alert(1)' },
+      ],
+    };
+    expect(
+      readBiographyDetails(appleDetails, '周杰伦', 'zh', NOW, { source: 'apple', id: '300117743' }),
+    ).toMatchObject({
+      counters: [],
+      similar: [
+        {
+          artist: '林俊杰',
+          url: 'https://music.apple.com/hk/artist/jj-lin/216635866',
+          image: 'https://is1-ssl.mzstatic.com/image/thumb/a/JJ.jpg/600x600cc.jpg',
+        },
+        { artist: '陶喆', url: 'https://music.apple.com/hk/artist/david-tao/1' },
+      ],
+    });
+  });
 });

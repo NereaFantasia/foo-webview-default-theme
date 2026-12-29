@@ -1,0 +1,9 @@
+/* 对视觉隐藏，但读屏软件可以读取，也可以获得焦点。因此缩小为一个像素并裁切，而不使用 display: none */
+.options {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

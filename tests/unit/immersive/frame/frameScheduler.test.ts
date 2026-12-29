@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   DATA_FPS,
   createFrameScheduler,
+  holdPaint,
   paintFpsCap,
   setPaintFpsCap,
   type FrameClock,
@@ -55,7 +56,10 @@ function paintsAt(hz: number, seconds: number, limit?: FrameLimit): number {
 const expectAbout = (actual: number, expected: number) =>
   expect(Math.abs(actual - expected), `${actual} ≠ ${expected}`).toBeLessThanOrEqual(1);
 
-afterEach(() => setPaintFpsCap(null));
+afterEach(() => {
+  holdPaint(false);
+  setPaintFpsCap(null);
+});
 
 describe('createFrameScheduler', () => {
   test('缺省不封顶：一直在画时每个刷新周期都画', () => {
@@ -144,5 +148,27 @@ describe('createFrameScheduler', () => {
     expect(pending()).toBe(0);
     frame(40);
     expect(stamps).toStrictEqual([0, 16.7]);
+  });
+
+  test('停住期间不重画也不排帧，放开后只补一次；撤掉的不补，取数循环照常', () => {
+    const { clock, frame, pending } = fakeClock();
+    const painted: string[] = [];
+    const early = createFrameScheduler(() => painted.push('先排的'), clock);
+    const late = createFrameScheduler(() => painted.push('后排的'), clock);
+    const gone = createFrameScheduler(() => painted.push('撤掉的'), clock);
+    const data = createFrameScheduler(() => painted.push('取数'), clock, { fixed: DATA_FPS });
+    early.schedule();
+    holdPaint(true);
+    late.schedule();
+    late.schedule();
+    gone.schedule();
+    data.schedule();
+    frame(0);
+    expect(painted).toStrictEqual(['取数']);
+    expect(pending()).toBe(0);
+    gone.cancel();
+    holdPaint(false);
+    frame(100);
+    expect(painted).toStrictEqual(['取数', '后排的', '先排的']);
   });
 });

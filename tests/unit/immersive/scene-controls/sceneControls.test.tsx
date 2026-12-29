@@ -11,6 +11,7 @@ import {
 import {
   ControlSlotsContext,
   SceneActionsContext,
+  SceneCenteredContext,
 } from '../../../../src/immersive/scene/sceneContext.ts';
 import { startSceneEnv, type SceneEnv } from '../../../fixtures/sceneEnv.ts';
 
@@ -24,20 +25,20 @@ function inScene(actions: SceneActions, element: ReactNode): ReactNode {
 }
 
 describe('Tabs', () => {
-  it('歌词、队列、历史三个页签，选中项跟场景状态', async () => {
+  it('歌词、队列、历史三颗键，亮着的跟场景状态', async () => {
     const env = await startSceneEnv();
     resetScene(env.store, 'queue');
     const html = env.render(inScene(actionsOn(env), <Tabs />));
-    expect(html).toContain('data-scene-element="tabs"');
+    expect(html).toContain('data-scene-element="sidebar-keys"');
     for (const page of ['lyrics', 'queue', 'history'])
       expect(html).toContain(`data-sidebar-page="${page}"`);
     expect(html).toMatch(
-      /data-sidebar-page="queue"[^>]*aria-selected="true"|aria-selected="true"[^>]*data-sidebar-page="queue"/,
+      /data-sidebar-page="queue"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-sidebar-page="queue"/,
     );
-    expect(html).not.toMatch(/data-sidebar-page="lyrics"[^>]*aria-selected="true"/);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 
-  it('场景动作选页：页签跟着切，并把强制收起退回自动', async () => {
+  it('场景动作选页：亮着的键跟着切，并把强制收起退回自动', async () => {
     const env = await startSceneEnv();
     resetScene(env.store, 'lyrics');
     const actions = actionsOn(env);
@@ -47,8 +48,15 @@ describe('Tabs', () => {
     expect(env.store.get(sceneStateAtom).sidebar).toBe('auto');
     const html = env.render(inScene(actions, <Tabs />));
     expect(html).toMatch(
-      /data-sidebar-page="history"[^>]*aria-selected="true"|aria-selected="true"[^>]*data-sidebar-page="history"/,
+      /data-sidebar-page="history"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-sidebar-page="history"/,
     );
+  });
+
+  it('侧栏收着时没有键亮', async () => {
+    const env = await startSceneEnv();
+    resetScene(env.store, 'queue');
+    const centered = createElement(SceneCenteredContext, { value: true }, <Tabs />);
+    expect(env.render(inScene(actionsOn(env), centered))).not.toContain('aria-pressed="true"');
   });
 
   it('挂载点提供了但还没就位时先不画，没有提供时画在原地', async () => {
@@ -57,12 +65,12 @@ describe('Tabs', () => {
     const waiting = env.render(
       createElement(
         ControlSlotsContext,
-        { value: { tabs: null, views: null, edit: null } },
+        { value: { views: null, edit: null, corner: null } },
         inScene(actions, <Tabs />),
       ),
     );
     expect(waiting).not.toContain('data-scene-element');
-    expect(env.render(inScene(actions, <Tabs />))).toContain('data-scene-element="tabs"');
+    expect(env.render(inScene(actions, <Tabs />))).toContain('data-scene-element="sidebar-keys"');
   });
 });
 

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import {
+  contextMenuBranch,
   contextMenuChecks,
   contextMenuItems,
   type ContextMenuEntry,
@@ -39,4 +40,35 @@ it('同层子菜单仍取得自己的勾选值，不将未知评分当成零', (
       },
     ]),
   ).toEqual(['3']);
+});
+
+it('命令右侧展开的子菜单与独立一行的一样：能按 id 找到，也取得自己的勾选值', () => {
+  const items: ContextMenuEntry[] = [
+    {
+      kind: 'command',
+      id: 'favorite',
+      label: '收藏',
+      onSelect: vi.fn(),
+      branch: {
+        kind: 'submenu',
+        id: 'favorite-in',
+        label: '收藏到',
+        items: [
+          {
+            kind: 'command',
+            id: 'local',
+            label: '本地',
+            check: 'checkbox',
+            checked: true,
+            onSelect: vi.fn(),
+          },
+        ],
+      },
+    },
+    { kind: 'submenu', id: 'send-to', label: '发送到', items: [] },
+  ];
+  expect(contextMenuChecks(items)).toEqual(['local']);
+  expect(contextMenuBranch(items, 'favorite-in')?.label).toBe('收藏到');
+  expect(contextMenuBranch(items, 'send-to')?.label).toBe('发送到');
+  expect(contextMenuBranch(items, 'favorite')).toBeUndefined();
 });

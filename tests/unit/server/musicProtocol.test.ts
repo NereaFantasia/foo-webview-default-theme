@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MUSIC_FAILURE_LIMIT,
   readMusicListResult,
   readMusicLoginCode,
   readMusicLxAuth,
@@ -11,14 +12,21 @@ import {
   readMusicStreamFailures,
   readMusicTracks,
 } from '../../../src/server/musicProtocol.ts';
+import {
+  MUSIC_PLATFORMS,
+  readMusicAlbum,
+  readMusicPlaylist,
+} from '../../../src/server/musicObjects.ts';
+import { musicAlbum, musicPlaylist, musicStatusSources } from '../../fixtures/music.ts';
 
 const REF = { platform: 'wy', id: '0012' };
-const SIGNED_OUT = { account: null, unblock: false, lxHosted: false };
+const SIGNED_OUT = { unblock: false, lxHosted: false };
 const SERVER = { url: 'http://127.0.0.1:9527/', username: null, hasToken: false };
-/** 配置文件读得出来时才有 lxServer。 */
-const withServer = <T extends { lx: string }>(value: T) => ({
+/** 配置文件读得出来时才有 lxServer；各平台的一项照平台列表给 */
+const withServer = <T extends { lx: string; platforms: readonly string[] }>(value: T) => ({
   ...SIGNED_OUT,
   lxServer: ['ready', 'catalog-unavailable'].includes(value.lx) ? SERVER : null,
+  sources: musicStatusSources(MUSIC_PLATFORMS.filter((item) => value.platforms.includes(item))),
   ...value,
 });
 const TRACK = {
@@ -105,25 +113,98 @@ describe('音乐传输协议读取', () => {
     expect(readMusicStatus({ ...full, token: 'private' })).toEqual(full);
   });
 
-  it('账号只交出昵称，昵称可以未知', () => {
-    const base = {
-      platforms: ['wy'],
-      ncm: 'loaded',
-      lx: 'unconfigured',
-      lxServer: null,
-      lxHosted: false,
-      unblock: true,
-    };
+  it('账号只交出昵称与会员，凭据不进状态；两项都可以未知', () => {
+    const base = withServer({ platforms: ['wy'], ncm: 'loaded', lx: 'unconfigured' });
+    const [netease] = base.sources;
+    const signed = (account: unknown) => ({ ...base, sources: [{ ...netease, account }] });
     expect(
-      readMusicStatus({ ...base, account: { nickname: '听众', cookie: 'MUSIC_U=private' } }),
-    ).toEqual({ ...base, account: { nickname: '听众' } });
-    expect(readMusicStatus({ ...base, account: { nickname: null } })).toEqual({
-      ...base,
-      account: { nickname: null },
-    });
-    for (const patch of [{ account: 'x' }, { account: { nickname: '' } }, { unblock: 'true' }])
-      expect(readMusicStatus({ ...base, account: null, ...patch })).toBeNull();
+      readMusicStatus(signed({ nickname: '听众', vip: true, cookie: 'MUSIC_U=private' })),
+    ).toEqual(signed({ nickname: '听众', vip: true }));
+    expect(readMusicStatus(signed({ nickname: null, vip: null }))).toEqual(
+      signed({ nickname: null, vip: null }),
+    );
+    for (const account of ['x', { nickname: '', vip: null }, { nickname: '听众' }])
+      expect(readMusicStatus(signed(account))).toBeNull();
+    expect(readMusicStatus({ ...base, unblock: 'true' })).toBeNull();
     expect(readMusicStatus({ platforms: ['wy'], ncm: 'loaded', lx: 'unconfigured' })).toBeNull();
+  });
+
+  it('每个平台一项，标出提供它的模块；能力只收认得的种类', () => {
+    const base = withServer({ platforms: ['wy', 'tx'], ncm: 'loaded', lx: 'unconfigured' });
+    const [netease, other] = base.sources;
+    const qq = { ...other, module: 'qq', capabilities: { ...other.capabilities, tracks: true } };
+    expect(readMusicStatus({ ...base, sources: [netease, qq] })).toEqual({
+      ...base,
+      sources: [netease, qq],
+    });
+    const m4a = { ...qq, capabilities: { ...qq.capabilities, audioExtension: 'm4a' } };
+    expect(readMusicStatus({ ...base, sources: [netease, m4a] })).toEqual({
+      ...base,
+      sources: [netease, m4a],
+    });
+    for (const sources of [
+      [netease],
+      [netease, netease],
+      [netease, { ...qq, platform: 'kg' }],
+      [netease, { ...qq, module: 'QQ 音乐' }],
+      [netease, { ...qq, capabilities: { ...qq.capabilities, search: ['track', 'video'] } }],
+      [netease, { ...qq, capabilities: { ...qq.capabilities, tracks: 'yes' } }],
+      [netease, { ...qq, capabilities: { ...qq.capabilities, audioExtension: 'ogg' } }],
+      [netease, { ...qq, capabilities: { ...qq.capabilities, videos: false } }],
+      [netease, { ...qq, capabilities: { ...qq.capabilities, download: false } }],
+      [netease, { ...qq, capabilities: { ...qq.capabilities, favorites: ['track', 'radio'] } }],
+      [netease, { ...qq, capabilities: { ...qq.capabilities, favoriteWrites: 'track' } }],
+    ])
+      expect(readMusicStatus({ ...base, sources })).toBeNull();
+  });
+
+  it('混音能力仅用于 Apple 歌曲，缺省时兼容未声明混音的模块', () => {
+    const base = withServer({ platforms: ['am'], ncm: 'missing', lx: 'unconfigured' });
+    const [source] = base.sources;
+    const withMixes = (mixes: unknown, audioExtension = 'm4a') =>
+      readMusicStatus({
+        ...base,
+        sources: [{ ...source, capabilities: { ...source.capabilities, audioExtension, mixes } }],
+      });
+    expect(withMixes(undefined)?.sources[0]?.capabilities.mixes).toBeUndefined();
+    expect(withMixes(['downmix', 'binaural'])?.sources[0]?.capabilities.mixes).toEqual([
+      'binaural',
+      'downmix',
+    ]);
+    for (const invalid of ['binaural', ['downmix', 'downmix'], ['joc'], ['stereo']]) {
+      expect(withMixes(invalid)).toBeNull();
+    }
+  });
+
+  it('曲目是视频的平台在能力里标 videos，省略即不是', () => {
+    const base = withServer({ platforms: ['wy', 'tx'], ncm: 'loaded', lx: 'unconfigured' });
+    const [netease, other] = base.sources;
+    const videos = {
+      ...other,
+      module: 'bilibili',
+      capabilities: { ...other.capabilities, videos: true, download: true },
+    };
+    expect(readMusicStatus({ ...base, sources: [netease, videos] })).toEqual({
+      ...base,
+      sources: [netease, videos],
+    });
+  });
+
+  it('能读账号收藏的平台在能力里列出种类，省略即没有', () => {
+    const base = withServer({ platforms: ['wy', 'tx'], ncm: 'loaded', lx: 'unconfigured' });
+    const [netease, other] = base.sources;
+    const favorites = {
+      ...netease,
+      capabilities: {
+        ...netease.capabilities,
+        favorites: ['track', 'playlist'],
+        favoriteWrites: ['track'],
+      },
+    };
+    expect(readMusicStatus({ ...base, sources: [favorites, other] })).toEqual({
+      ...base,
+      sources: [favorites, other],
+    });
   });
 
   it('lxServer 只给地址、用户名与有没有令牌，并与配置状态一致', () => {
@@ -174,12 +255,38 @@ describe('音乐传输协议读取', () => {
     { platforms: ['wy', 'wy'], ncm: 'loaded', lx: 'unconfigured' },
     { platforms: ['unknown'], ncm: 'missing', lx: 'ready' },
     { platforms: [], ncm: 'missing', lx: 'ready' },
-    { platforms: ['tx'], ncm: 'missing', lx: 'unconfigured' },
     { platforms: [], ncm: 'other', lx: 'unconfigured' },
     { platforms: [], ncm: 'missing', lx: 'other' },
-    { phase: 'ready', platforms: ['tx'] },
   ])('拒绝矛盾或未知的配置状态 %#', (value) => {
-    expect(readMusicStatus(withServer({ lx: 'unconfigured', ...value }))).toBeNull();
+    expect(readMusicStatus(withServer(value))).toBeNull();
+  });
+
+  it('lxserver 没配置时，来源包提供的平台照样列出', () => {
+    expect(
+      readMusicStatus(withServer({ platforms: ['tx'], ncm: 'missing', lx: 'unconfigured' })),
+    ).toMatchObject({ platforms: ['tx'], lx: 'unconfigured' });
+  });
+
+  it('没就绪的 lxserver 照样列出平台并标原因，不算进能用的平台；标了的与能用的平台对不上时拒绝', () => {
+    const [kw, kg] = musicStatusSources(['kw', 'kg']).map((source) => ({
+      ...source,
+      unavailable: 'invalid-config',
+    }));
+    const value = {
+      ...withServer({ platforms: [], ncm: 'missing', lx: 'invalid-config' }),
+      sources: [kw, kg],
+    };
+    expect(readMusicStatus(value)).toMatchObject({
+      platforms: [],
+      sources: [
+        { platform: 'kw', unavailable: 'invalid-config' },
+        { platform: 'kg', unavailable: 'invalid-config' },
+      ],
+    });
+    expect(readMusicStatus({ ...value, platforms: ['kw'] })).toBeNull();
+    expect(
+      readMusicStatus({ ...value, sources: [{ ...kw, unavailable: 'broken' }, kg] }),
+    ).toBeNull();
   });
 
   it.each([
@@ -247,6 +354,97 @@ describe('音乐传输协议读取', () => {
     ).not.toHaveProperty('subType');
   });
 
+  it('专辑与歌单可以带动态封面；首帧可以没有，读不出时只缺这一项', () => {
+    const motion = { video: 'https://example.com/a.m3u8', frame: 'https://example.com/a.jpg' };
+    expect(readMusicAlbum(musicAlbum('1', { motion }))?.motion).toEqual(motion);
+    expect(
+      readMusicPlaylist({ ...musicPlaylist('1'), motion: { ...motion, frame: 7 } })?.motion,
+    ).toEqual({ ...motion, frame: null });
+    // 上沿不播放的一截要在画面以内，超出时按整幅播放
+    const cut = (skipTop: number) =>
+      readMusicAlbum(musicAlbum('1', { motion: { ...motion, skipTop } }))?.motion;
+    expect(cut(0.34)).toEqual({ ...motion, skipTop: 0.34 });
+    expect(cut(1)).toEqual(motion);
+    const broken = readMusicAlbum({ ...musicAlbum('1'), motion: { video: 'file:///a.m3u8' } });
+    expect(broken).toEqual(musicAlbum('1'));
+  });
+
+  it('歌单可以带更新时间、一句话介绍与竖版海报，读不出时只缺那一项', () => {
+    const poster = 'https://example.com/tall.jpg';
+    const posterMotion = { video: 'https://example.com/tall.m3u8', frame: poster };
+    const given = { updatedAt: 5, summary: '一句话', poster, posterMotion };
+    expect(readMusicPlaylist(musicPlaylist('1', given))).toMatchObject(given);
+    const broken = {
+      ...musicPlaylist('1'),
+      updatedAt: '昨天',
+      summary: '',
+      poster: 'tall.jpg',
+      posterMotion: { video: '' },
+    };
+    expect(readMusicPlaylist(broken)).toEqual(musicPlaylist('1'));
+  });
+
+  it('专辑列表可以附带介绍、版权行与相关专辑；坏的那一项单独略过，别的列表不收', () => {
+    const page = { items: [], nextCursor: null, total: 0, discardedCount: 0 };
+    const about = {
+      description: '第一段\n\n第二段',
+      summary: '一句话',
+      genre: 7,
+      copyright: '℗ 2026',
+      label: 'Hydeout',
+      editions: ['Dolby Atmos', 7],
+      versions: [musicAlbum('2'), { ref: null }],
+      more: 'x',
+      similar: [musicAlbum('3')],
+      playlists: [musicPlaylist('4'), 7],
+      videos: [TRACK, musicAlbum('5')],
+    };
+    expect(readMusicListResult({ ...page, owner: musicAlbum('1'), about }, 'album')?.about).toEqual(
+      {
+        description: '第一段\n\n第二段',
+        summary: '一句话',
+        genre: null,
+        copyright: '℗ 2026',
+        label: 'Hydeout',
+        editions: ['Dolby Atmos'],
+        versions: [musicAlbum('2')],
+        more: [],
+        similar: [musicAlbum('3')],
+        playlists: [musicPlaylist('4')],
+        videos: [TRACK],
+      },
+    );
+    expect(readMusicListResult({ ...page, owner: musicAlbum('1') }, 'album')).not.toHaveProperty(
+      'about',
+    );
+    expect(
+      readMusicListResult({ ...page, owner: musicPlaylist('1'), about }, 'playlist'),
+    ).not.toHaveProperty('about');
+  });
+
+  it('歌单可以带创建者与合集标记，省略时读出来也没有', () => {
+    const series = {
+      ...PLAYLIST,
+      creator: { ref: null, name: '某 UP 主', avatar: 'https://i0.hdslb.com/face.jpg' },
+      series: true,
+    };
+    expect(readMusicSearchResult({ ...PAGE, items: [series] }, 'playlist')?.items).toEqual([
+      series,
+    ]);
+    const plain = readMusicSearchResult({ ...PAGE, items: [PLAYLIST] }, 'playlist')?.items[0];
+    expect(plain).not.toHaveProperty('creator');
+    expect(plain).not.toHaveProperty('series');
+  });
+
+  it('歌单的版本标记可省略；给了就原样交出，空串或过长时整项拒绝', () => {
+    const read = (patch: object) =>
+      readMusicSearchResult({ ...PAGE, items: [{ ...PLAYLIST, ...patch }] }, 'playlist');
+    expect(read({ revision: '1.2.3' })?.items[0]).toMatchObject({ revision: '1.2.3' });
+    expect(read({})?.items[0]).not.toHaveProperty('revision');
+    expect(read({ revision: '' })).toBeNull();
+    expect(read({ revision: 'x'.repeat(129) })).toBeNull();
+  });
+
   it('按请求的类别读，别的类别的对象当格式错误', () => {
     expect(readMusicSearchResult({ ...PAGE, items: [ALBUM] }, 'track')).toBeNull();
     expect(readMusicSearchResult(PAGE, 'album')).toBeNull();
@@ -269,6 +467,8 @@ describe('音乐传输协议读取', () => {
     ['playlist', { kind: 'radio' }],
     ['playlist', { playCount: -1 }],
     ['playlist', { description: 3 }],
+    ['playlist', { creator: { ref: null, name: '' } }],
+    ['playlist', { series: false }],
   ] as const)('拒绝不合法的%s字段 %#', (kind, patch) => {
     const items = [{ ...ITEMS[kind], ...patch }];
     expect(readMusicSearchResult({ ...PAGE, items }, kind)).toBeNull();
@@ -343,12 +543,118 @@ describe('音乐传输协议读取', () => {
     expect(readMusicTracks({ items: [TRACK] })).toBeNull();
   });
 
+  it('账号能取到的最高档原样带上；认不出时只缺这一项', () => {
+    expect(readMusicTracks([{ ...TRACK, playable: '320k' }])).toEqual([
+      { ...TRACK, playable: '320k' },
+    ]);
+    expect(readMusicTracks([{ ...TRACK, playable: 'jymaster' }])).toEqual([TRACK]);
+  });
+
   it('各档体积可省略；给了就只收档位键与正整数，空对象不留', () => {
     const sized = { ...TRACK, sizes: { '128k': 3493293, flac: 33974272 } };
     expect(readMusicTracks([sized])).toEqual([sized]);
     expect(readMusicTracks([{ ...TRACK, sizes: {} }])).toEqual([TRACK]);
     for (const sizes of [{ master: 1 }, { flac: 0 }, { flac: '32 MB' }, [1], null])
       expect(readMusicTracks([{ ...TRACK, sizes }])).toBeNull();
+  });
+
+  it('发行日期与关联 MV 可省略；日期为 null 同省略，MV 要与曲目同一平台', () => {
+    const full = { ...TRACK, releaseDate: '2025-10-23', mv: { platform: 'wy', id: '14572641' } };
+    expect(readMusicTracks([full])).toEqual([full]);
+    expect(readMusicTracks([{ ...TRACK, releaseDate: null }])).toEqual([TRACK]);
+    for (const releaseDate of ['2025-10', '20251023', 1761148800000])
+      expect(readMusicTracks([{ ...TRACK, releaseDate }])).toBeNull();
+    for (const mv of [null, { platform: 'tx', id: 'v0034' }, { platform: 'wy', id: '' }])
+      expect(readMusicTracks([{ ...TRACK, mv }])).toBeNull();
+  });
+
+  it('翻唱标记可省略；读不出时只缺这一项，原唱里不合格的名字去掉', () => {
+    const cover = { ...TRACK, coverOf: { artists: ['周杰伦'] } };
+    expect(readMusicTracks([cover])).toEqual([cover]);
+    expect(readMusicTracks([{ ...TRACK, coverOf: { artists: ['周杰伦', 7, ''] } }])).toEqual([
+      cover,
+    ]);
+    for (const bad of [null, true, {}, { artists: '周杰伦' }])
+      expect(readMusicTracks([{ ...TRACK, coverOf: bad }])).toEqual([TRACK]);
+  });
+
+  it('所属合集可省略；读不出或不是同一平台时只缺这一项，曲目照常收下', () => {
+    const series = { ...TRACK, series: { platform: 'wy', id: 'season_7811769' } };
+    expect(readMusicTracks([series])).toEqual([series]);
+    for (const bad of [null, 'season_1', { platform: 'tx', id: 'season_1' }, { platform: 'wy' }])
+      expect(readMusicTracks([{ ...TRACK, series: bad }])).toEqual([TRACK]);
+  });
+
+  it('同轨画面可省略；清晰度要按画面高度升序、不重复，1 到 16 项', () => {
+    const video = { ...TRACK, video: { qualities: [360, 720, 1080] } };
+    expect(readMusicTracks([video])).toEqual([video]);
+    for (const qualities of [
+      [],
+      [720, 360],
+      [720, 720],
+      [0],
+      [480.5],
+      Array.from({ length: 17 }, (_, at) => at + 1),
+    ])
+      expect(readMusicTracks([{ ...TRACK, video: { qualities } }])).toBeNull();
+    expect(readMusicTracks([{ ...TRACK, video: null }])).toBeNull();
+  });
+
+  it('播放次数与署名头像可省略；给了次数要是非负整数，头像要是 http(s) 地址', () => {
+    const full = {
+      ...TRACK,
+      playCount: 17797242,
+      artists: [{ ref: null, name: 'UP 主', avatar: 'https://i0.hdslb.com/bfs/face/a.jpg' }],
+    };
+    expect(readMusicTracks([full])).toEqual([full]);
+    for (const playCount of [-1, 1.5, '3', null])
+      expect(readMusicTracks([{ ...TRACK, playCount }])).toBeNull();
+    for (const avatar of ['ftp://example.test/a.jpg', '', null])
+      expect(
+        readMusicTracks([{ ...TRACK, artists: [{ ref: null, name: 'UP 主', avatar }] }]),
+      ).toBeNull();
+  });
+
+  it('多 P 视频的歌单带上传者、总时长与发布日期，三项都可为 null；坏值整项拒绝', () => {
+    const video = {
+      owner: { ref: null, name: 'UP 主', avatar: 'https://i0.hdslb.com/bfs/face/a.jpg' },
+      durationMs: 47_470_000,
+      releaseDate: '2026-09-14',
+    };
+    for (const shown of [video, { owner: null, durationMs: null, releaseDate: null }]) {
+      const items = [{ ...PLAYLIST, video: shown }];
+      expect(readMusicSearchResult({ ...PAGE, items }, 'playlist')).toEqual({ ...PAGE, items });
+    }
+    for (const patch of [
+      { owner: { ref: null, name: '' } },
+      { durationMs: -1 },
+      { releaseDate: '2026-09' },
+    ]) {
+      const items = [{ ...PLAYLIST, video: { ...video, ...patch } }];
+      expect(readMusicSearchResult({ ...PAGE, items }, 'playlist')).toBeNull();
+    }
+    expect(
+      readMusicSearchResult({ ...PAGE, items: [{ ...PLAYLIST, video: null }] }, 'playlist'),
+    ).toBeNull();
+  });
+
+  it('失败码认得平台要求安全验证', () => {
+    const failure = {
+      protocol: 1,
+      success: false,
+      error: { code: 'verification-required', message: '要验证' },
+    };
+    expect(readMusicReply(failure, () => null)).toEqual(failure);
+  });
+
+  it('一批 92 首失败记录可完整读回，供收听事件核对', () => {
+    const items = Array.from({ length: 92 }, (_, i) => ({
+      seq: i + 1,
+      at: i + 1,
+      code: 'authentication',
+      ref: { platform: 'am', id: String(i + 1) },
+    }));
+    expect(readMusicStreamFailures({ latest: 92, items, sources: [] })?.items).toEqual(items);
   });
 
   it('失败记录按序号从旧到新重建，额外字段不进入结果', () => {
@@ -360,13 +666,13 @@ describe('音乐传输协议读取', () => {
         items: [item, { ...item, seq: 6, url: 'x' }],
         sources: [
           { ...unblocked, url: 'x' },
-          { ...unblocked, seq: 6, unblocked: false },
+          { ...unblocked, seq: 6, unblocked: false, local: true },
         ],
       }),
     ).toEqual({
       latest: 6,
       items: [item, { ...item, seq: 6 }],
-      sources: [unblocked, { ...unblocked, seq: 6, unblocked: false }],
+      sources: [unblocked, { ...unblocked, seq: 6, unblocked: false, local: true }],
     });
     expect(readMusicStreamFailures({ latest: 0, items: [], sources: [] })).toEqual({
       latest: 0,
@@ -382,7 +688,10 @@ describe('音乐传输协议读取', () => {
     { latest: 6, items: [{ seq: 5, code: 'other' }] },
     { latest: 6, items: [{ seq: 5, ref: { platform: 'xx', id: '7' } }] },
     { latest: 6, items: [{ seq: 5, at: -1 }] },
-    { latest: 60, items: Array.from({ length: 51 }, (_, index) => ({ seq: index + 1 })) },
+    {
+      latest: MUSIC_FAILURE_LIMIT + 1,
+      items: Array.from({ length: MUSIC_FAILURE_LIMIT + 1 }, (_, index) => ({ seq: index + 1 })),
+    },
     { latest: -1, items: [] },
   ])('拒绝乱序、超出最新序号、未知原因与超量的失败记录 %#', ({ latest, items }) => {
     const base = { seq: 1, ref: REF, code: 'unplayable', at: 1 };
@@ -397,6 +706,7 @@ describe('音乐传输协议读取', () => {
 
   it.each([
     [{ seq: 5, unblocked: 'yes' }],
+    [{ seq: 5, unblocked: false, local: false }],
     [{ seq: 7 }],
     [{ seq: 5 }, { seq: 5 }],
     [{ seq: 5, ref: { platform: 'xx', id: '7' } }],

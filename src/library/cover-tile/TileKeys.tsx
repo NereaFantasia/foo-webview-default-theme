@@ -1,16 +1,33 @@
 import { Button, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { MoreHorizontal16Regular, Pause16Filled, Play16Filled } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import type { ComponentPropsWithRef, MouseEvent } from 'react';
+import { useContext, type ComponentPropsWithRef, type MouseEvent } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
+import { MenuBackgroundContext } from '../../theme/MenuSurface.tsx';
 import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
+import { roleProperties, roleVar } from '../../theme/roles.ts';
 import styles from './TileKeys.module.css';
 
-// 悬停操作按钮使用实色背景以适应多色封面底图；外层容器透传指针事件，仅按钮本身响应交互
+const menuTone = (percent: number) => ({
+  color: roleVar('text-primary'),
+  backgroundColor: `color-mix(in srgb, ${roleVar('bg-menu')} ${percent}%, transparent)`,
+  '& .fui-Button__icon': { color: 'inherit' },
+});
+
+// 封面颜色不定，两个键都自带底：播放键用主播放按钮的配色，更多键用菜单的底色与描边，展开成菜单时看上去是同一块
+// 外层容器透传指针事件，仅按钮本身响应交互
 const useStyles = makeStyles({
   key: { position: 'absolute', bottom: tokens.spacingVerticalS, pointerEvents: 'auto' },
   play: { left: tokens.spacingHorizontalS },
-  more: { right: tokens.spacingHorizontalS },
+  more: {
+    right: tokens.spacingHorizontalS,
+    '@media (forced-colors: none)': {
+      ...menuTone(88),
+      boxShadow: `inset 0 0 0 ${tokens.strokeWidthThin} ${tokens.colorNeutralStrokeAlpha}`,
+      ':hover': menuTone(94),
+      ':hover:active,:active:focus-visible': menuTone(100),
+    },
+  },
 });
 
 /** 更多按钮左下角锚点坐标，供弹出菜单定位对齐 */
@@ -30,7 +47,7 @@ export interface TileKeysProps extends Omit<ComponentPropsWithRef<'div'>, 'onPla
   readonly playDisabled?: boolean;
   /** 按钮是否允许通过 Tab 键聚焦；键盘操作支持原生快捷键的场景保持禁用 */
   readonly tabbable?: boolean;
-  readonly onPlay: () => void;
+  readonly onPlay: () => unknown;
   readonly onMore: (point: TileKeysPoint) => void;
 }
 
@@ -52,6 +69,7 @@ export function TileKeys({
 }: TileKeysProps) {
   const t = useAtomValueRawSync(translateAtom);
   const classes = useStyles();
+  const menuBackground = useContext(MenuBackgroundContext);
   const keep = (event: MouseEvent) => event.preventDefault();
   const label =
     playLabel ??
@@ -62,6 +80,7 @@ export function TileKeys({
     <div
       {...root}
       className={styles.root}
+      data-press-follow
       data-hidden={hidden || undefined}
       data-tabbable={tabbable || undefined}
     >
@@ -70,6 +89,7 @@ export function TileKeys({
         shape="circular"
         icon={state === 'playing' ? <Pause16Filled /> : <Play16Filled />}
         aria-label={label}
+        data-tip={label}
         disabled={playDisabled}
         tabIndex={tabbable ? undefined : -1}
         data-tile-play
@@ -80,12 +100,15 @@ export function TileKeys({
       />
       <Button
         className={mergeClasses(classes.key, classes.more)}
-        appearance="primary"
+        appearance="subtle"
         shape="circular"
         icon={<MoreHorizontal16Regular />}
-        aria-label={t('album.tileMore')}
+        aria-label={t('common.more')}
+        data-tip={t('common.more')}
         tabIndex={tabbable ? undefined : -1}
+        style={menuBackground ? roleProperties({ 'bg-menu': menuBackground }) : undefined}
         data-tile-more
+        data-key-shell
         onMouseDown={keep}
         onPointerDown={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}

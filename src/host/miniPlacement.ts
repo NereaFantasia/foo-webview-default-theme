@@ -20,7 +20,7 @@ export interface ScreenView {
   readonly work: Edges;
 }
 
-/** 窗口贴着的那一角：形态切换、菜单开合时这一角不动，窗口朝另外两边伸缩 */
+/** 窗口贴着的那一角：形态切换时这一角不动，窗口朝另外两边伸缩 */
 export interface Corner {
   readonly vertical: 'top' | 'bottom';
   readonly horizontal: 'left' | 'right';
@@ -94,6 +94,19 @@ export function placeBox(
   return { x: x + Math.round(dx * ratio), y: y + Math.round(dy * ratio) };
 }
 
+/** `from` 到 `to` 之间的一步。四条边各自取整：不动的那条边不会随宽高的取整来回抖 */
+export function boxBetween(from: Box, to: Box, progress: number): Box {
+  const edge = (start: number, end: number) => Math.round(start + (end - start) * progress);
+  const x = edge(from.x, to.x);
+  const y = edge(from.y, to.y);
+  return {
+    x,
+    y,
+    width: edge(from.x + from.width, to.x + to.width) - x,
+    height: edge(from.y + from.height, to.y + to.height) - y,
+  };
+}
+
 /** 窗口与工作区一点都不重叠：记住的位置所在的屏幕已经不在了 */
 export function offScreen(view: ScreenView): boolean {
   const { window, work } = view;
@@ -140,15 +153,64 @@ export interface MiniWindowEnv {
   readonly screen: () => ScreenView | null;
   /** 宿主挪过窗口后，等浏览器拿到新位置 */
   readonly settleMove: () => Promise<void>;
+  /** 页面此刻的尺寸，CSS 像素 */
+  readonly viewport: () => Pick<Box, 'width' | 'height'>;
+  /** 刚改的界面画到屏幕上之后兑现 */
+  readonly painted: () => Promise<void>;
+  /** 页面拿到这个窗口尺寸（物理像素）时兑现。宿主的应答比新尺寸先到 */
+  readonly sized: (size: Pick<Box, 'width' | 'height'>) => Promise<void>;
+  /** 下一次窗口尺寸变化到达页面时兑现，用于事先不知道新尺寸的命令，要在发出命令之前调用 */
+  readonly resized: () => Promise<void>;
+  /** 按屏幕的帧推进 `ms` 毫秒，每帧以 0–1 的进度调用 `draw`，等它做完再走下一帧；最后一次一定是 1 */
+  readonly frames: (ms: number, draw: (progress: number) => Promise<void>) => Promise<void>;
 }
 
 /** 宿主挪窗口后，浏览器经进程间消息才拿到新位置；等这么久再读，毫秒 */
 const MOVE_SETTLE_MS = 100;
+/** 最小化时页面不出帧、尺寸没变时没有 `resize` 事件，最多等这么久，毫秒 */
+const FRAME_LIMIT_MS = 200;
+
+/** 页面尺寸换算成物理像素时有取整误差，差在这以内算相同 */
+const SIZE_SLACK = 3;
+
+/** `start` 调用传给它的函数时兑现，最迟 `FRAME_LIMIT_MS` */
+function limited(start: (done: () => void) => void): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, FRAME_LIMIT_MS);
+    start(resolve);
+  });
+}
 
 export const BROWSER_ENV: MiniWindowEnv = {
   pixelRatio: () => globalThis.devicePixelRatio || 1,
   screen: readScreen,
   settleMove: () => new Promise((resolve) => setTimeout(resolve, MOVE_SETTLE_MS)),
+  viewport: () => ({ width: innerWidth, height: innerHeight }),
+  // 第一帧的回调在绘制之前，到第二帧时上一帧已经交出去
+  painted: () => limited((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  sized: ({ width, height }) =>
+    limited((done) => {
+      const began = performance.now();
+      const check = () => {
+        const ratio = globalThis.devicePixelRatio || 1;
+        const off = Math.max(
+          Math.abs(innerWidth * ratio - width),
+          Math.abs(innerHeight * ratio - height),
+        );
+        if (off <= SIZE_SLACK) done();
+        else if (performance.now() - began < FRAME_LIMIT_MS) requestAnimationFrame(check);
+      };
+      check();
+    }),
+  resized: () => limited((done) => addEventListener('resize', done, { once: true })),
+  async frames(ms, draw) {
+    const began = performance.now();
+    for (let progress = 0; progress < 1;) {
+      await limited((done) => requestAnimationFrame(() => done()));
+      progress = Math.min(1, (performance.now() - began) / ms);
+      await draw(progress);
+    }
+  },
 };
 
 export interface MiniPlacementFace {
@@ -157,11 +219,14 @@ export interface MiniPlacementFace {
 
 /** 迷你窗口放在哪：换尺寸时贴哪一角、进入时放回上次的位置、离开或拖完时记下位置 */
 export interface MiniPlacement {
-  /** 换成 `width` × `height`（物理像素）时的左上角：贴着离屏幕边近的那一角，再推回工作区。读不到位置时答 null */
+  /**
+   * 换成 `width` × `height`（物理像素）时的左上角：贴着离屏幕边近的那一角，再推回工作区。`edge` 是上下两边中
+   * 不动的那一边。读不到位置时答 null
+   */
   anchored(
     width: number,
     height: number,
-  ): Promise<{ readonly x: number; readonly y: number } | null>;
+  ): Promise<{ readonly x: number; readonly y: number; readonly edge: Corner['vertical'] } | null>;
   /** 上次记下的那一角换成这个尺寸的左上角；没记过时答 null */
   recalled(width: number, height: number): { readonly x: number; readonly y: number } | null;
   /** 放回记住的位置之后调用：越出工作区一部分就推回来，整个不在任何屏幕上就交给宿主居中 */
@@ -180,7 +245,11 @@ export function createMiniPlacement(
       const view = env.screen();
       const current = await settle(() => host.ui.getBounds());
       if (!view || !current?.success) return null;
-      return placeBox(current, width, height, cornerOf(view), view, env.pixelRatio());
+      const corner = cornerOf(view);
+      return {
+        ...placeBox(current, width, height, corner, view, env.pixelRatio()),
+        edge: corner.vertical,
+      };
     },
     recalled(width, height) {
       const saved = readMiniPosition(storage);

@@ -1,0 +1,18 @@
+.credits {
+  padding-top: var(--spacingVerticalL);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase300);
+  overflow-wrap: anywhere;
+}
+
+.caption {
+  margin-inline-end: var(--spacingHorizontalS);
+  color: var(--text-muted);
+}
+
+.sections {
+  --video-title-lines: 1;
+  --info-section-gap: var(--spacingVerticalXXXL);
+  --info-heading-size: var(--fontSizeBase400);
+}

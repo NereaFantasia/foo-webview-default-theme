@@ -21,15 +21,16 @@ export function useOnlineTileActions(setNotice: (notice: MessageKey | null) => v
   const objects = useService(objectOpenerKey);
   const objectActions = useOnlineObjectActions(setNotice);
   const [menu, setMenu] = useState<OnlineTileMenu | null>(null);
+  /** `item` 可以是现成的作用对象，如只知道列表、没有对象快照时 */
   const tileActions = useCallback(
-    (item: MusicAlbum | MusicArtist | MusicPlaylist): ObjectTileActions => {
-      const target = objectTargetOf(item);
+    (item: MusicAlbum | MusicArtist | MusicPlaylist | OnlineObjectTarget): ObjectTileActions => {
+      const target = 'list' in item ? item : objectTargetOf(item);
       return {
         onOpen: () => void objects.open({ kind: 'onlineList', list: target.list }),
         onMenu: (at) => setMenu({ at, target }),
         onPlay: () => {
           setNotice(null);
-          void objectActions.run(target, null);
+          return objectActions.run(target, null);
         },
       };
     },

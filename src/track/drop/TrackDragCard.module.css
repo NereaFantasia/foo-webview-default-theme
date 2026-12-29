@@ -1,0 +1,47 @@
+/* 停在视口上方：浏览器只截得到已经排好版的元素 */
+.card {
+  position: fixed;
+  top: -200px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  max-width: 280px;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM) var(--spacingVerticalXS)
+    var(--spacingHorizontalXS);
+  border: var(--strokeWidthThin) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg-menu);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  pointer-events: none;
+}
+
+.cover {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--borderRadiusSmall);
+}
+
+/* 起拖的地方没有封面可画 */
+.cover[hidden] {
+  display: none;
+}
+
+.cover[hidden] + .title {
+  padding: var(--spacingVerticalXS) 0 var(--spacingVerticalXS) var(--spacingHorizontalS);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}

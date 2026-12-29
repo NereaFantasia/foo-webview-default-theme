@@ -4,6 +4,7 @@ import { startFoldersPreview } from '../../../../../src/library/folders/detail/f
 import {
   foldersResultsAtom,
   foldersConditionsAtom,
+  foldersFacetBaseAtom,
   foldersMediaAtom,
   foldersScopeTracksAtom,
   startFoldersResults,
@@ -88,6 +89,41 @@ it('新查询与切目录作废旧应答，失败不会把旧结果标成成功'
   await vi.waitFor(() => expect(env.state().status).toBe('failed'));
   expect(env.state().invalid).toBe(true);
   expect(env.state().tracks.map((track) => track.title)).toEqual(['Blue']);
+});
+it('分面计数用的曲目只按其余条件筛：只勾分面不另问，勾着分面又换条件才多问一次', async () => {
+  const env = await setup();
+  const base = () => {
+    const handles = env.store.get(foldersFacetBaseAtom);
+    return (
+      handles && FOLDER_TRACKS.filter((one) => handles.has(one.handle)).map((one) => one.title)
+    );
+  };
+  const searches = () => env.host.callsTo('library.search').map((call) => String(call['query']));
+  const [zebra, amber] = [FOLDER_TRACKS[0], FOLDER_TRACKS[1]];
+  if (!zebra || !amber) throw new Error('替身里少了曲目');
+  // 带分面的只命中 Amber，其余条件命中 Alpha 里的两首
+  env.host.answer('library.search', (params) => ({
+    success: true,
+    tracks: String(params['query']).includes('artist IS') ? [amber] : [zebra, amber],
+    offset: 0,
+    limit: 1000,
+    total: 2,
+    hasMore: false,
+  }));
+  expect(base()).toBeNull();
+  env.results.togglePreset('lossless');
+  await vi.waitFor(() => expect(base()).toEqual(['Zebra', 'Amber']));
+  expect(searches()).toHaveLength(1);
+  env.results.toggleFacet('artist', amber.artist);
+  await vi.waitFor(() => expect(env.state().tracks.map((one) => one.title)).toEqual(['Amber']));
+  expect(searches()).toHaveLength(2);
+  expect(base()).toEqual(['Zebra', 'Amber']);
+  env.results.togglePreset('hiRes');
+  await vi.waitFor(() => expect(searches()).toHaveLength(4));
+  await vi.waitFor(() => expect(env.state().status).toBe('ready'));
+  expect(searches().at(-1)).not.toContain('artist IS');
+  env.results.clearConditions();
+  await vi.waitFor(() => expect(base()).toBeNull());
 });
 it('仅本层改变范围与分面全集，不能绕过大目录保护', async () => {
   const env = await setup();

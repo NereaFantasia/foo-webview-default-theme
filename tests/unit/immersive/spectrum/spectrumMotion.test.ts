@@ -4,7 +4,7 @@ import {
   PEAK_FALL_PER_S,
   releaseFor,
   SPECTRUM_BARS,
-} from '../../../../src/immersive/spectrum/spectrumBars.ts';
+} from '../../../../src/playback/spectrum/spectrumBars.ts';
 import {
   createSpectrumMotion,
   SETTLE_MS,

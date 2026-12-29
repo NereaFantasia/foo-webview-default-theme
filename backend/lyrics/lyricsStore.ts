@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openStoreDatabase, sizedTable } from '../storeDatabase.ts';
 
 /** 总量上限的缺省值，字节 */
 const STORE_BYTES = 50 * 1024 * 1024;
@@ -12,17 +12,12 @@ export const MISSING_TTL_MS = 24 * 60 * 60 * 1000;
  * 数据库打不开时降级为内存库
  */
 export function openLyricsStore(path: string, initialLimit = STORE_BYTES) {
-  let limitBytes = initialLimit;
-  let db: DatabaseSync;
-  try {
-    db = new DatabaseSync(path);
-    db.exec('PRAGMA busy_timeout = 2000');
-  } catch {
-    db = new DatabaseSync(':memory:');
-  }
-  db.exec(`CREATE TABLE IF NOT EXISTS lyrics (
-    key TEXT PRIMARY KEY, data TEXT, fetched INTEGER NOT NULL, used INTEGER NOT NULL)`);
-  db.exec('CREATE INDEX IF NOT EXISTS lyrics_used ON lyrics (used)');
+  const db = openStoreDatabase(
+    path,
+    `CREATE TABLE IF NOT EXISTS lyrics (
+    key TEXT PRIMARY KEY, data TEXT, fetched INTEGER NOT NULL, used INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS lyrics_used ON lyrics (used)`,
+  );
   const select = db.prepare('SELECT data, fetched FROM lyrics WHERE key = ?');
   const touch = db.prepare('UPDATE lyrics SET used = ? WHERE key = ?');
   const remove = db.prepare('DELETE FROM lyrics WHERE key = ?');
@@ -30,13 +25,13 @@ export function openLyricsStore(path: string, initialLimit = STORE_BYTES) {
     `INSERT INTO lyrics (key, data, fetched, used) VALUES (?, ?, ?, ?) ON CONFLICT (key)
      DO UPDATE SET data = excluded.data, fetched = excluded.fetched, used = excluded.used`,
   );
-  const size = 'LENGTH(CAST(key AS BLOB)) + IFNULL(LENGTH(CAST(data AS BLOB)), 0)';
-  // 按使用时间倒序累计字节数，删掉超出上限的旧条目
-  const trim = db.prepare(`DELETE FROM lyrics WHERE key IN (SELECT key FROM (
-    SELECT key, SUM(${size}) OVER (ORDER BY used DESC, key) AS total FROM lyrics) WHERE total > ?)`);
-  const total = db.prepare(
-    `SELECT COUNT(*) AS count, IFNULL(SUM(${size}), 0) AS bytes FROM lyrics`,
-  );
+  const table = sizedTable(db, {
+    table: 'lyrics',
+    key: 'key',
+    size: 'LENGTH(CAST(key AS BLOB)) + IFNULL(LENGTH(CAST(data AS BLOB)), 0)',
+    order: 'used DESC, key',
+    limit: initialLimit,
+  });
 
   return {
     /** 没记过或「没有结果」已过期答 undefined；读到就刷新使用时间 */
@@ -60,7 +55,7 @@ export function openLyricsStore(path: string, initialLimit = STORE_BYTES) {
         db.exec('BEGIN');
         try {
           upsert.run(key, data, now, now);
-          trim.run(limitBytes);
+          table.trim([key]);
           db.exec('COMMIT');
         } catch (error) {
           db.exec('ROLLBACK');
@@ -72,23 +67,21 @@ export function openLyricsStore(path: string, initialLimit = STORE_BYTES) {
     },
     stats(): { readonly count: number; readonly bytes: number } {
       try {
-        const row = total.get();
-        return { count: Number(row?.count ?? 0), bytes: Number(row?.bytes ?? 0) };
+        return table.stats();
       } catch {
         return { count: 0, bytes: 0 };
       }
     },
     clear(): void {
       try {
-        db.exec('DELETE FROM lyrics');
+        table.clear();
       } catch {
         // 清不掉时保持原样，由下次统计如实反映
       }
     },
     setLimit(bytes: number): void {
-      limitBytes = bytes;
       try {
-        trim.run(limitBytes);
+        table.setLimit(bytes);
       } catch {
         // 下次写入时再淘汰
       }

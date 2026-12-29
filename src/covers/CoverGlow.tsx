@@ -1,7 +1,8 @@
 import { useAtomValueRawSync } from 'jotai/react';
-import { useContext, useEffect, useRef, useState, type Ref } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { colorSchemeAtom } from '../theme/colorScheme.ts';
 import { CoverVisualContext } from './CoverTheme.tsx';
+import { lampLight } from './lampLight.ts';
 import styles from './CoverGlow.module.css';
 
 function GlowImage({ url, onReady }: { readonly url: string; onReady(url: string): void }) {
@@ -123,9 +124,38 @@ function FrameGlow({
   );
 }
 
+interface LightLayer {
+  readonly id: number;
+  readonly background: string;
+}
+
 /**
- * 本次运行里第一次画光晕时，挂上之后等这么久才画，毫秒。光晕是一大块模糊与混合的绘制，页面刚进来时先让头部与内容出来，
- * 不抢这段的帧；头部的图与取色在这一秒里多半也定了，光晕一出现就是终态，不先后换色
+ * 灯光。第一次出现时灯从封面正后方移到角上，光随之漫出来。
+ * 颜色换了（艺人页先用专辑封面、照片到了再换）时灯不动，新旧两层交叉淡变，淡完撤掉旧的。
+ * `light` 为 null 表示新图的颜色还没取到，继续画上一次的
+ */
+function LampLight({ light }: { readonly light: string | null }) {
+  const [layers, setLayers] = useState<readonly LightLayer[]>([]);
+  const current = layers.at(-1);
+  if (light !== null && light !== current?.background) {
+    const next = { id: current ? current.id + 1 : 0, background: light };
+    setLayers(current ? [current, next] : [next]);
+  }
+  return layers.map((layer) => (
+    <div
+      key={layer.id}
+      className={styles.light}
+      style={{ background: layer.background }}
+      data-emerge={layer.id === 0 || undefined}
+      data-out={layer !== current || undefined}
+      onAnimationEnd={layer === current ? () => setLayers([layer]) : undefined}
+    />
+  ));
+}
+
+/**
+ * 本次运行里第一次画光晕时，挂上之后等这么久才画，毫秒。页面刚进来时先让头部与内容出来；
+ * 头部的图与取色在这一秒里多半也定了，光晕一出现就是终态，不先后换色
  */
 const GLOW_DELAY_MS = 1000;
 
@@ -133,9 +163,12 @@ const GLOW_DELAY_MS = 1000;
 let shownBefore = false;
 
 /**
- * 页面背景的光晕。外框立刻在位（外壳与滚动定位认它），里面的模糊与颗粒第一次要等 `GLOW_DELAY_MS`，之后挂上就画，都淡入；
- * 每处复用换图不再等。`synced` 是页头的整幅头图能画了（或视频在放）时：不按时间等，光晕跟着头图一起出——一挂上就在，
- * 但要等自己的图（或视频的画面）就位才淡入，与头图同时显现；进入等待时当场隐去，换图的位置变化不露出来
+ * 页面背景的光晕。外框立刻在位（外壳与滚动定位认它），里面的内容分两种：
+ * - 缺省是藏在页头封面背后的一盏灯（`lampLight`），颜色取自封面。第一次要等 `GLOW_DELAY_MS`，之后挂上就画。
+ *   灯的位置由调用方写进 `--lamp-x`、`--lamp-y`，光铺开的尺度写进 `--lamp-unit`，
+ *   进场的起点相对灯的偏移写进 `--lamp-from-x`、`--lamp-from-y`
+ * - `synced` 用于页头有整幅头图时：头图（或视频的画面）重模糊后铺在头图下方，承接它的渐隐。不按时间等，
+ *   自己的图就位后与头图同时淡入；进入等待时当场隐去，换图的位置变化不露出来
  */
 export function CoverGlow({
   className = '',
@@ -146,23 +179,25 @@ export function CoverGlow({
   readonly ref?: Ref<HTMLDivElement>;
   readonly synced?: boolean;
 }) {
-  const { url, video } = useContext(CoverVisualContext);
+  const { url, profile, video } = useContext(CoverVisualContext);
   const scheme = useAtomValueRawSync(colorSchemeAtom);
+  const light = useMemo(() => (profile ? lampLight(profile, scheme) : null), [profile, scheme]);
   const [late, setLate] = useState(shownBefore);
   // 就位的是哪张图：头图模式下换了图（封面换成头图）要重新等它，不能沿用上一张的就位
   const [readyUrl, setReadyUrl] = useState<string | null>(null);
   const ready = readyUrl === url;
-  const mounted = synced || late;
+  // 没有封面时不画
+  const mounted = synced || (late && url !== '');
   const showing = mounted && (!synced || ready);
   useEffect(() => {
     if (showing) {
       shownBefore = true;
       return;
     }
-    if (mounted) return;
+    if (synced) return;
     const timer = setTimeout(() => setLate(true), GLOW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [showing, mounted]);
+  }, [showing, synced]);
   return (
     <div
       ref={ref}
@@ -171,14 +206,21 @@ export function CoverGlow({
       data-synced={synced || undefined}
       data-hold={(synced && !ready) || undefined}
       data-cover-glow
+      data-pane-anchor="fill"
       aria-hidden="true"
     >
       {mounted && (
         <>
-          <div className={styles.bloom}>
-            {url && <GlowImage key={url} url={url} onReady={setReadyUrl} />}
-            {video && <FrameGlow video={video} readyKey={url} onReady={setReadyUrl} />}
-          </div>
+          {synced ? (
+            <div className={styles.bloom}>
+              {url && <GlowImage key={url} url={url} onReady={setReadyUrl} />}
+              {video && <FrameGlow video={video} readyKey={url} onReady={setReadyUrl} />}
+            </div>
+          ) : (
+            <div className={styles.steady} data-pane-anchor="steady">
+              <LampLight light={light} />
+            </div>
+          )}
           <div className={styles.grain} />
         </>
       )}

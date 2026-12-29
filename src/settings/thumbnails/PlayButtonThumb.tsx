@@ -1,4 +1,4 @@
-import { Next20Regular, Play20Filled, Previous20Regular } from '@fluentui/react-icons';
+import { Next20Filled, Play20Filled, Previous20Filled } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useMemo } from 'react';
 import { globalAccentToneAtom } from '../../theme/accentState.ts';
@@ -16,7 +16,7 @@ export function PlayButtonThumb({ style }: { readonly style: PlayButtonStyle }) 
   return (
     <span className={styles.root}>
       <span className={styles.row}>
-        <Previous20Regular className={styles.side} />
+        <Previous20Filled className={styles.side} />
         <span
           className={styles.button}
           data-play-thumb
@@ -24,7 +24,7 @@ export function PlayButtonThumb({ style }: { readonly style: PlayButtonStyle }) 
         >
           <Play20Filled />
         </span>
-        <Next20Regular className={styles.side} />
+        <Next20Filled className={styles.side} />
       </span>
     </span>
   );

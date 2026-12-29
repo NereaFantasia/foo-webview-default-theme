@@ -1,3 +1,8 @@
+import {
+  LayoutColumnTwo20Regular,
+  Oval20Regular,
+  TransparencySquare20Regular,
+} from '@fluentui/react-icons';
 import type { PanelGroup } from '../../scene/presetPanel.ts';
 
 /**
@@ -8,32 +13,35 @@ import type { PanelGroup } from '../../scene/presetPanel.ts';
 export const BLEED_PANEL: readonly PanelGroup[] = [
   {
     title: 'immersive.group.layout',
+    icon: LayoutColumnTwo20Regular,
     items: [
       { key: 'coverWidth', label: 'immersive.bleed.coverWidth', unit: '%' },
-      { key: 'sideStart', label: 'immersive.bleed.sideStart', unit: '%' },
       { key: 'coverShift', label: 'immersive.bleed.coverShift', unit: '%' },
       { key: 'coverZoom', label: 'immersive.bleed.coverZoom', unit: '%' },
       { key: 'focusX', label: 'immersive.bleed.focusX', unit: '%' },
       { key: 'focusY', label: 'immersive.bleed.focusY', unit: '%' },
+      { key: 'sideStart', label: 'immersive.bleed.sideStart', unit: '%', apart: true },
       { key: 'capsuleBottom', label: 'immersive.bleed.capsuleBottom', unit: 'px' },
     ],
     target: 'cover',
   },
   {
     title: 'immersive.group.mask',
+    icon: TransparencySquare20Regular,
     items: [
       { key: 'feather', label: 'immersive.bleed.feather' },
       { key: 'featherStart', label: 'immersive.bleed.featherStart', unit: '%' },
       { key: 'featherWidth', label: 'immersive.bleed.featherWidth', unit: '%' },
       { key: 'featherHold', label: 'immersive.bleed.featherHold', unit: '%' },
       { key: 'blur', label: 'immersive.bleed.blur', unit: 'px' },
-      { key: 'scrimHeight', label: 'immersive.bleed.scrimHeight', unit: '%' },
+      { key: 'scrimHeight', label: 'immersive.bleed.scrimHeight', unit: '%', apart: true },
       { key: 'scrimStrength', label: 'immersive.bleed.scrimStrength', unit: '%' },
     ],
     target: 'cover',
   },
   {
     title: 'immersive.group.capsule',
+    icon: Oval20Regular,
     items: [
       { key: 'capsuleOpen', label: 'immersive.bleed.capsuleOpen' },
       { key: 'capsuleWidth', label: 'immersive.bleed.capsuleWidth', unit: 'px' },

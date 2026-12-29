@@ -2,19 +2,19 @@ import {
   Button,
   Popover,
   PopoverTrigger,
-  Tooltip,
   makeStyles,
   mergeClasses,
   shorthands,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { FLYOUT_MOTION } from '../../motion/Surfaces.tsx';
 import { VOLUME_ICONS_XLARGE } from '../../playback/playerIcons.ts';
 import { useVolumeControl } from '../../playback/volume/useVolumeControl.ts';
-import { useVolumePreview } from '../../playback/volume/useVolumePreview.ts';
+import { useVolumePreview, VOLUME_TIP_DELAY_MS } from '../../playback/volume/useVolumePreview.ts';
 import { VolumeSlider } from '../../playback/volume/VolumeSlider.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { PopoverSurface } from '../../theme/PopoverSurface.tsx';
@@ -23,6 +23,7 @@ import { keyClass, useKeyStyles } from './keyStyles.ts';
 import { SwapIcon } from './SwapIcon.tsx';
 import type { KeysProps } from './Transport.tsx';
 import styles from './Transport.module.css';
+import { useSuppressibleTip } from '../../kit/useSuppressibleTip.ts';
 
 // 浮层是不透明的菜单底，不透出背景；里面一行：静音键、滑条、数值，行高 40、图标列 24、左 8 右 12
 const useStyles = makeStyles({
@@ -59,14 +60,19 @@ export function VolumeKey({ size = 'regular' }: KeysProps) {
   const control = useVolumeControl();
   const { preview, show } = useVolumePreview();
   const [open, setOpen] = useState(false);
-  const [tip, setTip] = useState(false);
+  const tip = useSuppressibleTip(open);
   const Icon = VOLUME_ICONS_XLARGE[control.level];
   return (
     <span className={styles.group} data-scene-element="volume">
       <Popover
         open={open}
         onOpenChange={(_, data) => setOpen(data.open)}
-        positioning={{ position: 'above', align: 'center', autoSize: 'height' }}
+        positioning={{
+          position: 'above',
+          align: 'center',
+          autoSize: 'height',
+          overflowBoundaryPadding: 8,
+        }}
         trapFocus
         surfaceMotion={FLYOUT_MOTION}
       >
@@ -75,8 +81,9 @@ export function VolumeKey({ size = 'regular' }: KeysProps) {
           <Tooltip
             content={String(preview ?? Math.round(control.position))}
             relationship="inaccessible"
-            visible={(tip || preview !== null) && !open}
-            onVisibleChange={(_, data) => setTip(data.visible)}
+            showDelay={VOLUME_TIP_DELAY_MS}
+            visible={(tip.visible || preview !== null) && !open}
+            onVisibleChange={tip.onVisibleChange}
           >
             <Button
               appearance="subtle"

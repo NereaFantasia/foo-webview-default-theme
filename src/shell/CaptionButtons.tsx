@@ -1,4 +1,11 @@
-import { Button, Tooltip, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import {
+  Button,
+  buttonClassNames,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import {
   Dismiss16Regular,
   Square16Regular,
@@ -13,8 +20,8 @@ import { windowShellAtom, windowShellKey } from '../host/windowShell.ts';
 import { useService } from '../kit/useService.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 
-// 与系统的标题栏键同宽（46，宿主按这个宽度留出三键区），高度随标题栏铺满整条，方角；图标 16 像素，与标题栏
-// 里别的键一样大
+// 与系统的标题栏键同宽（46，宿主按这个宽度留出三键区），高度随标题栏铺满整条，方角，按下时不收缩；
+// 图标 16 像素，与标题栏里别的键一样大
 const useStyles = makeStyles({
   key: {
     minWidth: '46px',
@@ -24,6 +31,21 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground3,
   },
   glyph: { width: '16px', height: '16px' },
+  // 照 Windows 11：悬停铺红底、图标转白；按下时红底不透明度 90%、图标 70%
+  close: {
+    '@media (forced-colors: none)': {
+      ':enabled:hover': {
+        backgroundColor: tokens.colorStatusDangerBackground3,
+        [`& .${buttonClassNames.icon}`]: { color: tokens.colorNeutralForegroundStaticInverted },
+      },
+      ':enabled:hover:active,:enabled:active:focus-visible': {
+        backgroundColor: `color-mix(in srgb, ${tokens.colorStatusDangerBackground3} 90%, transparent)`,
+        [`& .${buttonClassNames.icon}`]: {
+          color: `color-mix(in srgb, ${tokens.colorNeutralForegroundStaticInverted} 70%, transparent)`,
+        },
+      },
+    },
+  },
 });
 
 /**
@@ -70,7 +92,7 @@ function useMaximizeRegion(): RefObject<HTMLButtonElement | null> {
 
 /**
  * 标题栏右端的最小化、最大化 / 还原、关闭。宿主不在时全部置灰：那时的调用都答 NOT_SUPPORTED，
- * 键能点却没反应。关闭键悬停也用中性底，不用系统红
+ * 键能点却没反应
  *
  * 系统在最大化键上给贴靠布局时（Windows 11），它的悬停提示一直不出，免得盖住系统的浮层；名字照样经
  * `aria-label` 给读屏。提示由这里受控，键本身不因此重挂
@@ -93,6 +115,7 @@ export function CaptionButtons() {
           className={mergeClasses(classes.key, viewControls.icon)}
           icon={<Subtract16Regular className={classes.glyph} />}
           disabled={disabled}
+          data-press="off"
           onClick={() => void windowShell.minimize()}
         />
       </Tooltip>
@@ -115,6 +138,7 @@ export function CaptionButtons() {
             )
           }
           disabled={disabled}
+          data-press="off"
           data-caption="maximize"
           onClick={() => void windowShell.toggleMaximize()}
         />
@@ -122,9 +146,10 @@ export function CaptionButtons() {
       <Tooltip content={t('window.close')} relationship="label" positioning="below">
         <Button
           appearance="subtle"
-          className={mergeClasses(classes.key, viewControls.icon)}
+          className={mergeClasses(classes.key, classes.close)}
           icon={<Dismiss16Regular className={classes.glyph} />}
           disabled={disabled}
+          data-press="off"
           onClick={() => void windowShell.close()}
         />
       </Tooltip>

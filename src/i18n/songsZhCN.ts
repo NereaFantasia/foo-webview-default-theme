@@ -26,7 +26,6 @@ export const songsZhCN: Record<keyof typeof songsEn, string> = {
   'songs.facetEmpty': '无可选项',
   'songs.decade': '{decade} 年代',
   'songs.decadeUnknown': '未知',
-  'songs.more': '更多选项',
   'songs.density': '行密度',
   'songs.densityCompact': '紧凑',
   'songs.densityStandard': '标准',
@@ -52,4 +51,9 @@ export const songsZhCN: Record<keyof typeof songsEn, string> = {
   'songs.readFailed': '读取歌曲失败',
   'songs.playFailed': '播放失败',
   'songs.commandFailed': '操作失败',
+  'songs.sortCustom': '自定义字符串',
+  'songs.patternEdit': '编辑排序字符串…',
+  'songs.patternTitle': '按自定义字符串排序',
+  'songs.patternLabel': '排序字符串',
+  'songs.patternSave': '保存',
 };

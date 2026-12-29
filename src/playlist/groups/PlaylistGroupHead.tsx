@@ -5,12 +5,13 @@ import type { PluralPick } from '../../i18n/plural.ts';
 import type { Translate } from '../../i18n/translate.ts';
 import type { TableGroupState } from '../../table/TrackTable.tsx';
 import type { TableGroupItem } from '../../table/tableItems.ts';
+import { FadeImage } from '../../kit/FadeImage.tsx';
 import { trackAbilities } from '../../host/trackOrigin.ts';
 import { LinkedArtists, TrackAlbum } from '../../track/TrackCredits.tsx';
 import { trackAlbumArtistLinks } from '../../track/trackLinks.ts';
 import type { GroupCover, PlaylistCoversService } from './playlistCovers.ts';
 import styles from './PlaylistGroupHead.module.css';
-import type { PlaylistGroupHead as HeadData } from '../playlistView.ts';
+import { groupLabelOf, type PlaylistGroupHead as HeadData } from '../playlistView.ts';
 
 export interface PlaylistGroupHeadProps {
   readonly guid: string;
@@ -49,9 +50,10 @@ function GroupCoverBlock({ cover, size }: { cover: GroupCover | undefined; size:
       <div className={styles.art}>
         {urls.map((url, at) =>
           failed.has(url) ? null : (
-            <img
+            <FadeImage
               // 两个目录可能取到同一个地址，按位置做键才不撞
               key={at}
+              steady
               className={styles.image}
               src={url}
               alt=""
@@ -76,7 +78,7 @@ export function PlaylistGroupHead(props: PlaylistGroupHeadProps) {
   useAtomValueRawSync(props.covers.versionAtom);
   if (data.pending) return <div className={styles.head} data-group-pending />;
   const album = props.albumMode && data.level === 1;
-  const label = (album ? data.row?.album || data.key : data.key) || t('playlistPage.unknownGroup');
+  const label = groupLabelOf(data, props.albumMode, t);
   const year = album ? yearOf(data.row?.date) : '';
   // 在线曲目的专辑艺术家只是占位标签，媒体库里没有对应的艺人页
   const linkable = !!data.row && trackAbilities(data.row.path).libraryActions;
@@ -93,7 +95,7 @@ export function PlaylistGroupHead(props: PlaylistGroupHeadProps) {
         className={styles.head}
         data-level={data.level}
         data-playlist-group={data.key}
-        title={label}
+        data-tip={label}
       >
         {data.level === 1 && (
           <button

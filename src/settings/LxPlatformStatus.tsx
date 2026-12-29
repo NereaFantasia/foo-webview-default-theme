@@ -1,4 +1,5 @@
-import { Spinner, Tooltip } from '@fluentui/react-components';
+import { Spinner } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import {
   CheckmarkCircle16Filled,
   DismissCircle16Filled,
@@ -90,7 +91,7 @@ export function LxPlatformStatus({ platforms, health, checking }: LxPlatformStat
       {checkedAt !== null && (
         <span
           className={styles.checked}
-          title={new Intl.DateTimeFormat(locale, {
+          data-tip={new Intl.DateTimeFormat(locale, {
             dateStyle: 'medium',
             timeStyle: 'short',
           }).format(checkedAt)}

@@ -56,6 +56,15 @@ describe('歌词缓存的存取格式', () => {
     expect(readFoundLyrics(text)).toEqual(FOUND);
   });
 
+  it('早先存下的纯文本含有 JSON 写的制作信息时，读回时还原成文字', () => {
+    const lines = ['{"c":[{"tx":"编曲: "},{"tx":"某人"}]}', '第一行'];
+    const text = writeFoundLyrics({ ...FOUND, content: { kind: 'plain', lines } });
+    expect(readFoundLyrics(text)?.content).toEqual({
+      kind: 'plain',
+      lines: ['编曲: 某人', '第一行'],
+    });
+  });
+
   it('候选没有专辑艺人与封面时也能读回', () => {
     const found: FoundLyrics = {
       ...FOUND,

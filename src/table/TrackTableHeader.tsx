@@ -8,6 +8,7 @@ import {
 } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import {
+  memo,
   useId,
   useLayoutEffect,
   useRef,
@@ -55,8 +56,10 @@ const MOVE_KEYS = new Set(['Enter', ' ', 'ArrowLeft', 'ArrowRight']);
  * 是行的多选手势，扩选时手滑点到列头上不当排序）；拖列头换列；拖分隔条改宽；右键、Shift+F10 或 Menu 键开
  * 列的勾选菜单。整条列头在 Tab 次序里只占一站，左右键在各列之间移焦点，Alt+← → 与相邻列换位。拖动中按
  * Esc 取消，登记在手势层
+ *
+ * 记忆化：表格随滚动重渲染时列头不重画
  */
-export function TrackTableHeader(props: TrackTableHeaderProps) {
+export const TrackTableHeader = memo(function TrackTableHeader(props: TrackTableHeaderProps) {
   const { columns, root, sort, onSort, sticky } = props;
   const classes = useTrackTableStyles();
   const t = useAtomValueRawSync(translateAtom);
@@ -197,4 +200,4 @@ export function TrackTableHeader(props: TrackTableHeaderProps) {
       <ColumnGhost ghost={reorder.ghost} />
     </>
   );
-}
+});

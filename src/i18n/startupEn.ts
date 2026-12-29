@@ -16,6 +16,8 @@ export const startupEn = {
   'startup.startFailedTitle': 'The theme could not start',
   'startup.startFailedDetail':
     'If reloading does not resolve the problem, reinstall the complete theme package.',
+  'startup.crashedTitle': 'The interface stopped because of an error',
+  'startup.crashedDetail': 'Reloading opens Home.',
   'startup.retry': 'Check again',
   'startup.reload': 'Reload',
   'startup.copy': 'Copy runtime log',

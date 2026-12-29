@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { openFolders } from '../fixtures/foldersPage.ts';
 import { FOLDER_TRACKS, folderDirectory, foldersBrowseAnswer } from '../fixtures/foldersLibrary.ts';
 import { trackRow } from '../fixtures/libraryRows.ts';
+import { clickSideButton } from '../fixtures/sidebarPage.ts';
+import { makeTrack } from '../fixtures/tracks.ts';
 
 test('离开再后退恢复目录、展开、过滤与表格排序', async ({ page }) => {
   const env = await openFolders(page);
@@ -133,7 +135,8 @@ test('纯目录封面墙离开再后退恢复滚动位置', async ({ page }) => 
   const card = env.view.getByRole('button', { name: '进入目录 Zeta 1', exact: true });
   await expect(card).toBeVisible();
   await expect(env.grid).toHaveCount(0);
-  const scroller = card.locator('../../..');
+  // 卡片外面依次是网格的单元格、行层、网格根与卡片区，再往上才是滚动区
+  const scroller = card.locator('../../../../../..');
   await scroller.evaluate((element) => {
     element.scrollTop = 700;
   });
@@ -147,5 +150,72 @@ test('纯目录封面墙离开再后退恢复滚动位置', async ({ page }) => 
   await expect(card).toBeAttached();
   await expect(env.grid).toHaveCount(0);
   await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(700);
+  expect(env.errors).toEqual([]);
+});
+
+test('离场动画播完、页面已卸载再后退，仍恢复所在目录与只看视频', async ({ page }) => {
+  const env = await openFolders(page);
+  await env.folder('Alpha').click();
+  await expect(env.grid.getByText('Zebra', { exact: true })).toBeVisible();
+  await env.view.locator('[data-filter-toggle]').click();
+  await page.getByRole('tab', { name: '视频', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(env.view.getByText(/个视频/)).toBeVisible();
+  await page
+    .getByRole('navigation', { name: '侧边栏' })
+    .getByRole('button', { name: '专辑', exact: true })
+    .click();
+  // 连离场中的那一层也等它移走：后退时页面重新挂上，而不是把离场层接回来
+  await expect(page.locator('[data-page="folders"]')).toHaveCount(0);
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(env.view.getByRole('heading', { level: 1, name: 'Alpha' })).toBeVisible();
+  await expect(env.view.getByText(/个视频/)).toBeVisible();
+  expect(env.errors).toEqual([]);
+});
+
+test('起播进视频页再按侧键后退，恢复搜索词、所选目录、表格的多选与焦点行', async ({ page }) => {
+  const env = await openFolders(page, (host) => {
+    host.answer('media.getContainerInfo', {
+      success: true,
+      recognized: true,
+      container: 'webm',
+      tracks: [{ id: '1', type: 'video', codec: 'V_VP8', width: 320, height: 180 }],
+      attachments: [],
+    });
+  });
+  await env.folder('Alpha').click();
+  const row = (title: string) => env.grid.getByRole('row').filter({ hasText: title });
+  await expect(row('Zebra')).toBeVisible();
+  // 宿主按查询答出这一目录里的两首
+  env.host.answer('library.search', {
+    success: true,
+    tracks: FOLDER_TRACKS.slice(0, 2),
+    total: 2,
+    offset: 0,
+    limit: 1000,
+    hasMore: false,
+  });
+  const query = env.view.getByRole('searchbox', { name: '搜索此目录中的曲目' });
+  await query.fill('a');
+  await query.press('Enter');
+  await expect(env.view.getByText(/^匹配 2 \//).first()).toBeVisible();
+  await row('Amber').dblclick();
+  await expect.poll(() => env.host.callsTo('playlist.playTrack').length).toBe(1);
+  await row('Zebra').click({ modifiers: ['Control'] });
+  const selected = env.grid.locator('[role="row"][aria-selected="true"]');
+  await expect(selected).toHaveCount(2);
+  const clip = 'E:\\Music\\Alpha\\clip.webm';
+  await env.host.emit('playback:trackChanged', makeTrack({ path: clip, handle: clip }));
+  await page.locator('[data-video-entry]').click();
+  await expect(page.getByRole('region', { name: '视频', exact: true })).toBeVisible();
+  // 等文件夹页整个卸下：回来时它重新挂上，靠快照恢复
+  await expect(page.locator('[data-page="folders"]')).toHaveCount(0);
+  await clickSideButton(page, 'back');
+  await expect(query).toHaveValue('a');
+  await expect(env.folder('Alpha')).toHaveAttribute('aria-selected', 'true');
+  await expect(row('Amber')).toHaveAttribute('aria-selected', 'true');
+  await expect(row('Zebra')).toHaveAttribute('aria-selected', 'true');
+  await expect(selected).toHaveCount(2);
+  await expect(row('Zebra')).toHaveAttribute('data-row-focus', 'true');
   expect(env.errors).toEqual([]);
 });

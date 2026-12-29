@@ -2,6 +2,7 @@ import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { normalizeHostPath } from '../../../host/hostPath.ts';
 import { settle } from '../../../host/hostCall.ts';
+import { activateAutoplaylist } from '../../../host/hostPlaylists.ts';
 import type { FolderNode } from '../tree/foldersModel.ts';
 
 const SORT = '$directory_path(%path%)|%discnumber%|%tracknumber%|%title%';
@@ -57,12 +58,6 @@ export async function createFoldersAutoplaylist(
     ![...actual].every((handle) => handle && expected.has(handle))
   )
     return null;
-  const created = await settle(() => host.playlist.createAutoplaylist(name, query, SORT, false));
-  if (!created || created.success === false) return null;
-  if (!current()) {
-    await settle(() => host.playlist.remove(created.guid));
-    return null;
-  }
-  const active = await settle(() => host.playlist.setActive(created.guid));
-  return current() && active?.success === true ? created.guid : null;
+  const guid = await activateAutoplaylist(host, name, { query, sort: SORT }, current);
+  return current() ? guid : null;
 }

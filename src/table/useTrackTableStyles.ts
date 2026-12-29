@@ -144,6 +144,8 @@ export const useTrackTableStyles = makeStyles({
     },
   },
   cell: { minWidth: 0, minHeight: 0, height: '100%', overflow: 'hidden' },
+  // 不分列的行只有这一格，内边距由调用方画的内容自己留
+  wholeCell: { padding: 0 },
   numeric: {
     justifyContent: 'flex-end',
     color: tokens.colorNeutralForeground3,
@@ -157,6 +159,4 @@ export const useTrackTableStyles = makeStyles({
     '& [data-column-id]': { color: 'inherit' },
     '& [data-column-id] > span, & [data-column-id] > button': { color: 'inherit' },
   },
-
-  skeleton: { width: '70%' },
 });

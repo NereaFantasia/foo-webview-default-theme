@@ -126,6 +126,18 @@ describe('网易云来源', () => {
     });
   });
 
+  it('没有时间轴时按纯文本给，JSON 写的制作信息还原成文字', async () => {
+    const credit =
+      '{"c":[{"tx":"作曲: "},{"tx":"B.I.A.V. Studio","li":"http://p1.music.126.net/a.jpg","or":"orpheus://nm/artist/home?id=1"}]}';
+    const http = installLyricsHttp({
+      [LYRIC]: lyricReply({ lrc: { lyric: `${CREDIT}\n${credit}\n第一行\n第二行` } }),
+    });
+    expect(await createNeteaseSource(http.host).fetch(candidate)).toEqual({
+      kind: 'plain',
+      lines: ['作词: Ayase', '作曲: B.I.A.V. Studio', '第一行', '第二行'],
+    });
+  });
+
   it('纯音乐、没有词与未收录都答没有；code 不是 200 答失败', async () => {
     for (const fields of [{ pureMusic: true }, { nolyric: true }, { uncollected: true }]) {
       const http = installLyricsHttp({ [LYRIC]: lyricReply(fields) });

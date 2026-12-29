@@ -39,12 +39,15 @@ import {
   type FoldersTreeService,
 } from './tree/foldersTree.ts';
 import { serviceKey } from '../../kit/serviceKey.ts';
+import type { LibraryRootsService } from '../albums/libraryRoots.ts';
 import { settle } from '../../host/hostCall.ts';
 
 const focusAtom = atom<string | null>(null);
 export const foldersFocusAtom: Atom<string | null> = atom((get) => get(focusAtom));
 export interface FoldersDeps extends Omit<FoldersActionsDeps, 'roots'> {
   readonly history: Pick<NavHistoryService, 'registerSubject' | 'subjectsChanged' | 'navigate'>;
+  /** 目录树的库根读自它维护的原子，重试时经它重读 */
+  readonly libraryRoots: Pick<LibraryRootsService, 'retry'>;
   stamp(): number;
 }
 export interface FoldersServices {
@@ -82,7 +85,7 @@ export function startFolders(
   host: FoldersHost & FoldersActionsFace & FoldersTrashFace & Pick<typeof fb, 'artwork'> = fb,
 ): FoldersServices {
   store.set(focusAtom, null);
-  const tree = startFoldersTree(store, host);
+  const tree = startFoldersTree(store, deps.libraryRoots, host);
   const preview = startFoldersPreview(store, deps.stamp, host);
   const prefs = startFoldersPrefs(store);
   const results = startFoldersResults(store, host);

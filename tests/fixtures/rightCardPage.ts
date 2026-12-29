@@ -1,9 +1,18 @@
 import { expect, type Page } from '@playwright/test';
+import type { LocatedTrack, Track } from 'foo-webview-sdk';
 import type { PageHost } from './pageHost.ts';
 import { openPlayer } from './playerPage.ts';
 import { makeTrack } from './tracks.ts';
 
 export const QUEUE_LIST_GUID = '{11111111-1111-1111-1111-111111111111}';
+
+/** 换曲事件的载荷：`track` 从那张大列表的第 `index` 行起播 */
+export const playingAt = (track: Track, index: number): LocatedTrack => ({
+  ...track,
+  playlist: 0,
+  playlistGuid: QUEUE_LIST_GUID,
+  index,
+});
 
 /** 让宿主答出一张在播的大列表：只按被读页生成曲目，避免替身自己先为几十万首分配对象。`name` 是那张表的名字 */
 export function answerLargeQueue(
@@ -24,6 +33,7 @@ export function answerLargeQueue(
         isActive: true,
         isPlaying: true,
         isLocked: false,
+        canReorder: true,
         isAutoplaylist: false,
       },
     ],
@@ -77,7 +87,7 @@ export async function openLargeQueue(
   await host.waitForListener('playback:followCursorChanged');
   await host.emit('playback:followCursorChanged', { enabled: false });
   player.state.track = makeTrack({ path: 'file://E:/Music/queue/0.flac', title: '曲目 0' });
-  await host.emit('playback:trackChanged', player.state.track);
+  await host.emit('playback:trackChanged', playingAt(player.state.track, 0));
   await page.locator('[data-right-card-key="queue"]').click();
   await expect(
     page.locator('[data-queue-row]').filter({ hasText: '曲目 1' }).first(),
@@ -104,10 +114,12 @@ export async function openRightCardPage(page: Page, name: RightCardPageName): Pr
   // 页面刚打开时键还没画出来，等任意一枚出现再认是哪种排法
   await page.locator('[data-right-card-key]').first().waitFor();
   const key = page.locator(`[data-right-card-key="${name}"]`);
-  if (await key.count()) {
-    await key.click();
-    return;
-  }
-  await page.locator('[data-right-card-key="pages"]').click();
-  await page.getByRole('menuitemradio', { name: PAGE_LABELS[name], exact: true }).click();
+  // 窗口刚改过宽度时两种排法正在交替，认出的那枚键可能在点之前就换掉了：点不到时重新认
+  await expect(async () => {
+    if (await key.count()) return key.click({ timeout: 2000 });
+    await page.locator('[data-right-card-key="pages"]').click({ timeout: 2000 });
+    await page
+      .getByRole('menuitemradio', { name: PAGE_LABELS[name], exact: true })
+      .click({ timeout: 2000 });
+  }).toPass();
 }

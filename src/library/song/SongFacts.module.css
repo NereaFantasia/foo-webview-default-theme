@@ -1,0 +1,20 @@
+.listening {
+  --info-figure-size: var(--fontSizeBase400);
+}
+
+.comment {
+  max-height: 200px;
+  overflow-y: auto;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 窄时四项排成两行 */
+@container song (max-width: 560px) {
+  .listening > dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

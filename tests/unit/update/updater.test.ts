@@ -19,6 +19,7 @@ import {
   UPDATE_MODE,
   startUpdater,
   type UpdateMode,
+  type UpdaterOptions,
 } from '../../../src/update/updater.ts';
 
 const CURRENT = { v: '0.1.0', dir: '0.1.0' };
@@ -84,6 +85,7 @@ async function setup(
     readonly auto?: boolean;
     readonly mode?: UpdateMode;
     readonly storageAvailable?: boolean;
+    readonly leaving?: UpdaterOptions['leaving'];
     readonly pause?: () => Promise<void>;
   } = {},
 ) {
@@ -124,6 +126,7 @@ async function setup(
     random: () => 0.5,
     suffix: () => suffixes.shift() ?? 'zzz999',
     pause: options.pause ?? (async () => {}),
+    leaving: options.leaving,
   });
   onTestFinished(updater.dispose);
   const mode = options.mode;
@@ -625,6 +628,19 @@ describe('前端更新器', () => {
   it('立即重启交给宿主', async () => {
     const t = await setup();
     expect(await t.updater.restart()).toBe(true);
+    expect(t.env.host.callsTo('misc.restart')).toHaveLength(1);
+  });
+
+  it('重启前先保存页面，保存完才交给宿主', async () => {
+    let before = -1;
+    const t = await setup({
+      leaving: (quit) => {
+        before = t.env.host.callsTo('misc.restart').length;
+        return quit();
+      },
+    });
+    expect(await t.updater.restart()).toBe(true);
+    expect(before).toBe(0);
     expect(t.env.host.callsTo('misc.restart')).toHaveLength(1);
   });
 });

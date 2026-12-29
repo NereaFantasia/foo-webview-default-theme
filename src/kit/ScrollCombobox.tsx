@@ -6,12 +6,13 @@ import {
 } from '@fluentui/react-components';
 import type { Ref } from 'react';
 import { useMenuSurface } from '../theme/MenuSurface.tsx';
-import { longListPositioning } from './context-menu/listPositioning.ts';
+import { OPTION_LIST_MAX_HEIGHT } from './context-menu/contextMenuGeometry.ts';
+import { useLongListPositioning } from './context-menu/listPositioning.ts';
 import { useScrollMenuBounds } from './context-menu/useScrollMenuBounds.ts';
 import { useContextMenuStyles } from './context-menu/contextMenuStyles.ts';
 
 export interface ScrollComboboxProps extends Omit<ComboboxProps, 'listbox'> {
-  /** 选项列表的最大高度，CSS 像素；选项多的列表用它压住，不然会长到视口那么高 */
+  /** 选项列表的最大高度，CSS 像素。缺省取 `OPTION_LIST_MAX_HEIGHT` */
   readonly listboxMaxHeight?: number;
   /** 输入框元素，调用方量位置用 */
   readonly inputRef?: Ref<HTMLInputElement>;
@@ -26,20 +27,25 @@ export function ScrollCombobox({ listboxMaxHeight, inputRef, ...props }: ScrollC
   const { bounds, boundaryPadding } = useScrollMenuBounds();
   const classes = useContextMenuStyles();
   const surface = useMenuSurface();
+  const long = useLongListPositioning(props.children);
   return (
     <Combobox
       {...props}
       ref={inputRef}
+      onOpenChange={(event, data) => {
+        if (data.open) long.place(event.currentTarget);
+        props.onOpenChange?.(event, data);
+      }}
       positioning={{
         overflowBoundaryPadding: boundaryPadding,
-        ...longListPositioning(props.children),
+        ...long.positioning,
         ...resolvePositioningShorthand(props.positioning),
       }}
       listbox={{
-        className: mergeClasses(classes.list, surface.className),
+        className: mergeClasses(classes.list, surface.className, surface.fill),
         style: {
           ...surface.style,
-          maxHeight: Math.min(bounds.height, listboxMaxHeight ?? bounds.height),
+          maxHeight: Math.min(bounds.height, listboxMaxHeight ?? OPTION_LIST_MAX_HEIGHT),
           maxWidth: bounds.width,
         },
       }}

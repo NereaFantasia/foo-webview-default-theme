@@ -17,6 +17,11 @@ export function isChecked(node: MenuNode): boolean {
   return node.checked === true || node.radioChecked === true;
 }
 
+/** 勾选的节点是一组单选里选中的那一项，不是独立的开关 */
+export function isRadioChecked(node: MenuNode): boolean {
+  return node.radioChecked === true;
+}
+
 /** 判断菜单项是否可交互；仅当属性明确为 false 时置为禁用置灰状态 */
 export function isEnabled(node: MenuNode): boolean {
   return node.enabled !== false && node.available !== false;

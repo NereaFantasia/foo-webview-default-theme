@@ -2,6 +2,10 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
+  /* 透明滚动区单独合成，滚动时复用各行已经画好的内容 */
+  will-change: scroll-position;
+  scroll-timeline: --page-scroll block;
   padding: calc(var(--spacingVerticalL) + var(--nav-inset, 0px)) var(--spacingHorizontalXL)
     calc(var(--spacingVerticalL) + var(--player-inset, 0px));
   scroll-padding-top: var(--nav-inset, 0px);
@@ -15,8 +19,9 @@
 }
 
 .root h1 {
-  font-size: var(--fontSizeBase600);
+  font-size: var(--fontSizeHero700);
   font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightHero700);
   margin: 0;
 }
 .root h2 {
@@ -27,6 +32,28 @@
   margin: 0;
   color: var(--colorNeutralForeground2);
 }
+/* 编辑面板开着时，指着的一项在页面上铺一层淡强调色，向外多铺 12。圆角等底色淡完再撤 */
+.root[data-editing] [data-home-section] {
+  scroll-margin-top: var(--spacingVerticalL);
+  transition:
+    background-color var(--motion-fast) var(--curveLinear),
+    box-shadow var(--motion-fast) var(--curveLinear),
+    border-radius 0s var(--motion-fast);
+}
+.root[data-editing] [data-edit-lit] {
+  --lit: color-mix(in srgb, var(--accent) 12%, transparent);
+
+  border-radius: var(--radius-card);
+  background-color: var(--lit);
+  box-shadow: 0 0 0 12px var(--lit);
+  transition-delay: 0s;
+}
+@media (forced-colors: active) {
+  .root[data-editing] [data-edit-lit] {
+    outline: var(--strokeWidthThick) solid Highlight;
+    outline-offset: var(--spacingVerticalS);
+  }
+}
 /* 页头离第一行比行与行之间近 */
 .header {
   display: flex;
@@ -36,12 +63,12 @@
   gap: var(--spacingHorizontalM);
   margin-bottom: calc(var(--spacingVerticalL) * -1);
 }
-.changed {
+.titles {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--spacingHorizontalM);
+  align-items: baseline;
+  gap: var(--spacingVerticalXXS) var(--spacingHorizontalMNudge);
+  min-width: 0;
 }
 @media (max-width: 600px) {
   .root {

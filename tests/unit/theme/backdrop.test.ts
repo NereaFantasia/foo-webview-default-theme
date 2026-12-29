@@ -15,6 +15,7 @@ import {
   backdropDiagnosticsAtom,
   nativeMaterialsAllowedAtom,
   startBackdrop,
+  windowTransparentAtom,
   type BackdropFace,
 } from '../../../src/theme/backdrop.ts';
 import type { PrefStorage } from '../../../src/kit/localPref.ts';
@@ -183,6 +184,20 @@ describe('下发', () => {
     service.choose('acrylic');
     expect(store.get(materialAtom)).toBe('acrylic');
     expect(sent).toEqual([]);
+    service.dispose();
+  });
+});
+
+describe('窗口是否透明', () => {
+  it('用系统材质时透明；材质选「无」或背景由页面自己画时不透明', () => {
+    const { service, store } = setup({ available: false });
+    service.choose('acrylic');
+    expect(store.get(windowTransparentAtom)).toBe(true);
+    service.choose('none');
+    expect(store.get(windowTransparentAtom)).toBe(false);
+    service.choose('mica');
+    chooseBackgroundSource(store, 'palette', null);
+    expect(store.get(windowTransparentAtom)).toBe(false);
     service.dispose();
   });
 });

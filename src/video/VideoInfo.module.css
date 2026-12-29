@@ -1,0 +1,129 @@
+/* 信息卡的内容，底由所在的浮层给 */
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacingVerticalM);
+  min-width: 0;
+}
+.authors {
+  font-weight: var(--fontWeightSemibold);
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--spacingHorizontalXS);
+  font-weight: var(--fontWeightSemibold);
+  font-variant-numeric: tabular-nums;
+}
+.stats:empty {
+  display: none;
+}
+.count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  margin-inline-start: var(--spacingHorizontalM);
+  color: var(--text-secondary);
+  font-weight: var(--fontWeightRegular);
+}
+.seriesBlock {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXS);
+}
+.seriesRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalM);
+  min-width: 0;
+}
+.series {
+  min-width: 0;
+  color: var(--text-secondary);
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacingHorizontalXS);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tags > li {
+  padding: 0 var(--spacingHorizontalS);
+  border: var(--strokeWidthThin) solid var(--line);
+  border-radius: var(--borderRadiusCircular);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase300);
+}
+/* 简介保留平台给的换行；收起时只露三行 */
+.description {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.description[data-expanded] {
+  display: block;
+}
+.toggle {
+  padding-inline: 0;
+  min-width: 0;
+}
+.song {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalS);
+}
+.heading {
+  margin: 0;
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase400);
+}
+.songRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  min-width: 0;
+}
+.cover {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: var(--borderRadiusMedium);
+  background-color: var(--bg-view-control);
+}
+.cover > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.songText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.songTitle,
+.songMeta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.songMeta {
+  color: var(--text-secondary);
+}
+.failed {
+  color: var(--error);
+}

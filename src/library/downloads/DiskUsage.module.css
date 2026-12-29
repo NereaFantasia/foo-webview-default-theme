@@ -1,0 +1,114 @@
+.root {
+  display: grid;
+  flex: 0 1 480px;
+  gap: var(--spacingVerticalXXS);
+  min-width: 0;
+}
+
+/* 分段的悬停区比画出来的高：色块画在伪元素上 */
+.bar {
+  display: flex;
+  gap: var(--strokeWidthThick);
+}
+
+.part {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 4px;
+  height: 14px;
+}
+
+.part::before {
+  position: absolute;
+  inset: 3px 0;
+  background-color: var(--part-color);
+  content: '';
+}
+
+.part:first-child::before {
+  border-start-start-radius: var(--borderRadiusCircular);
+  border-end-start-radius: var(--borderRadiusCircular);
+}
+
+.part:last-child::before {
+  border-start-end-radius: var(--borderRadiusCircular);
+  border-end-end-radius: var(--borderRadiusCircular);
+}
+
+/* 前三段明度逐级拉开，封面取色把强调色变成灰色时仍分得出 */
+[data-part='downloads'] {
+  --part-color: var(--colorCompoundBrandBackground);
+}
+
+[data-part='library'] {
+  --part-color: color-mix(in srgb, var(--colorCompoundBrandBackground) 60%, transparent);
+}
+
+[data-part='other'] {
+  --part-color: color-mix(in srgb, var(--colorNeutralForeground1) 22%, transparent);
+}
+
+[data-part='free'] {
+  --part-color: color-mix(in srgb, var(--colorNeutralForeground1) 8%, transparent);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--spacingHorizontalM);
+  margin: 0;
+  padding: 0;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  white-space: nowrap;
+}
+
+.value {
+  color: var(--colorNeutralForeground1);
+  font-variant-numeric: tabular-nums;
+}
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--borderRadiusCircular);
+  background-color: var(--part-color);
+}
+
+/* 剩余空间的色块最淡，描一圈才看得出 */
+.swatch[data-part='free'] {
+  box-shadow: inset 0 0 0 var(--strokeWidthThin) var(--line);
+}
+
+@media (forced-colors: active) {
+  .part::before,
+  .swatch {
+    border: var(--strokeWidthThin) solid CanvasText;
+    forced-color-adjust: none;
+  }
+
+  [data-part='downloads'] {
+    --part-color: Highlight;
+  }
+
+  [data-part='library'] {
+    --part-color: CanvasText;
+  }
+
+  [data-part='other'] {
+    --part-color: GrayText;
+  }
+
+  [data-part='free'] {
+    --part-color: Canvas;
+  }
+}

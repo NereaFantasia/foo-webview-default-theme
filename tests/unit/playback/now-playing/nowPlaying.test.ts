@@ -61,6 +61,25 @@ describe('displayTitle', () => {
 });
 
 describe('startNowPlaying', () => {
+  it('同一地址重播时重读宿主提供的增益，切换版本不沿用上次的值', async () => {
+    const host = installFakeHost();
+    const { play, state, nowPlaying } = await start(host);
+    const path = 'http://127.0.0.1:5011/music/stream/am/23.m4a?q=flac&rg=1';
+    const track = makeTrack({ path });
+    host.answer('titleformat.eval', { ...evaluated('lossless|24|'), path });
+    await play(track);
+    expect(state().trackGain).toBeNull();
+    host.answer('titleformat.eval', { ...evaluated('lossless|24|-8.28 dB'), path });
+    await play(track);
+    expect(state().trackGain).toBe('-8.28 dB');
+    const ear = path.replace('&rg=1', '&mix=binaural&rg=1');
+    host.answer('titleformat.eval', { ...evaluated('lossy||+3.85 dB'), path: ear });
+    await play(makeTrack({ path: ear }));
+    expect(state().trackGain).toBe('+3.85 dB');
+    await play(makeTrack({ path: ear.replace('&rg=1', '') }));
+    expect(state().trackGain).toBeUndefined();
+    nowPlaying.dispose();
+  });
   it('换曲时按像素比取一次封面、求一次格式；编辑同一首不重取', async () => {
     const host = installFakeHost();
     host.answer('artwork.getFb2kUrlByPath', (params) => cover(String(params['path'])));

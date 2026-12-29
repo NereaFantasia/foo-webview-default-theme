@@ -12,13 +12,12 @@ export const VOLUME_SETTLE_MS = 1000;
 /** 宿主报回的位置离松手的位置在这个位置单位以内，就算追上了 */
 export const VOLUME_SETTLE_TOLERANCE = 1;
 
-/** 图标分四档：静音（或音量到底）、低、中、高 */
-export type VolumeLevel = 'muted' | 'low' | 'mid' | 'high';
+/** 图标分三档：静音（或音量到底）、低、高。图标最多画两道声波，有声音时至少画一道，一半起画两道 */
+export type VolumeLevel = 'muted' | 'low' | 'high';
 
 export function volumeLevel(position: number, muted: boolean): VolumeLevel {
   if (muted || position <= 0) return 'muted';
-  if (position < 34) return 'low';
-  return position < 67 ? 'mid' : 'high';
+  return position < 50 ? 'low' : 'high';
 }
 
 /**

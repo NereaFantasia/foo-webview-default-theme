@@ -31,14 +31,19 @@ export interface UpNextView {
   readonly list: { readonly guid: string; readonly index: number; readonly name: string } | null;
   /** 只保留已读缓存页；没有数据的位置仍按 total 占据滚动高度 */
   readonly rows: readonly UpNextRow[];
-  /** 这一轮还剩的曲目数，循环列表也只算到末尾，不含回绕 */
+  /** 列出的曲目数：这一轮还剩的，循环列表也只算到末尾，不含回绕；`whole` 不为 null 时是整张列表 */
   readonly total: number;
-  /** 来源列表的总行数，用于显示实际序号；不随剩余曲目数缩小 */
+  /** 来源列表的总行数，不随剩余曲目数缩小；减去 `total` 是第一行的行号 */
   readonly sourceCount: number;
   /** 新起点尚未确认时保留布局，旧行暂不接受命令 */
   readonly refreshing: boolean;
   readonly version: number;
   readonly failedPages: ReadonlySet<number>;
+  /**
+   * 推算不出下一首、改为列出整张列表时不为 null，这时第一行不是下一首。`playing` 是正在播放的那一行的行号，
+   * 停止时，或正在播放的曲目不在这张列表里时，为 null
+   */
+  readonly whole: { readonly playing: number | null } | null;
 }
 
 export const EMPTY_UP_NEXT: UpNextView = {
@@ -49,6 +54,7 @@ export const EMPTY_UP_NEXT: UpNextView = {
   refreshing: false,
   version: 0,
   failedPages: new Set(),
+  whole: null,
 };
 
 export interface UpNextSource {
@@ -56,12 +62,8 @@ export interface UpNextSource {
   readonly count: number;
   readonly after: number;
   readonly total: number;
-}
-
-/** 续播偏移换成来源列表里从 1 起的序号，未读元数据时也能显示 */
-export function upNextNumberAt(view: UpNextView, offset: number): number | null {
-  if (view.sourceCount === 0 || offset < 0 || offset >= view.total) return null;
-  return view.sourceCount - view.total + offset + 1;
+  /** 缺省为 null，含义同 `UpNextView.whole` */
+  readonly whole?: UpNextView['whole'];
 }
 
 export function upNextTrackOf(track: PlaylistTrackPartial): UpNextTrack {

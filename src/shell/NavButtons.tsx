@@ -1,4 +1,5 @@
-import { mergeClasses, Button, Tooltip, makeStyles } from '@fluentui/react-components';
+import { mergeClasses, Button, makeStyles } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../i18n/locale.ts';
@@ -7,6 +8,8 @@ import { historyAtom, historyKey } from '../nav/navHistory.ts';
 import { usePlaceName } from './usePlaceName.ts';
 import { useService } from '../kit/useService.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { keyHint } from '../nav/commandRegistry.ts';
+import { BACK_KEYS, FORWARD_KEYS } from '../nav/navCommands.ts';
 
 export interface NavButtonsProps {
   className?: string;
@@ -35,11 +38,11 @@ export function NavButtons({ className, round = true, divided = false }: NavButt
   const forwardLabel = next ? t('nav.forwardTo', { name: placeName(next) }) : t('nav.forward');
   return (
     <>
-      <Tooltip content={backLabel} relationship="label">
+      <Tooltip content={backLabel} keys={keyHint(BACK_KEYS)} relationship="label">
         <Button
           appearance="subtle"
           shape={round ? 'circular' : 'rounded'}
-          className={mergeClasses(className, viewControls.icon)}
+          className={mergeClasses(viewControls.icon, className)}
           icon={<ChevronLeft16Regular />}
           disabled={!previous}
           data-nav="back"
@@ -47,11 +50,11 @@ export function NavButtons({ className, round = true, divided = false }: NavButt
         />
       </Tooltip>
       {divided && <span className={classes.divider} aria-hidden />}
-      <Tooltip content={forwardLabel} relationship="label">
+      <Tooltip content={forwardLabel} keys={keyHint(FORWARD_KEYS)} relationship="label">
         <Button
           appearance="subtle"
           shape={round ? 'circular' : 'rounded'}
-          className={mergeClasses(className, viewControls.icon)}
+          className={mergeClasses(viewControls.icon, className)}
           icon={<ChevronRight16Regular />}
           disabled={!next}
           data-nav="forward"

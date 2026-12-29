@@ -13,6 +13,7 @@ import {
 } from '../../host/contextMenu.ts';
 import type { Store } from '../../kit/store.ts';
 import { playbackAtom } from '../playback.ts';
+import { sourcePlaylistAtom } from '../playbackSource.ts';
 import { trackKeyOf } from '../playbackContract.ts';
 import { playingTrackKeyAtom } from '../playingTrack.ts';
 import { serviceKey } from '../../kit/serviceKey.ts';
@@ -57,6 +58,8 @@ export const nowPlayingMenuFailureAtom: Atom<boolean> = atom((get) => get(failur
 
 export interface NowPlayingMenuService {
   prepare(track: Track, stamp: number): Promise<void>;
+  /** 只读「播完当前曲目后停止」，不读右键命令与播放列表，用于没有这两项的菜单 */
+  prepareStop(track: Track): Promise<void>;
   retry(): Promise<void>;
   isCurrent(track: Track): boolean;
   restart(): Promise<void>;
@@ -125,6 +128,24 @@ export function startNowPlayingMenu(
       update({ stopAfter: answer?.success ? answer.enabled : null });
   }
 
+  /** 换成这一首并订阅「播完停止」的变化。不是正在播放的那一首、没连上宿主时返回 false */
+  function begin(track: Track, stamp: number): boolean {
+    close();
+    if (
+      disposed ||
+      store.get(playingTrackKeyAtom) !== trackKeyOf(track) ||
+      store.get(playbackAtom).status !== 'connected'
+    )
+      return false;
+    const mine = generation;
+    update({ track, stamp, path: deps.pathOf(track) });
+    offStop = host.on('playback:stopAfterCurrentChanged', ({ enabled }) => {
+      stopRequest += 1;
+      if (current(mine)) update({ stopAfter: enabled });
+    });
+    return true;
+  }
+
   async function report(action: Promise<boolean>) {
     const request = ++commandRequest;
     store.set(failureAtom, false);
@@ -138,25 +159,19 @@ export function startNowPlayingMenu(
     retry,
     close,
     report,
+    async prepareStop(track) {
+      if (begin(track, 0)) await readStop();
+    },
     async prepare(track, stamp) {
-      close();
-      if (
-        disposed ||
-        store.get(playingTrackKeyAtom) !== trackKeyOf(track) ||
-        store.get(playbackAtom).status !== 'connected'
-      )
-        return;
+      if (!begin(track, stamp)) return;
       const mine = generation;
-      update({ track, stamp, path: deps.pathOf(track) });
-      offStop = host.on('playback:stopAfterCurrentChanged', ({ enabled }) => {
-        stopRequest += 1;
-        if (current(mine)) update({ stopAfter: enabled });
-      });
       const targets = settle(() => host.playlist.getAll()).then((answer) => {
+        // 正在播放的曲目已在起播的那张列表里，不列它
+        const source = store.get(sourcePlaylistAtom);
         if (current(mine) && answer?.success)
           update({
             targets: answer.playlists
-              .filter(({ name }) => !isHostPlaylist(name))
+              .filter(({ guid, name }) => guid !== source && !isHostPlaylist(name))
               .map(({ guid, name, isLocked }) => ({ guid, name, locked: isLocked })),
           });
       });

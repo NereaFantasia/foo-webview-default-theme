@@ -12,7 +12,7 @@ import { rampFrom } from './brandRamp.ts';
 import type { CoverTone } from './coverPalette.ts';
 import type { ColorScheme } from './themes.ts';
 
-export const PLAY_BUTTON_STYLES = ['brand', 'soft', 'raw', 'tonal', 'neutral'] as const;
+export const PLAY_BUTTON_STYLES = ['brand', 'soft', 'raw', 'tonal', 'neutral', 'inverse'] as const;
 export type PlayButtonStyle = (typeof PLAY_BUTTON_STYLES)[number];
 export interface PlayButtonColors {
   readonly background: string;
@@ -68,6 +68,10 @@ export function playButtonColors(
     const yellow = !dark && accent.hue >= 70 && accent.hue <= 120 && accent.tone >= 70;
     background = yellow ? accent.argb : argbFromHex(rampFrom(accent)[dark ? 70 : 80]);
     foreground = yellow ? BLACK : WHITE;
+  } else if (style === 'inverse') {
+    // 底取正文色：深色下白，浅色下近黑。字取强调色 ramp 里 colorBrandForegroundInverted 那一档
+    background = argbFromHex(theme.colorNeutralForeground1);
+    foreground = argbFromHex(rampFrom(accent)[dark ? 80 : 100]);
   } else if (style === 'tonal') {
     background = Blend.cam16Ucs(neutral, accent.argb, 0.18);
     foreground = palette.tone(dark ? 80 : 35);

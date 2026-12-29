@@ -7,11 +7,13 @@ import { enterSettings, showSection } from '../fixtures/settingsPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 import { lastfmCalls, withoutMusicbrainz } from '../fixtures/musicbrainzSamples.ts';
 import {
+  biographySettled,
   confirmBiographyExternal,
-  expandBiographyArticle,
   openBiographyLink,
+  refreshBiography,
 } from '../fixtures/biographyActions.ts';
 import { openRightCardPage } from '../fixtures/rightCardPage.ts';
+import { coldStart } from '../fixtures/pageHost.ts';
 
 const panel = (page: Page) => page.locator('[data-biography]');
 const toggle = (page: Page) => page.getByRole('switch', { name: '在线艺人简介' });
@@ -69,10 +71,6 @@ async function confirm(page: Page) {
   await panel(page).getByRole('button', { name: '确认艺人', exact: true }).click();
 }
 
-async function settled(page: Page) {
-  await expect(panel(page).getByRole('button', { name: '刷新简介' })).toBeEnabled();
-}
-
 async function changeTrack(player: PlayerPage, artist: string) {
   const track = makeTrack({
     artist,
@@ -93,9 +91,8 @@ test('主窗设置、简介分页与来源许可接通，重载恢复开关和�
   expect(lastfmCalls(host.callsTo('http.get'))).toEqual([]);
   await confirm(page);
   await expect(panel(page).getByText('Queen 的正文')).toBeVisible();
-  await expandBiographyArticle(page);
   await expect(panel(page).getByText('CC BY-SA 3.0')).toBeVisible();
-  await settled(page);
+  await biographySettled(page);
   expect(textCalls(host.callsTo('http.get'))).toHaveLength(2);
   await expect
     .poll(() => host.config.get(BIOGRAPHY_PREFS_KEY))
@@ -106,7 +103,7 @@ test('主窗设置、简介分页与来源许可接通，重载恢复开关和�
       identities: [{ artist: 'Queen', sourceArtist: 'Queen' }],
     });
   host.answer('shell.openExternal', { success: true });
-  await panel(page).getByText('Last.fm · 用户撰写').click();
+  await panel(page).getByText('Last.fm 用户撰写').click();
   await confirmBiographyExternal(page);
   await expect.poll(() => host.callsTo('shell.openExternal')).toHaveLength(1);
   expect(host.callsTo('shell.openExternal')[0]?.['url']).toBe(
@@ -124,7 +121,7 @@ test('换曲后立即撤掉旧艺人，换页和收起期间不联网，停止�
   await openBiography(page);
   await confirm(page);
   await expect(panel(page).getByText('Queen 的正文')).toBeVisible();
-  await settled(page);
+  await biographySettled(page);
   await changeTrack(player, 'Other');
   await expect(panel(page).getByRole('heading', { name: 'Other', exact: true })).toBeVisible();
   await expect(panel(page).getByText('Queen 的正文')).toHaveCount(0);
@@ -138,7 +135,7 @@ test('换曲后立即撤掉旧艺人，换页和收起期间不联网，停止�
   await expect(panel(page)).toHaveCount(0);
   await openRightCardPage(page, 'bio');
   await expect(panel(page).getByText('Other 的正文')).toBeVisible();
-  await settled(page);
+  await biographySettled(page);
   const count = lastfmCalls(player.host.callsTo('http.get')).length;
   await page.locator('[data-right-card-key="queue"]').click();
   await page.locator('[data-right-card-key="queue"]').click();
@@ -166,7 +163,7 @@ test('界面语言决定来源语言，关闭在线设置使在途正文失效',
   await openBiography(page);
   await confirm(page);
   await expect(panel(page).getByText('Queen 的正文')).toBeVisible();
-  await settled(page);
+  await biographySettled(page);
   await showSection(page, '常规');
   const held = host.hold('http.get');
   await page.getByRole('combobox', { name: '界面语言' }).click();
@@ -194,9 +191,9 @@ test('沉浸视图或隐藏页面暂停采集；暂停期间落地的刷新只�
   await openBiography(page);
   await confirm(page);
   await expect(panel(page).getByText('Queen 的正文')).toBeVisible();
-  await settled(page);
+  await biographySettled(page);
   const held = host.hold('http.get');
-  await panel(page).getByRole('button', { name: '刷新简介' }).click();
+  await refreshBiography(page);
   await expect.poll(() => held.pending.length).toBe(1);
   await page.locator('[data-player-bar] [data-player-key="cover"]').click();
   await expect(page.getByRole('region', { name: '正在播放', exact: true })).toBeVisible();
@@ -208,9 +205,6 @@ test('沉浸视图或隐藏页面暂停采集；暂停期间落地的刷新只�
     responseType: 'text',
   });
   held.release();
-  // 指针还停在刚点的入口上，它的悬停提示会先吃掉第一下 Esc；挪开等提示收了再按
-  await page.mouse.move(640, 700);
-  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.keyboard.press('Escape');
   // 在视图里时界面不采纳；落地的请求仍写了缓存，返回后读到的是它
   await expect(panel(page).getByText('刷新后落地的正文')).toBeVisible();
@@ -260,8 +254,7 @@ test('中文没有正文时显示纯英文，简介语言可独立切换日语�
   await openBiography(page);
   await confirm(page);
   await expect(panel(page).getByText('Queen is a British rock band.')).toBeVisible();
-  await expandBiographyArticle(page);
-  await settled(page);
+  await biographySettled(page);
   expect(textCalls(host.callsTo('http.get')).map((call) => call['url'])).toEqual([
     'https://www.last.fm/zh/music/Queen/+wiki',
     'https://www.last.fm/music/Queen/+wiki',
@@ -269,7 +262,7 @@ test('中文没有正文时显示纯英文，简介语言可独立切换日语�
   ]);
   await expect(panel(page).getByText('未找到可用简介')).toHaveCount(0);
   host.answer('shell.openExternal', { success: true });
-  await panel(page).getByText('Last.fm · 用户撰写').click();
+  await panel(page).getByText('Last.fm 用户撰写').click();
   await confirmBiographyExternal(page);
   await expect
     .poll(() => host.callsTo('shell.openExternal')[0]?.['url'])
@@ -282,7 +275,7 @@ test('中文没有正文时显示纯英文，简介语言可独立切换日语�
   await expect
     .poll(() => host.config.get(BIOGRAPHY_PREFS_KEY))
     .toMatchObject({ language: 'ja', enabled: true });
-  await page.reload();
+  await coldStart(page);
   await expect(panel(page).getByText('クイーンはイギリスのロックバンドです。')).toBeVisible();
   await enterSettings(page);
   await page.getByRole('button', { name: '在线艺人简介', exact: true }).click();
@@ -296,7 +289,7 @@ test('设置页统计与清理接入，关闭在线仍可清理，不清除身�
   await openBiography(page);
   await confirm(page);
   await expect(panel(page).getByText('Queen 的正文')).toBeVisible();
-  await settled(page);
+  await biographySettled(page);
   const cache = page
     .locator('[data-settings-row]')
     .filter({ has: page.getByText('简介缓存', { exact: true }) });
@@ -314,7 +307,7 @@ test('设置页统计与清理接入，关闭在线仍可清理，不清除身�
   await toggle(page).check();
   await expect(panel(page).getByText('简介缓存已清理')).toBeVisible();
   expect(textCalls(host.callsTo('http.get'))).toHaveLength(2);
-  await panel(page).getByRole('button', { name: '刷新简介' }).click();
+  await refreshBiography(page);
   await expect(panel(page).getByText('Queen 的正文')).toBeVisible();
   await expect(cache).toContainText('1 条');
   expect(errors).toEqual([]);
@@ -339,24 +332,24 @@ test('一首歌有多位艺人时可切换：默认取专辑艺人，选中的�
     await player.host.emit('playback:trackChanged', track);
   };
   const heading = (name: string) => panel(page).getByRole('heading', { name, exact: true });
-  const chip = (name: string) => page.locator(`[data-biography-artist="${name}"]`);
+  const choices = panel(page).locator('[data-biography-artists]');
+  const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
   // 蔡依林署名在前，专辑是周杰伦的：简介与封面所属的专辑一致，先看周杰伦
   await play(['蔡依林', '周杰伦'], '周杰伦');
   await expect(heading('周杰伦')).toBeVisible();
-  await expect(chip('周杰伦')).toHaveAttribute('aria-pressed', 'true');
-  await expect(chip('蔡依林')).toHaveAttribute('aria-pressed', 'false');
-  await chip('蔡依林').click();
+  await choices.click();
+  await expect(choice('周杰伦')).toBeChecked();
+  await expect(choice('蔡依林')).not.toBeChecked();
+  await choice('蔡依林').click();
   await expect(heading('蔡依林')).toBeVisible();
-  await expect(chip('蔡依林')).toHaveAttribute('aria-pressed', 'true');
   // 下一首署名里还有蔡依林，选中的不变
   await play(['周杰伦', '蔡依林'], '周杰伦');
   await expect(heading('蔡依林')).toBeVisible();
   // 只有一位时不出切换；回到两位的歌，之前的选择已经作废
   await play(['周杰伦'], '周杰伦');
   await expect(heading('周杰伦')).toBeVisible();
-  await expect(page.locator('[data-biography-artists]')).toHaveCount(0);
+  await expect(choices).toHaveCount(0);
   await play(['蔡依林', '周杰伦'], '周杰伦');
   await expect(heading('周杰伦')).toBeVisible();
-  await expect(chip('周杰伦')).toHaveAttribute('aria-pressed', 'true');
   expect(player.errors).toEqual([]);
 });

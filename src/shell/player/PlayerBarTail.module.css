@@ -1,0 +1,38 @@
+/* 不设 min-width: 0：键都是定宽，这一组的最小宽度就是各键之和，LCD 样式的列宽据此给它留位置。
+   经典样式（`data-large`）的两簇之间隔 16，其余的键一律隔 4 */
+.tail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacingHorizontalXS);
+}
+
+.tail[data-large] {
+  gap: var(--spacingHorizontalL);
+}
+
+/* LCD 样式左端的控制键宽 28、右端的工具键宽 36，图标到键边的距离相差 4。右外边距取 -4，使两端图标到栏边缘的距离相等 */
+.tail:not([data-large]) {
+  margin-inline-end: calc(-1 * var(--spacingHorizontalXS));
+}
+
+.cluster {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
+/* 窄档里第二簇没有键可放时不占位，不然簇间的间隔会白白留在右端 */
+.cluster:empty {
+  display: none;
+}
+
+.volume {
+  display: flex;
+  flex: none;
+}
+
+/* 只为认出焦点在不在里面，不参与版式 */
+.slot {
+  display: contents;
+}

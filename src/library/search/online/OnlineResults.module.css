@@ -4,18 +4,14 @@
   display: flex;
   align-items: center;
   gap: var(--spacingHorizontalS);
+  min-height: 40px;
 }
-/* 页签之后隔一条竖线是命令：与本地结果页的分类行同一写法 */
-.divider {
-  flex: none;
-  width: var(--strokeWidthThin);
-  height: 20px;
-  background: var(--line);
-}
+/* 命令靠行的右端：与媒体库的分类行同一写法 */
 .tools {
   display: flex;
   align-items: center;
   flex: none;
+  margin-inline-start: auto;
 }
 .scroller {
   padding-inline: var(--search-inset);
@@ -23,6 +19,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding-top: var(--spacingVerticalM);
   padding-bottom: calc(var(--player-inset, 0px) + var(--spacingVerticalXXL));
@@ -36,11 +33,14 @@
 }
 .scroller[data-headed] {
   padding-top: 0;
-  scrollbar-gutter: stable;
 }
 .table {
   display: flex;
   flex-direction: column;
+}
+/* 行的内边距探出去，封面的左缘与区标题对齐 */
+.flush {
+  margin-inline: calc(var(--spacingHorizontalS) * -1);
 }
 .spinner {
   padding: var(--spacingVerticalXXL);
@@ -49,5 +49,5 @@
   padding-inline: var(--search-inset);
 }
 .notice {
-  padding: var(--spacingVerticalM) var(--spacingHorizontalS);
+  margin: var(--spacingVerticalM) var(--spacingHorizontalS);
 }

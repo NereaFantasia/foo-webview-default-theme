@@ -2,7 +2,7 @@ import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
-import { MusicError } from './musicError.ts';
+import { MusicError } from '../../src/server/musicError.ts';
 
 const MAX_REDIRECTS = 3;
 const OPEN_TIMEOUT_MS = 15_000;

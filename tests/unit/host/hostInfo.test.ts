@@ -1,51 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   diagnosticsOf,
   diagnosticText,
-  loadHostInfo,
   REQUIRED_HOST_VERSION,
   versionAtLeast,
 } from '../../../src/host/hostInfo.ts';
-import { READY_TIMEOUT_MS } from '../../../src/host/waitForHost.ts';
-import { HOST_VERSION, hostFailure, isRecord } from '../../fixtures/hostAnswers.ts';
+import { isRecord } from '../../fixtures/hostAnswers.ts';
 import { installFakeHost } from '../../fixtures/unitHost.ts';
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-describe('loadHostInfo', () => {
-  it('宿主就绪时报组件版本', async () => {
-    const host = installFakeHost();
-    const info = await loadHostInfo(host.fb);
-    expect(info).toEqual({ state: 'connected', pluginVersion: HOST_VERSION });
-    expect(host.callsTo('config.getVersionInfo')).toEqual([{}]);
-  });
-
-  it('失败信封按读取失败处理', async () => {
-    const host = installFakeHost();
-    host.answer('config.getVersionInfo', hostFailure('OPERATION_FAILED', 'boom'));
-    expect(await loadHostInfo(host.fb)).toEqual({ state: 'failed' });
-  });
-
-  it('调用抛错也按读取失败处理', async () => {
-    const host = installFakeHost();
-    host.answer('config.getVersionInfo', () => {
-      throw new Error('bridge gone');
-    });
-    expect(await loadHostInfo(host.fb)).toEqual({ state: 'failed' });
-  });
-
-  it('等不到宿主时报未连接', async () => {
-    vi.useFakeTimers();
-    const host = installFakeHost({ available: false });
-    const pending = loadHostInfo(host.fb);
-    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS);
-    expect(await pending).toEqual({ state: 'unavailable' });
-    expect(host.calls).toEqual([]);
-  });
-});
 
 describe('diagnosticText', () => {
   it('两行：fb2k 的版本与构建，组件的版本；组件低于下限时带上要求；不带 profile 路径', async () => {

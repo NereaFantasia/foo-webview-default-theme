@@ -16,14 +16,6 @@ export interface Launch {
   readonly args: string[];
   readonly entry: string;
   readonly source: boolean;
-  readonly ncm: string | null;
-  readonly lx: string | null;
-}
-
-/** 两份组件的描述路径，没指定时为 null */
-export interface Descriptors {
-  readonly ncm: string | null;
-  readonly lx: string | null;
 }
 
 interface Runtime {
@@ -81,23 +73,6 @@ async function pickRuntime(host: LaunchHost, own: string): Promise<Runtime | nul
   };
 }
 
-/** 已装后端里带组件描述的一份；源码直跑时把这份描述交给新进程，组件不必重新装 */
-async function pickDescriptor(
-  host: LaunchHost,
-  own: string,
-  explicit: string | null,
-  file: 'ncm.json' | 'lxserver.json',
-): Promise<string | null> {
-  if (explicit && (await exists(host, explicit))) return explicit;
-  const names = await listDirectories(host, `${own}\\be`, /^[^/\\]+$/);
-  names.sort().reverse();
-  for (const name of names) {
-    const path = `${own}\\be\\${name}\\${file}`;
-    if (await exists(host, path)) return path;
-  }
-  return null;
-}
-
 /** 已装后端里最新的一份构建；没有源码或源码路径不可用时用它 */
 async function installedBackend(host: LaunchHost, own: string): Promise<string | null> {
   const names = await listDirectories(host, `${own}\\be`, /^[^/\\]+$/);
@@ -125,23 +100,22 @@ async function findEntry(
   return {};
 }
 
-/**
- * 源码直跑时仓库里现成的组件目录：网易云在 `node_modules`（版本由 package.json 固定），lxserver 在打包脚本
- * 用 `--app` 留下的 `release\lxserver`。有就直接用，不必安装
- */
-async function repositoryComponents(host: LaunchHost, entry: string): Promise<Descriptors> {
+/** 源码直跑时入口是仓库里的 `backend\main.ts`；别的入口答 null */
+function repositoryRoot(entry: string): string | null {
   const root = entry.replace(/[\\/]backend[\\/]main\.(?:ts|mts)$/i, '');
-  if (root === entry) return { ncm: null, lx: null };
-  const lx = `${root}\\release\\lxserver`;
-  return {
-    ncm: (await exists(
-      host,
-      `${root}\\node_modules\\@neteasecloudmusicapienhanced\\api\\package.json`,
-    ))
-      ? root
-      : null,
-    lx: (await exists(host, `${lx}\\index.js`)) ? lx : null,
-  };
+  return root === entry ? null : root;
+}
+
+/** 源码直跑时仓库里构建好的来源包，在 `release\sources\<包名>`，带包说明的才算 */
+async function builtSources(host: LaunchHost, entry: string): Promise<string[]> {
+  const root = repositoryRoot(entry);
+  if (!root) return [];
+  const parent = `${root}\\release\\sources`;
+  const found: string[] = [];
+  for (const name of await listDirectories(host, parent, /^[a-z]+$/)) {
+    if (await exists(host, `${parent}\\${name}\\source.json`)) found.push(`${parent}\\${name}`);
+  }
+  return found;
 }
 
 /** 源码直跑要 Node 22.7 起的类型转换；版本不够时改用已装后端 */
@@ -149,7 +123,6 @@ export async function resolveLaunch(
   host: LaunchHost,
   own: string,
   source: string | null,
-  descriptors: Descriptors,
   origin: string,
   token: string,
   launchId: string,
@@ -160,8 +133,6 @@ export async function resolveLaunch(
     log(`模板目录里找不到运行时（${own}\\rt）`);
     return null;
   }
-  const ncm = await pickDescriptor(host, own, descriptors.ncm, 'ncm.json');
-  const lx = await pickDescriptor(host, own, descriptors.lx, 'lxserver.json');
   const found = await findEntry(host, source);
   const entry =
     (found.source && runtime.capable ? found.source : found.built) ??
@@ -189,7 +160,7 @@ export async function resolveLaunch(
   ];
   if (entry === found.source) {
     const assignment = `globalThis.__BACKEND_VERSION__=${JSON.stringify(metadata.version)};`;
-    const local = await repositoryComponents(host, entry);
+    const sources = await builtSources(host, entry);
     return {
       executable,
       args: [
@@ -198,14 +169,11 @@ export async function resolveLaunch(
         `data:text/javascript,${encodeURIComponent(assignment)}`,
         entry,
         ...common,
-        ...(local.ncm ? ['--ncm-dir', local.ncm] : ncm ? ['--ncm', ncm] : []),
-        ...(local.lx ? ['--lx-dir', local.lx] : lx ? ['--lx', lx] : []),
+        ...sources.flatMap((directory) => ['--source-dir', directory]),
       ],
       entry,
       source: true,
-      ncm,
-      lx,
     };
   }
-  return { executable, args: [entry, ...common], entry, source: false, ncm, lx };
+  return { executable, args: [entry, ...common], entry, source: false };
 }

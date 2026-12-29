@@ -1,0 +1,174 @@
+/* 内页尺寸为 121 × 119.9 mm，按每毫米 --q 个 CSS 像素排版。中心与舞台中心对齐，再由舞台设置的变换移到内页上。
+   文字与间距都以 --q 换算，随内页一起缩放。颜色取自外框提供的表面变量与封面强调色 */
+.page {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(121 * var(--q));
+  height: calc(119.9 * var(--q));
+  margin: calc(-59.95 * var(--q)) 0 0 calc(-60.5 * var(--q));
+  padding: calc(6 * var(--q)) calc(5 * var(--q)) 0;
+  font-size: calc(4 * var(--q));
+  line-height: 1.5;
+  color: var(--text-primary);
+  opacity: 0;
+  pointer-events: none;
+  backface-visibility: hidden;
+  user-select: none;
+}
+
+.page[data-live] {
+  pointer-events: auto;
+}
+
+.title {
+  margin: 0 calc(1.2 * var(--q));
+  overflow: hidden;
+  font-size: calc(5.6 * var(--q));
+  font-weight: var(--fontWeightSemibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(3 * var(--q));
+  margin: calc(0.6 * var(--q)) calc(1.2 * var(--q)) calc(2.4 * var(--q));
+  font-size: calc(3.5 * var(--q));
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sub > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 上下两端渐隐，滚动时各行在边缘淡出 */
+.list {
+  flex: 1;
+  margin: 0;
+  padding: calc(1.8 * var(--q)) 0 calc(6 * var(--q));
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    transparent,
+    black calc(5 * var(--q)),
+    black calc(100% - 8 * var(--q)),
+    transparent
+  );
+}
+
+.list > li + li .row::before {
+  content: '';
+  position: absolute;
+  left: calc(13 * var(--q));
+  right: calc(3 * var(--q));
+  top: 0;
+  height: calc(0.17 * var(--q));
+  background: var(--line-subtle);
+}
+
+.list > li:has(.row[data-current]) .row::before,
+.list > li:has(.row[data-current]) + li .row::before {
+  display: none;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(7.6 * var(--q)) 1fr auto;
+  align-items: center;
+  gap: calc(2.4 * var(--q));
+  width: 100%;
+  height: calc(10 * var(--q));
+  padding: 0 calc(3 * var(--q));
+  border: none;
+  border-radius: calc(1.8 * var(--q));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--bg-hover);
+}
+
+.row:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.row[data-current] {
+  background: var(--bg-selected);
+}
+
+.number {
+  display: flex;
+  justify-content: center;
+  font-size: calc(3.5 * var(--q));
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.name {
+  overflow: hidden;
+  font-weight: var(--fontWeightMedium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row[data-current] .name {
+  font-weight: var(--fontWeightSemibold);
+  color: var(--accent);
+}
+
+.length {
+  font-size: calc(3.5 * var(--q));
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 正在播放的曲目以三条跳动的竖线代替曲号 */
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(0.5 * var(--q));
+  height: calc(3.8 * var(--q));
+}
+
+.bars > i {
+  width: calc(0.7 * var(--q));
+  border-radius: calc(0.35 * var(--q));
+  background: var(--accent);
+  animation: beat 0.9s ease-in-out infinite alternate;
+}
+
+.bars > i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+
+.bars > i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+
+@keyframes beat {
+  from {
+    height: 25%;
+  }
+  to {
+    height: 100%;
+  }
+}
+
+:where(:root[data-reduced-motion]) .bars > i {
+  height: 60%;
+  animation: none;
+}

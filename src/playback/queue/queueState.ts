@@ -39,12 +39,26 @@ export interface QueueView {
   readonly status: QueueStatus;
   /** 按播放顺序；第 0 条是下一首 */
   readonly entries: readonly QueueEntry[];
+  /**
+   * 下一首正在打开：从主题发出起播命令或宿主报起播开始，到换曲或真的停止为止。
+   * 期间宿主把目标临时排进队首、换曲后再取走，队列与「接下来」都可能是中间状态
+   */
+  readonly starting: boolean;
 }
 
-const INITIAL: QueueView = { status: 'connecting', entries: [] };
+const INITIAL: QueueView = { status: 'connecting', entries: [], starting: false };
 const viewAtom = atom<QueueView>(INITIAL);
 
-export const queueViewAtom: Atom<QueueView> = atom((get) => get(viewAtom));
+/** 临时插到队首、随即起播的地址，没有时为 null。起播要分两步做，途中这一条不算排着的曲目，显示时去掉 */
+export const passingHeadAtom = atom<string | null>(null);
+
+export const queueViewAtom: Atom<QueueView> = atom((get) => {
+  const view = get(viewAtom);
+  const passing = get(passingHeadAtom);
+  return passing !== null && view.entries[0]?.track.path === passing
+    ? { ...view, entries: dropHead(view.entries) }
+    : view;
+});
 
 /** 按出现次数给句柄编号，同一份队列每次读回编出的身份相同 */
 export function entriesOf(items: readonly QueueItemLike[]): QueueEntry[] {
@@ -79,6 +93,8 @@ export interface QueueStateService {
    * 调用方不能据此修改队列。只有最后发出的那次读取会写进原子，显示时仍会提前去掉已播放的队首
    */
   refresh(): Promise<readonly QueueEntry[] | null>;
+  /** 跑一条起播命令，期间 `QueueView.starting` 为 true。宿主在答复之前已报起播，答复之后由起播事件接续 */
+  launch<T>(command: () => Promise<T>): Promise<T>;
   dispose(): void;
 }
 
@@ -103,14 +119,18 @@ export function startQueueState(store: Store, host: QueueStateFace = fb): QueueS
   const offs: (() => void)[] = [];
   const waiter = waitForHost(host);
 
-  const write = (patch: Partial<QueueView>) => {
-    if (!disposed) store.set(viewAtom, { ...store.get(viewAtom), ...patch });
-  };
-
   // 正在打开的队首：起播事件之后读回的那份队列的队首，到换曲事件为止
   let opening: QueueEntry | undefined;
   // 起播事件已到、队列还没读回：读回的队首就是正在打开的这一首
   let arming = false;
+  // 见 `QueueView.starting`：正在跑的起播命令数，以及起播事件已到、还没换曲
+  let launching = 0;
+  let started = false;
+
+  const write = (patch: Partial<QueueView>) => {
+    if (disposed) return;
+    store.set(viewAtom, { ...store.get(viewAtom), ...patch, starting: started || launching > 0 });
+  };
 
   const settled = (entries: QueueEntry[]): QueueEntry[] =>
     consumed !== null && entries[0]?.track.handle === consumed ? dropHead(entries) : entries;
@@ -156,6 +176,8 @@ export function startQueueState(store: Store, host: QueueStateFace = fb): QueueS
       }),
       // 已有一首在打开时，后来的起播事件不再处理
       host.on('playback:starting', ({ command }) => {
+        started = true;
+        write({});
         if ((command !== 'next' && command !== 'play') || opening || arming) return;
         arming = true;
         void read();
@@ -165,12 +187,13 @@ export function startQueueState(store: Store, host: QueueStateFace = fb): QueueS
         const was = opening;
         opening = undefined;
         arming = false;
+        started = false;
         const isHead = entries[0]?.track.handle === track.handle;
         // 换到的不是正在打开的那一首（被跳过）：不再去掉队首，重读队列以恢复显示
         const skipped = was !== undefined && was.track.handle !== track.handle;
         if (isHead) consumed = track.handle;
         else if (skipped) consumed = null;
-        if (isHead) write({ entries: dropHead(entries) });
+        write(isHead ? { entries: dropHead(entries) } : {});
         if (skipped) void read();
       }),
       // 换曲途中的过渡性停止不算。真正停止了，就不再等这次起播
@@ -178,6 +201,8 @@ export function startQueueState(store: Store, host: QueueStateFace = fb): QueueS
         if (reason === 'starting_another') return;
         opening = undefined;
         arming = false;
+        started = false;
+        write({});
       }),
     );
     await read();
@@ -186,6 +211,16 @@ export function startQueueState(store: Store, host: QueueStateFace = fb): QueueS
   return {
     ready: connect(),
     refresh: read,
+    async launch(command) {
+      launching++;
+      write({});
+      try {
+        return await command();
+      } finally {
+        launching--;
+        write({});
+      }
+    },
     dispose() {
       disposed = true;
       waiter.cancel();

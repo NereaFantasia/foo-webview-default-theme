@@ -1,8 +1,8 @@
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import { MenuDivider, MenuItem, MenuList } from '@fluentui/react-components';
 import { Menu } from '../../motion/Surfaces.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
 import { MenuCaption } from '../../kit/MenuCaption.tsx';
@@ -37,11 +37,6 @@ export function ListSectionMenu({ target, onClose }: ListSectionMenuProps) {
   }, [open]);
   // 关闭时 `target` 先被清空：落点与这一节的内容都按关闭前的那一份画到退场结束，否则菜单会先跳到左上角再消失
   const shown = useRetained(target);
-  const at = shown?.at;
-  const anchor = useMemo(
-    () => at && { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) },
-    [at],
-  );
   const section = shown?.section;
   const key = section?.key ?? null;
   const albums = section?.albums.length ?? 0;
@@ -59,9 +54,9 @@ export function ListSectionMenu({ target, onClose }: ListSectionMenuProps) {
         onClose();
         returnTo.current?.focus({ preventScroll: true });
       }}
-      positioning={{ target: anchor, position: 'below', align: 'start' }}
+      origin={shown?.at ?? null}
     >
-      <MenuPopover data-list-section-menu>
+      <MenuSurface data-list-section-menu>
         <MenuList aria-label={t('albumList.sectionMenu')}>
           <MenuCaption title={key ?? t('album.unknownSection')} meta={meta} />
           <MenuDivider />
@@ -92,7 +87,7 @@ export function ListSectionMenu({ target, onClose }: ListSectionMenuProps) {
             {t('albumList.collapseAll')}
           </MenuItem>
         </MenuList>
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }

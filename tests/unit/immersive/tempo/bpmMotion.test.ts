@@ -101,3 +101,20 @@ test('格里的数：变速曲按播放位置写所在那段的，第一段之�
   expect(bpmAt(tempo, 68)).toBe(175);
   expect(bpmAt(tempo, 300)).toBe(175);
 });
+
+test('变速曲的引子和尾声沿用各自相邻段的拍距', () => {
+  const tempo = tempoOf(
+    {
+      beats: Float64Array.of(2, 2.5, 3, 3.4, 3.8),
+      bpm: 150,
+      confidence: 2,
+      segments: [
+        { start: 0, bpm: 120 },
+        { start: 3, bpm: 150 },
+      ],
+    },
+    undefined,
+  );
+  near(beatCount(tempo?.timeline ?? null, 1.5), -1);
+  near(beatCount(tempo?.timeline ?? null, 4.2), 5);
+});

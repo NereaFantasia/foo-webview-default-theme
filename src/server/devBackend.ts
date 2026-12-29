@@ -3,7 +3,7 @@ import { settle } from '../host/hostCall.ts';
 import { browserStorage, type PrefStorage } from '../kit/localPref.ts';
 import type { BackendConnection, ManualBackendTarget } from './backendConnection.ts';
 import { isBackendId } from './backendProtocol.ts';
-import { DEV_SESSION_ID, resolveLaunch, type Descriptors } from './devBackendLaunch.ts';
+import { DEV_SESSION_ID, resolveLaunch } from './devBackendLaunch.ts';
 import { readManualBackendQuery, readManualBackendStored } from './manualBackend.ts';
 
 /**
@@ -18,8 +18,6 @@ import { readManualBackendQuery, readManualBackendStored } from './manualBackend
 const KEY_TOKEN = 'default-theme.dev-backend.token.v1';
 const KEY_DIR = 'default-theme.dev-backend.dir.v1';
 const KEY_SRC = 'default-theme.dev-backend.src.v1';
-const KEY_NCM = 'default-theme.dev-backend.ncm.v1';
-const KEY_LX = 'default-theme.dev-backend.lx.v1';
 const KEY_BUILD = 'default-theme.dev-backend.build.v1';
 
 /** 拉起进程后等它发布描述的时间上限；源码直跑与解网易云组件都比构建产物慢一点 */
@@ -228,14 +226,6 @@ export function startDevBackend(
     return page.source ?? fromQuery ?? cleanPath(storage?.getItem(KEY_SRC) ?? null);
   }
 
-  /** 地址里的 `backend-ncm`、`backend-lx` 指两份组件描述，记进偏好，下次不必再带 */
-  function descriptors(): Descriptors {
-    return {
-      ncm: paramOrPref(url, storage, 'backend-ncm', KEY_NCM, cleanPath),
-      lx: paramOrPref(url, storage, 'backend-lx', KEY_LX, cleanPath),
-    };
-  }
-
   async function readLocator(directory: string): Promise<Descriptor | null> {
     return readDescriptor(await readText(host, directory, `state/backend-${DEV_SESSION_ID}.json`));
   }
@@ -261,20 +251,8 @@ export function startDevBackend(
     const { token, save } = persistedToken(storage);
     const launchId = crypto.randomUUID();
     const source = sourcePath();
-    const paths = descriptors();
-    const launch = await resolveLaunch(
-      host,
-      directory,
-      source,
-      paths,
-      origin,
-      token,
-      launchId,
-      log,
-    );
+    const launch = await resolveLaunch(host, directory, source, origin, token, launchId, log);
     if (!launch) return false;
-    if (launch.ncm && launch.ncm !== paths.ncm) storage?.setItem(KEY_NCM, launch.ncm);
-    if (launch.lx && launch.lx !== paths.lx) storage?.setItem(KEY_LX, launch.lx);
     const started = await settle(() =>
       host.shell.spawn(launch.executable, {
         args: launch.args,
@@ -336,7 +314,6 @@ export function startDevBackend(
         host,
         directory,
         source,
-        descriptors(),
         origin,
         token,
         crypto.randomUUID(),

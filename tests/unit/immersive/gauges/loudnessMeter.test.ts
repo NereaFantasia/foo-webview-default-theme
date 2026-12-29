@@ -4,6 +4,7 @@ import {
   createBlockMeter,
   createLoudnessWindow,
   integratedLoudness,
+  loudnessRange,
   kWeighting,
   loudnessOf,
 } from '../../../../src/immersive/gauges/loudnessMeter.ts';
@@ -126,4 +127,14 @@ test('reset 清掉没凑满的块与滤波状态', () => {
   meter.reset();
   meter.push([new Float32Array(rate / 10)]);
   expect(blocks).toStrictEqual([0]);
+});
+
+test('响度范围：各占一半的两档响度答两档之差；静音与不满 3 秒的不给值', () => {
+  const energy = (lufs: number) => 10 ** ((lufs + 0.691) / 10);
+  const blocks = (lufs: number, count: number) => Array.from({ length: count }, () => energy(lufs));
+  near(loudnessRange([...blocks(-30, 600), ...blocks(-20, 600)]), 10, 0.1, '两档');
+  // 低出 20 LU 以上的段落过不了相对门限
+  near(loudnessRange([...blocks(-60, 600), ...blocks(-20, 600)]), 0, 0.5, '过门限');
+  expect(loudnessRange(blocks(-90, 600))).toBe(null);
+  expect(loudnessRange(blocks(-20, 29))).toBe(null);
 });

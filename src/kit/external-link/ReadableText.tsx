@@ -30,7 +30,7 @@ export function ReadableText({
             key={index}
             className={classes.link}
             href={part.url}
-            title={part.url}
+            data-tip={part.url}
             onClick={(event) => {
               event.preventDefault();
               if (part.url) onOpen(part.url);

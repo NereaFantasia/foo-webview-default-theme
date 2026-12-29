@@ -1,9 +1,23 @@
-// CNB 的发行版接口与公开下载。附件一律永久保留（ttl 为 0）、不覆盖同名附件：发出去的附件不再改，
+// CNB 的发行版接口、公开下载与分发仓库的根清单推送。附件一律永久保留（ttl 为 0）、不覆盖同名附件：发出去的附件不再改，
 // 正在下载或回滚的客户端还要用旧版本的附件。令牌只放在请求头里，不写进日志。
 
+import { spawnSync } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BUILT_IN_KEYS, ROOT_URL } from '../../src/update/contract.ts';
+import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
 import { sha256 } from './artifacts.mjs';
 
 const API = 'https://api.cnb.cool';
+export const REPO = 'foo-ui-webview2/default-theme';
+export const REMOTE = `https://cnb.cool/${REPO}.git`;
+/** 分发仓库提交的作者，放在 git 子命令前 */
+export const AUTHOR = [
+  '-c',
+  'user.name=NereaFantasia',
+  '-c',
+  'user.email=52458173+NereaFantasia@users.noreply.github.com',
+];
 
 /**
  * @typedef {{ id: string, tag_name: string, prerelease?: boolean, assets?: { name: string, size: number }[] }} CnbRelease
@@ -135,4 +149,90 @@ export async function confirmPublic(url, expected, { fetch, attempts = 6, delay 
     if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, delay));
   }
   return false;
+}
+
+/**
+ * 分发仓库本地克隆上的 git。auth 时令牌经环境变量放进请求头，不出现在命令行里
+ * @param {string} token
+ */
+export function cnbGit(token) {
+  /** @param {string[]} args @param {{ cwd?: string, auth?: boolean }} [options] */
+  return function git(args, { cwd, auth = false } = {}) {
+    const env = { ...process.env };
+    if (auth)
+      Object.assign(env, {
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: 'http.extraHeader',
+        GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`cnb:${token}`).toString('base64')}`,
+      });
+    const result = spawnSync('git', args, { cwd, env, encoding: 'utf8', timeout: 120_000 });
+    if (result.status !== 0)
+      throw new Error(
+        `git ${args[0]} 失败：${(result.stderr || result.stdout).trim().slice(0, 400)}`,
+      );
+    return result.stdout.trim();
+  };
+}
+
+/**
+ * 把本地克隆对齐到线上 main，克隆不存在时先克隆。远端不是分发仓库或有未提交的改动时停下
+ * @param {ReturnType<typeof cnbGit>} git @param {string} checkout
+ * @param {boolean} remoteMain 线上 main 是否已有提交
+ */
+export function syncCheckout(git, checkout, remoteMain) {
+  if (!existsSync(join(checkout, '.git'))) git(['clone', REMOTE, checkout]);
+  if (git(['remote', 'get-url', 'origin'], { cwd: checkout }) !== REMOTE)
+    throw new Error('--checkout 指向的不是 CNB 分发仓库');
+  if (git(['status', '--porcelain'], { cwd: checkout }))
+    throw new Error('CNB 仓库的本地克隆有未提交的改动');
+  if (remoteMain) {
+    git(['fetch', 'origin', 'main'], { cwd: checkout });
+    git(['checkout', '-B', 'main', 'origin/main'], { cwd: checkout });
+  } else {
+    git(['checkout', '-B', 'main'], { cwd: checkout });
+  }
+}
+
+/**
+ * 推送前核对线上根清单：线上清单须通过内置公钥验签，新序号须正好比它大 1。
+ * 线上还没有根清单时，新序号须为 1
+ * @param {number} serial 要推送的根清单序号
+ * @returns {Promise<Uint8Array | null>} 线上根清单的字节，线上还没有时为 null
+ */
+export async function checkLiveSerial(serial) {
+  const bytes = await downloadPublic(ROOT_URL);
+  if (!bytes) {
+    if (serial !== 1) throw new Error('线上还没有根清单，第一份的序号应为 1');
+    return null;
+  }
+  const live = await acceptRoot(INITIAL_TRUST, new TextDecoder().decode(bytes), BUILT_IN_KEYS);
+  if (live.kind !== 'accepted') throw new Error(`线上根清单没有通过验签：${live.kind}`);
+  if (serial !== live.payload.serial + 1)
+    throw new Error(
+      `新根清单的序号应为线上 ${live.payload.serial} 加一，要以线上的根清单为底稿重新生成`,
+    );
+  return bytes;
+}
+
+/**
+ * 提交并推送根清单，再匿名轮询公开地址，读到同样的字节才算生效
+ * @param {ReturnType<typeof cnbGit>} git @param {string} checkout 已对齐线上 main 的本地克隆
+ * @param {string} manifest @param {string} message 提交说明
+ * @param {(message: string) => void} step
+ */
+export async function pushRoot(git, checkout, manifest, message, step) {
+  writeFileSync(join(checkout, 'manifest.json'), manifest);
+  git(['add', 'manifest.json'], { cwd: checkout });
+  git([...AUTHOR, 'commit', '-m', message], { cwd: checkout });
+  git(['push', 'origin', 'main'], { cwd: checkout, auth: true });
+  step('已推送根清单');
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const live = await downloadPublic(ROOT_URL);
+    if (live && sha256(live) === sha256(Buffer.from(manifest, 'utf8'))) {
+      step('线上根清单已更新');
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  }
+  throw new Error('根清单已推送，但一分钟内线上还读不到新内容；稍后用浏览器打开根清单地址再确认');
 }

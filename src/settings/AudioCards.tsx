@@ -1,17 +1,21 @@
+import { Button, Switch } from '@fluentui/react-components';
 import {
   DeviceEq20Regular,
   Headphones20Regular,
+  Open20Regular,
   SoundWaveCircle20Regular,
   Timer20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { MessageKey } from '../i18n/en.ts';
 import { translateAtom } from '../i18n/locale.ts';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { useService } from '../kit/useService.ts';
 import {
   audioSettingsAtom,
   audioSettingsKey,
+  replayGainEnabledAtom,
   BUFFER_RANGE_MS,
   PREAMP_RANGE_DB,
   REPLAYGAIN_PROCESSING,
@@ -25,10 +29,16 @@ import {
   outputDevicesKey,
   outputGroupsOf,
 } from '../playback/outputDevices.ts';
+import { useViewControlStyles } from '../theme/controlStyles.ts';
+import styles from './AudioCards.module.css';
+import { openPreferences } from './hostActions.ts';
 import { NumberControl, NumberSetting } from './NumberSetting.tsx';
 import { SettingsCard } from './SettingsCard.tsx';
 import { SettingsExpander } from './SettingsExpander.tsx';
+import { musicStatusKey } from '../playback/musicStatus.ts';
+import { APPLE_LOUDNESS, onlineQualityKey } from '../playback/onlineQuality.ts';
 import { SettingsRow } from './SettingsRow.tsx';
+import { SettingsSaveNotice } from './SettingsSaveNotice.tsx';
 import { SettingsSelect } from './SettingsSelect.tsx';
 
 const SOURCE_LABELS: Readonly<Record<ReplayGainSource, MessageKey>> = {
@@ -96,6 +106,7 @@ export function OutputDeviceCard() {
  */
 export function ReplayGainExpander() {
   const t = useAtomValueRawSync(translateAtom);
+  const enabled = useAtomValueRawSync(replayGainEnabledAtom);
   const state = useAtomValueRawSync(audioSettingsAtom);
   const service = useService(audioSettingsKey);
   const settings = state.replayGain;
@@ -107,17 +118,31 @@ export function ReplayGainExpander() {
     ? t('settings.needsHost')
     : rejected
       ? t('settings.replayGainRejected')
-      : settings
-        ? t('settings.current', { name: t(SOURCE_LABELS[settings.source]) })
-        : undefined;
+      : !settings
+        ? undefined
+        : enabled
+          ? t('settings.replayGainOn', { source: t(SOURCE_LABELS[settings.source]) })
+          : t(
+              settings.processing === 'peak' && settings.source !== 'none'
+                ? 'settings.replayGainPeakOnly'
+                : 'settings.replayGainOff',
+            );
   const disabled = settings === null;
   return (
     <SettingsExpander
       icon={<SoundWaveCircle20Regular />}
       title={t('settings.replayGain')}
+      control={({ labelId, descriptionId }) => (
+        <Switch
+          aria-labelledby={labelId}
+          aria-describedby={descriptionId}
+          checked={enabled}
+          disabled={disabled}
+          onChange={(_, data) => void service.setReplayGainEnabled(data.checked)}
+        />
+      )}
       description={description}
       error={absent ? false : rejected}
-      defaultOpen={false}
     >
       <SettingsRow title={t('settings.replayGainSource')} field disabled={disabled}>
         {(ids) => (
@@ -147,6 +172,7 @@ export function ReplayGainExpander() {
           />
         )}
       </SettingsRow>
+      <AppleLoudnessRow enabled={enabled} />
       <NumberSetting
         label={t('settings.replayGainPreampWithRg')}
         value={settings?.preampWithRg ?? 0}
@@ -169,35 +195,108 @@ export function ReplayGainExpander() {
   );
 }
 
-/** DSP 预设：选用一个就换掉整条 DSP 链；宿主没有「不选」，没有预设时不出这张卡 */
+function AppleLoudnessRow({ enabled }: { readonly enabled: boolean }) {
+  const t = useAtomValueRawSync(translateAtom);
+  const status = useService(musicStatusKey);
+  const state = useAtomValueRawSync(status.state);
+  const quality = useService(onlineQualityKey);
+  const checked = useAtomValueRawSync(APPLE_LOUDNESS.atom);
+  useEffect(() => {
+    if (state.status === 'unknown') status.refresh();
+  }, [state.status, status]);
+  if (state.status !== 'ready' || !state.music.appleLoudness) return null;
+  return (
+    <SettingsRow
+      title={t('online.loudness.title')}
+      description={t(enabled ? 'online.loudness.description' : 'online.loudness.inactive')}
+      feedback={
+        <SettingsSaveNotice persistence={quality.persistence} keys={[APPLE_LOUDNESS.key]} />
+      }
+      disabled={!enabled}
+    >
+      {({ labelId, descriptionId }) => (
+        <Switch
+          aria-labelledby={labelId}
+          aria-describedby={descriptionId}
+          checked={checked}
+          disabled={!enabled}
+          onChange={(_, data) => void quality.setLoudness(data.checked)}
+        />
+      )}
+    </SettingsRow>
+  );
+}
+
+const NO_DSP = 'none';
+const CUSTOM_DSP = 'custom';
+
+/**
+ * DSP 预设：选用一个就换掉正在使用的全部 DSP，「不使用」是全部停用。正在使用的 DSP 不属于任何预设时显示「自定义」，
+ * 换走后不能选回来。预设在 foobar2000 首选项里建立，旁边的键打开它
+ */
 export function DspPresetCard() {
   const t = useAtomValueRawSync(translateAtom);
   const state = useAtomValueRawSync(audioSettingsAtom);
   const service = useService(audioSettingsKey);
+  const controls = useViewControlStyles();
+  const [unopened, setUnopened] = useState(false);
   const absent = state.status === 'unavailable';
-  if (state.status === 'ready' && state.presets.length === 0) return null;
   const rejected = state.failed.includes('preset');
+  const custom = state.activePreset === null && (state.dspCount ?? 0) > 0;
+  const description = absent
+    ? t('settings.needsHost')
+    : rejected
+      ? t('settings.dspPresetRejected')
+      : unopened
+        ? t('settings.openFailed')
+        : custom
+          ? t('settings.dspPresetCustomDetail')
+          : undefined;
+  const value =
+    state.activePreset !== null
+      ? String(state.activePreset)
+      : custom
+        ? CUSTOM_DSP
+        : state.dspCount === 0
+          ? NO_DSP
+          : '';
   return (
     <SettingsCard
       icon={<DeviceEq20Regular />}
       title={t('settings.dspPreset')}
       field
-      description={
-        absent ? t('settings.needsHost') : rejected ? t('settings.dspPresetRejected') : undefined
-      }
-      error={absent ? false : rejected}
+      description={description}
+      error={!absent && (rejected || unopened)}
     >
       {(ids) => (
-        <SettingsSelect
-          {...ids}
-          options={state.presets.map((preset) => ({
-            value: String(preset.index),
-            label: preset.name,
-          }))}
-          value={state.activePreset === null ? '' : String(state.activePreset)}
-          disabled={state.status !== 'ready'}
-          onChange={(index) => void service.selectPreset(Number(index))}
-        />
+        <div className={styles.picker}>
+          <SettingsSelect
+            {...ids}
+            options={[
+              { value: NO_DSP, label: t('settings.dspPresetNone') },
+              ...(custom
+                ? [{ value: CUSTOM_DSP, label: t('settings.dspPresetCustom'), disabled: true }]
+                : []),
+              ...state.presets.map((preset) => ({
+                value: String(preset.index),
+                label: preset.name,
+              })),
+            ]}
+            value={value}
+            disabled={state.status !== 'ready'}
+            onChange={(next) => void service.selectPreset(next === NO_DSP ? null : Number(next))}
+          />
+          <Tooltip content={t('settings.openPreferences')} relationship="label">
+            <Button
+              appearance="subtle"
+              className={controls.icon}
+              icon={<Open20Regular />}
+              aria-label={t('settings.openPreferences')}
+              disabled={absent}
+              onClick={() => void openPreferences().then((opened) => setUnopened(!opened))}
+            />
+          </Tooltip>
+        </div>
       )}
     </SettingsCard>
   );

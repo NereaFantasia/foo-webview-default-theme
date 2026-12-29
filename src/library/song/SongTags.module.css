@@ -1,0 +1,81 @@
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  min-width: 0;
+  margin-block: var(--spacingVerticalXS) var(--spacingVerticalS);
+}
+
+.source {
+  overflow: hidden;
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice {
+  margin-block: var(--spacingVerticalS);
+  color: var(--text-secondary);
+}
+
+/* 名称在上、值在下，按宽度分栏；同一行的各格等高，细线对齐 */
+.rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  column-gap: var(--spacingHorizontalXXL);
+  margin: 0;
+}
+
+.tag {
+  min-width: 0;
+  padding-block: var(--spacingVerticalS);
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.tag[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.tag dt {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.text {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.text[data-clamped] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.many {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+  margin-top: var(--spacingVerticalXXS);
+}
+
+.one {
+  min-width: 0;
+  max-width: 100%;
+}

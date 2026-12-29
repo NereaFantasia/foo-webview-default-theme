@@ -144,7 +144,7 @@ test('列表显示封面、工具栏占满内容宽度，曲目选中不显示�
   const tree = await env.tree.boundingBox();
   expect(left!.x).toBeLessThan(tree!.x + 50);
   expect(left!.y).toBeLessThan(tree!.y);
-  await env.grid.getByText('Zebra', { exact: true }).click();
+  await env.grid.getByRole('row', { name: /Zebra/ }).locator('[data-column-id="duration"]').click();
   await expect(env.view.getByText(/^已选 \d+ 首$/)).toHaveCount(0);
   await expect(env.view.getByRole('button', { name: '播放所选' })).toHaveCount(0);
   await env.grid.getByText('Zebra', { exact: true }).click({ button: 'right' });

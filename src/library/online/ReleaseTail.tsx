@@ -15,7 +15,7 @@ const usePillStyles = makeStyles({
     fontWeight: tokens.fontWeightRegular,
     '& .fui-Button__icon': { width: '16px', height: '16px', fontSize: '16px' },
     '@media (forced-colors: none)': {
-      '&:not(:disabled, [aria-disabled="true"]) .fui-Button__icon': {
+      '&:not(:disabled):not([aria-disabled="true"]) .fui-Button__icon': {
         color: tokens.colorNeutralForeground3,
       },
     },
@@ -116,13 +116,13 @@ export function ReleaseTail({
           {search.failed && (
             <>
               <span>{t('artistAlbums.searchFailed')}</span>
-              <Button size="small" onClick={releases.searchRetry}>
+              <Button size="small" className={controls.field} onClick={releases.searchRetry}>
                 {t('album.retry')}
               </Button>
             </>
           )}
           {search.more && (
-            <Button size="small" onClick={releases.searchMore}>
+            <Button size="small" className={controls.field} onClick={releases.searchMore}>
               {t('search.more')}
             </Button>
           )}

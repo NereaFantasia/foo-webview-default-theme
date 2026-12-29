@@ -5,6 +5,7 @@ import {
   browse,
   deriveSceneView,
   initialSceneState,
+  releaseSidebar,
   sameSettled,
   selectPage,
   setMode,
@@ -47,7 +48,7 @@ describe('deriveSceneView：全部组合', () => {
               const name = `${page} 侧栏${sidebar} ${mode} 歌词${lyrics} 放得下${sidebarFits} 上次${label}`;
               it(name, () => {
                 const view = deriveSceneView(
-                  { page, sidebar, mode, browsed: null },
+                  { page, sidebar, mode },
                   env(lyrics, sidebarFits),
                   previous,
                 );
@@ -172,7 +173,7 @@ describe('状态转换', () => {
 describe('浏览选中', () => {
   const inMode = setMode(state('queue'), 'coverflow');
 
-  it('只在 coverflow 模式里能选，模式外原样返回', () => {
+  it('Coverflow 模式里能选，常规预设下原样返回', () => {
     const outside = state('queue');
     expect(browse(outside, 'a')).toBe(outside);
     expect(browse(inMode, 'a').browsed).toBe('a');
@@ -247,6 +248,27 @@ describe('settleView：歌词结果引起的居中才等一次过渡', () => {
     expect(glide).toBe(false);
     expect(next.view.centered).toBe(true);
     expect(next.sidebarFits).toBe(false);
+  });
+
+  it('换曲撤销强制展开：请求中侧栏不动，结果是没有歌词时过渡着收起', () => {
+    const open = state('lyrics', { sidebar: 'open' });
+    const held = settleView(null, open, env('absent')).next;
+    expect(held.view.centered).toBe(false);
+    const released = releaseSidebar(open);
+    const loading = settleView(held, released, env('pending'));
+    expect(loading.next.view.centered).toBe(false);
+    for (const before of [held, loading.next]) {
+      const settled = settleView(before, released, env('absent'));
+      expect(settled.glide).toBe(true);
+      expect(settled.next.view.centered).toBe(true);
+    }
+  });
+
+  it('撤销强制展开不动自动与强制收起', () => {
+    for (const sidebar of ['auto', 'closed'] as const) {
+      const before = state('lyrics', { sidebar });
+      expect(releaseSidebar(before)).toBe(before);
+    }
   });
 
   it('居中与否没变就不过渡', () => {

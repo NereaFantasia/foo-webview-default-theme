@@ -8,7 +8,9 @@
   padding-bottom: var(--spacingVerticalL);
 }
 
+/* 投影与内缘细线取值见 `DetailFrame.module.css` */
 .cover {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -16,7 +18,32 @@
   overflow: hidden;
   border-radius: var(--radius-card);
   background: var(--bg-hover);
-  box-shadow: var(--shadow16);
+  box-shadow: var(--cover-shadow);
+}
+
+.cover::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--cover-rim);
+  pointer-events: none;
+}
+
+/* 朝灯的外沿亮起一圈细线，图像本身不受光：灯在封面背后，照不到正面 */
+.cover::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  padding: var(--strokeWidthThin);
+  border-radius: inherit;
+  background: var(--cover-lit, none);
+  mask:
+    linear-gradient(var(--colorNeutralForeground1) 0 0) content-box exclude,
+    linear-gradient(var(--colorNeutralForeground1) 0 0);
+  pointer-events: none;
 }
 
 .cover[data-round] {
@@ -35,23 +62,30 @@
   color: var(--text-muted);
 }
 
+/* 四行的节奏：名字与下一行（艺人或简介）贴近成一组，相隔 4；信息块离这一组 12；动作键再离 24。
+   名字的行高已在字下留出一段空白，所以第一档取得最小 */
 .identity {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--spacingVerticalS);
+  gap: var(--spacingVerticalXS);
   min-width: 0;
 }
 
-.name {
-  max-width: 100%;
+.text {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .name {
+  --title-mark-size: 0.6em;
+
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacingHorizontalS);
   width: 100%;
   margin: 0;
   color: var(--text-primary);
@@ -71,24 +105,15 @@
 }
 
 .facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacingHorizontalSNudge);
   max-width: 100%;
-  color: var(--text-secondary);
-  font-size: var(--fontSizeBase200);
+  margin-top: calc(var(--spacingVerticalM) - var(--spacingVerticalXS));
 }
 
 .keys {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--spacingHorizontalL);
-  margin-top: var(--spacingVerticalL);
-}
-
-.group {
-  display: flex;
   gap: var(--spacingHorizontalS);
+  margin-top: calc(var(--spacingVerticalXXL) - var(--spacingVerticalXS));
 }
 
 /* 窄时封面缩小、与身份上沿对齐。动作组允许换行，不挤压标题 */
@@ -98,7 +123,7 @@
 }
 
 .head[data-narrow] .keys {
-  margin-top: var(--spacingVerticalS);
+  margin-top: calc(var(--spacingVerticalL) - var(--spacingVerticalXS));
 }
 
 /* 工具行左端是页签：与页头的间距大于页头内部的节奏（16），页签才读成下面内容的开头 */
@@ -108,4 +133,17 @@
 
 .head[data-tabs-below][data-narrow] {
   padding-bottom: var(--spacingVerticalXXL);
+}
+
+.copies {
+  border-radius: var(--borderRadiusMedium);
+  cursor: pointer;
+}
+
+.copies:hover {
+  background: var(--state-hover);
+}
+
+.copies:active {
+  background: var(--state-pressed);
 }

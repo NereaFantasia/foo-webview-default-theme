@@ -63,3 +63,8 @@
   margin: 0 0 var(--spacingVerticalM);
   overflow-wrap: anywhere;
 }
+.source {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+}

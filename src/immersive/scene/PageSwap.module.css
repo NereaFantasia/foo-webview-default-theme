@@ -16,6 +16,11 @@
 @keyframes page-rise {
   from {
     translate: 0 20px;
+    scale: var(--steady-scale);
+  }
+
+  to {
+    scale: var(--steady-scale);
   }
 }
 

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { AnswerTable } from '../fixtures/fakeHost.ts';
-import { openImmersive } from '../fixtures/immersivePage.ts';
+import { enterImmersive, openImmersive } from '../fixtures/immersivePage.ts';
 
 // 沉浸视图的场景：偏好选图纸或预设，预设场景固定深色、不起图纸的取数服务；视图开着时换场景，
 // 外壳（Esc、会话）不重开，图纸的取数服务随场景停起。预设场景的背景由偏好选的 AMLL 渲染器画
@@ -68,7 +68,7 @@ test('背景缺省用 mesh，一块 canvas 在背景层里', async ({ page }) =>
   expect(errors).toStrictEqual([]);
 });
 
-for (const renderer of ['titanium', 'isolation']) {
+for (const renderer of ['titanium', 'isolation', 'glitter']) {
   test(`背景选了 ${renderer}：渲染器建得出，没有报错`, async ({ page }) => {
     await page.addInitScript(
       ([scene, backdrop, choice]) => {
@@ -83,6 +83,36 @@ for (const renderer of ['titanium', 'isolation']) {
     expect(errors).toStrictEqual([]);
   });
 }
+
+test('首次入场过渡结束后才挂载亮片，再次进入时亮片随页面入场', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(
+    ([scene, backdrop]) => {
+      localStorage.setItem(scene, 'presets');
+      localStorage.setItem(backdrop, 'glitter');
+      // 记录背景刚挂上时的过渡状态，避免等待定位器期间动画已经结束
+      let previous: Element | null = null;
+      new MutationObserver((_, observer) => {
+        const view = document.querySelector('[data-immersive-view]');
+        const canvas = view?.querySelector('[data-backdrop="glitter"] canvas');
+        if (!view || !canvas || canvas.hasAttribute('data-during-entry')) return;
+        canvas.setAttribute('data-during-entry', String(view.getAnimations().length > 0));
+        if (previous && previous !== view) observer.disconnect();
+        previous = view;
+      }).observe(document, { subtree: true, childList: true });
+    },
+    [SCENE_KEY, BACKDROP_KEY] as const,
+  );
+  const { view, errors } = await openImmersive(page);
+  test.skip(!(await webgl(page)), '当前环境不支持 WebGL');
+  const canvas = view.locator('[data-backdrop="glitter"] canvas');
+  await expect(canvas).toHaveAttribute('data-during-entry', 'false');
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  await enterImmersive(page);
+  await expect(canvas).toHaveAttribute('data-during-entry', 'true');
+  expect(errors).toEqual([]);
+});
 
 const OPTIONS_KEY = 'default-theme.immersive.backdropOptions.v1';
 
@@ -125,8 +155,11 @@ test('背景开了随音乐律动：播放时订一份低频的频段输出，�
   });
   test.skip(!(await webgl(page)), '这个环境没有 WebGL，背景渲染器用不了');
   await expect(view.locator('[data-backdrop="mesh"] canvas')).toHaveCount(1);
-  await expect.poll(() => calls('audio.subscribeSpectrum')).toHaveLength(1);
-  expect(calls('audio.subscribeSpectrum')[0]).toMatchObject({
+  // 只数背景渲染器订的那一份
+  const backdropSubscriptions = () =>
+    calls('audio.subscribeSpectrum').filter((call) => call['event'] === 'audio:spectrum:backdrop');
+  await expect.poll(backdropSubscriptions).toHaveLength(1);
+  expect(backdropSubscriptions()[0]).toMatchObject({
     output: 'bands',
     bands: 8,
     fftSize: 4096,
@@ -147,13 +180,13 @@ test('背景开了随音乐律动：播放时订一份低频的频段输出，�
       canSeek: true,
     });
   };
+  const firstId = String(backdropSubscriptions()[0]?.['subscriptionId']);
+  const backdropUnsubscriptions = () =>
+    calls('audio.unsubscribeSpectrum').filter((call) => call['subscriptionId'] === firstId);
   await emitState('paused');
-  await expect.poll(() => calls('audio.unsubscribeSpectrum')).toHaveLength(1);
-  expect(calls('audio.unsubscribeSpectrum')[0]).toMatchObject({
-    subscriptionId: String(calls('audio.subscribeSpectrum')[0]?.['subscriptionId']),
-  });
+  await expect.poll(backdropUnsubscriptions).toHaveLength(1);
   await emitState('playing');
-  await expect.poll(() => calls('audio.subscribeSpectrum')).toHaveLength(2);
+  await expect.poll(backdropSubscriptions).toHaveLength(2);
   expect(errors).toStrictEqual([]);
 });
 
@@ -163,7 +196,9 @@ test('背景没开随音乐律动：不订音频', async ({ page }) => {
   test.skip(!(await webgl(page)), '这个环境没有 WebGL，背景渲染器用不了');
   await expect(view.locator('[data-backdrop="mesh"] canvas')).toHaveCount(1);
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
-  expect(calls('audio.subscribeSpectrum')).toHaveLength(0);
+  expect(
+    calls('audio.subscribeSpectrum').filter((call) => call['event'] === 'audio:spectrum:backdrop'),
+  ).toHaveLength(0);
   expect(errors).toStrictEqual([]);
 });
 
@@ -223,67 +258,68 @@ test('设置键与退出键在图纸、歌词两种视图里都在', async ({ pa
 const PRESET_KEY = 'default-theme.immersive.presetLandscape.v1';
 const PRESET_OPTIONS_KEY = 'default-theme.immersive.presetOptions.v1';
 
-/** 点设置键进入编辑：编辑条出来、两边的键让位 */
+const editPanel = (view: Locator) => view.locator('[data-edit-panel]');
+
+/** 点设置键展开编辑面板 */
 async function openEdit(view: Locator) {
   await view.locator('[data-settings-key]').click();
-  await expect(view.locator('[data-edit-bar]')).toBeVisible();
+  await expect(editPanel(view)).toBeVisible();
 }
 
 const stored = (page: Page, key: string) =>
   page.evaluate((name) => localStorage.getItem(name), key);
 
-test('设置的编辑：顶部的键让位，编辑条在页签的位置；改了背景，取消写回，Esc 按完成保留 @smoke', async ({
+test('设置的编辑：顶部的键让位；进背景页改了背景，取消写回，Esc 按完成保留 @smoke', async ({
   page,
 }) => {
   await page.addInitScript((key) => localStorage.setItem(key, 'presets'), SCENE_KEY);
   const { view, errors } = await openImmersive(page);
   await expect(view.locator('[data-scene="presets"]')).toBeVisible();
   await openEdit(view);
-  await expect(view.locator('[data-settings-key]')).toBeHidden();
+  // 设置键由展开动画调成透明，不接指针与焦点
+  await expect(
+    view.locator('[data-key-tray]').filter({ has: page.locator('[data-settings-key]') }),
+  ).toHaveAttribute('inert');
   await expect(view.getByRole('button', { name: '退出沉浸' })).toBeHidden();
-  await expect(view.locator('[data-edit-category="view"]')).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
 
-  await view.locator('[data-edit-category="background"]').click();
-  await view.locator('[data-edit-card] [data-choice="off"]').click();
-  expect(await stored(page, BACKDROP_KEY)).toBe('off');
+  await view.locator('[data-edit-page="background"]').click();
+  await editPanel(view).locator('[data-choice="off"]').click();
+  await expect.poll(() => stored(page, BACKDROP_KEY)).toBe('off');
   await view.locator('[data-edit-cancel]').click();
-  await expect(view.locator('[data-edit-bar]')).toHaveCount(0);
-  expect(await stored(page, BACKDROP_KEY)).not.toBe('off');
+  await expect(editPanel(view)).toHaveCount(0);
+  await expect.poll(() => stored(page, BACKDROP_KEY)).not.toBe('off');
   await expect(view.locator('[data-backdrop="off"]')).toHaveCount(0);
   await expect(view.locator('[data-settings-key]')).toBeVisible();
 
   await openEdit(view);
-  await view.locator('[data-edit-category="background"]').click();
-  await view.locator('[data-edit-card] [data-choice="off"]').click();
+  await view.locator('[data-edit-page="background"]').click();
+  await editPanel(view).locator('[data-choice="off"]').click();
   await page.keyboard.press('Escape');
-  await expect(view.locator('[data-edit-bar]')).toHaveCount(0);
+  await expect(editPanel(view)).toHaveCount(0);
   await expect(view).toBeVisible();
-  expect(await stored(page, BACKDROP_KEY)).toBe('off');
+  await expect.poll(() => stored(page, BACKDROP_KEY)).toBe('off');
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
   expect(errors).toStrictEqual([]);
 });
 
-test('设置的编辑：在「视图」里点歌词换成预设场景并写进偏好，再点图纸换回；编辑与视图都不重开', async ({
+test('设置的编辑：点分栏换成预设场景并写进偏好，再点图纸换回；面板与视图都不重开', async ({
   page,
 }) => {
   const { view, errors } = await openImmersive(page);
   await openEdit(view);
-  await view.locator('[data-edit-card] [data-choice="presets"]').click();
+  await editPanel(view).locator('[data-choice="split"]').click();
   await expect(view.locator('[data-scene="presets"]')).toBeVisible();
-  expect(await stored(page, SCENE_KEY)).toBe('presets');
-  await expect(view.locator('[data-edit-bar]')).toBeVisible();
-  await view.locator('[data-edit-card] [data-choice="paper"]').click();
+  await expect.poll(() => stored(page, SCENE_KEY)).toBe('presets');
+  await expect(editPanel(view)).toBeVisible();
+  await editPanel(view).locator('[data-choice="paper"]').click();
   await expect(view.locator('[data-tier]')).toHaveCount(1);
-  expect(await stored(page, SCENE_KEY)).toBe('paper');
-  await expect(view.locator('[data-edit-bar]')).toBeVisible();
+  await expect.poll(() => stored(page, SCENE_KEY)).toBe('paper');
+  await expect(editPanel(view)).toBeVisible();
   expect(errors).toStrictEqual([]);
 });
 
-test('满幅封面的编辑：点画面上的胶囊切到胶囊分类；拖胶囊右端的握点，两端对称地变宽，拖动时卡片让位、出读数', async ({
+test('满幅封面的编辑：点画面上的胶囊进入胶囊页；拖胶囊右端的握条，两端对称地变宽，拖动时面板让位、出读数', async ({
   page,
 }) => {
   await page.addInitScript(
@@ -300,10 +336,7 @@ test('满幅封面的编辑：点画面上的胶囊切到胶囊分类；拖胶�
   const before = await capsule.boundingBox();
   if (!before) throw new Error('没有胶囊');
   await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
-  await expect(view.locator('[data-edit-category="immersive.group.capsule"]')).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expect(editPanel(view).getByRole('heading', { name: '胶囊' })).toBeVisible();
 
   // 几何就是被测行为：能拖的线压在胶囊右边的直边上，按住那条边往外拖 30，宽度两边各多 30
   await expect(view.locator('[data-handle="capsuleWidth"]')).toHaveCount(1);
@@ -312,10 +345,10 @@ test('满幅封面的编辑：点画面上的胶囊切到胶囊分类；拖胶�
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 30, y, { steps: 5 });
-  await expect(view.locator('[data-edit-card]')).toHaveAttribute('data-yielded');
+  await expect(editPanel(view)).toHaveAttribute('data-yielded');
   await expect(view.getByText('胶囊宽度 500px')).toBeVisible();
   await page.mouse.up();
-  await expect(view.locator('[data-edit-card]')).not.toHaveAttribute('data-yielded');
+  await expect(editPanel(view)).not.toHaveAttribute('data-yielded');
   expect(JSON.parse((await stored(page, PRESET_OPTIONS_KEY)) ?? '{}')).toEqual({
     bleed: { capsuleWidth: before.width + 60 },
   });
@@ -323,11 +356,29 @@ test('满幅封面的编辑：点画面上的胶囊切到胶囊分类；拖胶�
   expect(errors).toStrictEqual([]);
 });
 
+test('设置的编辑：点画面空白处按完成收起面板，视图还在；面板里的下拉开着时先收起下拉', async ({
+  page,
+}) => {
+  await page.addInitScript((key) => localStorage.setItem(key, 'presets'), SCENE_KEY);
+  const { view, errors } = await openImmersive(page);
+  await openEdit(view);
+  await editPanel(view).getByRole('combobox', { name: '帧率上限' }).click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  // 分栏里没有能点的编辑对象，画面上哪里都算空白
+  await page.mouse.click(200, 300);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await expect(editPanel(view)).toBeVisible();
+  await page.mouse.click(200, 300);
+  await expect(editPanel(view)).toHaveCount(0);
+  await expect(view).toBeVisible();
+  expect(errors).toStrictEqual([]);
+});
+
 test('设置的编辑开着时 Esc 先结束编辑，视图还在；再按一次才离开', async ({ page }) => {
   const { view, errors } = await openImmersive(page);
   await openEdit(view);
   await page.keyboard.press('Escape');
-  await expect(view.locator('[data-edit-bar]')).toHaveCount(0);
+  await expect(editPanel(view)).toHaveCount(0);
   await expect(view).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);

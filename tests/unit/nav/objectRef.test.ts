@@ -13,6 +13,8 @@ const SAMPLES = {
   folder: { kind: 'folder', path: 'E:\\Music\\Alpha\\a.flac' },
   genre: { kind: 'genre', value: 'Hip-Hop/Jazz' },
   playlist: { kind: 'playlist', guid: '{0F8E7D6C-1234-4ABC-9DEF-001122334455}' },
+  song: { kind: 'song', song: { handle: 'E:/album.flac|subsong:2', title: '分轨二' } },
+  person: { kind: 'person', name: 'A "B" C', online: false },
   onlineList: {
     kind: 'onlineList',
     list: { kind: 'artist', ref: { platform: 'wy', id: '42' }, title: '某人' },
@@ -34,8 +36,12 @@ const ALL: readonly ObjectRef[] = Object.values(SAMPLES);
 
 describe('objectRef', () => {
   it('每个种类经地点往返后不变；没有固定页面的种类没有地点', () => {
-    const NO_PAGE: readonly ObjectRef['kind'][] = ['folder'];
-    for (const ref of ALL) {
+    const NO_PAGE: readonly ObjectRef['kind'][] = ['folder', 'person'];
+    const online: ObjectRef = {
+      kind: 'song',
+      song: { ref: { platform: 'wy', id: '7' }, title: 'A "B"' },
+    };
+    for (const ref of [...ALL, online]) {
       const place = placeOf(ref);
       if (NO_PAGE.includes(ref.kind)) {
         expect(place).toBeNull();

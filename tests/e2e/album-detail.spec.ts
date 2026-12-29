@@ -11,7 +11,7 @@ import { albumRow, albumTrackRow } from '../fixtures/libraryRows.ts';
 import { collectPageErrors, installPageHost, type PageHost } from '../fixtures/pageHost.ts';
 
 // 专辑详情页：三处入口先取数再进、被点处的小转圈、找不到只提示；页头、事实行与动作键；曲目表的起播、
-// 列头排序、多碟分节；整页滚动时列头吸顶；离开再回来交还滚动、焦点与排序；这张移出媒体库时留在原页
+// 排序、多碟分节；离开再回来交还滚动、焦点与排序；这张移出媒体库时留在原页
 
 const page$ = (page: Page) => page.locator('[data-page="album"]');
 const title = (page: Page) => page$(page).locator('h1');
@@ -21,12 +21,31 @@ const row = (page: Page, name: string) =>
 const scroller = (page: Page) => page.locator('[data-detail-scroller]');
 const tile = (page: Page, name: string) =>
   page.locator('[data-album-tile]').filter({ hasText: name });
-const header = (page: Page, name: string) =>
-  table(page).getByRole('columnheader', { name, exact: true });
+const sortField = (page: Page) => page$(page).locator('[data-detail-sort-field]');
+const sortDirection = (page: Page) => page$(page).locator('[data-detail-sort-direction]');
+/** 排序键收着时先展开，露出字段与方向 */
+const openSort = async (page: Page) => {
+  const controls = page$(page).locator('[data-detail-sort-controls]');
+  if (!(await controls.isVisible())) await page$(page).locator('[data-detail-sort-toggle]').click();
+  await expect(controls).toBeVisible();
+};
+/** 经工具行的排序键换字段；方向沿用当前的 */
+const sortBy = async (page: Page, field: string) => {
+  await openSort(page);
+  await sortField(page).click();
+  await page
+    .getByRole('menu', { name: '排序字段' })
+    .getByRole('menuitemradio', { name: field, exact: true })
+    .click();
+};
+const flipSort = async (page: Page) => {
+  await openSort(page);
+  await sortDirection(page).click();
+};
 const rowTitles = (page: Page) =>
   table(page)
-    .locator('[role="gridcell"][data-column-id="title"]')
-    .evaluateAll((cells) => cells.map((cell) => cell.textContent ?? ''));
+    .locator('[data-detail-track-title]')
+    .evaluateAll((titles) => titles.map((title) => title.textContent ?? ''));
 
 /** 一张有很多首的专辑：分两张碟，每张 `perDisc` 首，第二张碟有副标题 */
 const BIG = albumRow('Big Box', 'Various', { genre: 'Rock', year: '1990', trackCount: 60 });
@@ -44,6 +63,10 @@ function bigTracks(perDisc: number): LibraryTrack[] {
   );
 }
 
+/** 不透明的纯色封面。缺省的封面是透明的，取不出颜色，页面不画光晕 */
+const RED_COVER =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mM4oxSKFTEMLQkAq1lQweWdqoEAAAAASUVORK5CYII=';
+
 let errors: string[] = [];
 
 async function start(
@@ -52,12 +75,21 @@ async function start(
     albums?: readonly AlbumInfo[];
     config?: Record<string, ConfigValue>;
     width?: number;
+    cover?: string;
   } = {},
 ): Promise<PageHost> {
   errors = collectPageErrors(page);
   const albums = options.albums ?? [...SAMPLE_ALBUMS, BIG];
   const answers = libraryAnswers(albums);
   const host = await installPageHost(page, { answers, config: options.config ?? {} });
+  if (options.cover !== undefined)
+    host.answer('artwork.getFb2kUrlByPath', (params) => ({
+      success: true,
+      available: true,
+      type: stringParam(params, 'type') || 'front',
+      path: stringParam(params, 'path'),
+      dataUrl: options.cover ?? '',
+    }));
   host.answer('library.getAlbumTracks', (params) =>
     stringParam(params, 'album') === 'Big Box'
       ? { ...albumTracksAnswer(params), tracks: bigTracks(30), items: bigTracks(30), total: 60 }
@@ -97,7 +129,7 @@ test.afterEach(() => {
   expect(errors).toEqual([]);
 });
 
-test('从下拉的 › 进：页头写名字、艺人与信息胶囊，曲目表列出曲目；侧边栏亮「专辑」 @smoke', async ({
+test('从下拉的 › 进：页头写名字、艺人与信息块，曲目表列出曲目；侧边栏亮「专辑」 @smoke', async ({
   page,
 }) => {
   await start(page);
@@ -106,13 +138,13 @@ test('从下拉的 › 进：页头写名字、艺人与信息胶囊，曲目表
   await expect(title(page)).toHaveText('The Wall');
   const head = page$(page).locator('[data-detail-head]');
   await expect(head).toContainText('Pink Floyd');
-  const facts = page$(page).locator('[data-detail-facts] .fui-Tag');
+  const facts = page$(page).locator('[data-detail-facts] [data-detail-chip]');
   await expect(facts).toHaveText(['Rock', '1979', '2 首', 'FLAC 16/44.1']);
   await facts.nth(2).hover();
   await expect(page.getByRole('tooltip')).toContainText('2 首，6 分钟');
   await expect
     .poll(async () => (await head.locator('[data-detail-cover]').boundingBox())?.width)
-    .toBe(350);
+    .toBe(400);
   await expect(row(page, 'The Wall 1')).toBeVisible();
   await expect(row(page, 'The Wall 2')).toBeVisible();
   const nav = page.getByRole('navigation', { name: '侧边栏' });
@@ -122,7 +154,57 @@ test('从下拉的 › 进：页头写名字、艺人与信息胶囊，曲目表
   );
 });
 
-test('页头的流派胶囊可点，进流派页，侧边栏亮「流派」', async ({ page }) => {
+test('单击曲名去它的单曲页；按住 Ctrl 单击曲名是加选，双击行里别处照旧起播', async ({ page }) => {
+  const host = await start(page);
+  await openFromMenu(page, 'The Wall');
+  const name = (text: string) => row(page, text).getByRole('button', { name: text, exact: true });
+  await name('The Wall 1').click({ modifiers: ['Control'] });
+  await name('The Wall 2').click({ modifiers: ['Control'] });
+  await expect(table(page).locator('[role="row"][aria-selected="true"]')).toHaveCount(2);
+  await row(page, 'The Wall 2')
+    .getByText(/^\d+:\d\d$/)
+    .dblclick();
+  await expect.poll(() => host.callsTo('playlist.playTrack').length).toBe(1);
+  await name('The Wall 1').click();
+  await expect(
+    page.locator('[data-page="song"]').getByRole('heading', { name: 'The Wall 1' }),
+  ).toBeVisible();
+  expect(host.callsTo('playlist.playTrack')).toHaveLength(1);
+});
+
+// 几何本身就是被测的行为：开合途中光晕的外框被拉伸，灯不能跟着离开封面
+test('侧边栏开合的途中，光晕的灯始终在封面背后，光不被拉扁', async ({ page }) => {
+  await start(page, { cover: RED_COVER });
+  await openFromMenu(page, 'The Wall');
+  const light = page$(page).locator('[data-cover-glow] [style*="radial-gradient"]');
+  await expect(light).toHaveCount(1);
+  await page.waitForFunction(
+    () => !document.querySelector('[data-emerge]')?.getAnimations().length,
+  );
+  const place = async () => {
+    const lamp = (await light.boundingBox())!;
+    const cover = (await page$(page).locator('[data-detail-cover]').boundingBox())!;
+    return { x: lamp.x + lamp.width / 2 - cover.x, round: lamp.width / lamp.height };
+  };
+  const before = await place();
+  await page.getByRole('button', { name: '隐藏侧边栏' }).click();
+  // 停在开合的起点，此时拉伸最大
+  await page.waitForFunction(() => {
+    const moving = document.querySelector('[data-cover-glow]')?.getAnimations() ?? [];
+    for (const animation of document.getAnimations()) {
+      // 由滚动驱动的动画不按时间定位
+      if (animation.timeline !== document.timeline) continue;
+      animation.pause();
+      animation.currentTime = 0;
+    }
+    return moving.length > 0;
+  });
+  const during = await place();
+  expect(during.x).toBeCloseTo(before.x, 0);
+  expect(during.round).toBeCloseTo(1, 2);
+});
+
+test('页头的流派可点，进流派页，侧边栏亮「流派」', async ({ page }) => {
   await start(page);
   await tile(page, 'The Wall').click();
   await page.locator('[data-dropdown-detail]').click();
@@ -191,66 +273,44 @@ test('播放键从第一首起播整张；双击一行从那一首起播 @smoke'
   expect(host.callsTo('playlist.playTrack')[1]).toMatchObject({ index: 1 });
 });
 
-test('多碟：碟、曲顺序下按碟分节，节头写副标题；列头排序后平铺，点 # 回来', async ({ page }) => {
+test('多碟：碟、曲顺序下按碟分节，节头写副标题；按标题排后平铺，换回专辑顺序再分节', async ({
+  page,
+}) => {
   await start(page);
   await openFromMenu(page, 'Big Box');
   const discs = page$(page).locator('[data-detail-disc]');
   await expect(discs.first()).toHaveText('碟 1');
   await expect(page$(page).locator('[data-detail-disc="2"]')).toHaveCount(0);
-  await header(page, '标题').click();
-  await expect(header(page, '标题')).toHaveAttribute('aria-sort', 'ascending');
+  await sortBy(page, '标题');
   await expect(discs).toHaveCount(0);
-  await header(page, '标题').click();
-  await expect(header(page, '标题')).toHaveAttribute('aria-sort', 'descending');
+  await flipSort(page);
+  await expect(sortDirection(page)).toHaveAccessibleName('降序');
   expect((await rowTitles(page))[0]).toBe('Song 2-30');
-  await header(page, '音轨号').click();
+  await flipSort(page);
+  await sortBy(page, '专辑顺序');
   await expect(discs.first()).toHaveText('碟 1');
   expect((await rowTitles(page))[0]).toBe('Song 1-01');
   await scroller(page).evaluate((element) => element.scrollTo({ top: 1200 }));
   await expect(page$(page).locator('[data-detail-disc="2"]')).toHaveText('碟 2 · Live');
 });
 
-test('整页一起滚：列头吸在顶上，行不从它底下露出来；End 落到最后一首、停在列头下面', async ({
-  page,
-}) => {
+test('整页一起滚：曲目表不分列，页头随行滚走；End 落到最后一首', async ({ page }) => {
   await start(page);
   await openFromMenu(page, 'Big Box');
-  const box = scroller(page);
-  const head = table(page).locator('[role="rowgroup"]').first();
-  // 行画在贴住视口的那一层里、被它裁掉：这一层的上沿不高于列头的下沿，行就不会从列头底下透出来
-  const shown = table(page).locator('[role="rowgroup"]').nth(1).locator('> [role="none"]');
-  // 吸顶的列头贴在滚动区的上内边距以内
-  const inset = await box.evaluate((element) => parseFloat(getComputedStyle(element).paddingTop));
-  const top = async () => ((await box.boundingBox())?.y ?? 0) + inset;
-  const headBottom = async () => {
-    const rect = await head.boundingBox();
-    return (rect?.y ?? 0) + (rect?.height ?? 0);
-  };
-  await box.evaluate((element) => element.scrollTo({ top: 1200 }));
-  // 两边都在轮询里现量：进页的缩放动画还没走完时，量出来的位置都在变
-  await expect
-    .poll(async () => Math.round(((await head.boundingBox())?.y ?? -1) - (await top())))
-    .toBe(0);
-  await expect
-    .poll(async () => Math.round(((await shown.boundingBox())?.y ?? -1) - (await headBottom())))
-    .toBe(0);
+  await expect(table(page).getByRole('columnheader')).toHaveCount(0);
+  await scroller(page).evaluate((element) => element.scrollTo({ top: 1200 }));
+  await expect(title(page)).not.toBeInViewport();
   await expect(row(page, 'Song 1-01')).toHaveCount(0);
 
   await table(page).focus();
   await page.keyboard.press('End');
-  const last = row(page, 'Song 2-30');
-  await expect(last).toBeInViewport();
-  const lastTop = (await last.boundingBox())?.y ?? 0;
-  expect(lastTop).toBeGreaterThanOrEqual(await headBottom());
-  // 滚到了底，下面只剩页面的下内边距：那一层照样贴在列头下面，不被往上推
-  const layerTop = (await shown.boundingBox())?.y ?? -1;
-  expect(Math.abs(layerTop - (await headBottom()))).toBeLessThan(1);
+  await expect(row(page, 'Song 2-30')).toBeInViewport();
 });
 
-test('离开再从历史回来：滚动、焦点行与排序交还', async ({ page }) => {
+test('离开再从历史回来：滚动、焦点行、选中与排序交还', async ({ page }) => {
   await start(page);
   await openFromMenu(page, 'Big Box');
-  await header(page, '标题').click();
+  await sortBy(page, '标题');
   await scroller(page).evaluate((element) => element.scrollTo({ top: 1400 }));
   const target = row(page, 'Song 2-05');
   await target.click();
@@ -262,11 +322,15 @@ test('离开再从历史回来：滚动、焦点行与排序交还', async ({ pa
   await expect(page$(page)).toHaveCount(0);
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(title(page)).toHaveText('Big Box');
-  await expect(header(page, '标题')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(page$(page).locator('[data-detail-sort-toggle]')).toHaveAttribute(
+    'data-active',
+    'true',
+  );
+  await expect(page$(page).locator('[data-detail-disc]')).toHaveCount(0);
   await expect.poll(() => scroller(page).evaluate((element) => element.scrollTop)).toBe(scrolled);
   const active = await table(page).getAttribute('aria-activedescendant');
   await expect(page.locator(`[id="${active}"]`)).toContainText('Song 2-05');
-  await expect(target).toHaveAttribute('aria-selected', 'false');
+  await expect(target).toHaveAttribute('aria-selected', 'true');
 });
 
 test('从封面墙进、Alt+← 回去：下拉还开着，DOM 焦点回到网格上那一块', async ({ page }) => {
@@ -357,9 +421,9 @@ test('库变了、这张的曲目原样回来：选中还在；换了排序才�
   await expect(row(page, 'The Wall 1')).toHaveAttribute('aria-selected', 'true');
   await expect(row(page, 'The Wall 2')).toHaveAttribute('aria-selected', 'true');
   // 标题升序与碟、曲顺序一样，行序号没变；反向才换了顺序
-  await header(page, '标题').click();
+  await sortBy(page, '标题');
   await expect(row(page, 'The Wall 1')).toHaveAttribute('aria-selected', 'true');
-  await header(page, '标题').click();
+  await flipSort(page);
   await expect(row(page, 'The Wall 1')).toHaveAttribute('aria-selected', 'false');
 });
 
@@ -384,11 +448,9 @@ test('停在页上时这张移出了媒体库：留在原页，写明原因，�
   await expect(table(page)).toHaveCount(0);
 });
 
-test('窄于 600：只有播放键带字，发送与随机播放收成图标、保留可访问名', async ({ page }) => {
+test('窄于 600：只有播放键带字，随机播放是图标、保留可访问名', async ({ page }) => {
   await start(page, { width: 600 });
   await openFromMenu(page, 'The Wall');
-  await expect(page$(page).locator('[data-detail-send]')).toHaveAccessibleName('发送到…');
-  await expect(page$(page).locator('[data-detail-send]')).not.toContainText('发送到');
   await expect(page$(page).locator('[data-detail-play]')).toContainText('播放');
   await expect(page$(page).locator('[data-detail-shuffle]')).toHaveAccessibleName('随机播放');
   await expect(page$(page).locator('[data-detail-shuffle]')).not.toContainText('随机播放');
@@ -417,7 +479,22 @@ test('查找即时筛选标题与艺人；失焦保留，Esc 先清空再收起�
   await expect(toggle).toBeFocused();
 });
 
-test('排序只列五个字段，方向独立；与列头同步，收起后保留排序', async ({ page }) => {
+test.describe('125% 缩放', () => {
+  test.use({ deviceScaleFactor: 1.25 });
+
+  // 键的图层在起播时画好，停在半个设备像素上文字发虚。这里量的是位移本身，不是观感
+  test('排序收着时各键的位移是整数个设备像素', async ({ page }) => {
+    await start(page);
+    await openFromMenu(page, 'Blue Train');
+    const travel = await page$(page)
+      .locator('[data-detail-sort-controls]')
+      .evaluate((element) => Number.parseFloat(getComputedStyle(element).translate));
+    expect(travel).toBeGreaterThan(0);
+    expect(travel * 1.25).toBeCloseTo(Math.round(travel * 1.25), 3);
+  });
+});
+
+test('排序只列五个字段，方向独立；换字段沿用方向，收起后保留排序', async ({ page }) => {
   await start(page);
   await openFromMenu(page, 'Big Box');
   const toggle = page$(page).locator('[data-detail-sort-toggle]');
@@ -434,16 +511,13 @@ test('排序只列五个字段，方向独立；与列头同步，收起后保�
     '时长',
   ]);
   await menu.getByRole('menuitemradio', { name: '标题', exact: true }).click();
-  await expect(header(page, '标题')).toHaveAttribute('aria-sort', 'ascending');
-  await direction.click();
-  await expect(header(page, '标题')).toHaveAttribute('aria-sort', 'descending');
-  expect((await rowTitles(page))[0]).toBe('Song 2-30');
-  await header(page, '时长').click();
-  await expect(field).toHaveText('时长');
+  await expect(field).toHaveText('标题');
   await expect(direction).toHaveAccessibleName('升序');
+  await direction.click();
+  await expect(direction).toHaveAccessibleName('降序');
+  expect((await rowTitles(page))[0]).toBe('Song 2-30');
   await field.click();
   await menu.getByRole('menuitemradio', { name: '专辑顺序', exact: true }).click();
-  await direction.click();
   await expect(page$(page).locator('[data-detail-disc]').first()).toHaveText('碟 2 · Live');
   expect((await rowTitles(page))[0]).toBe('Song 2-30');
   await toggle.click();
@@ -481,7 +555,7 @@ test('新专辑不继承查找，后退恢复原查找与排序', async ({ page 
   await openFromMenu(page, 'The Wall');
   await page$(page).locator('[data-detail-find-toggle]').click();
   await page$(page).getByRole('searchbox', { name: '查找曲目' }).fill('wall 2');
-  await header(page, '标题').click();
+  await sortBy(page, '标题');
   await page
     .getByRole('navigation', { name: '侧边栏' })
     .getByRole('button', { name: '专辑', exact: true })
@@ -496,7 +570,10 @@ test('新专辑不继承查找，后退恢复原查找与排序', async ({ page 
   await expect(page$(page).getByRole('searchbox', { name: '查找曲目' })).toHaveValue('wall 2');
   await expect(row(page, 'The Wall 1')).toHaveCount(0);
   await expect(row(page, 'The Wall 2')).toBeVisible();
-  await expect(header(page, '标题')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(page$(page).locator('[data-detail-sort-toggle]')).toHaveAttribute(
+    'data-active',
+    'true',
+  );
 });
 
 for (const scheme of ['light', 'dark'] as const) {

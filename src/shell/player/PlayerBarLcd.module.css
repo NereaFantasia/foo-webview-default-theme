@@ -1,0 +1,37 @@
+/* 三列：两侧的 1fr 不窄于工具组的最小宽度（控制组更窄，两侧等宽），中间的显示屏取余下的、至多档位的宽度，
+   因此显示屏始终落在窗口正中。栏高 88、56；整条透出窗口背景。中档分两行：上面是贯穿全宽的进度条，
+   下面是控制组、显示屏与工具，三者在同一行里按中线与显示屏齐平 */
+.root {
+  --lcd-max: 600px;
+  --bar-side-min: 298px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns:
+    minmax(var(--bar-side-min), 1fr) minmax(0, var(--lcd-max))
+    minmax(var(--bar-side-min), 1fr);
+  align-items: center;
+  gap: var(--spacingHorizontalL);
+  min-width: 0;
+  padding: 0 var(--spacingHorizontalL);
+}
+
+.root[data-size='medium'] {
+  grid-template-rows: 16px 48px;
+  row-gap: var(--spacingVerticalMNudge);
+  align-content: start;
+  height: 88px;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalL) var(--spacingVerticalMNudge);
+}
+
+.root[data-size='small'] {
+  --lcd-max: 420px;
+  height: 56px;
+}
+
+.progress {
+  grid-column: 1 / -1;
+}
+
+.controls {
+  display: flex;
+}

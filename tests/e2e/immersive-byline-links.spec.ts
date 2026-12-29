@@ -5,7 +5,7 @@ import { makeTrack } from '../fixtures/tracks.ts';
 
 test.use({ screenshot: 'off' });
 
-// 预设场景左列曲目信息里的艺人名可点：经对象打开服务进历史，在浏览面板里打开，沉浸视图不退
+// 预设场景左列曲目信息里的曲名与艺人名可点：经对象打开服务进历史，在浏览面板里打开，沉浸视图不退
 // 试验页用的是真实的服务与历史，所以这里点的是真去处
 
 const SCENE_KEY = 'default-theme.immersive.scene.v1';
@@ -37,6 +37,17 @@ test('点曲目信息里的艺人：在浏览面板里打开那位艺人，沉�
   await expect(panel(page).locator('[data-page="artists"]')).toBeVisible();
   await expect(view).toBeVisible();
   await expect(view.locator('[data-scene-element="info"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('点曲目信息里的曲名：在浏览面板里打开它的单曲页，沉浸视图不退', async ({ page }) => {
+  const { errors, view } = await openScene(page);
+  await view
+    .locator('[data-scene-element="info"]')
+    .getByRole('button', { name: PLAYING_TRACK.title, exact: true })
+    .click();
+  await expect(panel(page).locator('[data-page="song"]')).toBeVisible();
+  await expect(view).toBeVisible();
   expect(errors).toEqual([]);
 });
 

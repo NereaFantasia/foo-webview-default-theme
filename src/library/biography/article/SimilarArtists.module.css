@@ -1,0 +1,30 @@
+.avatars {
+  --info-section-gap: var(--spacingVerticalXXL);
+  --info-heading-size: var(--fontSizeBase400);
+}
+
+.names {
+  margin-top: var(--spacingVerticalXL);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.names h3 {
+  margin: 0 0 var(--spacingVerticalS);
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase400);
+}
+
+.names ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacingVerticalXS) var(--spacingHorizontalL);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.names svg {
+  vertical-align: text-bottom;
+}

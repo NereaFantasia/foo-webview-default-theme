@@ -1,0 +1,94 @@
+.heading {
+  margin: 0;
+  padding: var(--spacingVerticalM) var(--spacingHorizontalL) var(--spacingVerticalS);
+  outline: none;
+  font-size: var(--fontSizeBase400);
+  line-height: var(--lineHeightBase400);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.list {
+  margin: 0;
+  padding: 0 var(--spacingHorizontalS) var(--spacingVerticalS);
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: var(--spacingHorizontalM);
+  padding: var(--spacingVerticalM) var(--spacingHorizontalS);
+  animation: row-in var(--motion-faster) var(--curveLinear);
+}
+
+/* 严重的一条自带底色，前后都不画线 */
+.row[data-level='blocking'] {
+  margin-bottom: var(--spacingVerticalXS);
+  border-radius: var(--borderRadiusLarge);
+  background-color: color-mix(in srgb, var(--colorStatusDangerForeground1) 10%, transparent);
+}
+
+.row:not([data-level='blocking']) + .row .body {
+  position: relative;
+}
+
+/* 行间细线从文字列起，图标那一列留空 */
+.row:not([data-level='blocking']) + .row .body::before {
+  position: absolute;
+  inset: calc(-1 * var(--spacingVerticalM)) 0 auto;
+  height: var(--strokeWidthThin);
+  background-color: var(--line);
+  content: '';
+}
+
+.icon {
+  display: flex;
+  align-items: center;
+  height: var(--lineHeightBase300);
+}
+
+.accent {
+  color: var(--colorBrandForeground1);
+}
+
+.title {
+  display: block;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  font-weight: var(--fontWeightSemibold);
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: var(--spacingVerticalXXS) 0 0;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  overflow-wrap: anywhere;
+}
+
+.detail[data-failed] {
+  color: var(--colorStatusDangerForeground1);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  margin-top: var(--spacingVerticalS);
+}
+
+.empty {
+  margin: 0;
+  padding: 0 var(--spacingHorizontalL) var(--spacingVerticalL);
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+  }
+}

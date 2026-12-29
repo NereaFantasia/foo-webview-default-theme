@@ -1,20 +1,17 @@
 import { Menu } from '../motion/Surfaces.tsx';
-import { MenuSurface as MenuPopover } from '../theme/MenuSurface.tsx';
+import { MenuSurface } from '../theme/MenuSurface.tsx';
 import {
   Button,
   MenuButton,
-  MenuDivider,
-  MenuItem,
   MenuList,
   MenuTrigger,
-  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import {
   Add20Regular,
-  AddSquare20Regular,
   Dismiss20Regular,
   MoreHorizontal20Regular,
   Next20Regular,
@@ -30,12 +27,15 @@ import { useCommandButtonStyles } from '../kit/CommandBar.tsx';
 import { useWidthTier, type WidthTier } from '../kit/useWidthTier.ts';
 import { roleVar } from '../theme/roles.ts';
 import { MENU_SURFACE_MOTION } from '../motion/MenuMotion.tsx';
+import { keyHint } from '../nav/commandRegistry.ts';
 import { CLEAR_SELECTION_KEYS } from '../nav/selectionKeys.ts';
 import { useCommand } from '../nav/useCommand.ts';
 import { playlistsAtom } from '../playback/playlists.ts';
+import { playNextBlockedAtom } from '../playback/playSequence.ts';
 import type { TablePoint } from '../table/tableItems.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
-import type { TrackMenuHandlers } from './trackMenuEntries.ts';
+import { SendToMenuItems, useSendToMore } from './SendToMenu.tsx';
+import { sendToItems, type TrackMenuHandlers } from './trackMenuEntries.ts';
 import styles from './SelectionBar.module.css';
 
 const SELECTION_TIERS: readonly [
@@ -83,15 +83,17 @@ export interface SelectionBarProps {
  */
 export function SelectionBar(props: SelectionBarProps) {
   const t = useAtomValueRawSync(translateAtom);
+  const playNextBlocked = useAtomValueRawSync(playNextBlockedAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const controls = useViewControlStyles();
   const command = useCommandButtonStyles();
   const classes = useStyles();
   const { items } = useAtomValueRawSync(playlistsAtom);
-  const targets = items.filter(
-    ({ guid, name }) => guid !== props.sourcePlaylist && !isHostPlaylist(name),
-  );
+  const targets = items
+    .filter(({ guid, name }) => guid !== props.sourcePlaylist && !isHostPlaylist(name))
+    .map(({ guid, name, isLocked }) => ({ guid, name, locked: isLocked }));
   const { handlers } = props;
+  const openSendTo = useSendToMore();
   const [measure, tier] = useWidthTier(SELECTION_TIERS);
   const labelled = props.labelled && tier === 'wide';
   const compact = tier === 'compact';
@@ -144,7 +146,11 @@ export function SelectionBar(props: SelectionBarProps) {
   );
   return (
     <div ref={measure} className={styles.root}>
-      <Tooltip content={t('query.clearSelection')} relationship="label">
+      <Tooltip
+        content={t('query.clearSelection')}
+        keys={keyHint(CLEAR_SELECTION_KEYS)}
+        relationship="label"
+      >
         <Button
           appearance="subtle"
           className={controls.icon}
@@ -166,7 +172,14 @@ export function SelectionBar(props: SelectionBarProps) {
         'play',
         props.inlineLimited ? limited : undefined,
       )}
-      {!compact && tool(t('album.playNext'), <Next20Regular />, handlers.next, 'play-next')}
+      {!compact &&
+        tool(
+          t('album.playNext'),
+          <Next20Regular />,
+          handlers.next,
+          'play-next',
+          playNextBlocked ? t('context.playNextShuffled') : undefined,
+        )}
       {!compact && tool(t('album.enqueue'), <Add20Regular />, handlers.enqueue, 'enqueue')}
       {!compact && (
         <Menu surfaceMotion={MENU_SURFACE_MOTION}>
@@ -188,29 +201,18 @@ export function SelectionBar(props: SelectionBarProps) {
               </MenuButton>
             </Tooltip>
           </MenuTrigger>
-          <MenuPopover>
+          <MenuSurface>
             <MenuList aria-label={t('album.sendTo')}>
-              <MenuItem icon={<AddSquare20Regular />} onClick={handlers.sendToNew}>
-                {t('album.sendToNew')}
-              </MenuItem>
-              {targets.length > 0 && <MenuDivider />}
-              {targets.map((target) => (
-                <MenuItem
-                  key={target.guid}
-                  disabled={target.isLocked}
-                  secondaryContent={target.isLocked ? t('context.locked') : undefined}
-                  onClick={() =>
-                    handlers.sendTo({ guid: target.guid, name: target.name, locked: false })
-                  }
-                >
-                  {target.name}
-                </MenuItem>
-              ))}
+              <SendToMenuItems
+                entries={sendToItems(t, targets, handlers, () =>
+                  openSendTo(targets, handlers.sendTo),
+                )}
+              />
             </MenuList>
-          </MenuPopover>
+          </MenuSurface>
         </Menu>
       )}
-      <Tooltip content={t('album.moreCommands')} relationship="label">
+      <Tooltip content={t('common.more')} relationship="label">
         <Button
           appearance="subtle"
           className={controls.icon}

@@ -34,7 +34,11 @@ export function AlbumTileKeys({ follow, x, y, size, fold, ...keys }: AlbumTileKe
       data-tile-keys
       data-fold={fold || undefined}
       {...{ [REFLOW_FOLLOW_ATTR]: follow }}
-      style={{ transform: `translate(${x}px, ${y}px)`, width: size, height: size }}
+      style={{
+        transform: `translate(round(${x}px, var(--device-pixel)), round(${y}px, var(--device-pixel)))`,
+        width: size,
+        height: size,
+      }}
     />
   );
 }

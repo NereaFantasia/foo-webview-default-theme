@@ -110,6 +110,20 @@ export interface FoldersGroupData {
   readonly group: FolderGroup;
   readonly own: boolean;
 }
+
+/** 组头的键：目录自有曲目那一组（`own`）与目录本身共用目录键，加后缀区分 */
+function groupKey(group: FolderGroup, own: boolean): string {
+  return `${group.node.key}${own ? ':own' : ''}`;
+}
+
+/** 全部目录的组头键，含各目录自有曲目那一组；批量折叠时整份放进折叠集合 */
+export function foldersGroupKeys(groups: readonly FolderGroup[]): string[] {
+  return groups.flatMap((group) => [
+    groupKey(group, false),
+    groupKey(group, true),
+    ...foldersGroupKeys(group.children),
+  ]);
+}
 export function foldersItems(
   structure: FoldersStructure,
   collapsed: ReadonlySet<string>,
@@ -137,7 +151,7 @@ export function foldersItems(
   }
   function visit(group: FolderGroup, level: number, own = false) {
     if (!group.tracks.length) return;
-    const key = `${group.node.key}${own ? ':own' : ''}`;
+    const key = groupKey(group, own);
     items.push({ kind: 'group', key, level, collapsed: collapsed.has(key), data: { group, own } });
     if (collapsed.has(key)) return;
     rows(group);

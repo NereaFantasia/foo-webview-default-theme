@@ -50,17 +50,17 @@ const DOUBLE_BELOW = 1.8;
 export interface TempoSegment {
   /** 这一段从曲目的第几秒起 */
   start: number;
-  /** 这一段平均拍距折成的 BPM */
+  /** 这一段的速度，按稳定周期或平均拍距估计 */
   bpm: number;
 }
 
 export interface BeatTrack {
   /** 每一拍在曲目里的时刻（秒），递增 */
   beats: Float64Array;
-  /** 平均拍距折成的 BPM；变速曲是各段混在一起的平均，格里按 `segments` 写 */
+  /** 整曲的代表速度。变速曲优先取持续且节奏显著的段，播放中按 `segments` 读数 */
   bpm: number;
   /**
-   * 显著度：拍点上的起音强度之和比两拍正中（反拍）的。没有节拍的曲子接近 1
+   * 显著度：比较正拍与反拍的起音，有稳定周期时也计入频谱证据。没有节拍的曲子接近 1
    * 它分不出 3:2 这类错比例：附点节奏型本身很齐，按它的周期铺拍，显著度反而比真拍高
    */
   confidence: number;
@@ -226,8 +226,14 @@ export function outweighs(
 }
 
 /** 起音曲线 → 拍点（秒）、BPM 与显著度；拍数不足 8 或估不出拍长时给 `null`（显著度低不在这里挡，交给调用方） */
-export function analyseBeats(onset: Float32Array, framesPerSecond: number): BeatTrack | null {
-  const frames = chooseBeats(onset, framesPerSecond);
+export function analyseBeats(
+  onset: Float32Array,
+  framesPerSecond: number,
+  guide?: { bpm: number; tightness: number },
+): BeatTrack | null {
+  const frames = guide
+    ? trackBeats(onset, (60 * framesPerSecond) / guide.bpm, guide.tightness)
+    : chooseBeats(onset, framesPerSecond);
   if (frames.length < 8) return null;
   // 起音落在一帧之内的某处，按帧中点报，免得系统性早半帧（约 6 ms）
   const beats = Float64Array.from(frames, (frame) => (frame + 0.5) / framesPerSecond);
@@ -253,7 +259,8 @@ function salience(onset: ArrayLike<number>, frames: readonly number[]): number {
     onBeat += pooled(onset, frame);
     offBeat += pooled(onset, (frame + (frames[index + 1] ?? 0)) / 2);
   }
-  return offBeat > 0 ? onBeat / offBeat : onBeat > 0 ? Number.POSITIVE_INFINITY : 0;
+  // 只有正拍、没有反拍时也要给出能原样写进 JSON 的有限值
+  return offBeat > 0 ? onBeat / offBeat : onBeat > 0 ? Number.MAX_SAFE_INTEGER : 0;
 }
 
 /** 细分网格贴合度：每拍四个十六分点上的起音比四个三十二分反拍点上的 */

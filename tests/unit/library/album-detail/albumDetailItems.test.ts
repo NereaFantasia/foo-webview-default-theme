@@ -5,7 +5,6 @@ import {
   detailSort,
   detailSortField,
   filterDetailTracks,
-  nextDetailSort,
 } from '../../../../src/library/album-detail/albumDetailItems.ts';
 import { albumTrackRow } from '../../../fixtures/libraryRows.ts';
 
@@ -98,19 +97,10 @@ describe('条目流', () => {
   });
 });
 
-describe('列头排序', () => {
-  it('点一列升序，再点反向，点 # 回到碟、曲顺序', () => {
-    const title = nextDetailSort(null, 'title');
-    expect(title).toEqual({ column: 'title', descending: false });
-    expect(nextDetailSort(title, 'title')).toEqual({ column: 'title', descending: true });
-    expect(nextDetailSort(title, 'artist')).toEqual({ column: 'artist', descending: false });
-    expect(nextDetailSort(title, 'number')).toBeNull();
-  });
-
-  it('默认顺序点 # 变降序，再点恢复默认；独立方向按钮使用同一份排序', () => {
-    const down = nextDetailSort(null, 'number');
+describe('排序', () => {
+  it('专辑顺序升序存成缺省，降序时碟与曲都倒排', () => {
+    const down = detailSort('number', true);
     expect(down).toEqual({ column: 'number', descending: true });
-    expect(nextDetailSort(down, 'number')).toBeNull();
     expect(detailSortField(null)).toBe('number');
     expect(detailSort('number', false)).toBeNull();
     expect(detailSort('duration', true)).toEqual({ column: 'duration', descending: true });

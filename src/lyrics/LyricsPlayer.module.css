@@ -13,13 +13,14 @@
   --amll-lp-hover-bg-color: var(--state-pressed);
 }
 
-/* AMLL 的译文紧跟主行，音译是后一条副行；两者共用副行类名 */
-.root :global([class*='_lyricMainLine'] + [class*='_lyricSubLine']) {
+/* AMLL 的每行依次是主行、译文、音译，后两者共用副行类名，按位置区分。不用 `+` 连接两个按类名片段匹配的选择器：
+   那样页面上任何带类名的元素增删时，后面的兄弟都要连同子树重算样式 */
+.root :global([class*='_lyricSubLine']:nth-child(2)) {
   font-size: var(--lyrics-translation-size, max(0.5em, var(--fontSizeBase100)));
 }
 
-.root[data-translation='hidden'] :global([class*='_lyricMainLine'] + [class*='_lyricSubLine']),
-.root[data-romanization='hidden'] :global([class*='_lyricSubLine'] + [class*='_lyricSubLine']),
+.root[data-translation='hidden'] :global([class*='_lyricSubLine']:nth-child(2)),
+.root[data-romanization='hidden'] :global([class*='_lyricSubLine']:nth-child(3)),
 .root[data-romanization='hidden'] :global([class*='_romanWord']) {
   display: none;
 }

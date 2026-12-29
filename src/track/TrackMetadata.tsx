@@ -27,12 +27,12 @@ export function TrackMetadata({
   return (
     <Metadata className={`${styles.names} ${share ? styles.share : ''} ${className ?? ''}`}>
       {artist && (
-        <MetadataItem label={t('trackInfo.artist')} title={artist}>
+        <MetadataItem label={t('trackInfo.artist')} data-tip={artist}>
           {artistContent ?? artist}
         </MetadataItem>
       )}
       {album && (
-        <MetadataItem label={t('trackInfo.album')} title={album}>
+        <MetadataItem label={t('trackInfo.album')} data-tip={album}>
           {albumContent ?? album}
         </MetadataItem>
       )}

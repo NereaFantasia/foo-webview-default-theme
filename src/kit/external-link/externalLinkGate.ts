@@ -49,7 +49,7 @@ export function startExternalLinkGate(
     if (disposed || mine !== generation) return;
     launching = false;
     if (ok) {
-      if (remember) prefs.set(EXTERNAL_LINK_CONFIRM, false);
+      if (remember) void prefs.set(EXTERNAL_LINK_CONFIRM, false);
       store.set(prompt, null);
     } else store.set(prompt, { url, busy: false, failed: true });
   }
@@ -58,7 +58,7 @@ export function startExternalLinkGate(
     ready: prefs.ready,
     persistence: prefs,
     setConfirmation(enabled: boolean): void {
-      if (!disposed) prefs.set(EXTERNAL_LINK_CONFIRM, enabled);
+      if (!disposed) void prefs.set(EXTERNAL_LINK_CONFIRM, enabled);
     },
     open(value: string): void {
       const url = externalHttpUrl(value);

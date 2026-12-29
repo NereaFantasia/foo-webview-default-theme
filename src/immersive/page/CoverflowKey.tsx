@@ -1,12 +1,14 @@
-import { Button, Tooltip } from '@fluentui/react-components';
+import { Button, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { createPortal } from 'react-dom';
 import { translateAtom } from '../../i18n/locale.ts';
-import { backdropDegradedAtom } from '../backdrop/backdropState.ts';
-import { useControlKeyClasses } from '../scene/controlKeyStyles.ts';
-import { sceneStateAtom } from '../scene/sceneActions.ts';
+import { NavKeyTray, useNavKeyStyles } from '../../kit/NavKeyTray.tsx';
+import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { sceneLayoutAtom } from '../scene/sceneActions.ts';
 import { useControlSlots, useSceneActions } from '../scene/sceneContext.ts';
 import { CoverflowIcon } from './CoverflowIcon.tsx';
+import { loadStage, prepareStageModel } from './stageLoader.ts';
 
 /**
  * 顶栏 Coverflow 模式切换控制键
@@ -16,22 +18,33 @@ import { CoverflowIcon } from './CoverflowIcon.tsx';
 export function CoverflowKey() {
   const t = useAtomValueRawSync(translateAtom);
   const actions = useSceneActions();
-  const on = useAtomValueRawSync(sceneStateAtom).mode === 'coverflow';
-  const keys = useControlKeyClasses(useAtomValueRawSync(backdropDegradedAtom));
+  const on = useAtomValueRawSync(sceneLayoutAtom).mode === 'coverflow';
+  const controls = useViewControlStyles();
+  const classes = useNavKeyStyles();
   const slots = useControlSlots();
   const label = t('immersive.coverflow');
   const key = (
-    <Tooltip content={label} relationship="label">
-      <Button
-        appearance="transparent"
-        shape="circular"
-        className={keys.key}
-        icon={<CoverflowIcon />}
-        aria-pressed={on}
-        data-coverflow-key
-        onClick={() => actions.setMode(on ? 'none' : 'coverflow')}
-      />
-    </Tooltip>
+    <NavKeyTray round>
+      <Tooltip content={label} relationship="label">
+        <Button
+          appearance="subtle"
+          shape="circular"
+          className={mergeClasses(controls.icon, classes.round)}
+          icon={<CoverflowIcon />}
+          aria-pressed={on}
+          data-coverflow-key
+          onPointerEnter={() => void loadStage()}
+          onFocus={() => void loadStage()}
+          onPointerDown={(event) => {
+            if (!on && event.button === 0) prepareStageModel();
+          }}
+          onClick={(event) => {
+            if (!on && event.detail === 0) prepareStageModel();
+            actions.setMode(on ? 'none' : 'coverflow');
+          }}
+        />
+      </Tooltip>
+    </NavKeyTray>
   );
   if (!slots) return key;
   return slots.views ? createPortal(key, slots.views) : null;

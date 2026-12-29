@@ -1,7 +1,7 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
-import { settle } from '../host/hostCall.ts';
+import { evalBatchRows } from '../host/evalBatchRows.ts';
 import { trackPathOf } from '../host/libraryContract.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
@@ -71,23 +71,17 @@ export function startGenreValues(
     for (let start = 0; start < ambiguous.length; start += BATCH_SIZE) {
       if (!valid()) return;
       const batch = ambiguous.slice(start, start + BATCH_SIZE);
-      const answer = await settle(() =>
-        host.titleformat.evalBatch(GENRES_VALUES_PATTERN, batch.map(trackPathOf)),
-      );
+      const rows = await evalBatchRows(host, GENRES_VALUES_PATTERN, batch.map(trackPathOf));
       if (!valid()) return;
-      if (
-        !answer ||
-        answer.success === false ||
-        answer.results.length !== batch.length ||
-        answer.results.some((row) => row.success === false || row.infoAvailable === false)
-      ) {
+      if (!rows || rows.some((row) => row?.success === false || row?.infoAvailable === false)) {
         update({ status: 'failed' });
         return;
       }
       for (const [index, track] of batch.entries()) {
-        const row = answer.results[index];
-        if (!row || !row.success) continue;
-        next.set(track.handle, row.result ? row.result.split('\u001f').filter(Boolean) : []);
+        const row = rows[index];
+        // 路径被宿主拒收的曲目读不到多值，整串当作一个值
+        if (!row?.success) next.set(track.handle, [track.genre]);
+        else next.set(track.handle, row.result ? row.result.split('\u001f').filter(Boolean) : []);
       }
     }
     if (!valid()) return;

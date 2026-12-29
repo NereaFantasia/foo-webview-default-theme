@@ -11,7 +11,11 @@ import { fetchAlbumTracks } from '../albumTracks.ts';
 import { trackPathOf, type Album, type TrackAlbumFields } from '../../host/libraryContract.ts';
 import { startSearchHistory, type SearchHistoryService } from './searchHistory.ts';
 import type { SearchHit } from './searchQuery.ts';
-import { startSearchResults, type SearchResultsService } from './searchResults.ts';
+import {
+  holdWhileLoading,
+  startSearchResults,
+  type SearchResultsService,
+} from './searchResults.ts';
 import { startSearchMenu, type SearchMenuService } from './menus/searchMenu.ts';
 import {
   startOnlineSearch,
@@ -30,7 +34,7 @@ interface SearchDeps {
   readonly configWriter: Pick<ConfigWriter, 'set'>;
   readonly music: Pick<MusicClient, 'search'>;
   /** 在线音乐范围当前选的来源：结果页与下拉里的在线预览搜的是同一个平台 */
-  readonly sources: Pick<OnlineSources, 'selected'>;
+  readonly sources: Pick<OnlineSources, 'selected' | 'kinds'>;
   /** 本地后端连上的端口；没取到的在线结果在连上后重取 */
   readonly port?: Atom<number | null>;
   findAlbum(track: TrackAlbumFields): Album | null;
@@ -40,7 +44,7 @@ interface SearchDeps {
 
 export type SearchCategory = 'all' | 'artists' | 'albums' | 'tracks';
 
-/** 结果页落在哪个范围的哪一类；范围与分类都是页内状态，不进历史 */
+/** 结果页落在哪个范围的哪一类 */
 export type SearchTarget =
   | { readonly scope: 'library'; readonly category: SearchCategory }
   | {
@@ -49,6 +53,11 @@ export type SearchTarget =
       /** 落到那一类后选中并滚到这首曲目（平台内的 ID） */
       readonly focus?: string;
     };
+
+export interface OnlineLanding {
+  readonly text: string;
+  readonly focus?: string;
+}
 
 export interface SearchServices {
   readonly recent: SearchHistoryService;
@@ -59,9 +68,9 @@ export interface SearchServices {
   readonly onlinePreview: OnlineSearch;
   readonly notice: Atom<MessageKey | null>;
   /**
-   * 下拉里「查看 N 张」、播放来源「在线搜索」这类入口要结果页落在哪个范围的哪一类；结果页遇到同一查询词时取走
+   * 从下拉进在线音乐范围：在线结果从头显示，不沿用上次离开时的位置；带曲目时选中并滚到它。结果页遇到同一查询词时取走
    */
-  readonly request: PrimitiveAtom<(SearchTarget & { readonly text: string }) | null>;
+  readonly request: PrimitiveAtom<OnlineLanding | null>;
   createResults(): SearchResultsService;
   /**
    * 一个查询词的在线结果。最近几个查询词的留在这里，结果页不释放；新建时接过下拉为同一个词已取到的类别
@@ -79,12 +88,14 @@ const KEPT_ONLINE = 4;
 
 export function startSearchServices(store: Store, deps: SearchDeps): SearchServices {
   const recent = startSearchHistory(store, undefined, deps.configWriter);
-  const preview = startSearchResults(store, deps.catalog);
+  const preview = holdWhileLoading(startSearchResults(store, deps.catalog));
   const previewMenu = startSearchMenu(store, preview, deps);
-  const onlinePreview = startOnlineSearch(store, deps.music, deps.port, deps.sources.selected);
+  const online = (): OnlineSearch =>
+    startOnlineSearch(store, deps.music, deps.port, deps.sources.selected, deps.sources.kinds);
+  const onlinePreview = online();
   const kept = new Map<string, OnlineSearch>();
   const notice = atom<MessageKey | null>(null);
-  const request = atom<(SearchTarget & { readonly text: string }) | null>(null);
+  const request = atom<OnlineLanding | null>(null);
   let disposed = false;
   let playing = false;
   return {
@@ -99,7 +110,7 @@ export function startSearchServices(store: Store, deps: SearchDeps): SearchServi
       let search = kept.get(text);
       if (search) kept.delete(text);
       else {
-        search = startOnlineSearch(store, deps.music, deps.port, deps.sources.selected);
+        search = online();
         search.setText(text);
         search.adopt(onlinePreview.handover());
       }

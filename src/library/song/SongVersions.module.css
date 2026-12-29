@@ -1,0 +1,28 @@
+.list {
+  margin: 0 calc(-1 * var(--spacingHorizontalS));
+  padding: 0;
+  list-style: none;
+}
+
+.list > li:first-child {
+  border-top: none;
+}
+
+.year {
+  width: 44px;
+}
+
+.format {
+  width: 112px;
+}
+
+.duration {
+  min-width: 44px;
+  text-align: end;
+}
+
+@container song (max-width: 640px) {
+  .format {
+    display: none;
+  }
+}

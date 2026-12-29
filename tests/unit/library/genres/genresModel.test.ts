@@ -18,6 +18,7 @@ describe('流派归属与排序', () => {
       [two.handle, ['Rock']],
     ]),
     [albumRow('One', 'Artist')],
+    null,
   );
 
   it('真正多值分别归属，重复值只算一次；缺值在未填写里，无专辑也有曲目', () => {
@@ -50,6 +51,7 @@ describe('流派归属与排序', () => {
         [loose.handle, ['Rock, Soul']],
       ]),
       [],
+      null,
     );
     expect(result.map((entry) => entry.key)).toEqual(['Rock', 'R&B/Soul', 'Rock, Soul']);
     const issues = new Map([['Rock, Soul', []]]);

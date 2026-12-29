@@ -1,6 +1,9 @@
 import { atom, type Atom, type createStore } from 'jotai/vanilla';
 import type { AppleMotionClip } from '../apple/appleMedia.ts';
-import { resolveAppleMotionVideo, type MotionVideoResult } from './appleMotionVideo.ts';
+import {
+  resolveAppleMotionVideo,
+  type MotionVideoResult,
+} from '../../../covers/appleMotionVideo.ts';
 
 export interface BiographyMotionState {
   readonly status: 'idle' | 'loading' | 'ready' | 'failed';

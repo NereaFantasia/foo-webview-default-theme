@@ -27,10 +27,10 @@ export function startArtistTidyPrefs(
       const next = new Set(store.get(COMPILATIONS.atom).map(compilationKey));
       if (compilation) next.add(key);
       else next.delete(key);
-      prefs.set(COMPILATIONS, [...next]);
+      void prefs.set(COMPILATIONS, [...next]);
     },
     ignore(selected: readonly string[]) {
-      prefs.set(IGNORED, [...new Set([...store.get(IGNORED.atom), ...selected])]);
+      void prefs.set(IGNORED, [...new Set([...store.get(IGNORED.atom), ...selected])]);
     },
     dispose: prefs.dispose,
   };

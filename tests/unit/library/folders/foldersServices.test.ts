@@ -10,6 +10,7 @@ import {
   foldersSubject,
   foldersSubjects,
 } from '../../../../src/library/folders/tree/foldersModel.ts';
+import { startLibraryRoots } from '../../../../src/library/albums/libraryRoots.ts';
 import { UnitHost } from '../../../fixtures/unitHost.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
 import {
@@ -28,10 +29,12 @@ function setup() {
   const host = new UnitHost({ answers: foldersAnswers() });
   const store = createStore();
   const history = startNavHistory(store, { id: 'folders' });
+  const libraryRoots = startLibraryRoots(store, host.fb);
   const service = startFolders(
     store,
     {
       history,
+      libraryRoots,
       record: vi.fn(),
       openPlaylist: vi.fn(),
       stamp: () => 0,
@@ -40,6 +43,7 @@ function setup() {
   );
   onTestFinished(() => {
     service.dispose();
+    libraryRoots.dispose();
     host.dispose();
   });
   return { host, store, service, history };

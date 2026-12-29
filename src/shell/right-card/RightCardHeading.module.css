@@ -1,0 +1,19 @@
+.root {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+}
+
+.root strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

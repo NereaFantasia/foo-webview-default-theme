@@ -1,6 +1,7 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type createStore } from 'jotai/vanilla';
 import { createAppleClient } from './apple/appleClient.ts';
+import { withAppleModule } from './apple/appleModule.ts';
 import { fetchAppleBiography } from './apple/fetchAppleBiography.ts';
 import { APPLE_IDENTITY_CACHE_FILE, readAppleIdentityRecord } from './apple/appleIdentityRecord.ts';
 import { createBiographyCache } from './biographyCache.ts';
@@ -24,6 +25,7 @@ import type {
   BiographyLanguage,
 } from './biographyModel.ts';
 import type { LastfmDetailsFetchResult } from './details/fetchLastfmDetails.ts';
+import type { AppleMusicService } from '../../playback/appleMusic.ts';
 import { createBiographyPhotoCache } from './biographyPhotoCache.ts';
 import { createLastfmSource } from './lastfm-api/lastfmApiSource.ts';
 
@@ -35,6 +37,7 @@ export function startBiographyResources(
   store: ReturnType<typeof createStore>,
   host: Pick<typeof fb, 'file' | 'misc' | 'http'> = fb,
   apiKey: () => string = () => '',
+  appleMusic?: Pick<AppleMusicService, 'installed' | 'account' | 'ask'>,
 ) {
   const lastfmCacheState = atom(EMPTY_JSON_FILE_CACHE);
   const appleCacheState = atom(EMPTY_JSON_FILE_CACHE);
@@ -52,7 +55,8 @@ export function startBiographyResources(
   const detailsRequests = createBiographyRequestPool<LastfmDetailsFetchResult>();
   const photos = createBiographyPhotoCache();
   const lastfm = createLastfmSource(apiKey, host);
-  const apple = createAppleClient(host);
+  const client = createAppleClient(host);
+  const apple = appleMusic ? withAppleModule(client, store, appleMusic) : client;
   const caches = {
     lastfm: createBiographyCache(host, Date.now, (value) => store.set(lastfmCacheState, value)),
     apple: createBiographyCache(

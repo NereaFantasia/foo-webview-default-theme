@@ -1,6 +1,7 @@
 import { BROWSER_KEYS, type BrowserPanelService } from '../../nav/browserPanel.ts';
 import type { CommandRegistry, KeyChord } from '../../nav/commandRegistry.ts';
 import { FULLSCREEN_KEYS } from '../../nav/fullscreenCommand.ts';
+import { IMMERSIVE_KEYS } from '../../nav/immersiveViewKeys.ts';
 import { playbackAtom } from '../../playback/playback.ts';
 import type { PlaybackService } from '../../playback/playbackContract.ts';
 import { createSeekStepper } from '../../playback/seekStepper.ts';
@@ -15,7 +16,7 @@ import { editOpenAtom, finishEdit } from './editSession.ts';
  * - 空格播放 / 暂停，← / → 后退 / 前进 `SEEK_STEP_SECONDS` 秒，↑ / ↓ 步进调节音量（步长由宿主决定）
  * - Ctrl+Shift+P 开关性能小窗，Ctrl+B 开关浏览面板，F11 切换宿主主窗全屏
  *
- * 全屏快捷键优先级高于全局绑定，与视图全屏按钮共享状态记录：在此处进入全屏后，退出视图时同步退出全屏
+ * 全屏快捷键优先级高于全局绑定，全屏状态由视图外壳记录：在此处进入全屏后，退出视图时同步退出全屏
  * 空格与方向键无论是否带有 Shift 修饰均予响应，包含 Ctrl、Alt、Meta 时忽略，Esc 仅响应无修饰键的单键输入
  * 除 Esc 外的有效按键输入均视为一次用户交互，立即唤出控件层
  *
@@ -39,7 +40,8 @@ export interface ImmersiveKeysDeps {
   browser: Pick<BrowserPanelService, 'toggle' | 'open' | 'available'>;
 }
 
-const withShift = (key: string): KeyChord[] => [{ key }, { key, shift: true }];
+const withShift = (chords: readonly KeyChord[]): KeyChord[] =>
+  chords.flatMap((chord) => [chord, { ...chord, shift: true }]);
 
 /** 注册沉浸视图中的按键命令，返回统一注销函数。在视图挂载时调用，生命周期与外壳保持一致 */
 export function registerImmersiveCommands(
@@ -76,9 +78,9 @@ export function registerImmersiveCommands(
     commands.register({
       id: 'immersive.leave',
       layer: 'overlay',
-      keys: [{ key: 'Escape' }],
+      keys: IMMERSIVE_KEYS.exit,
       // 浏览面板展开时 Esc 归面板：它的收起命令登记在同一层，这里不依赖注册先后，窗口可见性变化会让这些命令重新注册
-      enabled: () => shell.current() && !store.get(browser.open),
+      enabled: () => shell.current() && focusKind() !== null && !store.get(browser.open),
       run: () => shell.leave(),
     }),
     // 同层命令按后注册者优先匹配：编辑模式开启时 Esc 优先结束编辑（保留修改），再次按下退出视图。下拉框与内部菜单自主拦截 Esc
@@ -86,35 +88,40 @@ export function registerImmersiveCommands(
       id: 'immersive.edit.finish',
       layer: 'overlay',
       keys: [{ key: 'Escape' }],
-      enabled: () => shell.current() && store.get(editOpenAtom),
+      enabled: () => shell.current() && focusKind() !== null && store.get(editOpenAtom),
       run: () => finishEdit(store),
     }),
     place(
       'playPause',
-      withShift(' '),
+      withShift(IMMERSIVE_KEYS.playPause),
       () => focusKind() === 'free' && !repeating(),
       () => void playback.playOrPause(),
     ),
     place(
       'seekBack',
-      withShift('ArrowLeft'),
+      withShift(IMMERSIVE_KEYS.back),
       () => notControl() && seekable(),
       () => stepper.by(-SEEK_STEP_SECONDS),
     ),
     place(
       'seekForward',
-      withShift('ArrowRight'),
+      withShift(IMMERSIVE_KEYS.forward),
       () => notControl() && seekable(),
       () => stepper.by(SEEK_STEP_SECONDS),
     ),
-    place('volumeUp', withShift('ArrowUp'), notControl, () => void playback.stepVolume(true)),
-    place('volumeDown', withShift('ArrowDown'), notControl, () => void playback.stepVolume(false)),
     place(
-      'perfOverlay',
-      [{ key: 'P', ctrl: true, shift: true }],
-      () => true,
-      deps.togglePerfOverlay,
+      'volumeUp',
+      withShift(IMMERSIVE_KEYS.volumeUp),
+      notControl,
+      () => void playback.stepVolume(true),
     ),
+    place(
+      'volumeDown',
+      withShift(IMMERSIVE_KEYS.volumeDown),
+      notControl,
+      () => void playback.stepVolume(false),
+    ),
+    place('perfOverlay', IMMERSIVE_KEYS.perfOverlay, () => true, deps.togglePerfOverlay),
     place(
       'fullscreen',
       FULLSCREEN_KEYS,

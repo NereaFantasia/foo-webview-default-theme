@@ -67,8 +67,17 @@
   min-width: 0;
 }
 
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacingHorizontalS);
+  max-width: 100%;
+  min-width: 0;
+}
+
 .title {
   max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   border: 0;
   border-radius: var(--borderRadiusSmall);
@@ -82,6 +91,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.root[data-playing] .title {
+  color: var(--colorBrandForeground1);
 }
 
 .title:disabled {
@@ -100,6 +113,12 @@
   line-height: var(--lineHeightBase200);
 }
 
+.mark {
+  display: flex;
+  flex: none;
+  margin-inline-end: var(--spacingHorizontalXS);
+}
+
 .artists {
   min-width: 0;
   overflow: hidden;
@@ -110,6 +129,23 @@
 .when {
   flex: none;
   white-space: nowrap;
+}
+
+/* 更多键在悬停或键盘焦点落进这一行时才出现，一列几行不各挂一个常驻的键 */
+.more {
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+.root:hover .more,
+.root:focus-within .more {
+  opacity: 1;
+}
+
+/* 没露出时不占图层，见 `global.css` */
+.root:not(:hover) :is(.art, .more) {
+  --press-layer: auto;
 }
 
 .artists + .when::before {

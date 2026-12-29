@@ -1,6 +1,8 @@
-.status {
-  color: var(--colorNeutralForeground1);
+/* 账号卡的外层只带平台标记，不参与布局 */
+.account {
+  display: contents;
 }
+
 /* 展开区：左边二维码，右边说明、风险与刷新 */
 .login {
   display: flex;

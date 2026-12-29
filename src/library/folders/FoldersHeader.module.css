@@ -75,10 +75,3 @@
   align-items: center;
   gap: var(--spacingHorizontalXS);
 }
-.error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacingHorizontalS);
-  color: var(--colorPaletteRedForeground1);
-}

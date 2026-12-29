@@ -2,11 +2,11 @@ import {
   Button,
   ToggleButton,
   Toolbar,
-  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from './Tooltip.tsx';
 import { ArrowLeft20Regular, Search20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';

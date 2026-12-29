@@ -146,11 +146,12 @@ export function startTrackRatings(store: Store, host: TrackRatingsFace = fb): Tr
       files.add(file);
       ledger.fromEvent(file, clampRating(entry.rating));
     }
+    // 独占文件的曲目直接用事件里的值，只有含多个分轨的文件要找出登记着的曲目补读
+    const shared = new Set([...files].filter((file) => ledger.isMultiTrack(file)));
     const seen = new Set<string>();
-    for (const list of watched) {
+    for (const list of shared.size > 0 ? watched : []) {
       for (const track of list) {
-        if (seen.has(track.handle) || ledger.isWholeFile(track)) continue;
-        if (!files.has(fileKeyOf(track))) continue;
+        if (seen.has(track.handle) || !shared.has(fileKeyOf(track))) continue;
         seen.add(track.handle);
         void reread(track);
       }

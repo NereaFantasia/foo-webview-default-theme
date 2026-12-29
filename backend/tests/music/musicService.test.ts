@@ -1,31 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import { mkdtemp, mkdir, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startMusicService, type MusicServiceOptions } from '../../music/musicService.ts';
 import { COMPONENT_MARKER, componentDirectory } from '../../music/componentInstall.ts';
-import type { NcmApi, NcmLoader } from '../../music/ncmSource.ts';
 import { startBackend, type BackendServer } from '../../server.ts';
 import { BACKEND_ORIGIN } from '../../../src/server/backendProtocol.ts';
+import { isRecord } from '../../../src/server/musicObjects.ts';
+import { readMusicVideo } from '../../../src/server/musicVideo.ts';
 import { zipForRelease } from '../../../scripts/release/zip.mjs';
+import { mirrorWorker } from '../../../tests/fixtures/mirrorWorker.ts';
+import { isSilent } from '../../../tests/fixtures/silentAnswer.ts';
 
 const DIRECTORIES: string[] = [];
 const BACKENDS: BackendServer[] = [];
 const UPSTREAMS: Server[] = [];
 /** 先于删目录释放：曲目库的 SQLite 文件开着时 Windows 删不掉 */
 const MUSICS: { dispose(): Promise<void> }[] = [];
-const SONG = {
-  source: 'tx',
-  songmid: '0007',
-  name: '晨光',
-  singer: '艺人',
-  interval: '04:01',
-  strMediaMid: 'required-media-id',
-  types: [{ type: 'flac' }],
-};
 
 afterEach(async () => {
   for (const music of MUSICS.splice(0)) await music.dispose();
@@ -43,57 +37,183 @@ afterEach(async () => {
   }
 });
 
-async function environment(configure = true) {
+/** 仿造的网易云来源包：只提供能重取曲目的 `wy`，各方法都答空 */
+const NETEASE_PACKAGE = `
+exports.start = async () => ({
+  platforms: () => [{
+    platform: 'wy',
+    capabilities: {
+      search: ['track'], tracks: true, lists: [], artistAlbums: false,
+      discover: [], discoverAreas: [], login: false, qualities: ['128k'],
+    },
+    account: null,
+  }],
+  search: async () => ({ items: [], nextCursor: null, total: 0, discardedCount: 0 }),
+  tracks: async () => [],
+  resolve: async () => Promise.reject(Object.assign(new Error(), { code: 'unsupported' })),
+  dispose: async () => {},
+});
+`;
+
+/**
+ * 仿造的视频来源包：`bl` 的曲目都是视频，画面是 10 个字节；ID 为 `limited` 的取详情与画面参数时被限流，
+ * `none` 没有缩略图、不报画面参数，`pending` 的详情一直不答
+ */
+const VIDEO_PACKAGE = `
+const failure = (code) => Promise.reject(Object.assign(new Error(), { code }));
+exports.start = async () => ({
+  platforms: () => [{
+    platform: 'bl',
+    capabilities: {
+      search: ['track'], tracks: false, lists: [], artistAlbums: false,
+      discover: [], discoverAreas: [], login: false, qualities: ['128k'], videos: true,
+    },
+    account: null,
+  }],
+  search: async () => ({ items: [], nextCursor: null, total: 0, discardedCount: 0 }),
+  resolve: () => failure('unsupported'),
+  videoDetails: async (ref) =>
+    ref.id === 'limited'
+      ? failure('rate-limited')
+      : ref.id === 'pending'
+        ? new Promise(() => {})
+        : { chapters: [{ start: 0, end: 5, title: '开场' }], chapterAuthor: null, subtitles: [] },
+  openVideo: async (_ref, _signal, tier) => ({
+    size: 10,
+    async *read(start, end) {
+      yield Buffer.from(tier === 16 ? 'abcdefghij' : '0123456789').subarray(start, end + 1);
+    },
+  }),
+  videoTiers: async () => [{ id: 16, name: '360P 流畅', locked: null }],
+  videoShots: async (ref) =>
+    ref.id === 'none'
+      ? null
+      : {
+          sheets: ['https://i0.hdslb.com/a.jpg'],
+          columns: 10, rows: 10, width: 160, height: 90, times: [0, 6],
+        },
+  videoInfo: async () => ({
+    followers: 1, publishedAt: null, description: null, plays: 2, likes: null, coins: null,
+    favorites: null, tags: [], original: null, series: null, song: null,
+  }),
+  videoFormat: async (ref) =>
+    ref.id === 'limited'
+      ? failure('rate-limited')
+      : ref.id === 'none'
+        ? null
+        : {
+            codecs: 'avc1.64001F', width: 640, height: 480, frameRate: 30,
+            bitrate: 413607, dynamicRange: 'sdr',
+          },
+  dispose: async () => {},
+});
+`;
+
+/** 仿造的列表来源包：歌单 `9` 分两页，第一页 `1`、`2`，第二页 `3`；每答一页给 `themeListCalls` 加一 */
+const LIST_PACKAGE = `
+const track = (id) => ({
+  ref: { platform: 'wy', id }, title: '曲目 ' + id, subtitle: null, artists: [], album: null,
+  durationMs: 1000, artwork: null, qualities: ['128k'], access: null,
+});
+const owner = {
+  ref: { platform: 'wy', id: '9' }, title: '歌单', cover: null, trackCount: 3, kind: 'playlist',
+  description: null, playCount: null, updateNote: null,
+};
+exports.start = async () => ({
+  platforms: () => [{
+    platform: 'wy',
+    capabilities: {
+      search: [], tracks: false, lists: ['playlist'], artistAlbums: false, discover: [],
+      discoverAreas: [], login: false, qualities: ['128k'],
+    },
+    account: null,
+  }],
+  search: async () => ({ items: [], nextCursor: null, total: 0, discardedCount: 0 }),
+  resolve: async () => Promise.reject(Object.assign(new Error(), { code: 'unsupported' })),
+  list: async (input) => {
+    globalThis.themeListCalls = (globalThis.themeListCalls ?? 0) + 1;
+    return input.cursor === null
+      ? { owner, items: [track('1'), track('2')], nextCursor: '2', total: 3, discardedCount: 0 }
+      : { owner, items: [track('3')], nextCursor: null, total: 3, discardedCount: 0 };
+  },
+  dispose: async () => {},
+});
+`;
+
+/**
+ * 仿造的登录着的网易云来源包：账号收藏的曲目分两页，第一页 `1`、`2`，第二页 `3`；退出登录后没有账号
+ */
+const SIGNED_IN_PACKAGE = `
+let signed = true;
+const track = (id) => ({
+  ref: { platform: 'wy', id }, title: '曲目 ' + id, subtitle: null, artists: [], album: null,
+  durationMs: 1000, artwork: null, qualities: ['128k'], access: null,
+});
+const entries = (ids) => ids.map((id) => ({ kind: 'track', item: track(id), addedAt: null }));
+exports.start = async (context) => ({
+  platforms: () => [{
+    platform: 'wy',
+    capabilities: {
+      search: [], tracks: false, lists: [], artistAlbums: false, discover: [], discoverAreas: [],
+      login: true, qualities: ['128k'], favorites: ['track'],
+    },
+    account: signed ? { nickname: '听众', vip: false } : null,
+  }],
+  actions: {
+    'test-invalidate': { run: async () => { context.invalidate(); return {}; } },
+  },
+  search: async () => ({ items: [], nextCursor: null, total: 0, discardedCount: 0 }),
+  resolve: async () => Promise.reject(Object.assign(new Error(), { code: 'unsupported' })),
+  login: {
+    start: async () => Promise.reject(Object.assign(new Error(), { code: 'unsupported' })),
+    check: async () => 'signed-in',
+    logout: async () => { signed = false; },
+  },
+  account: {
+    profile: async () => Promise.reject(Object.assign(new Error(), { code: 'unsupported' })),
+    checkIn: async () => Promise.reject(Object.assign(new Error(), { code: 'unsupported' })),
+    favorites: async (_platform, input) =>
+      input.cursor === null
+        ? { items: entries(['1', '2']), nextCursor: '2', total: 3 }
+        : { items: entries(['3']), nextCursor: null, total: 3 },
+  },
+  dispose: async () => {},
+});
+`;
+
+async function neteasePackage(directory: string, code = NETEASE_PACKAGE): Promise<string> {
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    join(directory, 'source.json'),
+    JSON.stringify({ name: 'ncm', version: '1.0.0', protocol: 1 }),
+  );
+  await writeFile(join(directory, 'index.cjs'), code);
+  return directory;
+}
+
+/** `netease` 时加载仿造的网易云来源包，状态里有网易云；给字符串时用它作包的代码 */
+async function environment(netease: boolean | string = false) {
   const directory = await mkdtemp(join(tmpdir(), 'theme-music-'));
   DIRECTORIES.push(directory);
   await mkdir(join(directory, 'state'));
-  const calls: { url: string; headers: IncomingMessage['headers']; body: unknown }[] = [];
-  let route = (request: IncomingMessage, response: ServerResponse, body: unknown) => {
-    calls.push({ url: request.url ?? '', headers: request.headers, body });
-    response.setHeader('Content-Type', 'application/json');
-    response.end(
-      JSON.stringify(
-        request.url?.startsWith('/api/music/search')
-          ? [SONG]
-          : { url: 'https://audio.example.test/track.flac', type: 'flac' },
-      ),
-    );
-  };
-  const upstream = createServer((request, response) => {
-    void (async () => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request)
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-      const text = Buffer.concat(chunks).toString('utf8');
-      const body: unknown = text ? JSON.parse(text) : null;
-      route(request, response, body);
-    })().catch(() => {
-      response.destroy();
-    });
-  });
-  UPSTREAMS.push(upstream);
-  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  const address = upstream.address();
-  if (!address || typeof address === 'string') throw new Error('上游端口无效');
-  const config = {
-    schema: 1,
-    url: `http://127.0.0.1:${address.port}/`,
-    username: 'listener',
-    userToken: 'secret-user-token',
-    playerSession: 'secret-player-session',
-  };
-  if (configure)
-    await writeFile(join(directory, 'state/music-source.v1.json'), JSON.stringify(config));
+  const ncmDirectory = netease
+    ? await neteasePackage(
+        join(directory, 'ncm'),
+        typeof netease === 'string' ? netease : NETEASE_PACKAGE,
+      )
+    : null;
   const identity = { version: '0.2.0', installId: randomUUID(), sessionId: randomUUID() };
   async function start() {
-    const backend = await startBackend({
+    const started = await startBackend({
+      mirrorWorker,
       ...identity,
       directory,
       launchId: randomUUID(),
       parentAlive: () => true,
+      ...(ncmDirectory ? { sourceDirectories: [ncmDirectory] } : {}),
     });
-    BACKENDS.push(backend);
-    return backend;
+    BACKENDS.push(started);
+    return started;
   }
   let backend = await start();
   function headers() {
@@ -103,47 +223,170 @@ async function environment(configure = true) {
       'Content-Type': 'application/json',
     };
   }
-  function request(path: string, body: unknown = {}, signal?: AbortSignal) {
+  function request(path: string, body: unknown = {}) {
     return fetch(`http://127.0.0.1:${backend.descriptor.port}${path}`, {
       method: 'POST',
       headers: headers(),
       body: JSON.stringify(body),
-      signal,
     });
   }
   return {
-    directory,
-    config,
-    calls,
     request,
     headers,
+    directory,
     url: () => `http://127.0.0.1:${backend.descriptor.port}`,
-    route(next: typeof route) {
-      route = next;
-    },
     async restart() {
       await backend.close();
       backend = await start();
-    },
-    async close() {
-      await backend.close();
     },
   };
 }
 
 describe('音乐 HTTP 服务', () => {
-  it('未配置来源仍可运行健康检查与插件状态，音乐状态不冒充可用', async () => {
-    const env = await environment(false);
+  it('登记已下载的文件后，同一首的音频路由读这个文件；清单不合格时不收', async () => {
+    const env = await environment(true);
+    const path = join(env.directory, '晴天.flac');
+    await writeFile(path, 'fLaC-local');
+    const file = { ref: { platform: 'wy', id: '7' }, path, quality: 'flac' };
+    expect((await env.request('/music/local-files', { files: [file] })).ok).toBe(true);
+    for (const files of [undefined, [{ ...file, path: join(env.directory, 'source.json') }]])
+      expect((await env.request('/music/local-files', { files })).status).toBe(400);
+    const answer = await fetch(env.url() + '/music/stream/wy/7.mp3?q=320k');
+    expect(answer.headers.get('content-type')).toBe('audio/flac');
+    expect(await answer.text()).toBe('fLaC-local');
+  });
+
+  it('临时目录不可用时仍可启动和跳读，目录恢复后能统计并清除遗留文件', async () => {
+    const env = await environment(`${NETEASE_PACKAGE}
+      const start = exports.start;
+      exports.start = async () => ({
+        ...await start(),
+        async open() {
+          const bytes = Buffer.from('0123456789abcdef');
+          return {
+            size: 40 * 1024 * 1024,
+            async *read(start, end) { yield bytes.subarray(start, end + 1); },
+          };
+        },
+      });
+    `);
+    const directory = join(env.directory, 'state', 'music-shared');
+    await rmdir(directory);
+    await writeFile(directory, '已占用');
+    await env.restart();
+    const url = env.url() + '/music/stream/wy/7.mp3?q=128k';
+    expect((await fetch(url + '&hold=1', { method: 'HEAD' })).status).toBe(200);
+    const part = await fetch(url, { headers: { Range: 'bytes=4-7' } });
+    expect(part.status).toBe(206);
+    expect(await part.text()).toBe('4567');
+    expect((await env.request('/music/cache-stats')).ok).toBe(false);
+    expect((await env.request('/music/cache-clear')).ok).toBe(false);
+    expect(await readFile(directory, 'utf8')).toBe('已占用');
+
+    await rm(directory);
+    await mkdir(directory);
+    const stale = join(directory, 'track-old.part');
+    const stats = async () => {
+      const result = await (await env.request('/music/cache-stats')).json();
+      if (!isRecord(result) || !isRecord(result.data) || typeof result.data.bytes !== 'number')
+        throw new Error('无法读取缓存占用');
+      return result.data.bytes;
+    };
+    const before = await stats();
+    await writeFile(stale, Buffer.alloc(4096));
+    expect(await stats()).toBe(before + 4096);
+    expect((await env.request('/music/cache-clear')).ok).toBe(true);
+    expect(existsSync(stale)).toBe(false);
+    const cleared = await stats();
+    await fetch(url + '&hold=1', { method: 'HEAD' });
+    await vi.waitFor(async () => expect(await stats()).toBe(cleared + 16));
+  });
+
+  it('同一首的立体声、双耳和下混分别预取和跳读，回报来自已打开的音轨', async () => {
+    const env = await environment(`
+      exports.start = async (context) => ({
+        platforms: () => [{
+          platform: 'am', account: null,
+          capabilities: {
+            search: [], tracks: false, lists: [], artistAlbums: false, discover: [],
+            discoverAreas: [], login: false, qualities: ['320k', 'flac'], audioExtension: 'm4a',
+            mixes: context.audioMix ? ['binaural', 'downmix'] : [],
+          },
+        }],
+        actions: { 'reset-audio': { async run() { context.invalidate(); return {}; } } },
+        search: async () => ({}),
+        resolve: async () => { throw Error('文件来源没有外部地址'); },
+        async open(ref, quality, signal, mix) {
+          const actualMix = ref.id === '8' ? 'stereo' : mix ?? 'stereo';
+          const bytes = Buffer.from(quality + '/' + actualMix);
+          return {
+            size: bytes.length, requestedQuality: quality, actualQuality: null, actualMix,
+            availableMixes: ref.id === '8' ? [] : ['binaural', 'downmix'],
+            async *read(start, end) { yield bytes.subarray(start, end + 1); },
+          };
+        },
+        async dispose() {},
+      });
+    `);
+    const plain = env.url() + '/music/stream/am/7.m4a?q=flac';
+    const headphones = plain + '&mix=binaural';
+    const speakers = plain + '&mix=downmix';
+    const report = async (path: string) => (await env.request('/music/audio-mix', { path })).json();
+    expect((await fetch(headphones + '&hold=open', { method: 'HEAD' })).status).toBe(200);
+    expect(await report(headphones)).toMatchObject({ data: { actualMix: null } });
+    expect(await (await fetch(plain)).text()).toBe('flac/stereo');
+    expect((await fetch(speakers + '&hold=1', { method: 'HEAD' })).status).toBe(200);
+    const part = await fetch(headphones, { headers: { Range: 'bytes=5-' } });
+    expect(part.status).toBe(206);
+    expect(await part.text()).toBe('binaural');
+    expect(await (await fetch(speakers)).text()).toBe('flac/downmix');
+    expect(await report(headphones)).toMatchObject({ data: { actualMix: 'binaural' } });
+    expect(await report(speakers)).toMatchObject({ data: { actualMix: 'downmix' } });
+    const missing = speakers.replace('/7.m4a', '/8.m4a');
+    expect(await (await fetch(missing)).text()).toBe('flac/stereo');
+    expect(await report(missing)).toMatchObject({
+      data: { actualMix: 'stereo', availableMixes: [] },
+    });
+    expect(await report(plain)).toMatchObject({
+      data: { actualMix: 'stereo', availableMixes: ['binaural', 'downmix'] },
+    });
+    const stereoOnly = plain.replace('/7.m4a', '/8.m4a');
+    expect(await report(stereoOnly)).toMatchObject({ data: { actualMix: null } });
+    expect(await (await fetch(stereoOnly)).text()).toBe('flac/stereo');
+    expect(await report(stereoOnly)).toMatchObject({
+      data: { actualMix: 'stereo', availableMixes: [] },
+    });
+    for (const bad of [
+      plain.replace('/7.', '/mv_7.'),
+      plain.replace('/am/', '/bl/'),
+      plain.replace('.m4a', '.mp3'),
+    ])
+      expect(await report(bad)).toMatchObject({ error: { code: 'invalid-request' } });
+    await env.request('/music/reset-audio');
+    expect(await report(headphones)).toMatchObject({ data: { actualMix: null } });
+    for (const bad of [
+      plain + '&mix=unknown',
+      speakers + '&mix=binaural',
+      speakers + '&resume=test',
+      speakers.replace('/7.m4a', '/mv_7.m4a'),
+      speakers.replace('/am/', '/bl/'),
+    ]) {
+      expect((await fetch(bad)).status).toBe(404);
+    }
+  });
+
+  it('没有来源包仍可运行健康检查与插件状态，音乐状态不冒充可用', async () => {
+    const env = await environment();
     expect(await (await env.request('/music/status')).json()).toEqual({
       protocol: 1,
       success: true,
       data: {
         platforms: [],
+        sources: [],
         ncm: 'missing',
         lx: 'unconfigured',
         lxServer: null,
         lxHosted: false,
-        account: null,
         unblock: false,
       },
     });
@@ -153,16 +396,14 @@ describe('音乐 HTTP 服务', () => {
       query: '晨光',
       cursor: null,
     });
-    expect(unavailable.status).toBe(503);
     expect(await unavailable.json()).toMatchObject({
       success: false,
-      error: { code: 'not-configured' },
+      error: { code: 'not-installed' },
     });
     expect(await (await env.request('/plugin/status')).json()).toBeNull();
     const health = await fetch(env.url() + '/health', { headers: env.headers() });
     expect(health.status).toBe(200);
     expect(await health.json()).toMatchObject({ protocol: 1, version: '0.2.0' });
-    expect(env.calls).toEqual([]);
   });
 
   it('校验 Origin、令牌、方法与明确路由，不提供上游任意转发', async () => {
@@ -183,159 +424,13 @@ describe('音乐 HTTP 服务', () => {
           kind: 'track',
           query: 'x',
           cursor: null,
-          url: env.config.url,
+          url: 'http://127.0.0.1:9/',
         })
       ).status,
     ).toBe(400);
-    expect(env.calls).toEqual([]);
   });
 
-  it('完整搜索、私有记录保存、重启解析链路保持平台身份和凭据边界', async () => {
-    const env = await environment();
-    const search = await env.request('/music/search', {
-      platform: 'tx',
-      kind: 'track',
-      query: '晨光',
-      cursor: null,
-    });
-    expect(await search.json()).toMatchObject({
-      protocol: 1,
-      success: true,
-      data: {
-        items: [{ ref: { platform: 'tx', id: '0007' }, durationMs: 241000 }],
-      },
-    });
-    const catalog = await readFile(join(env.directory, 'state/music-catalog.v1.json'), 'utf8');
-    expect(catalog).toContain('required-media-id');
-    expect(catalog).not.toContain('secret-user-token');
-    await env.restart();
-    const answer = await env.request('/music/resolve', {
-      ref: { platform: 'tx', id: '0007' },
-      quality: 'flac',
-    });
-    expect(await answer.json()).toMatchObject({
-      success: true,
-      data: {
-        url: 'https://audio.example.test/track.flac',
-        actualQuality: 'flac',
-        expiresAt: null,
-      },
-    });
-    expect(env.calls.at(-1)).toMatchObject({
-      url: '/api/music/url',
-      headers: { 'x-user-token': 'secret-user-token' },
-      body: {
-        songInfo: { songmid: '0007', strMediaMid: 'required-media-id' },
-        enableAutoSwitchApiSource: true,
-      },
-    });
-    const status = await (await env.request('/music/status')).text();
-    expect(status).not.toContain('secret');
-  });
-
-  it('LX 平台按 ID 取曲目只用搜索时记下的记录，不请求上游；参数不对时答 400', async () => {
-    const env = await environment();
-    await (
-      await env.request('/music/search', {
-        platform: 'tx',
-        kind: 'track',
-        query: '晨光',
-        cursor: null,
-      })
-    ).json();
-    const calls = env.calls.length;
-    expect(
-      await (
-        await env.request('/music/tracks', { platform: 'tx', ids: ['absent', '0007'] })
-      ).json(),
-    ).toMatchObject({
-      success: true,
-      data: [{ ref: { platform: 'tx', id: '0007' }, title: '晨光' }],
-    });
-    expect(env.calls).toHaveLength(calls);
-    for (const body of [
-      { platform: 'tx', ids: [] },
-      { platform: 'tx', ids: ['a', 'a'] },
-      { platform: 'tx', ids: [' '] },
-      { platform: 'tx', ids: [7] },
-      { platform: 'tx', ids: Array.from({ length: 101 }, (_, index) => String(index)) },
-      { platform: 'tx', ids: ['a'], more: 1 },
-      { platform: 'xx', ids: ['a'] },
-    ])
-      expect((await env.request('/music/tracks', body)).status).toBe(400);
-  });
-
-  it('LX 来源的专辑、艺人与歌单搜索答不支持，不请求上游', async () => {
-    const env = await environment();
-    for (const kind of ['album', 'artist', 'playlist']) {
-      const answer = await env.request('/music/search', {
-        platform: 'tx',
-        kind,
-        query: '晨光',
-        cursor: null,
-      });
-      expect(answer.status).toBe(501);
-      expect(await answer.json()).toMatchObject({ success: false, error: { code: 'unsupported' } });
-    }
-    expect(env.calls).toEqual([]);
-  });
-
-  it('保存 lxserver 连接后不重启即可用；令牌只说有没有设置，只在源与用户名不变时沿用', async () => {
-    const env = await environment(false);
-    const file = join(env.directory, 'state/music-source.v1.json');
-    const url = env.config.url;
-    const save = async (body: unknown) => (await env.request('/music/lx', body)).json();
-    const saved = await save({ url, username: 'listener', userToken: 'secret-user-token' });
-    expect(saved).toMatchObject({
-      data: { lx: 'ready', lxServer: { url, username: 'listener', hasToken: true } },
-    });
-    expect(JSON.stringify(saved)).not.toContain('secret');
-    expect(await readFile(file, 'utf8')).toContain('secret-user-token');
-    const search = { platform: 'tx', kind: 'track', query: '晨光', cursor: null };
-    const tokens = async () => {
-      await (await env.request('/music/search', search)).json();
-      return env.calls.at(-1)?.headers['x-user-token'];
-    };
-    expect(await tokens()).toBe('secret-user-token');
-    await save({ url, username: 'listener' });
-    expect(await tokens()).toBe('secret-user-token');
-    const other = url.replace('127.0.0.1', 'localhost');
-    for (const body of [
-      { url: other, username: 'listener' },
-      { url, username: 'someone' },
-      { url, username: null, userToken: 'x' },
-      { url: 'ftp://nas.local/', username: null },
-      { url },
-    ])
-      expect((await env.request('/music/lx', body)).status).toBe(400);
-    expect(await save({ url, username: null })).toMatchObject({
-      data: { lxServer: { username: null, hasToken: false } },
-    });
-    expect(await tokens()).toBeUndefined();
-    expect(await save({ url: null })).toMatchObject({
-      data: { lx: 'unconfigured', lxServer: null },
-    });
-    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
-  it('测试连接问 lxserver 是否认可令牌；没设置令牌答 none，没配置时答未配置', async () => {
-    const env = await environment();
-    let valid = true;
-    env.route((request, response) => {
-      response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify(request.url === '/api/user/auth/verify' ? { valid } : {}));
-    });
-    const test = async () => (await env.request('/music/lx-test')).json();
-    expect(await test()).toMatchObject({ data: { auth: 'valid' } });
-    valid = false;
-    expect(await test()).toMatchObject({ data: { auth: 'invalid' } });
-    await env.request('/music/lx', { url: env.config.url, username: null });
-    expect(await test()).toMatchObject({ data: { auth: 'none' } });
-    await env.request('/music/lx', { url: null });
-    expect(await test()).toMatchObject({ error: { code: 'not-configured' } });
-  });
-
-  it('拒绝无效参数与陌生曲目引用', async () => {
+  it('拒绝无效的搜索、取曲目与取地址请求体', async () => {
     const env = await environment();
     for (const body of [
       { platform: 'wy', kind: 'track', query: '', cursor: null },
@@ -349,49 +444,200 @@ describe('音乐 HTTP 服务', () => {
       { platform: 'wy', kind: 'song', query: 'x', cursor: null },
     ])
       expect((await env.request('/music/search', body)).status).toBe(400);
+    for (const body of [
+      { platform: 'tx', ids: [] },
+      { platform: 'tx', ids: ['a', 'a'] },
+      { platform: 'tx', ids: [' '] },
+      { platform: 'tx', ids: [7] },
+      { platform: 'tx', ids: Array.from({ length: 101 }, (_, index) => String(index)) },
+      { platform: 'tx', ids: ['a'], more: 1 },
+      { platform: 'xx', ids: ['a'] },
+    ])
+      expect((await env.request('/music/tracks', body)).status).toBe(400);
     expect((await env.request('/music/status', { unexpected: true })).status).toBe(400);
-    await (
-      await env.request('/music/search', {
-        platform: 'tx',
-        kind: 'track',
-        query: '晨光',
-        cursor: null,
-      })
-    ).json();
     const extra = { ref: { instanceId: 'other', platform: 'tx', id: '0007' }, quality: 'flac' };
     expect((await env.request('/music/resolve', extra)).status).toBe(400);
-    const absent = { ref: { platform: 'tx', id: 'absent' }, quality: 'flac' };
-    expect(await (await env.request('/music/resolve', absent)).json()).toMatchObject({
-      success: false,
-      error: { code: 'track-missing' },
-    });
-    expect(env.calls.every((call) => call.url.startsWith('/api/music/search'))).toBe(true);
   });
 
-  it('网易云不经 LX：没有网易云组件时状态不列网易云，搜索与解析都答未安装且不请求上游', async () => {
-    const env = await environment();
-    expect(await (await env.request('/music/status')).json()).toMatchObject({
-      data: { platforms: ['tx', 'kw', 'kg', 'mg'], ncm: 'missing', lx: 'ready' },
-    });
+  it('没有包提供的平台：搜索、取曲目与取地址都答未安装', async () => {
+    const env = await environment(true);
     for (const [path, body] of [
-      ['/music/search', { platform: 'wy', kind: 'track', query: '晨光', cursor: null }],
-      ['/music/resolve', { ref: { platform: 'wy', id: '0007' }, quality: 'flac' }],
+      ['/music/search', { platform: 'tx', kind: 'track', query: '晨光', cursor: null }],
+      ['/music/tracks', { platform: 'kw', ids: ['1'] }],
+      ['/music/resolve', { ref: { platform: 'kg', id: '0007' }, quality: 'flac' }],
     ] as const)
       expect(await (await env.request(path, body)).json()).toMatchObject({
         success: false,
         error: { code: 'not-installed' },
       });
-    expect(env.calls).toEqual([]);
   });
 
+  it.each([
+    ['曲目都是视频的包', VIDEO_PACKAGE],
+    ['只有 MV、不声明 `videos` 的包', VIDEO_PACKAGE.replace(' videos: true,', '')],
+  ])(
+    '视频动作答分节、字幕、画面参数与带令牌的视频路由，取不到详情时与 MV 答空的；画面参数也能单独要；页面按路由取画面；没有视频接口的平台答不支持：%s',
+    async (_kind, entry) => {
+      const directory = await mkdtemp(join(tmpdir(), 'theme-music-'));
+      DIRECTORIES.push(directory);
+      const source = join(directory, 'bilibili');
+      await mkdir(source);
+      await writeFile(
+        join(source, 'source.json'),
+        JSON.stringify({ name: 'bilibili', version: '1.0.0', protocol: 1 }),
+      );
+      await writeFile(join(source, 'index.cjs'), entry);
+      const backend = await startBackend({
+        mirrorWorker,
+        version: '0.2.0',
+        installId: randomUUID(),
+        sessionId: randomUUID(),
+        launchId: randomUUID(),
+        directory,
+        parentAlive: () => true,
+        sourceDirectories: [source],
+      });
+      BACKENDS.push(backend);
+      const base = `http://127.0.0.1:${backend.descriptor.port}`;
+      async function video(
+        platform: string,
+        id: string,
+        action = 'video',
+        extra: Record<string, unknown> = {},
+      ): Promise<unknown> {
+        const answer = await fetch(`${base}/music/${action}`, {
+          method: 'POST',
+          headers: {
+            Origin: BACKEND_ORIGIN,
+            Authorization: `Bearer ${backend.descriptor.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ ref: { platform, id }, ...extra }),
+        });
+        return answer.json();
+      }
+      const found = await video('bl', 'BV1PPYk6jEQr_41871804935');
+      expect(found).toMatchObject({
+        success: true,
+        data: {
+          chapters: [{ start: 0, end: 5, title: '开场' }],
+          subtitles: [],
+          format: { codecs: 'avc1.64001F', width: 640, frameRate: 30, dynamicRange: 'sdr' },
+        },
+      });
+      // 详情与画面参数取不到时答空的，画面照常
+      expect(await video('bl', 'limited')).toMatchObject({
+        success: true,
+        data: { chapters: [], chapterAuthor: null, subtitles: [], format: null },
+      });
+      expect(await video('bl', 'mv_1')).toMatchObject({
+        success: true,
+        data: {
+          chapters: [],
+          chapterAuthor: null,
+          subtitles: [],
+          stream: expect.stringMatching(/^\/music\/video\/bl\/mv_1\.mp4\?k=/),
+          format: null,
+        },
+      });
+      expect(await video('wy', '7')).toMatchObject({
+        success: false,
+        error: { code: 'unsupported' },
+      });
+      // 进度条缩略图：包答什么交什么，这首没有时答 null，没有包的平台不支持
+      expect(await video('bl', 'BV1PPYk6jEQr_41871804935', 'video-shots')).toMatchObject({
+        success: true,
+        data: { shots: { columns: 10, times: [0, 6] } },
+      });
+      expect(await video('bl', 'none', 'video-shots')).toMatchObject({
+        success: true,
+        data: { shots: null },
+      });
+      expect(await video('wy', '7', 'video-shots')).toMatchObject({
+        success: false,
+        error: { code: 'unsupported' },
+      });
+      // 画面参数单独要：信息页不开视频页时用；包不报时答 null，取不到时照常报错，MV 不报
+      expect(await video('bl', 'BV1PPYk6jEQr_41871804935', 'video-format')).toMatchObject({
+        success: true,
+        data: { format: { height: 480, bitrate: 413607 } },
+      });
+      expect(await video('bl', 'none', 'video-format')).toMatchObject({
+        success: true,
+        data: { format: null },
+      });
+      expect(await video('bl', 'limited', 'video-format')).toMatchObject({
+        success: false,
+        error: { code: 'rate-limited' },
+      });
+      expect(await video('bl', 'mv_1', 'video-format')).toMatchObject({
+        success: true,
+        data: { format: null },
+      });
+      expect(await video('wy', '7', 'video-format')).toMatchObject({
+        success: false,
+        error: { code: 'unsupported' },
+      });
+      // 视频信息：包答什么交什么，包没有实现时不支持
+      expect(await video('bl', 'BV1PPYk6jEQr_41871804935', 'video-info')).toMatchObject({
+        success: true,
+        data: { info: { followers: 1, plays: 2 } },
+      });
+      expect(await video('wy', '7', 'video-info')).toMatchObject({
+        success: false,
+        error: { code: 'unsupported' },
+      });
+      const stream = readMusicVideo(isRecord(found) ? found.data : null)?.stream ?? '';
+      const part = await fetch(base + stream, {
+        headers: { Origin: BACKEND_ORIGIN, Range: 'bytes=2-4' },
+      });
+      expect(part.status).toBe(206);
+      expect(part.headers.get('access-control-allow-origin')).toBe(BACKEND_ORIGIN);
+      expect(await part.text()).toBe('234');
+      // 选了档时视频路由带上档位，包按那一档交出画面；档位不是正整数时答 400 或 404
+      expect(await video('bl', 'BV1PPYk6jEQr_41871804935')).toMatchObject({
+        data: { tiers: [{ id: 16, name: '360P 流畅', locked: null }] },
+      });
+      const tiered = await video('bl', 'BV1PPYk6jEQr_41871804935', 'video', { tier: 16 });
+      const path = readMusicVideo(isRecord(tiered) ? tiered.data : null)?.stream ?? '';
+      expect(path).toMatch(/&q=16$/);
+      const low = await fetch(base + path, {
+        headers: { Origin: BACKEND_ORIGIN, Range: 'bytes=2-4' },
+      });
+      expect(await low.text()).toBe('cde');
+      // 只要视频路由的路径时不等详情，路径与视频动作答的相同；MV 照样答，没声明视频的平台不支持
+      expect(await video('bl', 'pending', 'video-stream')).toMatchObject({
+        success: true,
+        data: {
+          stream: expect.stringMatching(/^\/music\/video\/bl\/pending\.mp4\?k=[0-9a-f]{32}$/),
+        },
+      });
+      expect(await video('bl', 'BV1PPYk6jEQr_41871804935', 'video-stream', { tier: 16 })).toEqual({
+        protocol: 1,
+        success: true,
+        data: { stream: path },
+      });
+      expect(await video('bl', 'mv_1', 'video-stream')).toMatchObject({ success: true });
+      expect(await video('wy', '7', 'video-stream')).toMatchObject({
+        success: false,
+        error: { code: 'unsupported' },
+      });
+      expect(await video('bl', 'BV1PPYk6jEQr_41871804935', 'video', { tier: 0 })).toMatchObject({
+        success: false,
+      });
+      const bad = await fetch(`${base}${stream}&q=x`, { headers: { Origin: BACKEND_ORIGIN } });
+      expect(bad.status).toBe(404);
+    },
+  );
+
   it('音频路由的失败经管理路由按序号查询，参数只收非负整数', async () => {
-    const env = await environment(false);
+    const env = await environment();
     expect(await (await env.request('/music/failures', { after: 0 })).json()).toEqual({
       protocol: 1,
       success: true,
       data: { latest: 0, items: [], sources: [] },
     });
-    expect((await fetch(`${env.url()}/music/stream/wy/7.mp3?q=320k`)).status).toBe(502);
+    expect(await isSilent(fetch(`${env.url()}/music/stream/wy/7.mp3?q=320k`))).toBe(true);
     const answer: unknown = await (await env.request('/music/failures', { after: 0 })).json();
     expect(answer).toMatchObject({
       data: { items: [{ ref: { platform: 'wy', id: '7' }, code: 'not-installed' }] },
@@ -400,119 +646,8 @@ describe('音乐 HTTP 服务', () => {
       expect((await env.request('/music/failures', body)).status).toBe(400);
   });
 
-  it('配置损坏与曲目记录损坏不阻塞后端，不覆盖损坏记录', async () => {
-    const env = await environment();
-    await writeFile(join(env.directory, 'state/music-source.v1.json'), '{broken');
-    await env.restart();
-    expect(await (await env.request('/music/status')).json()).toMatchObject({
-      data: { lx: 'invalid-config' },
-    });
-    await writeFile(join(env.directory, 'state/music-source.v1.json'), JSON.stringify(env.config));
-    await writeFile(join(env.directory, 'state/music-catalog.v1.json'), '{broken-catalog');
-    await env.restart();
-    expect(await (await env.request('/music/status')).json()).toMatchObject({
-      data: { lx: 'catalog-unavailable' },
-    });
-    expect(await readFile(join(env.directory, 'state/music-catalog.v1.json'), 'utf8')).toBe(
-      '{broken-catalog',
-    );
-    expect((await env.request('/plugin/status')).status).toBe(200);
-  });
-
-  it('补平台字段后超限的记录不会写坏缓存或阻止重启', async () => {
-    const env = await environment();
-    const song = { songmid: 'limit', note: '' };
-    song.note = 'x'.repeat(8192 - Buffer.byteLength(JSON.stringify(song)));
-    expect(Buffer.byteLength(JSON.stringify(song))).toBe(8192);
-    env.route((_request, response) => {
-      response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify([song]));
-    });
-    const answer = await env.request('/music/search', {
-      platform: 'tx',
-      kind: 'track',
-      query: '边界曲目',
-      cursor: null,
-    });
-    expect(await answer.json()).toMatchObject({
-      success: false,
-      error: { code: 'invalid-upstream' },
-    });
-    await env.restart();
-    expect(await (await env.request('/music/status')).json()).toMatchObject({
-      data: { lx: 'ready' },
-    });
-  });
-
-  it('更换来源配置后不继续使用旧配置下保存的私有记录', async () => {
-    const env = await environment();
-    await (
-      await env.request('/music/search', {
-        platform: 'tx',
-        kind: 'track',
-        query: '晨光',
-        cursor: null,
-      })
-    ).json();
-    await writeFile(
-      join(env.directory, 'state/music-source.v1.json'),
-      JSON.stringify({ ...env.config, userToken: 'new-user-token' }),
-    );
-    await env.restart();
-    const answer = await env.request('/music/resolve', {
-      ref: { platform: 'tx', id: '0007' },
-      quality: '128k',
-    });
-    expect(await answer.json()).toMatchObject({ error: { code: 'track-missing' } });
-  });
-
-  it('取消客户端请求会关闭上游，晚答不保存曲目', async () => {
-    const env = await environment();
-    let upstreamResponse: ServerResponse | undefined;
-    let closed = false;
-    env.route((_request, response) => {
-      upstreamResponse = response;
-      response.once('close', () => {
-        closed = true;
-      });
-    });
-    const controller = new AbortController();
-    const pending = env.request(
-      '/music/search',
-      { platform: 'tx', kind: 'track', query: '晨光', cursor: null },
-      controller.signal,
-    );
-    const rejected = expect(pending).rejects.toBeDefined();
-    await vi.waitFor(() => expect(upstreamResponse).toBeDefined());
-    controller.abort();
-    await rejected;
-    await vi.waitFor(() => expect(closed).toBe(true));
-    await expect(
-      readFile(join(env.directory, 'state/music-catalog.v1.json')),
-    ).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
-  it('释放后端会结束未完成的上游请求', async () => {
-    const env = await environment();
-    let started = false;
-    let closed = false;
-    env.route((_request, response) => {
-      started = true;
-      response.once('close', () => {
-        closed = true;
-      });
-    });
-    const pending = env
-      .request('/music/search', { platform: 'tx', kind: 'track', query: '晨光', cursor: null })
-      .catch(() => null);
-    await vi.waitFor(() => expect(started).toBe(true));
-    await env.close();
-    await pending;
-    await vi.waitFor(() => expect(closed).toBe(true));
-  });
-
-  it('本地收藏走管理路由，不要网易云组件：加入、读键、分页、刷新、取消；参数不对答 400，其他平台答不支持', async () => {
-    const env = await environment(false);
+  it('本地收藏走管理路由，不经来源包：加入、读键、分页、刷新、取消；参数不对答 400，不能重取曲目的平台答不支持', async () => {
+    const env = await environment(true);
     const track = (id: string, platform = 'wy') => ({
       ref: { platform, id },
       title: `曲目 ${id}`,
@@ -574,408 +709,236 @@ describe('音乐 HTTP 服务', () => {
       (await post('/music/favorites-add', { kind: 'track', items: [track('1', 'tx')] })).status,
     ).toBe(501);
   });
-});
 
-describe('网易云经 NCM', () => {
-  const NCM_SONG = { id: 7, name: '曲目', ar: [{ id: 3, name: '艺人' }], al: {}, dt: 1000, fee: 8 };
-  const api = (): NcmApi => ({
-    cloudsearch: vi.fn(async () => ({
-      body: { code: 200, result: { songs: [NCM_SONG], songCount: 1 } },
-    })),
-    song_url_v1: vi.fn(async () => ({
-      body: {
-        code: 200,
-        data: [
-          {
-            id: 7,
-            url: 'https://m701.music.126.net/a.mp3',
-            level: 'standard',
-            freeTrialInfo: null,
-          },
-        ],
-      },
-    })),
-    song_detail: vi.fn(async () => ({ body: { code: 200, songs: [NCM_SONG], privileges: [] } })),
-    album: vi.fn(async () => ({
-      body: { code: 200, album: { id: 5, name: '专辑', size: 1 }, songs: [NCM_SONG] },
-    })),
-    artists: vi.fn(async () => ({
-      body: { code: 200, artist: { id: 3, name: '艺人' }, hotSongs: [NCM_SONG] },
-    })),
-    artist_album: vi.fn(async () => ({
-      body: {
-        code: 200,
-        more: false,
-        artist: { id: 3, name: '艺人', albumSize: 1 },
-        hotAlbums: [{ id: 5, name: '专辑', type: 'EP', subType: 'Remix', size: 4 }],
-      },
-    })),
-    playlist_detail: vi.fn(async () => ({
-      body: {
-        code: 200,
-        playlist: { id: 9, name: '歌单', trackIds: [{ id: 7 }], tracks: [NCM_SONG] },
-        privileges: [],
-      },
-    })),
-    banner: vi.fn(async () => ({ body: { code: 200, banners: [] } })),
-    top_song: vi.fn(async () => ({ body: { code: 200, data: [{ id: 7 }] } })),
-    personalized: vi.fn(async () => ({ body: { code: 200, result: [] } })),
-    album_new: vi.fn(async () => ({ body: { code: 200, albums: [] } })),
-    toplist_detail: vi.fn(async () => ({ body: { code: 200, list: [] } })),
-    login_qr_key: vi.fn(async () => ({ body: { code: 200, data: { unikey: 'unikey' } } })),
-    login_qr_create: vi.fn(async () => ({
-      body: { code: 200, data: { qrimg: 'data:image/png;base64,iVBORw0KGgo=' } },
-    })),
-    login_qr_check: vi.fn(async () => ({ body: { code: 801, cookie: '' } })),
-    login_status: vi.fn(async () => ({ body: { data: { profile: { nickname: '听众' } } } })),
+  it('账号收藏读全一类后存档，重启后照样答给同一账号；退出登录后没有存档', async () => {
+    const env = await environment(SIGNED_IN_PACKAGE);
+    const saved = async () =>
+      (await (await env.request('/music/account-favorites-saved', { kind: 'track' })).json()) as {
+        data: { items: { item: { ref: { id: string } } }[] } | null;
+      };
+    expect((await saved()).data).toBeNull();
+    for (const cursor of [null, '2'])
+      expect(
+        (await env.request('/music/account-favorites', { kind: 'track', cursor })).status,
+      ).toBe(200);
+    await vi.waitFor(async () =>
+      expect((await saved()).data?.items.map((entry) => entry.item.ref.id)).toEqual([
+        '1',
+        '2',
+        '3',
+      ]),
+    );
+    await env.restart();
+    expect((await saved()).data).toMatchObject({ total: 3 });
+    expect((await env.request('/music/account-favorites-saved', { kind: 'radio' })).status).toBe(
+      400,
+    );
+    await env.request('/music/logout', {});
+    expect((await saved()).data).toBeNull();
   });
 
-  async function netease(loader: NcmLoader, extra: MusicServiceOptions = {}) {
+  it('再次登录后没有存档：昵称相同的另一个账号拿不到上一次登录存下的收藏', async () => {
+    const env = await environment(SIGNED_IN_PACKAGE);
+    const saved = async () =>
+      (
+        (await (await env.request('/music/account-favorites-saved', { kind: 'track' })).json()) as {
+          data: unknown;
+        }
+      ).data;
+    for (const cursor of [null, '2'])
+      await env.request('/music/account-favorites', { kind: 'track', cursor });
+    await vi.waitFor(async () => expect(await saved()).not.toBeNull());
+    expect((await env.request('/music/login-check', { key: 'k' })).status).toBe(200);
+    expect(await saved()).toBeNull();
+  });
+
+  it('来源包触发 invalidate 时一并清理该平台的账号收藏存档', async () => {
+    const env = await environment(SIGNED_IN_PACKAGE);
+    const saved = async () =>
+      (
+        (await (await env.request('/music/account-favorites-saved', { kind: 'track' })).json()) as {
+          data: unknown;
+        }
+      ).data;
+    for (const cursor of [null, '2'])
+      await env.request('/music/account-favorites', { kind: 'track', cursor });
+    await vi.waitFor(async () => expect(await saved()).not.toBeNull());
+    expect((await env.request('/music/test-invalidate', {})).status).toBe(200);
+    await vi.waitFor(async () => expect(await saved()).toBeNull());
+  });
+
+  it('歌单读过一遍就存下各页；再读时第一页照常问来源包，续页答存档', async () => {
+    const env = await environment(LIST_PACKAGE);
+    const ref = { platform: 'wy', id: '9' };
+    const calls = () => Number(Reflect.get(globalThis, 'themeListCalls') ?? 0);
+    const list = (cursor: string | null) =>
+      env.request('/music/list', { kind: 'playlist', ref, cursor });
+    const before = calls();
+    expect((await list(null)).status).toBe(200);
+    expect((await list('2')).status).toBe(200);
+    const saved = (await (
+      await env.request('/music/list-saved', { kind: 'playlist', ref })
+    ).json()) as { data: { items: { ref: { id: string } }[] }[] };
+    expect(saved.data.map((page) => page.items.map((track) => track.ref.id))).toEqual([
+      ['1', '2'],
+      ['3'],
+    ]);
+    await list(null);
+    await list('2');
+    expect(calls() - before).toBe(3);
+    expect(
+      (await env.request('/music/list-saved', { kind: 'playlist', ref, cursor: null })).status,
+    ).toBe(400);
+  });
+
+  it('在线音乐缓存的占用含账号收藏的存档，清空后存档也没了', async () => {
+    const env = await environment(SIGNED_IN_PACKAGE);
+    const stats = async () =>
+      ((await (await env.request('/music/cache-stats')).json()) as { data: { bytes: number } })
+        .data;
+    const saved = async () =>
+      (
+        (await (await env.request('/music/account-favorites-saved', { kind: 'track' })).json()) as {
+          data: unknown;
+        }
+      ).data;
+    for (const cursor of [null, '2'])
+      await env.request('/music/account-favorites', { kind: 'track', cursor });
+    await vi.waitFor(async () => expect(await saved()).not.toBeNull());
+    const before = (await stats()).bytes;
+    expect((await env.request('/music/cache-clear')).status).toBe(200);
+    expect(await saved()).toBeNull();
+    expect(await stats()).toMatchObject({ count: 0 });
+    expect((await stats()).bytes).toBeLessThan(before);
+    expect((await env.request('/music/cache-clear', { all: true })).status).toBe(400);
+  });
+});
+
+describe('组件安装', () => {
+  async function service(extra: MusicServiceOptions = {}) {
     const directory = await mkdtemp(join(tmpdir(), 'theme-music-'));
     DIRECTORIES.push(directory);
-    const music = await startMusicService(directory, { ncm: loader, ...extra });
-    const server = createServer((request, response) =>
-      request.method === 'GET'
-        ? music.stream(request, response)
-        : void music.handle(request, response),
-    );
+    const music = await startMusicService(directory, extra);
+    const server = createServer((request, response) => void music.handle(request, response));
     UPSTREAMS.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('端口无效');
     MUSICS.push(music);
     const url = `http://127.0.0.1:${address.port}`;
-    const call = async (path: string, body: unknown = {}): Promise<unknown> =>
+    return async (path: string, body: unknown = {}): Promise<unknown> =>
       (await fetch(url + path, { method: 'POST', body: JSON.stringify(body) })).json();
-    return Object.assign(call, { directory, url });
   }
 
-  it('组件已下载时列出网易云；第一次用到才加载，之后复用，搜索与取地址都走 NCM', async () => {
-    const load = vi.fn(async () => api());
-    const call = await netease({ installed: () => true, load });
-    expect(await call('/music/status')).toMatchObject({
-      data: { platforms: ['wy'], ncm: 'installed', lx: 'unconfigured' },
-    });
-    expect(load).not.toHaveBeenCalled();
-    const search = { platform: 'wy', kind: 'track', query: '曲目', cursor: null };
-    expect(await call('/music/search', search)).toMatchObject({
-      success: true,
-      data: { items: [{ ref: { platform: 'wy', id: '7' }, access: 'free' }], total: 1 },
-    });
-    await call('/music/search', search);
-    expect(
-      await call('/music/resolve', { ref: { platform: 'wy', id: '7' }, quality: '320k' }),
-    ).toMatchObject({
-      success: true,
-      data: {
-        url: 'https://m701.music.126.net/a.mp3',
-        requestedQuality: '320k',
-        actualQuality: '128k',
-      },
-    });
-    expect(await call('/music/tracks', { platform: 'wy', ids: ['7', '8'] })).toMatchObject({
-      success: true,
-      data: [{ ref: { platform: 'wy', id: '7' }, title: '曲目' }],
-    });
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(await call('/music/status')).toMatchObject({ data: { ncm: 'loaded' } });
-  });
+  it('来源包：没登记时答不支持；登记后在后台安装，装好就加载，状态列出它的平台', async () => {
+    const plain = await service();
+    expect(await plain('/music/components')).toEqual(
+      expect.objectContaining({ success: true, data: [] }),
+    );
+    for (const name of ['ncm', 'lxserver'])
+      expect(await plain('/music/install', { name })).toMatchObject({
+        success: false,
+        error: { code: 'unsupported' },
+      });
 
-  it('网易云曲目详情答过的不再问上游，上游没有的也记下；退出登录后先答旧的，后台补新', async () => {
-    const ncm = api();
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    const body = { platform: 'wy', ids: ['7', '8'] };
-    expect(await call('/music/tracks', body)).toMatchObject({
-      data: [{ ref: { platform: 'wy', id: '7' } }],
-    });
-    expect(await call('/music/tracks', body)).toMatchObject({
-      data: [{ ref: { platform: 'wy', id: '7' } }],
-    });
-    expect(ncm.song_detail).toHaveBeenCalledTimes(1);
-    await call('/music/logout');
-    expect(await call('/music/tracks', body)).toMatchObject({
-      data: [{ ref: { platform: 'wy', id: '7' } }],
-    });
-    await vi.waitFor(() => expect(ncm.song_detail).toHaveBeenCalledTimes(2));
-  });
-
-  it('列表与搜索取到的曲目记进曲目库，之后取详情不再问上游', async () => {
-    const ncm = api();
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    await call('/music/list', { kind: 'album', ref: { platform: 'wy', id: '5' }, cursor: null });
-    expect(await call('/music/tracks', { platform: 'wy', ids: ['7'] })).toMatchObject({
-      data: [{ ref: { platform: 'wy', id: '7' }, title: '曲目' }],
-    });
-    expect(ncm.song_detail).not.toHaveBeenCalled();
-  });
-
-  it('上游答操作频繁后冷却：元数据请求不再问上游、答 429 限流，取地址照常', async () => {
-    const ncm = api();
-    vi.mocked(ncm.cloudsearch).mockRejectedValue({ status: 405, body: { code: 405 } });
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    const search = { platform: 'wy', kind: 'album', query: '专辑', cursor: null };
-    const limited = await fetch(call.url + '/music/search', {
-      method: 'POST',
-      body: JSON.stringify(search),
-    });
-    expect(limited.status).toBe(429);
-    expect(await limited.json()).toMatchObject({ error: { code: 'rate-limited' } });
-    expect(await call('/music/tracks', { platform: 'wy', ids: ['7'] })).toMatchObject({
-      success: false,
-      error: { code: 'rate-limited' },
-    });
-    expect(ncm.song_detail).not.toHaveBeenCalled();
-    expect(ncm.cloudsearch).toHaveBeenCalledTimes(1);
-    expect(
-      await call('/music/resolve', { ref: { platform: 'wy', id: '7' }, quality: '128k' }),
-    ).toMatchObject({ success: true });
-  });
-
-  it('在线列表只由网易云提供：参数不对答 400，其他平台答不支持，列表不存在答 404', async () => {
-    const ncm = api();
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    const album = { kind: 'album', ref: { platform: 'wy', id: '5' }, cursor: null };
-    expect(await call('/music/list', album)).toMatchObject({
-      success: true,
-      data: {
-        owner: { ref: { platform: 'wy', id: '5' }, title: '专辑' },
-        items: [{ ref: { platform: 'wy', id: '7' } }],
-        total: 1,
-      },
-    });
-    for (const kind of ['playlist', 'artist'])
-      expect(
-        await call('/music/list', { kind, ref: { platform: 'wy', id: '9' }, cursor: null }),
-      ).toMatchObject({ success: true, data: { items: [{ title: '曲目' }] } });
-    const post = (body: unknown) =>
-      fetch(`${call.url}/music/list`, { method: 'POST', body: JSON.stringify(body) });
-    for (const body of [
-      { ...album, kind: 'track' },
-      { ...album, cursor: 2 },
-      { ...album, page: 1 },
-      { ...album, ref: { platform: 'wy', id: '5', title: '专辑' } },
-      { kind: 'album', ref: { platform: 'wy', id: '5' } },
-    ])
-      expect((await post(body)).status).toBe(400);
-    const other = await post({ ...album, ref: { platform: 'tx', id: '5' } });
-    expect(other.status).toBe(501);
-    vi.mocked(ncm.album).mockRejectedValueOnce({ status: 404, body: { code: 404 } });
-    const missing = await post(album);
-    expect(missing.status).toBe(404);
-    expect(await missing.json()).toMatchObject({ success: false, error: { code: 'not-found' } });
-  });
-
-  it('公共推荐：按类与地区答网易云的内容，参数不对答 400，组件没下载答未安装', async () => {
-    const ncm = api();
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    expect(await call('/music/discover', { kind: 'new-tracks', area: 'ea' })).toMatchObject({
-      success: true,
-      data: [{ ref: { platform: 'wy', id: '7' }, title: '曲目' }],
-    });
-    expect(vi.mocked(ncm.top_song).mock.calls[0]?.[0]).toMatchObject({ type: 96 });
-    const post = (body: unknown) =>
-      fetch(`${call.url}/music/discover`, { method: 'POST', body: JSON.stringify(body) });
-    for (const body of [
-      {},
-      { kind: 'mv' },
-      { kind: 'new-tracks' },
-      { kind: 'new-albums', area: 'us' },
-      { kind: 'banners', area: 'all' },
-    ])
-      expect((await post(body)).status).toBe(400);
-    const missing = await netease({ installed: () => false, load: async () => ncm });
-    expect(await missing('/music/discover', { kind: 'banners' })).toMatchObject({
-      success: false,
-      error: { code: 'not-installed' },
-    });
-  });
-
-  it('艺人专辑只由网易云提供：参数不对答 400，其他平台答不支持，艺人不存在答 404', async () => {
-    const ncm = api();
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    const request = { ref: { platform: 'wy', id: '3' }, cursor: null };
-    expect(await call('/music/artist-albums', request)).toMatchObject({
-      success: true,
-      data: {
-        items: [{ ref: { platform: 'wy', id: '5' }, kind: 'ep', subType: 'remix', trackCount: 4 }],
-        total: 1,
-        nextCursor: null,
-      },
-    });
-    const post = (body: unknown) =>
-      fetch(`${call.url}/music/artist-albums`, { method: 'POST', body: JSON.stringify(body) });
-    for (const body of [
-      { ref: request.ref },
-      { ...request, cursor: 2 },
-      { ...request, kind: 'album' },
-      { ...request, ref: { platform: 'wy', id: '3', name: '艺人' } },
-    ])
-      expect((await post(body)).status).toBe(400);
-    expect((await post({ ...request, ref: { platform: 'tx', id: '3' } })).status).toBe(501);
-    vi.mocked(ncm.artist_album).mockRejectedValueOnce({ status: 404, body: { code: 404 } });
-    const missing = await post(request);
-    expect(missing.status).toBe(404);
-    expect(await missing.json()).toMatchObject({ success: false, error: { code: 'not-found' } });
-  });
-
-  it('网易云组件：没登记时答不支持；登记后在后台安装，装好后状态列出网易云', async () => {
-    const plain = await netease({ installed: () => false, load: async () => api() });
-    expect(await plain('/music/ncm')).toMatchObject({
-      success: true,
-      data: { package: null, phase: 'missing' },
-    });
-    expect(await plain('/music/ncm-install')).toMatchObject({
-      success: false,
-      error: { code: 'unsupported' },
-    });
-
-    const zip = await zipForRelease([{ path: 'package.json', bytes: new Uint8Array([123, 125]) }]);
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const zip = await zipForRelease([
+      { path: 'source.json', bytes: encode('{"name":"ncm","version":"1.0.0","protocol":1}') },
+      { path: 'index.cjs', bytes: encode(NETEASE_PACKAGE) },
+    ]);
     const components = join(await mkdtemp(join(tmpdir(), 'theme-music-ncm-')), 'components');
     DIRECTORIES.push(dirname(components));
     const component = {
-      version: '4.41.1',
-      url: 'https://cnb.example.test/ncm-4.41.1.zip',
+      name: 'ncm',
+      version: '1.0.0',
+      protocol: 1,
+      platforms: ['wy' as const],
+      url: 'https://cnb.example.test/ncm-1.0.0.zip',
       size: zip.length,
       sha256: createHash('sha256').update(zip).digest('hex'),
-      unpackedSize: 2,
+      unpackedSize: zip.length,
       licenses: ['MIT'],
     };
-    const marker = join(componentDirectory(components, 'ncm', component.version), COMPONENT_MARKER);
-    const call = await netease(
-      { installed: () => existsSync(marker), load: async () => api() },
-      { ncmInstall: { components, package: component, fetch: async () => new Response(zip) } },
-    );
+    const call = await service({
+      packages: { components, descriptors: [component], fetch: async () => new Response(zip) },
+    });
     expect(await call('/music/status')).toMatchObject({ data: { platforms: [], ncm: 'missing' } });
-    expect(await call('/music/ncm-install')).toMatchObject({
+    expect(await call('/music/install', { name: 'ncm' })).toMatchObject({
       success: true,
-      data: { package: { version: '4.41.1', size: zip.length }, failure: null },
+      data: { package: { version: '1.0.0', size: zip.length }, failure: null },
     });
     await vi.waitFor(async () =>
-      expect(await call('/music/ncm')).toMatchObject({ data: { phase: 'installed' } }),
+      expect(await call('/music/status')).toMatchObject({ data: { platforms: ['wy'] } }),
     );
-    expect(await call('/music/status')).toMatchObject({
-      data: { platforms: ['wy'], ncm: 'installed' },
+    expect(await call('/music/components')).toMatchObject({
+      data: [{ name: 'ncm', phase: 'installed' }],
     });
+    expect(existsSync(join(componentDirectory(components, 'ncm', '1.0.0'), COMPONENT_MARKER))).toBe(
+      true,
+    );
   });
 
-  it('lxserver 组件：没登记时答不支持；装好后不必拉起，状态就写托管、列出其他平台', async () => {
-    const plain = await netease({ installed: () => false, load: async () => api() });
-    expect(await plain('/music/lx-install')).toMatchObject({ error: { code: 'unsupported' } });
-
-    const zip = await zipForRelease([{ path: 'index.js', bytes: new Uint8Array([10]) }]);
-    const root = await mkdtemp(join(tmpdir(), 'theme-music-lx-'));
+  it('按包名列出、安装与卸载：登记了描述的包都能装，协议版本不符的不提供；开发时直接加载的包算装好', async () => {
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const zip = await zipForRelease([
+      { path: 'source.json', bytes: encode('{"name":"qq","version":"0.1.0","protocol":1}') },
+      { path: 'index.cjs', bytes: encode(NETEASE_PACKAGE.replace("'wy'", "'tx'")) },
+    ]);
+    const root = await mkdtemp(join(tmpdir(), 'theme-music-qq-'));
     DIRECTORIES.push(root);
-    const component = {
-      version: '2.1.3',
-      url: 'https://cnb.example.test/lxserver-2.1.3.zip',
+    const described = (name: string, protocol: number) => ({
+      name,
+      version: '0.1.0',
+      protocol,
+      platforms: ['tx' as const],
+      url: `https://cnb.example.test/${name}-0.1.0.zip`,
       size: zip.length,
       sha256: createHash('sha256').update(zip).digest('hex'),
-      unpackedSize: 1,
-      licenses: ['Apache-2.0'],
-    };
-    const install = { components: join(root, 'components'), package: component };
-    const call = await netease(
-      { installed: () => false, load: async () => api() },
-      { lxHost: { install: { ...install, fetch: async () => new Response(zip) }, data: root } },
-    );
-    expect(await call('/music/status')).toMatchObject({
-      data: { platforms: [], lx: 'unconfigured', lxHosted: false },
+      unpackedSize: zip.length,
+      licenses: ['MIT'],
     });
-    expect(await call('/music/lx-install')).toMatchObject({
-      data: { package: { version: '2.1.3' } },
+    const call = await service({
+      sourceDirectories: [await neteasePackage(join(root, 'ncm'))],
+      packages: {
+        components: join(root, 'components'),
+        descriptors: [described('qq', 1), described('kugou', 2)],
+        fetch: async () => new Response(zip),
+      },
+    });
+    expect(await call('/music/components')).toMatchObject({
+      success: true,
+      data: [
+        { name: 'qq', phase: 'missing', package: { version: '0.1.0', size: zip.length } },
+        { name: 'ncm', phase: 'installed', package: null },
+      ],
+    });
+    expect(await call('/music/install', { name: 'kugou' })).toMatchObject({
+      error: { code: 'unsupported' },
+    });
+    for (const body of [{ name: 'QQ' }, { name: 'qq', more: 1 }, {}])
+      expect(await call('/music/install', body)).toMatchObject({
+        error: { code: 'invalid-request' },
+      });
+    expect(await call('/music/install', { name: 'qq' })).toMatchObject({
+      success: true,
+      data: { package: { version: '0.1.0' }, failure: null },
     });
     await vi.waitFor(async () =>
-      expect(await call('/music/lx-component')).toMatchObject({ data: { phase: 'installed' } }),
+      expect(await call('/music/status')).toMatchObject({
+        data: {
+          sources: [
+            { platform: 'wy', module: 'ncm' },
+            { platform: 'tx', module: 'qq' },
+          ],
+        },
+      }),
     );
-    expect(existsSync(join(root, 'components', 'lxserver-2.1.3', 'index.js'))).toBe(true);
-    expect(await call('/music/status')).toMatchObject({
-      data: { platforms: ['tx', 'kw', 'kg', 'mg'], lx: 'ready', lxServer: null, lxHosted: true },
+    expect(
+      await call('/music/uninstall', { component: 'qq', favorites: false, sources: false }),
+    ).toMatchObject({ data: { failed: null, restart: false } });
+    expect(await call('/music/components')).toMatchObject({
+      data: [{ name: 'qq', phase: 'missing' }, { name: 'ncm' }],
     });
-  });
-
-  it('lxserver 组件目录现成时不提供下载，有 index.js 就算装好', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'theme-music-lxapp-'));
-    DIRECTORIES.push(root);
-    await mkdir(join(root, 'app'));
-    await writeFile(join(root, 'app', 'index.js'), '');
-    const call = await netease(
-      { installed: () => false, load: async () => api() },
-      { lxHost: { app: join(root, 'app'), data: join(root, 'lxserver') } },
-    );
-    expect(await call('/music/lx-component')).toMatchObject({
-      data: { package: null, phase: 'installed' },
-    });
-    expect(await call('/music/lx-install')).toMatchObject({ error: { code: 'unsupported' } });
-    expect(await call('/music/status')).toMatchObject({ data: { lx: 'ready', lxHosted: true } });
-  });
-
-  it('扫码登录后状态只给昵称，Cookie 只在状态目录并随请求交给 NCM；退出后清除', async () => {
-    const ncm = api();
-    vi.mocked(ncm.login_qr_check).mockResolvedValue({
-      body: { code: 803, cookie: 'MUSIC_U=private-login' },
-    });
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    const settings = join(call.directory, 'music-netease.v1.json');
-    expect(await call('/music/login-start')).toMatchObject({ data: { key: 'unikey' } });
-    expect(await call('/music/login-check', { key: 'unikey' })).toEqual({
-      protocol: 1,
-      success: true,
-      data: { state: 'signed-in' },
-    });
-    const status = await call('/music/status');
-    expect(status).toMatchObject({ data: { account: { nickname: '听众' }, unblock: false } });
-    expect(JSON.stringify(status)).not.toContain('private-login');
-    expect(await readFile(settings, 'utf8')).toContain('private-login');
-    await call('/music/search', { platform: 'wy', kind: 'track', query: '曲目', cursor: null });
-    expect(ncm.cloudsearch).toHaveBeenLastCalledWith(
-      expect.objectContaining({ cookie: 'MUSIC_U=private-login' }),
-    );
-    expect(await call('/music/logout')).toMatchObject({ data: { account: null } });
-    expect(await readFile(settings, 'utf8')).not.toContain('private-login');
-    for (const [path, body] of [
-      ['/music/login-check', {}],
-      ['/music/login-check', { key: 1 }],
-      ['/music/logout', { all: true }],
-      ['/music/unblock', { enabled: 'true' }],
-      ['/music/unblock', { enabled: true, more: 1 }],
-    ] as const)
-      expect(await call(path, body)).toMatchObject({ error: { code: 'invalid-request' } });
-  });
-
-  it('切换解灰或登录状态后，音频路由不再用按旧设置取的地址', async () => {
-    const ncm = api();
-    vi.mocked(ncm.song_url_v1).mockResolvedValue({
-      body: { code: 200, data: [{ id: 7, url: 'http://127.0.0.1:9/a.mp3', freeTrialInfo: null }] },
-    });
-    const call = await netease({ installed: () => true, load: async () => ncm });
-    const open = async () => (await fetch(`${call.url}/music/stream/wy/7.mp3?q=320k`)).status;
-    expect([await open(), await open()]).toEqual([502, 502]);
-    expect(ncm.song_url_v1).toHaveBeenCalledTimes(1);
-    expect(await call('/music/unblock', { enabled: true })).toMatchObject({
-      data: { unblock: true },
-    });
-    await open();
-    expect(ncm.song_url_v1).toHaveBeenCalledTimes(2);
-    await call('/music/logout');
-    await open();
-    expect(ncm.song_url_v1).toHaveBeenCalledTimes(3);
-  });
-
-  it('加载失败时答上游不可用并标为失败，下一次请求重新加载', async () => {
-    const load = vi.fn<NcmLoader['load']>(async () => {
-      throw new Error('损坏');
-    });
-    const call = await netease({ installed: () => true, load });
-    const search = { platform: 'wy', kind: 'track', query: '曲目', cursor: null };
-    expect(await call('/music/search', search)).toMatchObject({
-      success: false,
-      error: { code: 'upstream-unavailable' },
-    });
-    expect(await call('/music/status')).toMatchObject({
-      data: { platforms: ['wy'], ncm: 'failed' },
-    });
-    load.mockImplementationOnce(async () => api());
-    expect(await call('/music/search', search)).toMatchObject({ success: true });
-    expect(load).toHaveBeenCalledTimes(2);
+    expect(await call('/music/status')).toMatchObject({ data: { platforms: ['wy'] } });
   });
 });

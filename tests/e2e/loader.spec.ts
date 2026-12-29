@@ -162,7 +162,7 @@ test('打包后的真实应用提交根组件后确认，首次标识发布后�
   expect(main.writes).toContain('last-good.json');
 });
 
-test('回退确认先记录坏版本，再改指针；写入失败能从信息中心重试', async ({ page }) => {
+test('回退确认先记录坏版本，再改指针；写入失败能从消息中心重试', async ({ page }) => {
   const files = builtLoaderFiles();
   minimalFrontend(files, NEXT);
   pointer(files, { version: NEXT, previous: CURRENT });
@@ -267,7 +267,7 @@ test('根组件渲染失败不会被记成健康版本', async ({ page }) => {
   const app = await serveLoader(page, files);
   await page.goto('/');
   await expect.poll(() => errors).toContain('app-root-render-failure');
-  await expect(page.locator('#root')).toBeEmpty();
+  await expect(page.locator('[data-startup-state="crashed"]')).toBeVisible();
   // 留出宿主替身应答的事件轮次，确认没有随后到达的错误确认写入。
   await page.waitForTimeout(100);
   expect((await counts(page)).installations['']?.[CURRENT.dir]).toBe(1);

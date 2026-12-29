@@ -200,4 +200,27 @@ describe('startPlaylistPlaces', () => {
     expect(placeName({ id: 'playlist', subject: guidOf(9) }, t, lookup)).toBe('Playlist');
     expect(placeName({ id: 'playlist', subject: guidOf(1) }, t)).toBe('Playlist');
   });
+
+  it('刷新后重建的当前列表：清单读回前不核对，读回时已删就退到上一条', async () => {
+    const host = installFakeHost();
+    new FakePlaylists(host, [makePlaylist(0, 'Default', { isActive: true })], (event, payload) =>
+      host.emit(event, payload),
+    );
+    const store = createStore();
+    const history = startNavHistory(store, { id: 'albums' }, undefined, {
+      index: 1,
+      entries: [
+        { place: { id: 'songs' }, arrivedBy: 'refresh' },
+        { place: { id: 'playlist', subject: guidOf(5) }, arrivedBy: 'refresh' },
+      ],
+    });
+    const playlists = startPlaylists(store, host.fb);
+    const objects = startObjectOpener(store, { history, kinds: READY_KINDS });
+    const places = startPlaylistPlaces(store, history, playlists, objects);
+    expect(store.get(historyAtom).place).toEqual({ id: 'playlist', subject: guidOf(5) });
+    await playlists.ready;
+    await settle();
+    expect(store.get(historyAtom)).toMatchObject({ place: { id: 'songs' }, arrival: null });
+    places.dispose();
+  });
 });

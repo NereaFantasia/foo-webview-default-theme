@@ -12,6 +12,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: var(--spacingVerticalM);
@@ -30,20 +31,17 @@
 .sections > * {
   flex-shrink: 0;
 }
-.notice {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacingHorizontalS);
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL);
-  color: var(--colorNeutralForeground2);
+/* 墙的提示条在滚动区上方，左右与墙的内容对齐；详情页的在页头下 */
+.wallFailure {
+  margin: var(--spacingVerticalL) var(--spacingHorizontalXXL) 0;
+}
+.detailFailure {
+  margin-bottom: var(--spacingVerticalM);
 }
 .empty {
   flex: 1;
   display: grid;
   place-items: center;
-  color: var(--colorNeutralForeground3);
-  padding: var(--spacingVerticalL) var(--spacingHorizontalL);
 }
 @media (max-width: 600px) {
   .wall {

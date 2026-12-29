@@ -58,6 +58,17 @@ async function open(page: Page, height = 2000, dimension = 'genre') {
   });
   await page.goto('/');
   await expect(group(page, 'Blue Train')).toBeVisible();
+  // 读到偏好后从封面墙换成列表，内容上移淡入；停稳之后量到的位置才作数
+  await expect
+    .poll(() =>
+      group(page, 'Blue Train').evaluate((row) => {
+        for (let node: Element | null = row; node; node = node.parentElement)
+          if (node.getAnimations().some((animation) => animation.playState === 'running'))
+            return true;
+        return false;
+      }),
+    )
+    .toBe(false);
 }
 
 test.afterEach(() => expect(errors).toEqual([]));
@@ -139,6 +150,28 @@ test('快速反向从当前进度继续，封面和曲目恢复且没有遗留�
   await expect(ghost(page)).toHaveCount(0);
   await expect(group(page, 'Blue Train').locator('[data-list-cover]')).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Blue Train 1' })).toBeVisible();
+});
+
+test('展开的副本里画的是封面，不先出占位', async ({ page }) => {
+  await open(page);
+  const album = group(page, 'Blue Train');
+  await expect(album.locator('[data-list-cover] img')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await album.getByRole('button', { name: '折叠', exact: true }).click();
+  await expect(album).toHaveAttribute('aria-expanded', 'false');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const images = await album
+    .getByRole('button', { name: '展开', exact: true })
+    .evaluate(async (button) => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('缺少开合按钮');
+      button.click();
+      await new Promise(requestAnimationFrame);
+      // 副本第一层是展开的这一组，第二层是下面的组
+      const body = document.querySelector('[data-table-fold-ghost]')?.firstElementChild;
+      if (!body) throw new Error('没有展开副本');
+      return body.querySelectorAll('img').length;
+    });
+  expect(images).toBeGreaterThan(0);
 });
 
 test('末尾分组保住标题位置，滚动时结束动画；减弱动效直接到位', async ({ page }) => {

@@ -1,19 +1,13 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
   DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
-import {
-  ArrowClockwise16Regular,
-  ArrowSync16Regular,
-  Checkmark16Regular,
-  Copy16Regular,
-  FolderOpen16Regular,
-} from '@fluentui/react-icons';
+import { Dialog } from '../motion/Surfaces.tsx';
+import { ArrowClockwise16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useState } from 'react';
 import { diagnosticsAtom } from '../host/infoCenter.ts';
@@ -115,7 +109,6 @@ export function PluginUpdateRow() {
               <Button
                 className={controls.field}
                 size="small"
-                icon={outcome === 'copied' ? <Checkmark16Regular /> : <Copy16Regular />}
                 onClick={() => void copy(runtimeLogReport(diagnostics))}
               >
                 {t(
@@ -135,7 +128,6 @@ export function PluginUpdateRow() {
             <Button
               id={buttonId}
               className={controls.field}
-              icon={<FolderOpen16Regular />}
               aria-labelledby={`${buttonId} ${labelId}`}
               aria-describedby={descriptionId}
               onClick={() => void service.openRecovery().then((ok) => setOpenFailed(!ok))}
@@ -147,7 +139,6 @@ export function PluginUpdateRow() {
               id={buttonId}
               className={available ? undefined : controls.field}
               appearance={available ? 'primary' : 'secondary'}
-              icon={available ? <ArrowClockwise16Regular /> : <ArrowSync16Regular />}
               disabledFocusable={busy}
               aria-labelledby={`${buttonId} ${labelId}`}
               aria-describedby={descriptionId}
@@ -190,7 +181,11 @@ export function PluginUpdateRow() {
               >
                 {t('update.pluginInstall')}
               </Button>
-              <Button autoFocus onClick={() => setConfirmation(null)}>
+              <Button
+                className={controls.field}
+                data-dialog-focus
+                onClick={() => setConfirmation(null)}
+              >
                 {t('common.cancel')}
               </Button>
             </DialogActions>

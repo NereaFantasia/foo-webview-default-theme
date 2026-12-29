@@ -74,6 +74,19 @@ describe('各渲染器的行', () => {
     expect(keysOf(rows)).toEqual(['flowSpeed', 'hue', 'saturation', 'brightness']);
     expect(rows.find((row) => row.key === 'hue')).toMatchObject({ target: 'flow', value: 30 });
   });
+
+  it('流动亮片：随音乐律动默认开启，律动强度与两项翻转设置在其下方，关闭后不显示；随后是模糊与调色', () => {
+    const rows = backdropRowsOf('glitter', NO_STORED_OPTIONS);
+    const rest = ['blur', 'hue', 'saturation', 'brightness'];
+    const music = ['audioStrength', 'turnPerBeat', 'turnDecayMs'];
+    expect(keysOf(rows)).toEqual(['flowSpeed', 'audio', ...music, ...rest]);
+    expect(rows.find((row) => row.key === 'audio')).toMatchObject({ value: true });
+    expect(keysOf(backdropRowsOf('glitter', parsed('{"glitter":{"audio":false}}')))).toEqual([
+      'flowSpeed',
+      'audio',
+      ...rest,
+    ]);
+  });
 });
 
 describe('读数', () => {
@@ -81,16 +94,19 @@ describe('读数', () => {
   const rangeOf = (raw: string, key: string): RangeRow => {
     const row = backdropRowsOf('titanium', parsed(raw))
       .concat(backdropRowsOf('mesh', parsed(raw)))
+      .concat(backdropRowsOf('glitter', parsed(raw)))
       .find((candidate) => candidate.key === key);
     if (row?.kind !== 'range') throw new Error(`没有 ${key} 这一行`);
     return row;
   };
 
-  it('百分数；纹路移动时长按秒取一位小数；色相带正负号与度', () => {
+  it('百分数；时长按秒取一位小数；色相带正负号，翻转角度不带', () => {
     expect(rowText(rangeOf('{}', 'grain'), t)).toBe('70%');
     expect(rowText(rangeOf('{"titanium":{"crestShiftMs":2500}}', 'crestShiftMs'), t)).toBe(
       '2.5 秒',
     );
+    expect(rowText(rangeOf('{}', 'turnDecayMs'), t)).toBe('0.2 秒');
+    expect(rowText(rangeOf('{}', 'turnPerBeat'), t)).toBe('120°');
     expect(rowText(rangeOf('{"mesh":{"hue":30}}', 'hue'), t)).toBe('+30°');
     expect(rowText(rangeOf('{"mesh":{"hue":-45}}', 'hue'), t)).toBe('−45°');
     expect(rowText(rangeOf('{}', 'hue'), t)).toBe('0°');

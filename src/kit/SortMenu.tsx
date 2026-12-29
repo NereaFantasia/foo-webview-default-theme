@@ -1,4 +1,5 @@
-import { ScrollMenu as Menu, ScrollMenuPopover as MenuPopover } from './ScrollMenuPopover.tsx';
+import { MenuSurface } from '../theme/MenuSurface.tsx';
+import { Menu } from '../motion/Surfaces.tsx';
 import {
   Button,
   MenuButton,
@@ -9,9 +10,9 @@ import {
   MenuItemRadio,
   MenuList,
   MenuTrigger,
-  Tooltip,
   mergeClasses,
 } from '@fluentui/react-components';
+import { Tooltip } from './Tooltip.tsx';
 import {
   ArrowDown20Regular,
   ArrowSortDownLines20Regular,
@@ -33,6 +34,8 @@ export interface SortOption<T extends string> {
 export interface SortGroup<T extends string> {
   readonly label?: string;
   readonly options: readonly SortOption<T>[];
+  /** 接在这一组选项后面的一条命令，如编辑某个字段的设置 */
+  readonly command?: { readonly label: string; readonly run: () => void };
 }
 
 export interface SortMenuProps<T extends string> {
@@ -46,17 +49,15 @@ export interface SortMenuProps<T extends string> {
   readonly shuffle?: { readonly value: T; readonly label: string; readonly run: () => void };
   readonly buttonAttributes?: Readonly<Record<`data-${string}`, string>>;
   /**
-   * 命令栏里的排序键：键上固定写「排序」，图标随方向变，方向只在菜单里改；`labelled` 为 false 时只留图标
-   * 不传时是左栏那种写当前字段的键，旁边另有方向键
+   * 图标随方向变的排序键，方向只在菜单里改：键上固定写「排序」，`labelled` 为 false 时只留图标。
+   * 不传时是写当前字段的键，旁边另有方向键
    */
   readonly tool?: { readonly labelled: boolean };
-  /** 左栏这类窄处保留字段名、只在菜单里改方向时传 false */
-  readonly directionKey?: boolean;
 }
 
 /**
- * 只编辑排序选择；实际排序、保存与操作范围由调用方负责。左栏的字段键写当前字段，方向另有一个图标键一点就反转；
- * 命令栏里的排序键文字固定，当前字段与方向写在 Tooltip 和菜单的勾选里
+ * 只编辑排序选择；实际排序、保存与操作范围由调用方负责。写当前字段的键旁边另有一个图标键，一点就反转方向；
+ * `tool` 形态的键不写字段，当前字段与方向写在 Tooltip 和菜单的勾选里
  */
 export function SortMenu<T extends string>(props: SortMenuProps<T>) {
   const t = useAtomValueRawSync(translateAtom);
@@ -68,10 +69,7 @@ export function SortMenu<T extends string>(props: SortMenuProps<T>) {
   const selected = random ? props.shuffle : options.find((option) => option.value === props.field);
   const direction = props.descending ? 'descending' : 'ascending';
   const value = props.valueLabel ?? selected?.label ?? '';
-  const flip =
-    props.onDescending && !random && !tool && props.directionKey !== false
-      ? props.onDescending
-      : null;
+  const flip = props.onDescending && !random && !tool ? props.onDescending : null;
   // 没有方向可选时（随机、缺省顺序）提示里不写升降序
   const tooltip =
     tool && !random && props.onDescending
@@ -110,7 +108,7 @@ export function SortMenu<T extends string>(props: SortMenuProps<T>) {
             </MenuButton>
           </Tooltip>
         </MenuTrigger>
-        <MenuPopover>
+        <MenuSurface>
           <MenuList aria-label={t('query.sort')}>
             {props.groups.map((group, index) => (
               <MenuGroup key={group.label ?? index}>
@@ -127,6 +125,11 @@ export function SortMenu<T extends string>(props: SortMenuProps<T>) {
                     {option.label}
                   </MenuItemRadio>
                 ))}
+                {group.command && (
+                  <MenuItem onClick={group.command.run} data-sort-command>
+                    {group.command.label}
+                  </MenuItem>
+                )}
               </MenuGroup>
             ))}
             {props.shuffle && (
@@ -152,7 +155,7 @@ export function SortMenu<T extends string>(props: SortMenuProps<T>) {
               </>
             )}
           </MenuList>
-        </MenuPopover>
+        </MenuSurface>
       </Menu>
       {flip && (
         <Tooltip

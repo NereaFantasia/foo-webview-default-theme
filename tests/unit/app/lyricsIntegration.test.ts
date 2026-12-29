@@ -1,6 +1,9 @@
 import { atom } from 'jotai/vanilla';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startLyricsIntegration } from '../../../src/app/lyricsIntegration.ts';
+import type { AppleAccount, AppleMusicService } from '../../../src/playback/appleMusic.ts';
+import { miniWindowAtom } from '../../../src/host/miniWindow.ts';
+import { markMiniLyricsShown } from '../../../src/lyrics/currentLyricsShown.ts';
 import { startNavHistory } from '../../../src/nav/navHistory.ts';
 import { startRightCard } from '../../../src/shell/right-card/rightCard.ts';
 import { createMemoryConfigWriter } from '../../fixtures/dataWriter.ts';
@@ -9,7 +12,9 @@ import { makeTrack } from '../../fixtures/tracks.ts';
 import { onlineAddress } from '../../../src/server/onlineAddress.ts';
 import { lyricCardAtom, lyricLogAtom } from '../../../src/immersive/lyrics/lyricLog.ts';
 
-async function setup() {
+type Deps = Parameters<typeof startLyricsIntegration>[0];
+
+async function setup(extra: Pick<Deps, 'appleMusic' | 'backend'> = {}) {
   const documentState = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   vi.stubGlobal('document', documentState);
   const env = await startPlayingTrack();
@@ -29,6 +34,7 @@ async function setup() {
       rightCard: { card },
       playback: env.playback,
       configWriter: createMemoryConfigWriter(env.host.fb),
+      ...extra,
     },
     env.host.fb,
   );
@@ -109,6 +115,11 @@ describe('歌词装配', () => {
       local: false,
       query: { title: '因为爱情', neteaseId: '64317' },
     });
+    // MV 的 ID 不是网易云的曲目 ID，按曲名与艺人搜
+    const mv = onlineAddress(4000, { platform: 'wy', id: 'mv_5404646' }, '128k') ?? '';
+    env.play(makeTrack({ path: mv, title: '光年之外' }));
+    await flush();
+    expect(env.store.get(env.integration.track)?.query).not.toHaveProperty('neteaseId');
   });
 
   it('歌词页可见才激活，隐藏窗口、关闭或进入沉浸视图暂停；释放清掉时钟监听', async () => {
@@ -130,6 +141,33 @@ describe('歌词装配', () => {
     const before = env.host.listenerCount('playback:timeHighRes');
     env.integration.dispose();
     expect(env.host.listenerCount('playback:timeHighRes')).toBeLessThan(before);
+  });
+
+  it('迷你播放器里完整界面没画出来，歌词页与沉浸视图都不算在显示歌词', async () => {
+    const env = await setup();
+    env.play(makeTrack());
+    const mini = (active: boolean) =>
+      env.store.set(miniWindowAtom, { ...env.store.get(miniWindowAtom), active });
+    env.card.toggle('lyrics');
+    expect(env.store.get(env.integration.shown)).toBe(true);
+    mini(true);
+    expect(env.store.get(env.integration.shown)).toBe(false);
+    env.history.navigate({ id: 'nowPlaying' });
+    expect(env.store.get(env.integration.shown)).toBe(false);
+    mini(false);
+    expect(env.store.get(env.integration.shown)).toBe(true);
+  });
+
+  it('迷你播放器显示着歌词时算在显示歌词，显示出来时时钟重新对准', async () => {
+    const env = await setup();
+    env.play(makeTrack());
+    env.store.set(miniWindowAtom, { ...env.store.get(miniWindowAtom), active: true });
+    const resync = vi.spyOn(env.integration.clock, 'resync');
+    const hide = markMiniLyricsShown(env.store);
+    expect(env.store.get(env.integration.shown)).toBe(true);
+    expect(resync).toHaveBeenCalledTimes(1);
+    hide();
+    expect(env.store.get(env.integration.shown)).toBe(false);
   });
 
   it('进入歌词页或沉浸视图时时钟重新对准，离开时不用', async () => {
@@ -256,5 +294,48 @@ describe('歌词装配', () => {
     waiting.release();
     await flush();
     expect(env.store.get(env.integration.service.state).status).toBe('waiting');
+  });
+
+  it('选了 Apple Music 且已登录才向它取词；没登录时不算在来源里', async () => {
+    const account = atom<AppleAccount>({ status: 'signed-out' });
+    const asked: string[] = [];
+    const ask: AppleMusicService['ask'] = async (operation, _input, read) => {
+      asked.push(operation);
+      const answer = read(
+        operation === 'lyrics'
+          ? '[00:01]官方歌词'
+          : { items: [{ id: '11', name: '曲名', artistName: '甲', durationMs: 180_000 }] },
+      );
+      if (answer === null) throw new Error('读不出');
+      return answer;
+    };
+    const paths: string[] = [];
+    const backend = {
+      port: atom(1),
+      request: async (path: string) => {
+        paths.push(path);
+        return {};
+      },
+    };
+    const env = await setup({ appleMusic: { installed: atom(true), account, ask }, backend });
+    env.host.answer('lyrics.get', { success: true, available: false, path: '' });
+    await env.integration.prefs.setSources(['apple']);
+    await env.integration.prefs.setEnabled(true, 'zh-CN');
+    env.play(makeTrack({ title: '曲名', artist: '甲', artists: ['甲'], duration: 180 }));
+    env.card.toggle('lyrics');
+    const state = () => env.store.get(env.integration.service.state);
+    await vi.waitFor(() => expect(state().status).toBe('missing'));
+    expect(asked).toEqual([]);
+    env.store.set(account, {
+      status: 'signed-in',
+      profile: { storefront: 'cn', name: null, avatar: null, subscribed: true },
+    });
+    await vi.waitFor(() => expect(state()).toMatchObject({ status: 'ready', source: 'apple' }));
+    expect(asked).toEqual(['candidates', 'lyrics']);
+    // 读不到账号状态不算退出
+    env.store.set(account, { status: 'unknown' });
+    expect(paths).not.toContain('/lyrics/clear');
+    env.store.set(account, { status: 'signed-out' });
+    await vi.waitFor(() => expect(paths).toContain('/lyrics/clear'));
   });
 });

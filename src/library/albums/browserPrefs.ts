@@ -14,8 +14,10 @@ import {
   type ListSort,
   type ListSortField,
 } from '../album-list/listSort.ts';
+import { albumPatternsAtom, patternUsable, usableListSort } from '../albumPatterns.ts';
 import type { Store } from '../../kit/store.ts';
-import { browserStorage, defineLocalPref, type PrefStorage } from '../../kit/localPref.ts';
+import { browserStorage, defineLocalPref, ON_OFF, type PrefStorage } from '../../kit/localPref.ts';
+import { definePaneLayout } from '../../track/filter-pane/paneLayout.ts';
 import { GRID_STYLES, type GridStyle } from '../album-wall/albumGridLayout.ts';
 import {
   ALBUM_SORTS,
@@ -23,6 +25,7 @@ import {
   type AlbumSort,
   type SectionDimension,
 } from '../albumSections.ts';
+import { FACET_FIELDS, type FacetField } from './facets.ts';
 
 /** 专辑页的两种形态：封面墙与列表。按页面记住，切换不进历史 */
 export const ALBUM_FORMS = ['wall', 'list'] as const;
@@ -65,11 +68,12 @@ const WALL_SEED = defineConfigPref(`${PREFIX}wallShuffleSeed`, 0, (raw) =>
 
 export const wallSortAtom = atom((get) => {
   const legacy = get(SORT.atom);
+  const stored = get(WALL_SORT.atom) ?? {
+    field: legacy === 'artist' ? 'albumArtist' : legacy,
+    descending: legacy === 'year' || legacy === 'trackCount',
+  };
   return {
-    sort: get(WALL_SORT.atom) ?? {
-      field: legacy === 'artist' ? 'albumArtist' : legacy,
-      descending: legacy === 'year' || legacy === 'trackCount',
-    },
+    sort: usableListSort(stored, get(albumPatternsAtom).sort),
     seed: get(WALL_SEED.atom),
     custom: get(WALL_SORT.atom) !== null,
   };
@@ -84,23 +88,28 @@ export interface BrowserPrefs {
   readonly form: AlbumForm;
 }
 
+/** 选了「自定义字符串」而分节串没设或无法解析时不分节，存着的偏好不改 */
+const dimensionAtom = atom((get) => {
+  const stored = get(DIMENSION.atom);
+  return stored === 'custom' && !patternUsable(get(albumPatternsAtom).section) ? 'album' : stored;
+});
+
 export const browserPrefsAtom: Atom<BrowserPrefs> = atom((get) => ({
-  dimension: get(DIMENSION.atom),
+  dimension: get(dimensionAtom),
   sort: get(SORT.atom),
   style: get(STYLE.atom),
   tileSize: get(TILE_SIZE.atom),
   form: get(FORM.atom),
 }));
 
-/** 筛选是嵌入页面还是弹出浮层：界面偏好，只在这台机器上记住；缺省弹出 */
-export const ALBUMS_FILTER_KEY = 'default-theme.albums-filter.v1';
-const DOCK = defineLocalPref<boolean>({
-  key: ALBUMS_FILTER_KEY,
+/** 宽窗里左侧筛选栏开没开，以及各节的次序与折叠：界面偏好，只在这台机器上记住 */
+const FILTER_OPEN = defineLocalPref<boolean>({
+  key: 'default-theme.albums-filter-open.v1',
   fallback: false,
-  parse: (raw) => (raw === 'docked' ? true : raw === 'popover' ? false : undefined),
-  format: (docked) => (docked ? 'docked' : 'popover'),
+  ...ON_OFF,
 });
-export const albumsFilterDockedAtom: Atom<boolean> = DOCK.atom;
+export const albumsFilterOpenAtom: Atom<boolean> = FILTER_OPEN.atom;
+export const ALBUMS_PANE = definePaneLayout('albums', FACET_FIELDS);
 
 export interface BrowserPrefsService {
   readonly persistence: ConfigPersistence;
@@ -114,7 +123,10 @@ export interface BrowserPrefsService {
   /** 越界的值夹到端点，不丢弃 */
   setTileSize(value: number): void;
   setForm(value: AlbumForm): void;
-  setFilterDocked(docked: boolean): void;
+  setFilterOpen(open: boolean): void;
+  setFacetOrder(order: readonly FacetField[]): void;
+  /** 折叠或展开筛选栏的一节 */
+  toggleFolded(field: FacetField): void;
   dispose(): void;
 }
 
@@ -126,7 +138,8 @@ export function startBrowserPrefs(
   storage: PrefStorage | null = browserStorage(),
 ): BrowserPrefsService {
   let disposed = false;
-  DOCK.load(store, storage);
+  FILTER_OPEN.load(store, storage);
+  ALBUMS_PANE.load(store, storage);
   const prefs = startConfigPrefs(
     store,
     [DIMENSION, SORT, STYLE, TILE_SIZE, FORM, WALL_SORT, WALL_SEED],
@@ -148,8 +161,14 @@ export function startBrowserPrefs(
     setStyle: (value) => prefs.set(STYLE, value),
     setTileSize: (value) => prefs.set(TILE_SIZE, value),
     setForm: (value) => prefs.set(FORM, value),
-    setFilterDocked: (docked) => {
-      if (!disposed) DOCK.set(store, docked, storage);
+    setFilterOpen: (open) => {
+      if (!disposed) FILTER_OPEN.set(store, open, storage);
+    },
+    setFacetOrder: (order) => {
+      if (!disposed) ALBUMS_PANE.setOrder(store, order, storage);
+    },
+    toggleFolded: (field) => {
+      if (!disposed) ALBUMS_PANE.toggle(store, field, storage);
     },
     dispose() {
       disposed = true;

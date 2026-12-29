@@ -13,11 +13,22 @@
   flex: none;
   align-items: center;
   justify-content: center;
+  width: 24px;
+  height: 24px;
+  /* 键比图标宽出的部分用负外边距收回，图标与名称的位置不变 */
+  margin-inline: calc(-1 * var(--spacingHorizontalXS));
   padding: 0;
   border: none;
+  border-radius: var(--borderRadiusMedium);
   background: none;
   color: var(--text-secondary);
   cursor: default;
+}
+.chevron:hover {
+  background: var(--state-hover);
+}
+.chevron:active {
+  background: var(--state-pressed);
 }
 .label {
   flex: 0 1 auto;

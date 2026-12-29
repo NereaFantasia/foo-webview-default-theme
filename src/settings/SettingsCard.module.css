@@ -1,45 +1,52 @@
-/* 图标 20 一列、文字占余量、控件按内容宽；没有说明行时也是 58 高，各张卡齐平 */
+/* 图标 20 一列、文字占余量、控件按内容宽；没有说明行时也是 68 高，各张卡齐平 */
 .root {
   position: relative;
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--spacingHorizontalL);
-  min-height: 58px;
-  padding: var(--spacingVerticalMNudge) var(--spacingHorizontalL);
-  border: var(--strokeWidthThin) solid var(--line);
+  column-gap: var(--spacingHorizontalXL);
+  min-height: 68px;
+  padding: var(--spacingVerticalL) var(--spacingHorizontalL) var(--spacingVerticalL)
+    calc(var(--spacingHorizontalL) + var(--spacingHorizontalXXS));
+  border: var(--strokeWidthThin) solid var(--line-subtle);
   border-radius: var(--radius-control);
-  background-color: var(--bg-view-control);
+  background-color: var(--bg-settings-card);
 }
 
 /* 控件换到标题下面，与文字左对齐、占满一行 */
 .stacked {
   grid-template-columns: 20px minmax(0, 1fr);
   row-gap: var(--spacingVerticalMNudge);
-  padding-bottom: var(--spacingVerticalM);
 }
 
 .icon {
   display: inline-flex;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
+/* Fluent 图标的字形四周留白，画成 24 才与 WinUI 图标位里 20 宽的字形一样大；图标位仍占 20 */
+.icon > svg {
+  width: 24px;
+  height: 24px;
+  margin: calc(-1 * var(--spacingHorizontalXXS));
+}
+
+/* 标题取字体本身的行高，说明行紧接在下面，与 WinUI 设置卡的两行文字同高 */
 .text {
   display: flex;
   flex-direction: column;
-  gap: var(--spacingVerticalXXS);
   min-width: 0;
 }
 
 .title {
   color: var(--text-primary);
   font-size: var(--fontSizeBase300);
-  line-height: var(--lineHeightBase300);
+  line-height: normal;
 }
 
 .description {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
@@ -74,11 +81,69 @@
   display: block;
 }
 
-/* 压在卡的两侧与底边，细线通栏；里面的一行自带缩进，文字与标题左缘对齐 */
+/* 压在卡的两侧与底边，细线通栏；里面的一行自带缩进，文字与标题左缘对齐。卡没有开合键，行的右缘同卡的内边距 */
 .footer {
   --settings-icon-size: 20px;
+  --settings-row-start: calc(
+    var(--spacingHorizontalL) + var(--spacingHorizontalXXS) + var(--settings-icon-size) +
+      var(--spacingHorizontalXL)
+  );
+  --settings-row-end: var(--spacingHorizontalL);
 
   grid-column: 1 / -1;
-  margin: 0 calc(-1 * var(--spacingHorizontalL)) calc(-1 * var(--spacingVerticalM));
+  margin: 0 calc(-1 * var(--spacingHorizontalL)) calc(-1 * var(--spacingVerticalL))
+    calc(-1 * (var(--spacingHorizontalL) + var(--spacingHorizontalXXS)));
   border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+/* 整张卡可点：透明的按钮盖满全卡，悬停与按下画在卡上，控件位的去向图标退到次要色 */
+.cover {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background-color: transparent;
+}
+
+.cover:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(var(--strokeWidthThick) * -1);
+}
+
+/* 按下时整张卡往里收 */
+.root:has(> .cover) {
+  will-change: transform;
+}
+
+/* 控件位压在盖板上面：去向图标让点击穿到盖板，开关照常操作 */
+.root:has(> .cover) .control {
+  position: relative;
+  z-index: 1;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  pointer-events: none;
+}
+
+.root:has(> .cover) .control > :not(svg) {
+  pointer-events: auto;
+}
+
+/* 说明下面的操作反馈（如「重试保存」）也压在盖板上面，照常能点 */
+.root:has(> .cover) .text :is(a, button) {
+  position: relative;
+  z-index: 1;
+}
+
+.root:has(> .cover:enabled:hover) {
+  background-image: linear-gradient(var(--state-hover), var(--state-hover));
+}
+
+.root:has(> .cover:enabled:active) {
+  background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
+}
+
+.root:has(> .cover) .control {
+  color: var(--text-secondary);
 }

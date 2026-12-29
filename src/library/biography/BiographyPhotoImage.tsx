@@ -1,5 +1,6 @@
 import { Person48Regular } from '@fluentui/react-icons';
 import { useState } from 'react';
+import { FadeImage } from '../../kit/FadeImage.tsx';
 
 export function BiographyPhotoImage({
   url,
@@ -12,7 +13,7 @@ export function BiographyPhotoImage({
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   return url && url !== failed ? (
-    <img src={url} alt={label} draggable={false} onError={() => setFailed(url)} />
+    <FadeImage src={url} alt={label} draggable={false} onError={() => setFailed(url)} />
   ) : (
     <span role="img" aria-label={missing}>
       <Person48Regular aria-hidden />

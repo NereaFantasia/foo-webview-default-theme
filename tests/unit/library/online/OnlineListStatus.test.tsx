@@ -65,22 +65,45 @@ function mount(element: ReactElement, reconnect = vi.fn(() => Promise.resolve())
     container,
     t: store.get(translateAtom),
     button: (label: string) =>
-      [...container.querySelectorAll('button')].find((node) => node.textContent === label),
+      [...container.querySelectorAll('button')].find(
+        (node) => node.textContent === label || node.getAttribute('aria-label') === label,
+      ),
   };
 }
 
 describe('在线内容取失败时的页面状态', () => {
-  it('其余失败写标题与已知的原因，点重试交给调用方', () => {
+  it('其余失败写标题与已知的原因，原因写请求的平台；点重试交给调用方', () => {
     const retry = vi.fn();
     const view = mount(
-      createElement(OnlineFailureView, { failure: 'timeout', retry, title: '读取失败' }),
+      createElement(OnlineFailureView, {
+        failure: 'timeout',
+        retry,
+        title: '读取失败',
+        platform: 'bl',
+      }),
     );
     expect(view.container.textContent).toContain('读取失败');
     expect(view.container.textContent).toContain(
-      view.t('online.reason.timeout', { platform: platformName(view.t, 'wy') }),
+      view.t('online.reason.timeout', { platform: platformName(view.t, 'bl') }),
     );
     act(() => view.button(view.t('album.retry'))?.click());
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('不知道是哪个平台时不写原因；别的平台没装时不出网易云的下载面板', () => {
+    const plain = mount(
+      createElement(OnlineFailureView, { failure: 'timeout', retry: vi.fn(), title: '读取失败' }),
+    );
+    expect(plain.container.textContent).toBe('读取失败' + plain.t('album.retry'));
+    const other = mount(
+      createElement(OnlineFailureView, {
+        failure: 'not-installed',
+        retry: vi.fn(),
+        title: '读取失败',
+        platform: 'tx',
+      }),
+    );
+    expect(other.container.textContent).toBe('读取失败' + other.t('album.retry'));
   });
 
   it('没有失败码时只写标题，仍可重试', () => {
@@ -96,10 +119,10 @@ describe('在线内容取失败时的页面状态', () => {
         failure: 'not-found',
         retry: vi.fn(),
         title: '读取失败',
-        missing: '网易云上没有这位艺人',
+        missing: '哔哩哔哩上没有这位艺人',
       }),
     );
-    expect(view.container.textContent).toBe('网易云上没有这位艺人');
+    expect(view.container.textContent).toBe('哔哩哔哩上没有这位艺人');
     expect(view.button(view.t('album.retry'))).toBeUndefined();
   });
 
@@ -137,7 +160,7 @@ describe('在线列表页的警告条', () => {
     const onDismiss = vi.fn();
     const view = mount(createElement(OnlineNotice, { notice: 'online.queueFailed', onDismiss }));
     expect(view.container.textContent).toContain(view.t('online.queueFailed'));
-    act(() => view.button(view.t('album.dismiss'))?.click());
+    act(() => view.button(view.t('common.dismiss'))?.click());
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 });

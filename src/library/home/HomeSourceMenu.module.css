@@ -1,0 +1,17 @@
+/* 封面上的平台标识比文字前的稍大；不接指针，点击仍落在封面上 */
+.badge {
+  display: flex;
+  pointer-events: none;
+}
+
+.badge img,
+.badge svg {
+  width: 20px;
+  height: 20px;
+}
+
+.inline {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}

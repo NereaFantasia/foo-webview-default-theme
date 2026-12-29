@@ -1,9 +1,9 @@
-import { Record48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { CSSProperties } from 'react';
 import { AnimatedCoverImage } from '../../covers/AnimatedCoverImage.tsx';
 import { immersiveCoverAtom } from '../../covers/immersiveCover.ts';
-import { FadeImage } from '../../kit/FadeImage.tsx';
+import { CoverImage } from '../../covers/CoverImage.tsx';
+import { AlbumIcon48 } from '../../kit/albumIcons.ts';
 import { useViewServices } from '../page/viewServices.ts';
 import styles from './DialCover.module.css';
 
@@ -25,10 +25,11 @@ export function DialCover({ box, guard }: DialCoverProps) {
   const { token } = cover;
   return (
     <div className={styles.cover} style={box} data-decor-guard={guard} data-dial-cover>
-      <Record48Regular />
+      <AlbumIcon48 />
       {/* 以身份为 key 换元素：上一张图晚到的 load / error 带的是旧身份，不会作用于当前这一张 */}
       {url && (
-        <FadeImage
+        <CoverImage
+          fade
           key={token}
           className={styles.art}
           src={url}

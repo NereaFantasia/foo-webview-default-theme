@@ -102,6 +102,11 @@ export class FakePlaylistContent {
   ) {
     host.answerAll({
       playlist: {
+        getTrackCount: (params) =>
+          this.read(params, (list) => ({
+            success: true,
+            count: this.lists.tracksOf(list).length,
+          })),
         getSelection: (params) =>
           this.read(params, (list) => {
             const items = this.selection(list.guid);
@@ -150,9 +155,11 @@ export class FakePlaylistContent {
         removeTracks: (params) =>
           this.write(params, (list) => {
             const rows = rowsParam(params, 'items');
-            return rows ? this.removeRows(list, new Set(rows)) : hostFailure('INVALID_PARAMS');
+            if (!rows) return hostFailure('INVALID_PARAMS');
+            return this.stale(list, params) ?? this.removeRows(list, new Set(rows));
           }),
-        insertTracks: (params) => this.write(params, (list) => this.insert(list, params)),
+        insertTracks: (params) =>
+          this.write(params, (list) => this.stale(list, params) ?? this.insert(list, params)),
         moveTracks: (params) =>
           this.write(params, (list) => {
             const delta = numberParam(params, 'delta');
@@ -164,6 +171,27 @@ export class FakePlaylistContent {
             const count = this.lists.tracksOf(list).length;
             this.reorder(list, moveSelected(count, this.selectedSet(list.guid), delta));
             return { success: true, contentVersion: this.lists.versionOf(list.guid) };
+          }),
+        reorder: (params) =>
+          this.write(params, (list) => {
+            const order = rowsParam(params, 'newOrder');
+            const count = this.lists.tracksOf(list).length;
+            if (!order || order.length !== count || new Set(order).size !== count) {
+              return hostFailure('INVALID_PARAMS');
+            }
+            if (order.some((row) => row >= count)) return hostFailure('INVALID_PARAMS');
+            const expected = params['expectedVersion'];
+            if (typeof expected === 'string' && expected !== this.lists.versionOf(list.guid)) {
+              return hostFailure('STALE_TARGET');
+            }
+            this.reorder(list, order);
+            return {
+              success: true,
+              playlist: list.index,
+              playlistGuid: list.guid,
+              itemCount: count,
+              contentVersion: this.lists.versionOf(list.guid),
+            };
           }),
         sort: (params) => this.write(params, (list) => this.sort(list, params)),
         shuffle: (params) =>
@@ -209,6 +237,9 @@ export class FakePlaylistContent {
             playlist: list.index,
             playlistGuid: list.guid,
             isLocked: list.isLocked,
+            canReorder: list.canReorder,
+            blockedOperations: list.canReorder ? [] : ['reorder'],
+            pageLock: false,
           })),
       },
       playback: {
@@ -296,6 +327,14 @@ export class FakePlaylistContent {
     return list.isLocked ? hostFailure('LOCKED') : answer(list);
   }
 
+  /** 照宿主：给了 `expectedVersion` 而列表已不是这个版本时，什么都不改，答 STALE_TARGET */
+  private stale(list: PlaylistInfo, params: HostParams): ApiFailure | null {
+    const expected = params['expectedVersion'];
+    return typeof expected === 'string' && expected !== this.lists.versionOf(list.guid)
+      ? hostFailure('STALE_TARGET')
+      : null;
+  }
+
   private selectedSet(guid: string): ReadonlySet<number> {
     return this.selections.get(guid) ?? new Set();
   }
@@ -349,6 +388,11 @@ export class FakePlaylistContent {
       count: added.length,
       contentVersion: this.lists.versionOf(list.guid),
     });
+    // 照宿主按 clearSelection、selectInserted 改选中；替身没有焦点，focusInserted 不记
+    const cleared = params['clearSelection'] === true;
+    const fresh = params['selectInserted'] === true ? added.map((_, offset) => at + offset) : [];
+    if (cleared || fresh.length > 0)
+      this.select(list, [...(cleared ? [] : this.selectedSet(list.guid)), ...fresh]);
     return {
       success: true,
       playlist: list.index,

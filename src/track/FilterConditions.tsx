@@ -1,4 +1,5 @@
-import { ScrollMenu as Menu, ScrollMenuPopover as MenuPopover } from '../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../theme/MenuSurface.tsx';
+import { Menu } from '../motion/Surfaces.tsx';
 import { ConditionEditor } from './ConditionEditor.tsx';
 import type { TrackCondition } from './trackConditions.ts';
 import {
@@ -102,7 +103,7 @@ export function FilterConditions({
                   key={condition.key}
                   className={classes.tag}
                   primaryText={{ className: classes.text }}
-                  title={condition.label}
+                  data-tip={condition.label}
                   value={condition.key}
                   dismissible
                   dismissIcon={{
@@ -157,7 +158,7 @@ function ConditionsOverflow({ conditions, offered, remove }: ConditionsOverflowP
           {t('songs.conditionsMore', { count: overflowCount + extra })}
         </MenuButton>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuSurface>
         <MenuList>
           {conditions.map((condition) => (
             <OverflowCondition
@@ -168,7 +169,7 @@ function ConditionsOverflow({ conditions, offered, remove }: ConditionsOverflowP
             />
           ))}
         </MenuList>
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }

@@ -1,6 +1,6 @@
 /* 宽度充满外部容器，曲名与副标题行高固定。
    文本颜色继承外层上下文变量：曲名使用 `--text-primary`，副标题使用 `--text-secondary`。
-   音质标记贴曲名行的行尾，位置不随曲名长短移动；曲名放不下时截断省略，与标记保留间隔 */
+   音质标记缺省贴曲名行的行尾，外框把 `--info-badge-offset` 设为 0 时紧跟曲名；曲名放不下时截断省略，与标记保留间隔 */
 .root {
   display: flex;
   flex-direction: column;
@@ -26,8 +26,8 @@
 .root[data-size='small'] {
   --info-title: 20px;
   --info-title-line: 24px;
-  --info-sub: 13px;
-  --info-sub-line: 18px;
+  --info-sub: var(--fontSizeBase200);
+  --info-sub-line: var(--lineHeightBase200);
 }
 
 .root[data-size='compact'] {
@@ -79,7 +79,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  margin-inline-start: auto;
+  margin-inline-start: var(--info-badge-offset, auto);
 }
 
 /* 星级与艺人 · 专辑间隔 12px。没评分的星由评分组件按 `data-rating-host` 淡入淡出 */

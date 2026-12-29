@@ -5,9 +5,12 @@ import {
   onlineListSubject,
   readOnlineAlbumsSubject,
   readOnlineListSubject,
+  readSongSubject,
+  songSubject,
   type OnlineAlbumsSubject,
   type OnlineListSubject,
   type Place,
+  type SongSubject,
 } from './places.ts';
 
 /**
@@ -24,6 +27,9 @@ export type ObjectRef =
   | { readonly kind: 'genre'; readonly value: string }
   /** 播放列表的 GUID 标识，不随名称变更或顺序调整变动 */
   | { readonly kind: 'playlist'; readonly guid: string }
+  | { readonly kind: 'song'; readonly song: SongSubject }
+  /** 制作名单里只有名字的人或厂牌，没有固定的页面；`online` 为真时来自在线曲目 */
+  | { readonly kind: 'person'; readonly name: string; readonly online: boolean }
   | { readonly kind: 'onlineList'; readonly list: OnlineListSubject }
   | { readonly kind: 'onlineAlbums'; readonly wall: OnlineAlbumsSubject };
 
@@ -35,11 +41,14 @@ export function placeOf(ref: ObjectRef): Place | null {
     case 'artist':
       return { id: 'artists', subject: ref.name };
     case 'folder':
+    case 'person':
       return null;
     case 'genre':
       return isPlainGenre(ref.value) ? { id: 'genres', subject: ref.value } : null;
     case 'playlist':
       return { id: 'playlist', subject: ref.guid };
+    case 'song':
+      return { id: 'song', subject: songSubject(ref.song) };
     case 'onlineList':
       return { id: 'onlineList', subject: onlineListSubject(ref.list) };
     case 'onlineAlbums':
@@ -61,6 +70,10 @@ export function refOf(place: Place): ObjectRef | null {
       return isPlainGenre(subject) ? { kind: 'genre', value: subject } : null;
     case 'playlist':
       return subject === '' ? null : { kind: 'playlist', guid: subject };
+    case 'song': {
+      const song = readSongSubject(subject);
+      return song ? { kind: 'song', song } : null;
+    }
     case 'onlineList': {
       const list = readOnlineListSubject(subject);
       return list ? { kind: 'onlineList', list } : null;
@@ -69,6 +82,21 @@ export function refOf(place: Place): ObjectRef | null {
       const wall = readOnlineAlbumsSubject(subject);
       return wall ? { kind: 'onlineAlbums', wall } : null;
     }
+    case 'home':
+    case 'discover':
+    case 'category':
+    case 'nowPlaying':
+    case 'albums':
+    case 'songs':
+    case 'folders':
+    case 'playlists':
+    case 'favorites':
+    case 'downloads':
+    case 'recent':
+    case 'search':
+    case 'settings':
+    case 'video':
+    case 'channel':
     default:
       return null;
   }
@@ -76,7 +104,7 @@ export function refOf(place: Place): ObjectRef | null {
 
 /**
  * 生成对象的稳定唯一键，用于记忆化比较与局部加载状态定位
- * 在线列表的展示标题属于入场快照，不纳入唯一标识
+ * 在线列表的展示标题与单曲的曲名属于入场快照，不纳入唯一标识
  */
 export function refKey(ref: ObjectRef): string {
   switch (ref.kind) {
@@ -90,6 +118,12 @@ export function refKey(ref: ObjectRef): string {
       return `genre\0${ref.value}`;
     case 'playlist':
       return `playlist\0${ref.guid}`;
+    case 'song':
+      return 'ref' in ref.song
+        ? `song\0${ref.song.ref.platform}\0${ref.song.ref.id}`
+        : `song\0${ref.song.handle}`;
+    case 'person':
+      return `person\0${ref.online}\0${ref.name}`;
     case 'onlineList':
       return `onlineList\0${ref.list.kind}\0${ref.list.ref.platform}\0${ref.list.ref.id}`;
     case 'onlineAlbums':

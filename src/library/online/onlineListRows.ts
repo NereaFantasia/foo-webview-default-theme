@@ -1,35 +1,78 @@
-import { MUSIC_QUALITIES, type MusicTrack } from '../../server/musicObjects.ts';
-import {
-  ONLINE_TRACK_LAYOUTS,
-  type OnlineColumn,
-  type OnlineTrackLayout,
-  type OnlineTrackSort,
-} from '../search/online/onlineColumns.ts';
+import { MUSIC_QUALITIES, type MusicQuality, type MusicTrack } from '../../server/musicObjects.ts';
+import type { OnlineColumn, OnlineTrackSort } from '../search/online/onlineColumns.ts';
 import { artistNames, bestQuality } from '../search/online/OnlineItems.tsx';
 
-export type OnlineSortField = Exclude<OnlineColumn, 'cover' | 'menu' | 'favorite'>;
+export type OnlineSortField = Exclude<OnlineColumn, 'cover' | 'menu' | 'favorite' | 'platform'>;
 
-/** 工具行里可选的排序字段，跟着这一种表的列走；第一项 `number` 是列表本来的顺序 */
-export function onlineSortFields(layout: OnlineTrackLayout): readonly OnlineSortField[] {
-  const columns: readonly OnlineColumn[] = ONLINE_TRACK_LAYOUTS[layout];
-  return columns.filter(
-    (column): column is OnlineSortField =>
-      column !== 'cover' && column !== 'menu' && column !== 'favorite',
+const LIST_FIELDS: readonly OnlineSortField[] = [
+  'number',
+  'title',
+  'artist',
+  'album',
+  'quality',
+  'duration',
+];
+const ALBUM_FIELDS = LIST_FIELDS.filter((field) => field !== 'album');
+
+/** 工具行里可选的排序字段，专辑页不列「专辑」。第一项 `number` 是列表本来的顺序 */
+export function onlineSortFields(kind: 'album' | 'list'): readonly OnlineSortField[] {
+  return kind === 'album' ? ALBUM_FIELDS : LIST_FIELDS;
+}
+
+/** 各首能取到的最高音质都是同一档时答这一档；有一首不同或没列出音质就答 null */
+export function commonQuality(tracks: readonly MusicTrack[]): MusicQuality | null {
+  const first = tracks[0] ? bestQuality(tracks[0]) : null;
+  return tracks.every((track) => bestQuality(track) === first) ? first : null;
+}
+
+/** 列表里每一首都是纯音乐；空列表答否 */
+export function allInstrumental(tracks: readonly MusicTrack[]): boolean {
+  return tracks.length > 0 && tracks.every((track) => track.instrumental === true);
+}
+
+/** 各首时长之和，秒；空列表或有一首时长不明时为 null */
+export function totalSeconds(tracks: readonly MusicTrack[]): number | null {
+  let total = 0;
+  for (const track of tracks) {
+    if (track.durationMs === null) return null;
+    total += track.durationMs;
+  }
+  return tracks.length > 0 ? total / 1000 : null;
+}
+
+const discOf = (track: MusicTrack) => track.disc ?? 1;
+
+/** 一共有几张碟；平台不报碟号时算一张 */
+export const discCountOf = (tracks: readonly MusicTrack[]) => new Set(tracks.map(discOf)).size;
+
+/** 各首在所在那张碟里的序号，从 1 起；只有一张碟时就是列表里的位置 */
+export function discPositions(tracks: readonly MusicTrack[]): ReadonlyMap<MusicTrack, number> {
+  const counts = new Map<number, number>();
+  return new Map(
+    tracks.map((track) => {
+      const position = (counts.get(discOf(track)) ?? 0) + 1;
+      counts.set(discOf(track), position);
+      return [track, position];
+    }),
   );
 }
 
-/** 列表顺序升序是缺省，存成 null，列头不出箭头 */
-export function onlineSort(column: OnlineColumn, descending: boolean): OnlineTrackSort | null {
-  return column === 'number' && !descending ? null : { column, descending };
+/** 按显示顺序分成一张张碟 */
+export function discGroups(
+  rows: readonly MusicTrack[],
+): ReadonlyMap<number, readonly [MusicTrack, ...MusicTrack[]]> {
+  const groups = new Map<number, [MusicTrack, ...MusicTrack[]]>();
+  for (const track of rows) {
+    const group = groups.get(discOf(track));
+    if (group) group.push(track);
+    else groups.set(discOf(track), [track]);
+  }
+  return groups;
 }
 
-/** 点一列按它升序，再点同一列反向；缺省时点 # 直接反向，从别的列点回 # 回到缺省 */
-export function nextOnlineSort(
-  now: OnlineTrackSort | null,
-  column: OnlineColumn,
-): OnlineTrackSort | null {
-  const descending = now === null ? column === 'number' : now.column === column && !now.descending;
-  return onlineSort(column, descending);
+/** 列表顺序升序是缺省，存成 null */
+export function onlineSort(column: OnlineColumn, descending: boolean): OnlineTrackSort | null {
+  return column === 'number' && !descending ? null : { column, descending };
 }
 
 /** 页内查找：不分大小写，按空白拆词，每个词都要出现在标题、艺人或专辑里 */
@@ -74,6 +117,12 @@ export function onlineListRows(
       }
       case 'duration':
         return (a.durationMs ?? -1) - (b.durationMs ?? -1);
+      case 'number':
+      case 'menu':
+      case 'cover':
+      case 'added':
+      case 'favorite':
+      case 'platform':
       default:
         return at(a) - at(b);
     }

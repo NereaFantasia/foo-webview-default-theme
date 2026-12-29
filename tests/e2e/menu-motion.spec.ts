@@ -63,7 +63,7 @@ test('右键菜单淡出期间对象失效，仍通知关闭并清除旧对象',
   await expect(menu).toHaveCount(0);
 });
 
-test('高对比度保留勾选、禁用文字和键盘焦点，选中后悬停仍可辨', async ({ page }) => {
+test('高对比度保留选中的竖条、禁用文字和键盘焦点，选中后悬停仍可辨', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
   await page.goto('/');
   await page.locator('[data-trigger]').click();
@@ -71,7 +71,10 @@ test('高对比度保留勾选、禁用文字和键盘焦点，选中后悬停�
   const selected = page.getByRole('menuitemradio', { name: '收藏', exact: true });
   await expect(selected).toBeChecked();
   await selected.hover();
-  await expect(selected.locator('.fui-MenuItem__checkmark')).toBeVisible();
+  // 强制颜色下选中底被系统换掉，竖条是唯一的选中标记
+  expect(await selected.evaluate((node) => getComputedStyle(node, '::before').content)).not.toBe(
+    'none',
+  );
   await selected.focus();
   await page.keyboard.press('ArrowDown');
   const disabled = page
@@ -164,10 +167,11 @@ for (const up of [false, true])
         line: '20px',
         radius: '8px',
         scale: 0.5,
-        textScale: 1,
         opacity: '1',
         duration: [250, 250, 250],
       });
+      // 正文只平移。平移的关键帧带着 0.9999 倍的缩放，避免停稳后文字发虚
+      expect(initial.textScale).toBeCloseTo(1, 3);
       expect(initial.family).toContain('Segoe UI Variable');
       expect(Math.sign(initial.y)).toBe(up ? 1 : -1);
       await finish(main);
@@ -187,7 +191,7 @@ for (const up of [false, true])
       await finish(child);
       const a = await main.boundingBox();
       const b = await child.boundingBox();
-      expect(Math.min(a!.x + a!.width, b!.x + b!.width) - Math.max(a!.x, b!.x)).toBeCloseTo(8, 0);
+      expect(Math.min(a!.x + a!.width, b!.x + b!.width) - Math.max(a!.x, b!.x)).toBeCloseTo(4, 0);
       await page.keyboard.press('Escape');
       await expect(child).toHaveCount(0);
       await expect(page.locator('[data-subtrigger]')).toBeFocused();
@@ -211,6 +215,8 @@ test('中途关闭冻结形态，83ms淡出；重开连续且退场不接操作'
         const style = getComputedStyle(part);
         return [style.transform, style.clipPath];
       });
+    const plateOpacity = () =>
+      getComputedStyle(node.querySelector('[data-menu-backplate]')!).opacity;
     const seek = (part: number) =>
       node.getAnimations({ subtree: true }).forEach((animation) => {
         animation.pause();
@@ -227,11 +233,11 @@ test('中途关闭冻结形态，83ms淡出；重开连续且退场不接操作'
       .map((a) => a.effect?.getTiming().duration);
     seek(0.5);
     const midway = sample();
-    const opacity = getComputedStyle(node).opacity;
+    const opacity = plateOpacity();
     toggle.click();
     seek(0);
     const reopened = sample();
-    const reopenedOpacity = getComputedStyle(node).opacity;
+    const reopenedOpacity = plateOpacity();
     node.getAnimations({ subtree: true }).forEach((a) => a.play());
     return { entering, closing, midway, reopened, opacity, reopenedOpacity, inert, durations };
   });
@@ -240,7 +246,8 @@ test('中途关闭冻结形态，83ms淡出；重开连续且退场不接操作'
   expect(result.reopened).toEqual(result.midway);
   expect(result.reopenedOpacity).toBe(result.opacity);
   expect(result.inert).toBe(true);
-  expect(result.durations).toEqual([83, 83, 83, 83]);
+  // 底板、裁剪、正文各一段，底板与裁剪层再各有一段淡出
+  expect(result.durations).toEqual([83, 83, 83, 83, 83]);
   await expect(page.locator('[data-primary]')).not.toHaveAttribute('inert');
 });
 

@@ -1,4 +1,4 @@
-/* 搜索框外面包一层，换形态时整个淡出淡入；框本身撑满这一层 */
+/* 搜索框外面包一层，换形态时整个淡出淡入；框本身撑满这一层，与图标态的放大镜同高 36 */
 .search {
   display: flex;
   flex: none;
@@ -6,11 +6,27 @@
   margin-bottom: var(--spacingVerticalSNudge);
 }
 
+.search > :global(.fui-Input) {
+  min-height: 36px;
+}
+
 .search-end {
   display: inline-flex;
   align-items: center;
   gap: var(--spacingHorizontalS);
   color: var(--colorNeutralForegroundDisabled);
+}
+
+/* 搜索框与设置之间的各项。向右多占右留白的 4，放不下时出现的滚动条落在留白里 */
+.middle {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXS);
+  min-height: 0;
+  margin-right: calc(-1 * var(--spacingHorizontalXS));
+  padding-right: var(--spacingHorizontalXS);
+  overflow-y: auto;
 }
 
 /* 组里各项之间隔 2，分组之间隔 6 */
@@ -26,7 +42,7 @@
   margin-top: var(--spacingVerticalSNudge);
 }
 
-/* 播放列表节占满中间的余量、自己滚动；设置钉在底部。外面这一层换形态时整个淡出淡入 */
+/* 播放列表节占满中间的余量、自己滚动。外面这一层换形态时整个淡出淡入 */
 .playlists {
   --sidebar-scroll-end: var(--spacingHorizontalXS);
   display: flex;
@@ -35,9 +51,16 @@
   min-height: 0;
 }
 
+/* 标题 32，「新建」「所有播放列表」与两张列表共 134 */
+.playlists[data-expanded] {
+  min-height: 166px;
+}
+
+/* 上面的分节开合时整节一起移动。图层常驻，移动前后按同一套规则取整，停稳时不挪位 */
 .fill {
   flex: 1 1 auto;
   min-height: 0;
+  will-change: transform;
 }
 
 .footer {

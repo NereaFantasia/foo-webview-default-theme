@@ -8,18 +8,18 @@ export type OnlineColumn =
   | 'album'
   | 'added'
   | 'quality'
+  | 'platform'
   | 'favorite'
   | 'duration'
   | 'menu';
 
 /**
- * 曲目表的几种列：搜索结果不带序号；在线列表带序号与行尾的 ⋯，专辑那一种不出封面与专辑两列；
- * 收藏页另有收藏时间。列宽写在样式里，按 `data-layout` 取
+ * 曲目表的几种列：搜索结果不带序号；收藏页带序号、收藏时间与行尾的 ⋯，本地收藏混着几家，心形前再加平台。
+ * `library` 是平台的资料库，它的曲目没有添加时间，不出那一列。
+ * 列宽写在样式里，按 `data-layout` 取。在线专辑页与歌单页的行不分列，见 `OnlineListTrackRow`
  */
 export const ONLINE_TRACK_LAYOUTS = {
   search: ['cover', 'title', 'artist', 'album', 'quality', 'favorite', 'duration'],
-  list: ['number', 'cover', 'title', 'artist', 'album', 'quality', 'favorite', 'duration', 'menu'],
-  album: ['number', 'title', 'artist', 'quality', 'favorite', 'duration', 'menu'],
   favorites: [
     'number',
     'cover',
@@ -28,6 +28,30 @@ export const ONLINE_TRACK_LAYOUTS = {
     'album',
     'added',
     'quality',
+    'favorite',
+    'duration',
+    'menu',
+  ],
+  library: [
+    'number',
+    'cover',
+    'title',
+    'artist',
+    'album',
+    'quality',
+    'favorite',
+    'duration',
+    'menu',
+  ],
+  localFavorites: [
+    'number',
+    'cover',
+    'title',
+    'artist',
+    'album',
+    'added',
+    'quality',
+    'platform',
     'favorite',
     'duration',
     'menu',

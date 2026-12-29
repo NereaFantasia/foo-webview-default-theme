@@ -1,4 +1,4 @@
-import type { BinsFrame } from '../spectrum/spectrumBins.ts';
+import type { BinsFrame } from '../../playback/spectrum/spectrumBins.ts';
 import { boxSmooth, compressionExponent, headTaper, peakAverage } from './terrainFilters.ts';
 
 /**

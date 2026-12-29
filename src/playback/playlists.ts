@@ -2,10 +2,11 @@ import type { PlaylistGetPlayingResponse, PlaylistInfo } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { hostCommand, settle } from '../host/hostCall.ts';
-import { isHostPlaylist } from '../host/hostPlaylists.ts';
+import { isHostPlaylist, LIBRARY_VIEW_PLAYLIST } from '../host/hostPlaylists.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import type { Store } from '../kit/store.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
+import { playbackSourceAtom, sourcePlaylistAtom } from './playbackSource.ts';
 
 /**
  * 播放列表清单：有哪些、哪张是活动的、哪张在播放。宿主没有「清单变了」的专门事件，按事件重读整份：
@@ -16,6 +17,7 @@ import { serviceKey } from '../kit/serviceKey.ts';
  *   缓存，只有列表事件才让它失效（插件 `Fb2kPlaylistService::get_all_playlists`），换曲后重读拿到的
  *   还是旧的；所以每次读清单都另问一次不走缓存的 `getPlaying`，按 GUID 覆写 isPlaying，
  *   playback:trackChanged 与 playback:stopped 到时只问 `getPlaying`。换曲时先来 stopped 再来 trackChanged
+ * - 播放列表是复制进专用列表再播的：宿主在播专用列表、播放来源是某张播放列表时，标那张在播放；来源变了也重问一次
  *
  * 后两类会连发，合并 `COALESCE_MS` 读一次。读回按代次丢弃晚到的旧应答
  *
@@ -50,10 +52,10 @@ export interface PlaylistsState {
   /** 按序号排。宿主自己建的几张不在里面，位置因此不一定等于序号 */
   readonly items: readonly PlaylistInfo[];
   /**
-   * 宿主自己建的那几张的序号，从小到大。只给按宿主序号算位置的地方用：重排要发包含全部列表的排列，
-   * 定位时要认出在播的是它们
+   * 宿主自己建的那几张，按序号排。只给按宿主序号算位置的地方用：重排要发包含全部列表的排列，
+   * 定位与「接下来」要认出在播的是它们
    */
-  readonly hiddenIndices: readonly number[];
+  readonly hidden: readonly PlaylistInfo[];
   /** 活动列表的 GUID，按宿主标的 `isActive` 认；没有活动列表、或活动的是宿主自己建的那几张时为 null */
   readonly activeGuid: string | null;
   /** 读清单失败了；下一次读成功时收起 */
@@ -67,7 +69,7 @@ export interface PlaylistsState {
 const INITIAL: PlaylistsState = {
   status: 'connecting',
   items: [],
-  hiddenIndices: [],
+  hidden: [],
   activeGuid: null,
   readFailed: false,
   activateFailed: false,
@@ -112,13 +114,18 @@ function settledBy(request: ActivateRequest, activeGuid: string | null): boolean
   return request.state === 'answered' || request.guid === activeGuid;
 }
 
-/** 按 `getPlaying` 的应答覆写 isPlaying；没拿到应答就照清单里的 */
+/** 按 `getPlaying` 的应答覆写 isPlaying；没拿到应答就照清单里的。`source` 是播放来源记下的播放列表 */
 function withPlaying(
   items: readonly PlaylistInfo[],
   playing: PlaylistGetPlayingResponse | null,
+  source: string | null,
 ): readonly PlaylistInfo[] {
   if (!playing || playing.success === false) return items;
-  const guid = playing.found ? playing.guid : undefined;
+  const guid = !playing.found
+    ? undefined
+    : playing.name === LIBRARY_VIEW_PLAYLIST && source !== null
+      ? source
+      : playing.guid;
   return items.map((item) =>
     item.isPlaying === (item.guid === guid) ? item : { ...item, isPlaying: item.guid === guid },
   );
@@ -126,6 +133,23 @@ function withPlaying(
 
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * 读回的清单里没变的项沿用上一份的对象，全都没变时沿用整份。各行按对象判断要不要重画，改了一张列表只重画那一行
+ */
+function reuseItems(
+  previous: readonly PlaylistInfo[],
+  next: readonly PlaylistInfo[],
+): readonly PlaylistInfo[] {
+  const old = new Map(previous.map((item) => [item.guid, item]));
+  const merged = next.map((item) => {
+    const kept = old.get(item.guid);
+    return kept && sameItems([kept], [item]) ? kept : item;
+  });
+  const unchanged =
+    merged.length === previous.length && merged.every((item, at) => item === previous[at]);
+  return unchanged ? previous : merged;
 }
 
 export function startPlaylists(store: Store, host: PlaylistsFace = fb): PlaylistsService {
@@ -149,6 +173,7 @@ export function startPlaylists(store: Store, host: PlaylistsFace = fb): Playlist
     if (!disposed) store.set(stateAtom, { ...store.get(stateAtom), ...patch });
   };
   const connected = () => !disposed && store.get(stateAtom).status === 'connected';
+  const sourceList = () => store.get(sourcePlaylistAtom);
   const clearActivateFailure = () => {
     if (store.get(stateAtom).activateFailed) update({ activateFailed: false });
   };
@@ -168,14 +193,15 @@ export function startPlaylists(store: Store, host: PlaylistsFace = fb): Playlist
     const items = withPlaying(
       sorted.filter((item) => !isHostPlaylist(item.name)),
       playing,
+      sourceList(),
     );
-    const hidden = sorted.filter((item) => isHostPlaylist(item.name)).map((item) => item.index);
+    const hidden = sorted.filter((item) => isHostPlaylist(item.name));
     const activeGuid = items.find((item) => item.isActive)?.guid ?? null;
     if (requested && settledBy(requested, activeGuid)) requested = null;
     const state = store.get(stateAtom);
     update({
-      items: sameItems(state.items, items) ? state.items : items,
-      hiddenIndices: sameItems(state.hiddenIndices, hidden) ? state.hiddenIndices : hidden,
+      items: reuseItems(state.items, items),
+      hidden: sameItems(state.hidden, hidden) ? state.hidden : hidden,
       activeGuid,
       readFailed: false,
       revision: state.revision + 1,
@@ -202,7 +228,7 @@ export function startPlaylists(store: Store, host: PlaylistsFace = fb): Playlist
     const playing = await settle(() => host.playlist.getPlaying());
     if (disposed || mine !== generation) return;
     const { items } = store.get(stateAtom);
-    const next = withPlaying(items, playing);
+    const next = withPlaying(items, playing, sourceList());
     if (!sameItems(items, next)) update({ items: next });
   }
 
@@ -225,6 +251,7 @@ export function startPlaylists(store: Store, host: PlaylistsFace = fb): Playlist
     for (const event of LIST_EVENTS) offs.push(host.on(event, () => void read()));
     for (const event of ITEM_EVENTS) offs.push(host.on(event, readCoalesced));
     for (const event of PLAYBACK_EVENTS) offs.push(host.on(event, readPlayingCoalesced));
+    offs.push(store.sub(playbackSourceAtom, readPlayingCoalesced));
     update({ status: 'connected' });
     await read();
   }

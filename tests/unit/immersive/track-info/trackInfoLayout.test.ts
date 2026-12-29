@@ -70,7 +70,7 @@ describe('字号档', () => {
     }
     expect(INFO_SIZES.large).toMatchObject({ title: 28, sub: 16 });
     expect(INFO_SIZES.medium).toMatchObject({ title: 22, sub: 14 });
-    expect(INFO_SIZES.small).toMatchObject({ title: 20, sub: 13 });
+    expect(INFO_SIZES.small).toMatchObject({ title: 20, sub: 12 });
     expect(INFO_SIZES.compact).toMatchObject({ title: 16, sub: 12 });
   });
 });

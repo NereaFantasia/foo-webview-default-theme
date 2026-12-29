@@ -1,18 +1,16 @@
-import { Button, MenuItem, MenuList, MenuTrigger, Tooltip } from '@fluentui/react-components';
+import { Button, MenuItem, MenuList, MenuTrigger } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
-  AddSquare20Regular,
+  AddSquare16Regular,
   MoreHorizontal20Regular,
-  Sparkle20Regular,
+  Sparkle16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { Menu } from '../../motion/Surfaces.tsx';
 import { useService } from '../../kit/useService.ts';
-import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { AutoplaylistDialog } from '../../track/autoplaylist/AutoplaylistDialog.tsx';
 import { autoplaylistInitial } from '../../track/autoplaylist/autoplaylistForm.ts';
@@ -38,9 +36,9 @@ export function SongsMoreMenu({ model }: { readonly model: SongsPageModel }) {
 
   return (
     <>
-      <Menu surfaceMotion={MENU_SURFACE_MOTION}>
+      <Menu origin="trigger">
         <MenuTrigger disableButtonEnhancement>
-          <Tooltip content={t('songs.more')} relationship="label">
+          <Tooltip content={t('common.more')} relationship="label">
             <Button
               appearance="subtle"
               className={controls.icon}
@@ -49,17 +47,17 @@ export function SongsMoreMenu({ model }: { readonly model: SongsPageModel }) {
             />
           </Tooltip>
         </MenuTrigger>
-        <MenuPopover>
+        <MenuSurface>
           <MenuList>
             <MenuItem
-              icon={<Sparkle20Regular />}
+              icon={<Sparkle16Regular />}
               data-action="autoplaylist"
               onClick={() => setCreating(true)}
             >
               {t('songs.createAutoplaylist')}
             </MenuItem>
             <MenuItem
-              icon={<AddSquare20Regular />}
+              icon={<AddSquare16Regular />}
               disabled={!usable}
               data-action="send-to-new"
               onClick={() => void songs.actions.sendToNew(run, name)}
@@ -67,7 +65,7 @@ export function SongsMoreMenu({ model }: { readonly model: SongsPageModel }) {
               {t('songs.sendToNew')}
             </MenuItem>
           </MenuList>
-        </MenuPopover>
+        </MenuSurface>
       </Menu>
       {creating && (
         <AutoplaylistDialog

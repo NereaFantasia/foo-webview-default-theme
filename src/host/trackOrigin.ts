@@ -19,6 +19,11 @@ export function trackOrigin(path: string): TrackOrigin {
   return readOnlineAddress(path) ? 'online' : 'stream';
 }
 
+/** Apple Music 的来源包已保留可供整轨分析复用的分片 */
+export function sourceKeepsAudioSegments(path: string): boolean {
+  return readOnlineAddress(path)?.ref.platform === 'am';
+}
+
 /**
  * 各曲目来源的能力集约束表
  * 界面根据来源类型查询该契约表以进行行为分流，禁止在组件层散落针对来源协议的硬编码判定

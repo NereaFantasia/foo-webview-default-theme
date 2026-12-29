@@ -7,6 +7,7 @@ import { settle } from '../../../host/hostCall.ts';
 import type { Store } from '../../../kit/store.ts';
 import { isVideoPath } from '../../../track/mediaKind.ts';
 import { QUERY_DEBOUNCE_MS } from '../../../track/queryInput.ts';
+import { EMPTY_TRACK_FACETS } from '../../../track/trackFacets.ts';
 import { startTrackFilter, type TrackFilterService } from '../../../track/trackFilterState.ts';
 
 import { foldersPrefsAtom } from '../foldersPrefs.ts';
@@ -54,6 +55,14 @@ export const foldersScopeTracksAtom = atom((get) => {
   }
   return video ? inRange.filter((track) => isVideoPath(track.path)) : inRange;
 });
+const facetBaseAtom = atom<ReadonlySet<string> | null>(null);
+/**
+ * 满足分面以外各项条件的曲目，筛选浮层在它们里面数各个取值；null 是作用域里的全部。换了条件、宿主还没答完时
+ * 沿用上一份
+ */
+export const foldersFacetBaseAtom: Atom<ReadonlySet<string> | null> = atom((get) =>
+  get(facetBaseAtom),
+);
 export interface FoldersResultsService extends TrackFilterService {
   flush(): void;
   setMedia(media: FoldersMedia): void;
@@ -66,6 +75,9 @@ export function startFoldersResults(
   store.set(stateAtom, EMPTY);
   store.set(filterAtom, EMPTY_TRACK_FILTER);
   store.set(mediaAtom, 'all');
+  store.set(facetBaseAtom, null);
+  /** `facetBaseAtom` 那一份对应的查询与作用域 */
+  let based: { readonly query: string; readonly tracks: readonly LibraryTrack[] } | null = null;
   let disposed = false;
   let serial = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -76,61 +88,88 @@ export function startFoldersResults(
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
   }
-  async function load(mine: number) {
-    timer = undefined;
-    const tracks = store.get(foldersScopeTracksAtom);
-    const query = trackQueryOf(store.get(filterAtom), store.get(foldersPrefsAtom).scope);
-    const current = () => !disposed && mine === serial;
-    if (!query.filtered || tracks.length === 0) {
-      if (current())
-        store.set(stateAtom, {
-          status: 'ready',
-          invalid: false,
-          tracks,
-          total: tracks.length,
-          filtered: query.filtered,
-          answered: query.query,
-        });
-      return;
-    }
+  /** 作用域里满足查询的曲目。途中作废答 null，失败答原因 */
+  async function find(
+    query: string,
+    tracks: readonly LibraryTrack[],
+    current: () => boolean,
+  ): Promise<ReadonlySet<string> | 'invalid' | 'failed' | null> {
     const expected = new Set(tracks.map((track) => track.handle));
     const found = new Set<string>();
     let offset = 0;
     while (current()) {
       const answer = await settle(() =>
-        host.library.search(query.query, 1000, { offset, fields: ['handle'] }),
+        host.library.search(query, 1000, { offset, fields: ['handle'] }),
       );
-      if (!current()) return;
-      if (!answer || answer.success === false) {
-        store.set(stateAtom, {
-          ...store.get(stateAtom),
-          status: 'failed',
-          invalid: answer?.code === 'INVALID_PARAMS',
-        });
-        return;
-      }
+      if (!current()) return null;
+      if (!answer || answer.success === false)
+        return answer?.code === 'INVALID_PARAMS' ? 'invalid' : 'failed';
       for (const track of answer.tracks)
         if (track.handle && expected.has(track.handle)) found.add(track.handle);
-      if (!answer.hasMore || found.size === expected.size) break;
-      if (!answer.tracks.length) {
-        store.set(stateAtom, { ...store.get(stateAtom), status: 'failed' });
-        return;
-      }
+      if (!answer.hasMore || found.size === expected.size) return found;
+      if (!answer.tracks.length) return 'failed';
       offset += answer.tracks.length;
     }
-    if (current())
+    return null;
+  }
+  async function load(mine: number) {
+    timer = undefined;
+    const tracks = store.get(foldersScopeTracksAtom);
+    const filter = store.get(filterAtom);
+    const { scope } = store.get(foldersPrefsAtom);
+    const query = trackQueryOf(filter, scope);
+    const rest = trackQueryOf({ ...filter, facets: EMPTY_TRACK_FACETS }, scope);
+    const current = () => !disposed && mine === serial;
+    const setBase = (handles: ReadonlySet<string> | null) => {
+      based = handles && { query: rest.query, tracks };
+      store.set(facetBaseAtom, handles);
+    };
+    if (!query.filtered || tracks.length === 0) {
+      if (!current()) return;
+      setBase(null);
       store.set(stateAtom, {
         status: 'ready',
         invalid: false,
-        tracks: tracks.filter((track) => found.has(track.handle)),
+        tracks,
         total: tracks.length,
-        filtered: true,
+        filtered: query.filtered,
         answered: query.query,
       });
+      return;
+    }
+    const found = await find(query.query, tracks, current);
+    if (found === null) return;
+    if (typeof found === 'string') {
+      store.set(stateAtom, {
+        ...store.get(stateAtom),
+        status: 'failed',
+        invalid: found === 'invalid',
+      });
+      return;
+    }
+    store.set(stateAtom, {
+      status: 'ready',
+      invalid: false,
+      tracks: tracks.filter((track) => found.has(track.handle)),
+      total: tracks.length,
+      filtered: true,
+      answered: query.query,
+    });
+    if (!rest.filtered) setBase(null);
+    else if (rest.query === query.query) setBase(found);
+    // 只有勾着分面又换了别的条件时才另问一次
+    else if (based?.query !== rest.query || based.tracks !== tracks) {
+      const all = await find(rest.query, tracks, current);
+      if (all !== null && typeof all !== 'string') setBase(all);
+    }
   }
   function schedule(delay = 0, clear = false) {
     cancel();
     if (disposed) return;
+    if (clear) {
+      based = null;
+      store.set(facetBaseAtom, null);
+    }
     if (store.get(foldersPreviewAtom).status !== 'ready') {
       store.set(stateAtom, EMPTY);
       return;

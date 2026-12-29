@@ -9,6 +9,8 @@ import {
   presetIdAtoms,
   resetScene,
   restoreScene,
+  sceneBrowsingAtom,
+  sceneLayoutAtom,
   sceneStateAtom,
 } from '../../../../src/immersive/scene/sceneActions.ts';
 import type { SceneTransition } from '../../../../src/immersive/scene/sceneTransition.ts';
@@ -47,6 +49,18 @@ describe('场景动作', () => {
     expect(store.get(sceneStateAtom).sidebar).toBe('open');
   });
 
+  it('收着时打开某一页：展开与切页只起一次过渡', () => {
+    const store = createStore();
+    // 与浏览器一致：更新在过渡回调里稍后才执行
+    const updates: (() => void)[] = [];
+    const actions = createSceneActions(store, (update) => void updates.push(update));
+    restoreScene(store, { page: 'lyrics', sidebar: 'closed', mode: 'none' });
+    actions.openPage('queue');
+    expect(updates).toHaveLength(1);
+    updates[0]?.();
+    expect(store.get(sceneStateAtom)).toMatchObject({ page: 'queue', sidebar: 'open' });
+  });
+
   it('进出模式不动页签', () => {
     const store = createStore();
     const actions = createSceneActions(store, direct);
@@ -60,6 +74,27 @@ describe('场景动作', () => {
     });
     actions.setMode('none');
     expect(store.get(sceneStateAtom).page).toBe('history');
+  });
+
+  it('停在 Coverflow 模式里切页与开合直接改，不起视图过渡；进出模式照常过渡', () => {
+    const store = createStore();
+    const transition = vi.fn<SceneTransition>((update) => update());
+    const actions = createSceneActions(store, transition);
+    resetScene(store, 'lyrics');
+    actions.setMode('coverflow');
+    expect(transition).toHaveBeenCalledTimes(1);
+    actions.selectPage('queue');
+    actions.setSidebar('closed');
+    expect(store.get(sceneStateAtom)).toMatchObject({
+      page: 'queue',
+      sidebar: 'closed',
+      mode: 'coverflow',
+    });
+    expect(transition).toHaveBeenCalledTimes(1);
+    actions.setMode('none');
+    expect(transition).toHaveBeenCalledTimes(2);
+    actions.selectPage('lyrics');
+    expect(transition).toHaveBeenCalledTimes(3);
   });
 
   it('浏览选中直接写，不起过渡；退出模式时清掉', () => {
@@ -93,6 +128,22 @@ describe('场景动作', () => {
     actions.setSidebar('closed');
     actions.setMode('coverflow');
     expect(transition).toHaveBeenCalledTimes(3);
+  });
+
+  it('进入模式与换预设时整页旧画面淡出，切页、开合与退出模式时不淡出', () => {
+    const store = createStore();
+    const fades: unknown[] = [];
+    const actions = createSceneActions(store, (update, fade) => {
+      fades.push(fade);
+      update();
+    });
+    resetScene(store, 'lyrics');
+    actions.selectPage('queue');
+    actions.setSidebar('closed');
+    actions.setMode('coverflow');
+    actions.setMode('none');
+    actions.switchPreset('landscape', 'split', null);
+    expect(fades).toEqual([undefined, undefined, 'layout', undefined, 'layout']);
   });
 
   it('过渡把更新压后执行时，连点按回调执行那一刻的状态叠加', () => {
@@ -194,5 +245,29 @@ describe('唯一的修改入口', () => {
     exposed.push(...Object.values(presetIdAtoms));
     expect(exposed.length).toBeGreaterThan(2);
     for (const exportedAtom of exposed) expect('write' in exportedAtom).toBe(false);
+  });
+});
+
+describe('浏览不牵动版式', () => {
+  // Coverflow 与 CD 盒逐只浏览时每秒换几十次浏览条目，只看版式的组件不能跟着逐次重渲染
+  it('换浏览条目不通知版式的订阅者，开始与结束浏览才改浏览标志', () => {
+    const store = createStore();
+    const actions = createSceneActions(store, direct);
+    actions.setMode('coverflow');
+    const layout = vi.fn();
+    const browsing = vi.fn();
+    store.sub(sceneLayoutAtom, layout);
+    store.sub(sceneBrowsingAtom, browsing);
+    actions.browse('a');
+    actions.browse('b');
+    actions.browse('c');
+    expect(layout).not.toHaveBeenCalled();
+    expect(browsing).toHaveBeenCalledOnce();
+    expect(store.get(sceneBrowsingAtom)).toBe(true);
+    actions.browse(null);
+    expect(store.get(sceneBrowsingAtom)).toBe(false);
+    actions.selectPage('queue');
+    expect(layout).toHaveBeenCalledOnce();
+    expect(store.get(sceneLayoutAtom).page).toBe('queue');
   });
 });

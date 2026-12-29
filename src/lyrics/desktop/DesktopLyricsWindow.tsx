@@ -1,4 +1,5 @@
-import { Button, Tooltip, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import { Button, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   Add16Regular,
   Dismiss16Regular,

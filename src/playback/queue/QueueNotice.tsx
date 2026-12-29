@@ -1,40 +1,41 @@
-import { Link } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
+import { NoticeCard } from '../../kit/NoticeCard.tsx';
+import type { QueueUndoNotice } from './queueActions.ts';
 import styles from './QueueNotice.module.css';
 
 /** 提示停留多久，毫秒；带「撤销」的那条多留一会儿 */
 const FAILED_MS = 4000;
-const CLEARED_MS = 6000;
+const UNDO_MS = 6000;
 
 export interface QueueNoticeProps {
-  /** 刚清空了几首；没有为 null */
-  readonly cleared: number | null;
+  /** 刚从「接下来」移除了几首；没有为 null */
+  readonly notice: QueueUndoNotice | null;
   /** 命令失败的次数，每多一次出一条 */
   readonly failed: number;
   onUndo(): void;
-  onDismissCleared(): void;
+  onDismiss(): void;
 }
 
 /**
- * 队列页底部的一条提示：清空之后写清了几首、带「撤销」，到时收起；命令失败写一句请再试。两条同时来时
- * 后来的那条为准。读屏随出随念
+ * 固定在队列页底部的一条提示，不跟着列表滚动：从「接下来」移除之后写清几首、带「撤销」，到时收起；命令失败写一句
+ * 请再试。两条同时来时后来的那条为准。读屏随出随念
  */
-export function QueueNotice({ cleared, failed, onUndo, onDismissCleared }: QueueNoticeProps) {
+export function QueueNotice({ notice, failed, onUndo, onDismiss }: QueueNoticeProps) {
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const [failure, setFailure] = useState(false);
-  const [seen, setSeen] = useState({ failed, cleared });
-  if (seen.failed !== failed || seen.cleared !== cleared) {
-    setSeen({ failed, cleared });
+  const [seen, setSeen] = useState({ failed, notice });
+  if (seen.failed !== failed || seen.notice !== notice) {
+    setSeen({ failed, notice });
     if (seen.failed !== failed) setFailure(true);
-    else if (cleared !== null) setFailure(false);
+    else if (notice !== null) setFailure(false);
   }
-  const latest = useRef(onDismissCleared);
+  const latest = useRef(onDismiss);
   useLayoutEffect(() => {
-    latest.current = onDismissCleared;
+    latest.current = onDismiss;
   });
 
   useEffect(() => {
@@ -44,31 +45,40 @@ export function QueueNotice({ cleared, failed, onUndo, onDismissCleared }: Queue
   }, [failure, failed]);
 
   useEffect(() => {
-    if (cleared === null) return;
-    const timer = setTimeout(() => latest.current(), CLEARED_MS);
+    if (notice === null) return;
+    const timer = setTimeout(() => latest.current(), UNDO_MS);
     return () => clearTimeout(timer);
-  }, [cleared]);
+  }, [notice]);
 
   let content = null;
-  if (failure) content = <span>{t('queue.commandFailed')}</span>;
-  else if (cleared !== null) {
+  if (failure) {
     content = (
-      <>
-        <span>{t(plural(cleared, 'queue.clearedOne', 'queue.cleared'), { count: cleared })}</span>
-        <Link
-          onClick={() => {
-            onDismissCleared();
+      <NoticeCard intent="error" onDismiss={() => setFailure(false)}>
+        {t('queue.commandFailed')}
+      </NoticeCard>
+    );
+  } else if (notice !== null) {
+    content = (
+      <NoticeCard
+        intent="success"
+        action={{
+          label: t('queue.undo'),
+          run() {
+            onDismiss();
             onUndo();
-          }}
-        >
-          {t('queue.undo')}
-        </Link>
-      </>
+          },
+        }}
+        onDismiss={onDismiss}
+      >
+        {t(plural(notice.count, 'queue.removedOne', 'queue.removed'), { count: notice.count })}
+      </NoticeCard>
     );
   }
   return (
-    <div className={styles.root} role="status" data-queue-notice={content ? '' : undefined}>
-      {content && <div className={styles.bar}>{content}</div>}
+    <div className={styles.layer}>
+      <div className={styles.notice} role="status" data-queue-notice={content ? '' : undefined}>
+        {content}
+      </div>
     </div>
   );
 }

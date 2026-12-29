@@ -1,6 +1,6 @@
 /** 日志来源；新增来源先改这里，类型检查会带出所有用到的地方 */
-export type LogTag = 'error' | 'host' | 'update' | 'backend';
-export type LogLevel = 'warn' | 'error';
+export type LogTag = 'error' | 'host' | 'update' | 'backend' | 'media';
+export type LogLevel = 'info' | 'warn' | 'error';
 /** 字段值只允许这三种；字符串在写入时统一脱敏，调用方不必自己处理 */
 export type LogFields = Readonly<Record<string, number | boolean | string>>;
 
@@ -83,6 +83,7 @@ function record(level: LogLevel, tag: LogTag, event: string, fields?: LogFields)
 
 /** 同步写入内存环；字符串字段统一脱敏，连续相同的事件折叠成一条 */
 export const log = {
+  info: (tag: LogTag, event: string, fields?: LogFields) => record('info', tag, event, fields),
   warn: (tag: LogTag, event: string, fields?: LogFields) => record('warn', tag, event, fields),
   error: (tag: LogTag, event: string, fields?: LogFields) => record('error', tag, event, fields),
 };

@@ -22,9 +22,8 @@ export function useLyricsPreview(enabled: boolean) {
   const { active: scrolling, touch: touchScroll } = usePointerActivity(1500);
   const [pinned, pin] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const restoringFocus = useRef(false);
-  const visible = !enabled || active || pinned || focused || menuOpen;
+  const visible = !enabled || active || pinned || focused;
 
   useLayoutEffect(() => {
     if (enabled) touch();
@@ -90,6 +89,5 @@ export function useLyricsPreview(enabled: boolean) {
     scroll,
     focus,
     blur,
-    setMenuOpen,
   };
 }

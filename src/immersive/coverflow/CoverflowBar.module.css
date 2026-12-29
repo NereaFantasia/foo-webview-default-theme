@@ -1,0 +1,96 @@
+/* 悬浮在舞台底部，离左、右、下三边各 12，最宽 1200，更宽的窗口里居中；底是条栏的亚克力（`useBarSurface`）与上沿高光。
+   高 88：上 4、进度行 16、隔 10、主行 48、下 10，与主窗底栏 LCD 中档相同；舞台为它让出 --cf-bar（栏高加下边距）。
+   左右内边距 20，没到最宽时内容离窗边 32，与顶栏的键对齐。主行三列：显示屏至多 560，两侧等分余下的宽度，
+   两侧都放得下时显示屏落在窗口正中 */
+.bar {
+  position: absolute;
+  inset: auto var(--spacingHorizontalM) var(--spacingVerticalM);
+  max-width: 1200px;
+  margin-inline: auto;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 560px) minmax(max-content, 1fr);
+  grid-template-rows: 16px 48px;
+  grid-template-areas:
+    'progress progress progress'
+    'controls display tools';
+  align-items: center;
+  column-gap: var(--spacingHorizontalL);
+  row-gap: var(--spacingVerticalMNudge);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalXL) var(--spacingVerticalMNudge);
+  border-radius: var(--radius-card);
+  transition: opacity var(--motion-faster) var(--curveLinear);
+  /* 随拍亮起的光（`BeatLight`）铺满整条栏，垫在内容之下 */
+  isolation: isolate;
+  --light-left: 0;
+  --light-radius: var(--radius-card);
+  --light-z: -1;
+}
+
+/* 随顶栏一起闲置隐藏；栏里有键盘焦点时不藏 */
+:global([data-idle]) .bar:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 退场时预设里的进度条与播放键已经回来，这一份当帧藏起 */
+.bar[data-leaving] {
+  visibility: hidden;
+}
+
+/* 最窄一档：显示屏挪到最左占满余宽，控制组收紧，右边只有音量键 */
+.bar[data-tier='hidden'] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'progress progress progress'
+    'display controls tools';
+}
+
+.progress {
+  grid-area: progress;
+  display: grid;
+  align-items: center;
+  min-width: 0;
+}
+
+.controls {
+  grid-area: controls;
+  display: flex;
+  align-items: center;
+}
+
+.display {
+  grid-area: display;
+  display: flex;
+  min-width: 0;
+}
+
+/* 宽档两簇之间隔 16，簇内的键隔 4 */
+.tools {
+  grid-area: tools;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacingHorizontalL);
+}
+
+.cluster {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
+/* 两侧的键平时压暗，视线落在正中的显示屏上；悬停、按下、键盘焦点与展开菜单时复原。
+   播放键与音量条不压暗；强制颜色时不压暗 */
+@media (forced-colors: none) {
+  .controls [data-player-key]:not([data-player-key='play']),
+  .tools [data-player-key]:not([data-player-key='volume-slider']) {
+    opacity: 0.72;
+    transition: opacity var(--motion-faster) var(--curveLinear);
+  }
+
+  .controls [data-player-key]:is(:hover, :active, :focus-visible, [aria-expanded='true']),
+  .tools [data-player-key]:is(:hover, :active, :focus-visible, [aria-expanded='true']) {
+    opacity: 1;
+  }
+}

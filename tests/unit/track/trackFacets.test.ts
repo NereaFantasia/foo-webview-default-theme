@@ -9,13 +9,29 @@ import {
   genresOf,
   pruneTrackFacets,
   trackFacetCount,
-  trackFacetOptions,
   trackFacetQueries,
   toggleTrackFacet,
+  TRACK_FACETS,
   UNKNOWN_DECADE,
   type FacetTrack,
   type TrackFacetOptions,
 } from '../../../src/track/trackFacets.ts';
+import { facetIndexOf, linkedFacetOptions } from '../../../src/track/filter-pane/linkedFacets.ts';
+
+/** 没有勾选时各栏的取值；`valuesOf` 按对象认曲目，句柄直接写在原对象上 */
+const trackFacetOptions = (
+  tracks: readonly FacetTrack[],
+  valuesOf?: (track: FacetTrack) => readonly string[],
+) => {
+  const rows = tracks.map((track, at) => Object.assign(track, { handle: String(at) }));
+  return linkedFacetOptions(
+    facetIndexOf(rows, valuesOf),
+    EMPTY_TRACK_FACETS,
+    null,
+    TRACK_FACETS,
+    'list',
+  );
+};
 
 const track = (genre: string, date: string, artists: string[]): FacetTrack => ({
   genre,

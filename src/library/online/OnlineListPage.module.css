@@ -3,9 +3,12 @@
   padding: var(--spacingVerticalXXXL) 0;
 }
 
-/* 查找没有匹配时接在列头下面 */
-.empty {
-  margin: 0;
-  padding: var(--spacingVerticalL) var(--spacingHorizontalS);
-  color: var(--text-secondary);
+/* 与本地专辑页的碟号行同一画法 */
+.disc {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--spacingHorizontalS);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
 }

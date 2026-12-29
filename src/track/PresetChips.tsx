@@ -1,19 +1,21 @@
 import {
   ToggleButton,
-  Tooltip,
   makeStyles,
   mergeClasses,
+  shorthands,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { Checkmark16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
-import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { ENABLED_CONTROL, useViewControlStyles } from '../theme/controlStyles.ts';
+import { roleVar } from '../theme/roles.ts';
 import { PRESET_LABELS } from './queryLabels.ts';
 import { PLAYCOUNT_GROUP, QUERY_PRESETS, type PresetId } from './queryPresets.ts';
 
-const useStyles = makeStyles({
+export const useToggleChipStyles = makeStyles({
   root: { display: 'grid', rowGap: tokens.spacingVerticalXS, minWidth: 0 },
   title: {
     fontSize: tokens.fontSizeBase200,
@@ -25,9 +27,17 @@ const useStyles = makeStyles({
     flexWrap: 'wrap',
     gap: tokens.spacingHorizontalXS,
   },
+  // 能点的胶囊铺一层轻底，与只陈述信息、只有一圈细线的胶囊（详情页页头）分开；置灰的只留细线
   chip: {
     minWidth: 'auto',
-    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+    ...shorthands.borderColor(tokens.colorNeutralStrokeAlpha),
+    '@media (forced-colors: none)': {
+      [ENABLED_CONTROL]: {
+        backgroundColor: roleVar('bg-view-control'),
+        // 盖过 Fluent 悬停时的透明边框
+        ...shorthands.borderColor(tokens.colorNeutralStrokeAlpha),
+      },
+    },
   },
 });
 
@@ -46,7 +56,53 @@ export interface ToggleChip {
   readonly unavailable?: string;
 }
 
-/** 筛选浮层里的一组可勾芯片：标题在上，勾上的带对勾；本地的查询预设与在线结果的常用共用 */
+export interface ToggleChipsProps {
+  readonly chips: readonly ToggleChip[];
+  /** 这一组的无障碍名称；页面上另有标题时改传 `labelledBy` */
+  readonly label?: string;
+  readonly labelledBy?: string;
+  /** 接在芯片后面的键 */
+  readonly children?: ReactNode;
+  onToggle(id: string): void;
+}
+
+/** 一组可勾芯片，放不下时换行，勾上的带对勾 */
+export function ToggleChips({ chips, label, labelledBy, children, onToggle }: ToggleChipsProps) {
+  const classes = useToggleChipStyles();
+  const controls = useViewControlStyles();
+  return (
+    <div role="group" aria-label={label} aria-labelledby={labelledBy} className={classes.chips}>
+      {chips.map((one) => {
+        const chip = (
+          <ToggleButton
+            key={one.id}
+            size="small"
+            shape="circular"
+            appearance="subtle"
+            className={mergeClasses(controls.icon, classes.chip)}
+            checked={one.checked}
+            disabledFocusable={one.unavailable !== undefined}
+            icon={one.checked ? <Checkmark16Regular /> : undefined}
+            onClick={() => onToggle(one.id)}
+            data-preset={one.id}
+          >
+            {one.label}
+          </ToggleButton>
+        );
+        return one.unavailable === undefined ? (
+          chip
+        ) : (
+          <Tooltip key={one.id} content={one.unavailable} relationship="description">
+            {chip}
+          </Tooltip>
+        );
+      })}
+      {children}
+    </div>
+  );
+}
+
+/** 筛选浮层里带标题的一组芯片；本地的查询预设与在线结果的常用共用 */
 export function ToggleChipGroup({
   title,
   chips,
@@ -56,40 +112,14 @@ export function ToggleChipGroup({
   readonly chips: readonly ToggleChip[];
   onToggle(id: string): void;
 }) {
-  const classes = useStyles();
-  const controls = useViewControlStyles();
+  const classes = useToggleChipStyles();
   const titleId = useId();
   return (
     <div className={classes.root} data-preset-chips>
       <span id={titleId} className={classes.title}>
         {title}
       </span>
-      <div role="group" aria-labelledby={titleId} className={classes.chips}>
-        {chips.map((one) => {
-          const chip = (
-            <ToggleButton
-              key={one.id}
-              size="small"
-              appearance="subtle"
-              className={mergeClasses(controls.icon, classes.chip)}
-              checked={one.checked}
-              disabledFocusable={one.unavailable !== undefined}
-              icon={one.checked ? <Checkmark16Regular /> : undefined}
-              onClick={() => onToggle(one.id)}
-              data-preset={one.id}
-            >
-              {one.label}
-            </ToggleButton>
-          );
-          return one.unavailable === undefined ? (
-            chip
-          ) : (
-            <Tooltip key={one.id} content={one.unavailable} relationship="description">
-              {chip}
-            </Tooltip>
-          );
-        })}
-      </div>
+      <ToggleChips chips={chips} labelledBy={titleId} onToggle={onToggle} />
     </div>
   );
 }

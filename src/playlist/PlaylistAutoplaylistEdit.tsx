@@ -1,13 +1,13 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
   DialogSurface,
   DialogTitle,
-  Tooltip,
 } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
+import { Dialog, useDialogExit } from '../motion/Surfaces.tsx';
 import { Edit20Regular } from '@fluentui/react-icons';
 import type { PlaylistInfo } from 'foo-webview-sdk';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -102,9 +102,15 @@ function EditFlow({ guid }: { readonly guid: string }) {
 
 /** 读不到规则的列表（第三方提供者、旧式锁、旧版宿主）：不开自绘编辑，只给 foobar2000 自带的编辑器 */
 function UnreadableDialog(props: { onNative(): void; onClose(): void }) {
+  const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
+  const exit = useDialogExit(props.onClose);
   return (
-    <Dialog open onOpenChange={(_, data) => !data.open && props.onClose()}>
+    <Dialog
+      open={exit.open}
+      surfaceMotion={exit.surfaceMotion}
+      onOpenChange={(_, data) => !data.open && exit.close()}
+    >
       <DialogSurface data-autoplaylist-unreadable>
         <DialogBody>
           <DialogTitle>{t('autoplaylist.editTitle')}</DialogTitle>
@@ -113,7 +119,7 @@ function UnreadableDialog(props: { onNative(): void; onClose(): void }) {
             <Button appearance="primary" onClick={props.onNative} data-autoplaylist-native>
               {t('autoplaylist.native')}
             </Button>
-            <Button appearance="secondary" onClick={props.onClose}>
+            <Button className={controls.field} appearance="secondary" onClick={exit.close}>
               {t('common.cancel')}
             </Button>
           </DialogActions>

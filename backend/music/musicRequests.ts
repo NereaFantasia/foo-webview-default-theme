@@ -1,34 +1,71 @@
 // 页面发来的音乐请求体：逐项校验，多出的键、类型不符或越界都答请求无效
 
+import type { IncomingMessage } from 'node:http';
 import {
   FAVORITE_BATCH_LIMIT,
-  canFavorite,
   favoriteKind,
   readFavoriteItem,
+  type AccountFavoriteRequest,
+  type AccountFavoriteWriteRequest,
   type FavoriteListRequest,
   type FavoriteRemoveRequest,
   type FavoriteWriteRequest,
 } from '../../src/server/musicFavorites.ts';
+import { isMusicAccountLocale, type MusicAccountLocale } from '../../src/server/musicAccount.ts';
 import type { MusicArtistAlbumsRequest } from '../../src/server/musicArtistAlbums.ts';
 import {
   MUSIC_DISCOVER_AREAS,
   MUSIC_DISCOVER_KINDS,
   type MusicDiscoverRequest,
 } from '../../src/server/musicDiscover.ts';
+import { MUSIC_PERSONAL_KINDS, type MusicPersonalRequest } from '../../src/server/musicPersonal.ts';
 import {
-  isMusicCursor,
   MUSIC_LIST_KINDS,
   MUSIC_SEARCH_KINDS,
   MUSIC_TRACKS_LIMIT,
+  type MusicDownloadRequest,
   type MusicListRequest,
-  type MusicLxConfigRequest,
   type MusicResolveRequest,
   type MusicSearchRequest,
   type MusicTracksRequest,
 } from '../../src/server/musicProtocol.ts';
-import type { MusicPlatform, MusicRef } from '../../src/server/musicObjects.ts';
-import { isMusicPlatform, isMusicQuality, isRecord } from './lxSource.ts';
-import { MusicError } from './musicError.ts';
+import {
+  isMusicCursor,
+  isRecord,
+  isText,
+  MUSIC_PLATFORMS,
+  MUSIC_QUALITIES,
+  type MusicPlatform,
+  type MusicQuality,
+  type MusicRef,
+} from '../../src/server/musicObjects.ts';
+import type { MusicUninstallRequest } from '../../src/server/musicUninstall.ts';
+import { MusicError } from '../../src/server/musicError.ts';
+
+function isMusicPlatform(value: unknown): value is MusicPlatform {
+  return MUSIC_PLATFORMS.some((platform) => platform === value);
+}
+
+function isMusicQuality(value: unknown): value is MusicQuality {
+  return MUSIC_QUALITIES.some((quality) => quality === value);
+}
+
+/** 读完请求体并解析 JSON；超过 `limit` 字节或不是 JSON 时请求无效，空的请求体按 `{}` 算 */
+export async function readBody(request: IncomingMessage, limit: number): Promise<unknown> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    size += bytes.length;
+    if (size > limit) throw new MusicError('invalid-request');
+    chunks.push(bytes);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    throw new MusicError('invalid-request');
+  }
+}
 
 /** 请求体只有 `key` 一项时交出它的值，否则请求无效 */
 export function single(value: unknown, key: string): unknown {
@@ -78,18 +115,18 @@ export function tracksRequest(value: unknown): MusicTracksRequest {
   return { platform: value.platform, ids };
 }
 
-export function lxConfigRequest(value: unknown): MusicLxConfigRequest {
-  if (!isRecord(value)) throw new MusicError('invalid-request');
-  if (value.url === null && Object.keys(value).length === 1) return { url: null };
-  const { url, username, userToken } = value;
-  if (
-    typeof url !== 'string' ||
-    !(username === null || typeof username === 'string') ||
-    !(userToken === undefined || typeof userToken === 'string') ||
-    Object.keys(value).some((key) => !['url', 'username', 'userToken'].includes(key))
-  )
+/** 档位编号是平台给的正整数，与视频路由的查询串 `q` 一致 */
+export function isVideoTier(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 1_000_000;
+}
+
+/** 视频动作：曲目，加上可选的档位；不给档位时由包按账号挑 */
+export function videoRequest(value: unknown): { ref: MusicRef; tier: number | null } {
+  if (!isRecord(value) || Object.keys(value).some((key) => !['ref', 'tier'].includes(key)))
     throw new MusicError('invalid-request');
-  return { url, username, ...(userToken === undefined ? {} : { userToken }) };
+  if (!(value.tier === undefined || isVideoTier(value.tier)))
+    throw new MusicError('invalid-request');
+  return { ref: refRequest(value.ref), tier: value.tier ?? null };
 }
 
 export function refRequest(value: unknown): MusicRef {
@@ -115,6 +152,13 @@ export function resolveRequest(value: unknown): MusicResolveRequest {
   return { ref: refRequest(value.ref), quality: value.quality };
 }
 
+export function downloadRequest(value: unknown): MusicDownloadRequest {
+  if (!isRecord(value)) throw new MusicError('invalid-request');
+  const { above, ...rest } = value;
+  if (above !== undefined && !isMusicQuality(above)) throw new MusicError('invalid-request');
+  return { ...resolveRequest(rest), ...(above ? { above } : {}) };
+}
+
 export function listRequest(value: unknown): MusicListRequest {
   const kind = isRecord(value) ? MUSIC_LIST_KINDS.find((item) => item === value.kind) : undefined;
   if (
@@ -127,6 +171,13 @@ export function listRequest(value: unknown): MusicListRequest {
   return { kind, ref: refRequest(value.ref), cursor: value.cursor };
 }
 
+/** `list-saved` 的请求体：`list` 的种类与引用，不带游标 */
+export function savedListRequest(value: unknown): Omit<MusicListRequest, 'cursor'> {
+  if (!isRecord(value) || 'cursor' in value) throw new MusicError('invalid-request');
+  const { kind, ref } = listRequest({ ...value, cursor: null });
+  return { kind, ref };
+}
+
 export function artistAlbumsRequest(value: unknown): MusicArtistAlbumsRequest {
   if (
     !isRecord(value) ||
@@ -137,88 +188,68 @@ export function artistAlbumsRequest(value: unknown): MusicArtistAlbumsRequest {
   return { ref: refRequest(value.ref), cursor: value.cursor };
 }
 
-export function discoverRequest(value: unknown): MusicDiscoverRequest {
-  const kind = isRecord(value)
-    ? MUSIC_DISCOVER_KINDS.find((item) => item === value.kind)
-    : undefined;
-  if (!isRecord(value) || !kind) throw new MusicError('invalid-request');
-  if (kind === 'new-tracks' || kind === 'new-albums') {
-    const area = MUSIC_DISCOVER_AREAS.find((item) => item === value.area);
-    if (!area || Object.keys(value).length !== 2) throw new MusicError('invalid-request');
-    return { kind, area };
-  }
-  if (Object.keys(value).length !== 1) throw new MusicError('invalid-request');
-  return { kind };
-}
-
-function sourceId(value: unknown): string {
-  if (typeof value !== 'string' || !value || value.length > 256)
-    throw new MusicError('invalid-request');
-  return value;
-}
-
-/** 导入音源：本地文件给文件名与脚本内容，网址只给 `url`；脚本的大小由导入时核对 */
-export function lxSourceAddRequest(
-  value: unknown,
-): { readonly name: string; readonly script: string } | { readonly url: string } {
-  if (isRecord(value) && Object.keys(value).length === 1 && 'url' in value) {
-    if (typeof value.url !== 'string' || !value.url.trim() || value.url.length > 2048)
-      throw new MusicError('invalid-request');
-    return { url: value.url.trim() };
-  }
-  if (
-    !isRecord(value) ||
-    typeof value.name !== 'string' ||
-    !value.name.trim() ||
-    value.name.length > 256 ||
-    typeof value.script !== 'string' ||
-    !value.script.trim() ||
-    Object.keys(value).some((key) => !['name', 'script'].includes(key))
-  )
-    throw new MusicError('invalid-request');
-  return { name: value.name.trim(), script: value.script };
-}
-
-export function lxSourceIdRequest(value: unknown): string {
-  return sourceId(single(value, 'id'));
-}
-
-export function lxSourceToggleRequest(value: unknown): {
-  readonly id: string;
-  readonly enabled: boolean;
-} {
-  if (
-    !isRecord(value) ||
-    typeof value.enabled !== 'boolean' ||
-    Object.keys(value).some((key) => !['id', 'enabled'].includes(key))
-  )
-    throw new MusicError('invalid-request');
-  return { id: sourceId(value.id), enabled: value.enabled };
-}
-
-/** 检测一个音源在一个平台上能不能用；网易云不走音源脚本，不在内 */
-export function lxSourceCheckRequest(value: unknown): {
-  readonly id: string;
+/** 可以带平台的请求，省略平台时是网易云；`rest` 是去掉平台后的请求体 */
+export function platformRequest(value: unknown): {
   readonly platform: MusicPlatform;
+  readonly rest: Record<string, unknown>;
 } {
-  if (
-    !isRecord(value) ||
-    Object.keys(value).some((key) => !['id', 'platform'].includes(key)) ||
-    !isMusicPlatform(value.platform) ||
-    value.platform === 'wy'
-  )
-    throw new MusicError('invalid-request');
-  return { id: sourceId(value.id), platform: value.platform };
+  if (!isRecord(value)) throw new MusicError('invalid-request');
+  const { platform = 'wy', ...rest } = value;
+  if (!isMusicPlatform(platform)) throw new MusicError('invalid-request');
+  return { platform, rest };
 }
 
-/** 调整先后：全部音源的 ID，按新的先后排 */
-export function lxSourceOrderRequest(value: unknown): string[] {
-  const ids = single(value, 'ids');
-  if (!Array.isArray(ids) || !ids.length || ids.length > 200)
+/** `/music/account` 与 `/music/check-in` 的请求；`withTask` 为真时要带任务 ID */
+export function accountRequest(
+  value: unknown,
+  withTask: boolean,
+): {
+  readonly platform: MusicPlatform;
+  readonly locale: MusicAccountLocale;
+  readonly task: string;
+} {
+  const { platform, rest } = platformRequest(value);
+  const { locale, task = '', ...extra } = rest;
+  if (
+    !isMusicAccountLocale(locale) ||
+    Object.keys(extra).length ||
+    typeof task !== 'string' ||
+    (withTask ? !task.trim() || task.length > 64 : 'task' in rest)
+  )
     throw new MusicError('invalid-request');
-  const checked = ids.map(sourceId);
-  if (new Set(checked).size !== checked.length) throw new MusicError('invalid-request');
-  return checked;
+  return { platform, locale, task };
+}
+
+export function discoverRequest(value: unknown): {
+  readonly platform: MusicPlatform;
+  readonly input: MusicDiscoverRequest;
+} {
+  const { platform, rest } = platformRequest(value);
+  const kind = MUSIC_DISCOVER_KINDS.find((item) => item === rest.kind);
+  if (!kind) throw new MusicError('invalid-request');
+  if (kind === 'new-tracks' || kind === 'new-albums') {
+    const area = MUSIC_DISCOVER_AREAS.find((item) => item === rest.area);
+    if (!area || Object.keys(rest).length !== 2) throw new MusicError('invalid-request');
+    return { platform, input: { kind, area } };
+  }
+  if (Object.keys(rest).length !== 1) throw new MusicError('invalid-request');
+  return { platform, input: { kind } };
+}
+
+export function personalRequest(value: unknown): {
+  readonly platform: MusicPlatform;
+  readonly input: MusicPersonalRequest;
+} {
+  const { platform, rest } = platformRequest(value);
+  const kind = MUSIC_PERSONAL_KINDS.find((item) => item === rest.kind);
+  if (kind === 'similar' || (kind === 'radio' && rest.seed !== undefined)) {
+    const { seed } = rest;
+    if (!isText(seed, 256) || Object.keys(rest).length !== 2)
+      throw new MusicError('invalid-request');
+    return { platform, input: { kind, seed } };
+  }
+  if (!kind || Object.keys(rest).length !== 1) throw new MusicError('invalid-request');
+  return { platform, input: { kind } };
 }
 
 export function favoriteListRequest(value: unknown): FavoriteListRequest {
@@ -231,6 +262,44 @@ export function favoriteListRequest(value: unknown): FavoriteListRequest {
   )
     throw new MusicError('invalid-request');
   return { kind, cursor: value.cursor };
+}
+
+/** 平台账号的一份对象：`library` 为真是云端媒体库，省略时是收藏 */
+function shelfRequest(value: unknown) {
+  const { platform, rest } = platformRequest(value);
+  const { library, ...given } = rest;
+  if (library !== undefined && library !== true) throw new MusicError('invalid-request');
+  return { platform, library: library === true, given };
+}
+
+/** `/music/account-favorites-saved` 的请求：平台、种类，读媒体库时带 `library` */
+export function accountFavoriteSavedRequest(value: unknown) {
+  const { platform, library, given } = shelfRequest(value);
+  const kind = favoriteKind(given.kind);
+  if (!kind || Object.keys(given).length !== 1) throw new MusicError('invalid-request');
+  return { platform, kind, library };
+}
+
+/** `/music/account-favorites` 的请求：平台加 `favorites-list` 的两项，读媒体库时带 `library` */
+export function accountFavoritesRequest(value: unknown): AccountFavoriteRequest {
+  const { platform, library, given } = shelfRequest(value);
+  const input = favoriteListRequest(given);
+  return { platform, input: library ? { ...input, library } : input };
+}
+
+/** `/music/account-favorite-set` 的请求：平台、种类、对象 ID 与收藏还是取消 */
+export function accountFavoriteWriteRequest(value: unknown): AccountFavoriteWriteRequest {
+  const { platform, rest } = platformRequest(value);
+  const kind = favoriteKind(rest.kind);
+  if (
+    !kind ||
+    typeof rest.id !== 'string' ||
+    !/^\S{1,256}$/.test(rest.id) ||
+    typeof rest.on !== 'boolean' ||
+    Object.keys(rest).some((key) => !['kind', 'id', 'on'].includes(key))
+  )
+    throw new MusicError('invalid-request');
+  return { platform, input: { kind, id: rest.id, on: rest.on } };
 }
 
 /** 加入与刷新：一类的一批对象，格式不对、重复或超过一批的上限都算请求无效；首期只收网易云的 */
@@ -248,11 +317,11 @@ export function favoriteWriteRequest(value: unknown): FavoriteWriteRequest {
   const seen = new Set<string>();
   const items = value.items.map((raw) => {
     const item = readFavoriteItem(kind, raw);
-    if (!item || seen.has(item.ref.id)) throw new MusicError('invalid-request');
-    seen.add(item.ref.id);
+    const key = item && `${item.ref.platform}:${item.ref.id}`;
+    if (!item || !key || seen.has(key)) throw new MusicError('invalid-request');
+    seen.add(key);
     return item;
   });
-  if (items.some((item) => !canFavorite(item.ref))) throw new MusicError('unsupported');
   return { kind, items };
 }
 
@@ -268,4 +337,28 @@ export function favoriteRemoveRequest(value: unknown): FavoriteRemoveRequest {
   )
     throw new MusicError('invalid-request');
   return { kind, refs: value.refs.map(refRequest) };
+}
+
+/** 包名：小写字母，与包说明、组件目录的前缀一致 */
+function packageName(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z]{2,16}$/.test(value);
+}
+
+/** 安装：`{ name }` */
+export function nameRequest(value: unknown): string {
+  const name = single(value, 'name');
+  if (!packageName(name)) throw new MusicError('invalid-request');
+  return name;
+}
+
+export function uninstallRequest(value: unknown): MusicUninstallRequest {
+  if (
+    !isRecord(value) ||
+    !packageName(value.component) ||
+    typeof value.favorites !== 'boolean' ||
+    typeof value.sources !== 'boolean' ||
+    Object.keys(value).some((key) => !['component', 'favorites', 'sources'].includes(key))
+  )
+    throw new MusicError('invalid-request');
+  return { component: value.component, favorites: value.favorites, sources: value.sources };
 }

@@ -6,14 +6,18 @@ export interface MenuCaptionProps {
   readonly meta?: string;
 }
 
-/** 菜单顶上的说明行，放在 `MenuList` 的第一项、分隔线之前；不是菜单项，键盘也走不到它 */
+/** 菜单顶上的说明行，下面接分隔线；不是菜单项，键盘也走不到它。放不下时截断，不撑宽菜单 */
 export function MenuCaption({ title, meta }: MenuCaptionProps) {
   return (
     <div className={styles.caption} role="presentation" data-menu-caption>
-      <span className={styles.title} title={title}>
+      <span className={styles.title} data-tip={title}>
         {title}
       </span>
-      {meta && <span className={styles.meta}>{meta}</span>}
+      {meta && (
+        <span className={styles.meta} data-tip={meta}>
+          {meta}
+        </span>
+      )}
     </div>
   );
 }

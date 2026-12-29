@@ -2,11 +2,11 @@ import {
   Button,
   CounterBadge,
   ToggleButton,
-  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import {
   ChevronUp20Regular,
   Dismiss20Regular,
@@ -31,6 +31,7 @@ import {
 import { translateAtom } from '../i18n/locale.ts';
 import { useCommandButtonStyles } from '../kit/CommandBar.tsx';
 import { SurfacePresence } from '../motion/SurfacePresence.tsx';
+import { useFlowFold } from '../motion/useFlowFold.ts';
 import { useLightDismiss } from '../nav/useLightDismiss.ts';
 import { PanelBackgroundContext } from '../theme/PopoverSurface.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
@@ -216,6 +217,9 @@ export function FilterSurface({
   const background = useContext(PanelBackgroundContext);
   const { open, docked, narrow, anchor } = state;
   const panel = useRef<HTMLDivElement>(null);
+  const dockedBody = useRef<HTMLElement>(null);
+  // 嵌入形态的开合是流内折叠：面板从命令行下面滑出、滑回，下面的列表同步让位
+  const dockedPresent = useFlowFold(docked && open, dockedBody, anchor);
   const [anchored, setAnchored] = useState<Point>({ left: GAP, top: 0 });
   const [floating, setFloating] = useState<Point | null>(null);
   const drag = useRef<{ x: number; y: number; from: Point } | null>(null);
@@ -284,9 +288,14 @@ export function FilterSurface({
 
   const label = t('query.filterPanel');
   if (docked) {
-    if (!open) return null;
+    if (!dockedPresent) return null;
     return (
-      <section className={styles.docked} aria-label={label} data-filter-surface="docked">
+      <section
+        ref={dockedBody}
+        className={styles.docked}
+        aria-label={label}
+        data-filter-surface="docked"
+      >
         <div className={styles.head}>
           <span className={styles.title}>{label}</span>
           <div className={styles.ops}>

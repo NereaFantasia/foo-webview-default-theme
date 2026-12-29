@@ -1,15 +1,14 @@
-import { Button } from '@fluentui/react-components';
 import { PlayCircle20Regular, Timer20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { CSSProperties, ReactNode } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
+import { Bone } from '../../kit/Bone.tsx';
 import { useService } from '../../kit/useService.ts';
 import { historyKey } from '../../nav/navHistory.ts';
 import { SidebarIcon } from '../../nav/sidebar/SidebarIcon.tsx';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 import { useHomeServices } from './homeContext.ts';
 import { HomeRow } from './HomeRow.tsx';
-import { Bone } from './HomeSkeleton.tsx';
 import styles from './HomeOverview.module.css';
 
 interface OverviewCard {
@@ -26,7 +25,7 @@ interface OverviewCard {
 }
 
 /** 按行宽排几列：骨架与读到后的卡片同一套 */
-const overviewColumns = (rowWidth: number) => (rowWidth > 760 ? 5 : rowWidth > 480 ? 3 : 2);
+export const overviewColumns = (rowWidth: number) => (rowWidth > 760 ? 5 : rowWidth > 480 ? 3 : 2);
 
 const RING_RADIUS = 9;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
@@ -36,7 +35,6 @@ const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
  * 没有统计时这两张不出，曲目卡只剩总数。媒体库为空或还没读到时整行不出
  */
 export function HomeOverview({ rowWidth }: { readonly rowWidth: number }) {
-  const viewControls = useViewControlStyles();
   const home = useHomeServices();
   const history = useService(historyKey);
   const t = useAtomValueRawSync(translateAtom);
@@ -47,12 +45,12 @@ export function HomeOverview({ rowWidth }: { readonly rowWidth: number }) {
   if (overview.status === 'failed' && !size)
     return (
       <HomeRow section="overview" title={t('home.library')}>
-        <p role="alert">
-          {t('home.overviewFailed')}{' '}
-          <Button className={viewControls.field} onClick={() => void home.overview.refresh()}>
-            {t('album.retry')}
-          </Button>
-        </p>
+        <PageNotice
+          intent="error"
+          action={{ label: t('album.retry'), run: () => void home.overview.refresh() }}
+        >
+          {t('home.overviewFailed')}
+        </PageNotice>
       </HomeRow>
     );
   if (!size && (overview.status === 'idle' || overview.status === 'loading'))
@@ -143,7 +141,7 @@ export function HomeOverview({ rowWidth }: { readonly rowWidth: number }) {
       icon: <PlayCircle20Regular />,
       label: t('home.played'),
       value: `${Math.round(played * 100)}%`,
-      note: t('home.neverPlayed', { count: number.format(statistics.unplayed.length) }),
+      note: t('home.neverPlayed', { count: number.format(statistics.unplayed) }),
       chart: (
         <svg className={styles.ring} viewBox="0 0 22 22" aria-hidden>
           <circle cx="11" cy="11" r={RING_RADIUS} />
@@ -176,7 +174,7 @@ export function HomeOverview({ rowWidth }: { readonly rowWidth: number }) {
                 {chart}
               </span>
               <span className={styles.value}>{value}</span>
-              <span className={styles.note} title={note}>
+              <span className={styles.note} data-tip={note}>
                 {note}
               </span>
             </>

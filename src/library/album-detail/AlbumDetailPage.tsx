@@ -1,28 +1,29 @@
-import { COLUMN_PREFS } from '../../table/columns/columnMigration.ts';
-import {
-  Button,
-  MessageBar,
-  MessageBarActions,
-  MessageBarBody,
-  Spinner,
-} from '@fluentui/react-components';
+import { Spinner } from '@fluentui/react-components';
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { createSnapshotSlot } from '../../nav/navHistory.ts';
 import type { PageProps } from '../../nav/places.ts';
-import { columnDef, type ColumnId } from '../../table/columns/columns.ts';
-import { createColumnsModel } from '../../table/columns/columnsModel.ts';
+import { columnDef } from '../../table/columns/columns.ts';
 import { rowsOf } from '../../table/rangeSelection.ts';
 import { createRowSelection } from '../../table/rowSelection.ts';
 import type { TableGroupItem, TablePoint } from '../../table/tableItems.ts';
 import { TrackTable, type TrackTableHandle } from '../../table/TrackTable.tsx';
 import type { TableSort } from '../../table/TrackTableHeader.tsx';
-import { useTableSnapshot, type TableView } from '../../table/useTableSnapshot.ts';
+import type { RenderTrack } from '../../table/TrackTableRow.tsx';
+import {
+  readTableSort,
+  tableViewCodec,
+  useTableSnapshot,
+  type TableView,
+} from '../../table/useTableSnapshot.ts';
+import { recordOf } from '../../kit/localPref.ts';
 import type { TableMenuTarget } from '../../table/useTrackTableInput.ts';
 import { albumDetailsAtom, albumDetailKey } from './albumDetail.ts';
 import { AlbumDetailHeader } from './AlbumDetailHeader.tsx';
+import { AlbumTrackRow } from './AlbumTrackRow.tsx';
+import { DETAIL_TRACK_HEIGHT } from '../detail/DetailTrackLine.tsx';
 import { DetailFrame } from '../detail/DetailFrame.tsx';
 import { DetailTools } from '../detail/DetailTools.tsx';
 import {
@@ -32,7 +33,6 @@ import {
   detailSort,
   detailSortField,
   filterDetailTracks,
-  nextDetailSort,
   type DiscGroup,
 } from './albumDetailItems.ts';
 import styles from './AlbumDetailPage.module.css';
@@ -40,18 +40,14 @@ import { albumSource } from '../albumActions.ts';
 import { AlbumMenu } from '../AlbumMenu.tsx';
 import type { MenuPoint } from '../albumMenu.ts';
 import { trackPathOf } from '../../host/libraryContract.ts';
+import { dragTracks } from '../trackDrag.ts';
 import { TrackMenu } from '../TrackMenu.tsx';
 import { AlbumColorTheme } from '../AlbumColorTheme.tsx';
 import { useService } from '../../kit/useService.ts';
 import { trackActionsKey, trackActionsNoticeAtom } from '../../track/trackActions.ts';
 import { albumListKey } from '../album-list/albumList.ts';
 import { ratingsKey } from '../../track/trackRatings.ts';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
-
-/** 列存档的键：详情页各张专辑共用一份 */
-const COLUMNS_KEY = COLUMN_PREFS.albumDetail;
-const OFFERED: readonly ColumnId[] = ['number', 'title', 'artist', 'rating', 'duration'];
-const ROW_HEIGHT = 40;
+import { PageNotice } from '../../kit/PageNotice.tsx';
 
 interface DetailView {
   readonly sort: TableSort | null;
@@ -59,21 +55,30 @@ interface DetailView {
 }
 
 /** 查找与排序随滚动一起恢复，否则原焦点可能不在恢复后的条目流里 */
-const DETAIL_SLOT = createSnapshotSlot<TableView<DetailView>>();
+const DETAIL_SLOT = createSnapshotSlot<TableView<DetailView>>({
+  name: 'albumDetail',
+  codec: tableViewCodec({
+    encode: (view: DetailView) => view,
+    decode(value) {
+      const { sort, query } = recordOf(value);
+      const known = readTableSort(sort);
+      return known === undefined || typeof query !== 'string' ? undefined : { sort: known, query };
+    },
+  }),
+});
 const NO_TRACKS: readonly LibraryTrack[] = [];
 
 const sameSort = (a: TableSort | null, b: TableSort | null) =>
   a === b || (a?.column === b?.column && a?.descending === b?.descending);
 
 /**
- * 专辑详情页：头部在上，下面整宽的曲目表，整页一起滚，列头滚到顶时吸住。数据由详情服务取，页面挂上时
- * 登记要看这一张。列头单击就地排序，再点反向，点 # 回到碟、曲顺序；多碟专辑在碟、曲顺序下按碟分节
+ * 专辑详情页：头部在上，下面整宽的曲目表，整页一起滚。数据由详情服务取，页面挂上时登记要看这一张。
+ * 曲目表不分列，排序由工具行的排序键给；多碟专辑在碟、曲顺序下按碟分节
  * 这张不在媒体库了时留在这一页，写明原因
  */
 export function AlbumDetailPage({ place }: PageProps) {
   const key = place.subject ?? '';
   const t = useAtomValueRawSync(translateAtom);
-  const viewControls = useViewControlStyles();
   const store = useStore();
   const trackActions = useService(trackActionsKey);
   const albumList = useService(albumListKey);
@@ -86,7 +91,6 @@ export function AlbumDetailPage({ place }: PageProps) {
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   // 量到宽度之前是 null：头部的高随宽窄变，交还的滚动要等它定下来
   const [narrow, setNarrow] = useState<boolean | null>(null);
-  const [columns] = useState(() => createColumnsModel(store, { ...COLUMNS_KEY, offered: OFFERED }));
   const [selection] = useState(() => createRowSelection(store, { total: 0 }));
   const [sort, setSort] = useState<TableSort | null>(null);
   const [query, setQuery] = useState('');
@@ -120,6 +124,7 @@ export function AlbumDetailPage({ place }: PageProps) {
   useTableSnapshot(DETAIL_SLOT, {
     handle,
     items: rows.items,
+    keepSelection: true,
     ready: detail !== undefined && !loading && scroller !== null && narrow !== null,
     extra: () => ({ sort, query }),
     apply: (saved) => {
@@ -140,14 +145,15 @@ export function AlbumDetailPage({ place }: PageProps) {
     if (album && order !== undefined && paths.length > 0)
       void trackActions.playPaths(paths, order, albumSource(album));
   };
+  const chosenOf = (target: TableMenuTarget) => {
+    if (target.kind === 'rows')
+      return rowsOf(target.rows).flatMap((order) => rows.tracks[order] ?? []);
+    const item = rows.items[target.index];
+    return item?.kind === 'group' ? item.data.tracks : [];
+  };
   const openTrackMenu = (target: TableMenuTarget, point: TablePoint) => {
     const item = rows.items[target.index];
-    const chosen =
-      target.kind === 'rows'
-        ? rowsOf(target.rows).flatMap((order) => rows.tracks[order] ?? [])
-        : item?.kind === 'group'
-          ? item.data.tracks
-          : [];
+    const chosen = chosenOf(target);
     if (chosen.length === 0) return;
     void albumList.menu.prepare(
       chosen,
@@ -157,6 +163,10 @@ export function AlbumDetailPage({ place }: PageProps) {
     );
     setTrackMenuAt(point);
   };
+  const renderTrack = useCallback<RenderTrack>(
+    (track, state) => album && <AlbumTrackRow album={album} track={track} state={state} />,
+    [album],
+  );
   const renderGroup = useCallback(
     (item: TableGroupItem<DiscGroup>) => {
       const title = detail?.facts?.discTitles.get(item.data.disc);
@@ -190,37 +200,29 @@ export function AlbumDetailPage({ place }: PageProps) {
               <Spinner className={styles.spinner} label={t('albumDetail.opening')} />
             )}
             {detail?.phase === 'missing' && (
-              <MessageBar className={styles.notice} intent="warning" data-detail-notice="missing">
-                <MessageBarBody>{t('albumDetail.missing')}</MessageBarBody>
-              </MessageBar>
+              <PageNotice className={styles.notice} intent="warning" data-detail-notice="missing">
+                {t('albumDetail.missing')}
+              </PageNotice>
             )}
             {detail?.failed && (
-              <MessageBar className={styles.notice} intent="error" data-detail-notice="read">
-                <MessageBarBody>{t('albumDetail.readFailed')}</MessageBarBody>
-                <MessageBarActions>
-                  <Button
-                    className={viewControls.field}
-                    size="small"
-                    onClick={() => albumDetail.retry(key)}
-                  >
-                    {t('album.retry')}
-                  </Button>
-                </MessageBarActions>
-              </MessageBar>
+              <PageNotice
+                className={styles.notice}
+                intent="error"
+                action={{ label: t('album.retry'), run: () => albumDetail.retry(key) }}
+                data-detail-notice="read"
+              >
+                {t('albumDetail.readFailed')}
+              </PageNotice>
             )}
             {notice && (
-              <MessageBar className={styles.notice} intent="warning" data-detail-notice="action">
-                <MessageBarBody>{t(notice)}</MessageBarBody>
-                <MessageBarActions>
-                  <Button
-                    className={viewControls.field}
-                    size="small"
-                    onClick={trackActions.dismissNotice}
-                  >
-                    {t('album.dismiss')}
-                  </Button>
-                </MessageBarActions>
-              </MessageBar>
+              <PageNotice
+                className={styles.notice}
+                intent="warning"
+                onDismiss={trackActions.dismissNotice}
+                data-detail-notice="action"
+              >
+                {t(notice)}
+              </PageNotice>
             )}
             {album && detail?.phase !== 'missing' && (
               <DetailTools
@@ -251,16 +253,15 @@ export function AlbumDetailPage({ place }: PageProps) {
           <TrackTable
             handle={handle}
             scrollParent={scroller}
-            columns={columns}
+            columns={null}
+            renderTrack={renderTrack}
             items={rows.items}
             selection={selection}
             label={t('albumDetail.table')}
-            rowHeight={ROW_HEIGHT}
+            rowHeight={DETAIL_TRACK_HEIGHT}
             renderGroup={renderGroup}
             ratingStamp={stamp}
             numberText={numberText}
-            sort={sort}
-            onSort={(column) => setSort((now) => nextDetailSort(now, column))}
             loading={loading}
             empty={
               !loading && !detail?.failed && query.trim() !== '' ? (
@@ -269,6 +270,11 @@ export function AlbumDetailPage({ place }: PageProps) {
             }
             onPlay={play}
             onMenu={openTrackMenu}
+            onDrag={(target) => {
+              const item = rows.items[target.index];
+              const lead = item?.kind === 'row' ? rows.tracks[item.order] : undefined;
+              return dragTracks(chosenOf(target), t, lead);
+            }}
           />
         )}
       </DetailFrame>

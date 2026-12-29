@@ -1,31 +1,42 @@
-import { Button } from '@fluentui/react-components';
+import { makeStyles, tokens } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
+import type { Atom } from 'jotai/vanilla';
 import { albumKeyOf, type Album } from '../../host/libraryContract.ts';
-import { translateAtom } from '../../i18n/locale.ts';
+import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { useService } from '../../kit/useService.ts';
 import { historyKey } from '../../nav/navHistory.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 import { HomeAlbumCard } from './HomeAlbumCard.tsx';
 import { useHomeServices } from './homeContext.ts';
+import { homeAgo } from './homeModel.ts';
 import { HomeRail, TILE_SHAPE, TILE_VARS } from './HomeRail.tsx';
 import { HomeRow } from './HomeRow.tsx';
 import { SkeletonRail, TileSkeleton } from './HomeSkeleton.tsx';
 
-/** 最近添加的专辑。读不到时留一条可重试的提示；没有可靠的添加时间或还没有专辑时整行不出 */
+const useStyles = makeStyles({ notice: { marginBottom: tokens.spacingVerticalM } });
+
+/**
+ * 最近添加的专辑，艺人行右端写多久前添加。读不到时留一条可重试的提示；没有可靠的添加时间或还没有专辑时
+ * 整行不出
+ */
 export function HomeAdded({
   rowWidth,
+  now,
   onMenu,
   menuOwner,
 }: {
   readonly rowWidth: number;
+  /** 算「多久前添加」用的当前时刻，Unix 毫秒 */
+  readonly now: number;
   readonly onMenu: (album: Album, at: TablePoint, owner: string) => void;
-  readonly menuOwner: string | undefined;
+  readonly menuOwner: Atom<string | undefined>;
 }) {
-  const viewControls = useViewControlStyles();
+  const classes = useStyles();
   const home = useHomeServices();
   const history = useService(historyKey);
   const t = useAtomValueRawSync(translateAtom);
+  const locale = useAtomValueRawSync(localeAtom).active;
   const recent = useAtomValueRawSync(home.recent.state);
   const added = useAtomValueRawSync(home.recent.albums);
   const failed = recent.status === 'failed' || recent.status === 'unavailable';
@@ -39,12 +50,13 @@ export function HomeAdded({
       loading={loading}
     >
       {failed && (
-        <p role="alert">
-          {t('home.addedFailed')}{' '}
-          <Button className={viewControls.field} onClick={() => void home.recent.refresh()}>
-            {t('album.retry')}
-          </Button>
-        </p>
+        <PageNotice
+          className={classes.notice}
+          intent="error"
+          action={{ label: t('album.retry'), run: () => void home.recent.refresh() }}
+        >
+          {t('home.addedFailed')}
+        </PageNotice>
       )}
       {loading ? (
         <SkeletonRail
@@ -63,10 +75,15 @@ export function HomeAdded({
           rowWidth={rowWidth}
           shape={TILE_SHAPE}
           items={added}
-          keyOf={albumKeyOf}
-          render={(album) => (
+          keyOf={(entry) => albumKeyOf(entry.album)}
+          render={({ album, added: at }) => (
             <div style={TILE_VARS}>
-              <HomeAlbumCard album={album} onMenu={onMenu} menuOwner={menuOwner} />
+              <HomeAlbumCard
+                album={album}
+                aside={homeAgo(at, now, locale)}
+                onMenu={onMenu}
+                menuOwner={menuOwner}
+              />
             </div>
           )}
         />

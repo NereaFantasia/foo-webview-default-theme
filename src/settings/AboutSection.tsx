@@ -1,9 +1,6 @@
 import { Button } from '@fluentui/react-components';
 import {
   Box20Regular,
-  Checkmark16Regular,
-  Copy16Regular,
-  Open16Regular,
   Scales20Regular,
   Box16Regular,
   Color16Regular,
@@ -15,6 +12,7 @@ import { translateAtom } from '../i18n/locale.ts';
 import { diagnosticsAtom } from '../host/infoCenter.ts';
 import { LICENSE_URL, THEME_VERSION, versionReport } from './about.ts';
 import { CreditsCard } from './CreditsCard.tsx';
+import { MusicComponentsCard } from './MusicComponentsCard.tsx';
 import { MusicServiceCard } from './MusicServiceCard.tsx';
 import { openExternal } from './hostActions.ts';
 import { RuntimeLogCard } from './RuntimeLogCard.tsx';
@@ -70,8 +68,6 @@ function VersionCard() {
         <Button
           className={viewControls.field}
           id={buttonId}
-          icon={outcome === 'copied' ? <Checkmark16Regular /> : <Copy16Regular />}
-          iconPosition="after"
           disabled={!diagnostics}
           aria-labelledby={`${buttonId} ${labelId}`}
           aria-describedby={descriptionId}
@@ -90,7 +86,7 @@ function UpdateSettings() {
   return useContext(UpdateSettingsContext);
 }
 
-/** 「关于」一组：版本、运行日志、在线音乐服务的状态、主题更新、开源许可与致谢 */
+/** 「关于」一组：版本、运行日志、在线音乐服务的状态与组件、主题更新、开源许可与致谢 */
 export function AboutSection() {
   const t = useAtomValueRawSync(translateAtom);
   return (
@@ -98,13 +94,12 @@ export function AboutSection() {
       <VersionCard />
       <RuntimeLogCard />
       <MusicServiceCard />
+      <MusicComponentsCard />
       <UpdateSettings />
       <SettingsActionCard
         icon={<Scales20Regular />}
         title={t('settings.license')}
         description="AGPL-3.0-only"
-        label={t('settings.licenseView')}
-        buttonIcon={<Open16Regular />}
         failedText="settings.openFailed"
         run={() => openExternal(LICENSE_URL)}
       />

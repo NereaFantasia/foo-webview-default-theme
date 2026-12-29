@@ -15,12 +15,6 @@
   line-height: var(--lineHeightHero700);
 }
 
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacingHorizontalSNudge);
-}
-
 .notice {
   margin-bottom: var(--spacingVerticalM);
 }

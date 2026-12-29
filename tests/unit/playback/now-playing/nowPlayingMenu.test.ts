@@ -6,8 +6,9 @@ import {
   startNowPlayingMenu,
 } from '../../../../src/playback/now-playing/nowPlayingMenu.ts';
 import { currentTrackAtom, startPlayback } from '../../../../src/playback/playback.ts';
+import { startPlaybackSource } from '../../../../src/playback/playbackSource.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
-import { playlistRow } from '../../../fixtures/libraryRows.ts';
+import { playlistGuid, playlistRow } from '../../../fixtures/libraryRows.ts';
 import { makeTrack } from '../../../fixtures/tracks.ts';
 import { installFakeHost } from '../../../fixtures/unitHost.ts';
 
@@ -83,6 +84,15 @@ describe('正在播放菜单', () => {
     expect(host.callsTo('menu.runContextCommandById')).toEqual([
       { id: 8, mode: 'handles', handles: [`${TRACK.path}|subsong:2`] },
     ]);
+  });
+
+  it('从一张播放列表起播时，「发送到」不列那一张', async () => {
+    const { host, store, menu, state } = await setup();
+    const source = startPlaybackSource(store, host.fb);
+    onTestFinished(() => source.dispose());
+    source.record({ kind: 'playlist', subject: playlistGuid(0), name: 'Default' });
+    await menu.prepare(TRACK, 0);
+    expect(state().targets.map(({ name }) => name)).toEqual(['Locked']);
   });
 
   it('停止选项先订阅后读取，较新的事件盖过迟到的初读', async () => {

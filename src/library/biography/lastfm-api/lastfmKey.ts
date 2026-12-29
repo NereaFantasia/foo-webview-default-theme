@@ -84,7 +84,7 @@ export function startLastfmKey(
       }
       const settled = ['valid', 'invalid', 'suspended'].includes(store.get(check));
       if (key === store.get(LASTFM_KEY_PREF.atom) && settled) return true;
-      prefs.set(LASTFM_KEY_PREF, key);
+      void prefs.set(LASTFM_KEY_PREF, key);
       generation += 1;
       store.set(check, 'idle');
       store.set(checkDetail, null);

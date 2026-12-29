@@ -1,4 +1,6 @@
 import type { MusicAlbum, MusicAlbumSubType, MusicRef } from '../../server/musicObjects.ts';
+import type { LocalAlbum } from '../biography/apple/appleMatch.ts';
+import type { ArtistAlbumsState } from './artistAlbums.ts';
 
 /** 上游未提供明确类型时判定为专辑的最小曲目数门槛；小于该阈值判定为单曲或 EP */
 export const ALBUM_MIN_TRACKS = 7;
@@ -60,6 +62,32 @@ export function layoutReleases(albums: readonly MusicAlbum[], artist: MusicRef):
     featured: pick((album, group) => group === 'album' && featuredHere(album)),
     singles: pick((_, group) => group === 'single'),
   };
+}
+
+/** 这位艺人自己的专辑、合集、单曲与 EP，不含客串的专辑 */
+export function ownReleases(
+  albums: readonly MusicAlbum[],
+  artist: MusicRef,
+): readonly MusicAlbum[] {
+  const layout = layoutReleases(albums, artist);
+  return [...layout.albums, ...layout.compilations, ...layout.singles];
+}
+
+/**
+ * 身份认定用的专辑名单：取 `ownReleases`。年份读不出为 null，曲数没给记 0
+ * 首页还没取回时为 null，认定等着；首页取失败时为空表，按没有专辑认定
+ */
+export function identityAlbumsOf(
+  state: ArtistAlbumsState | undefined,
+  artist: MusicRef,
+): readonly LocalAlbum[] | null {
+  if (state?.phase === 'failed') return [];
+  if (state?.phase !== 'ready') return null;
+  return ownReleases(state.albums, artist).map((album) => ({
+    name: album.title,
+    year: Number(album.releaseDate?.slice(0, 4)) || null,
+    trackCount: album.trackCount ?? 0,
+  }));
 }
 
 /**

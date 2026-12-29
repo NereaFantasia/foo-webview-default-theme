@@ -1,26 +1,63 @@
 import { useAtomValueRawSync } from 'jotai/react';
-import { memo, useId, useRef, type MouseEvent } from 'react';
+import type { LibraryTrackPartial } from 'foo-webview-sdk';
+import { memo, useId, useRef, type DragEvent } from 'react';
+import { ObjectLink } from '../../nav/ObjectLink.tsx';
 import { useCommand } from '../../nav/useCommand.ts';
 import { durationText } from '../../table/cellText.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
 import { translateAtom } from '../../i18n/locale.ts';
-import { albumArtistOf, albumYearOf } from '../../host/libraryContract.ts';
+import { albumArtistOf, albumKeyOf, albumYearOf } from '../../host/libraryContract.ts';
+import { trackKeyOf } from '../../playback/playbackContract.ts';
+import { playingAudibleAtom, playingTrackKeyAtom } from '../../playback/playingTrack.ts';
+import { CoverPlay } from '../../track/CoverPlayKey.tsx';
+import { PlayingMark } from '../../track/PlayingMark.tsx';
+import { LinkedAlbum, LinkedArtists, useTrackLinks } from '../../track/TrackCredits.tsx';
+import { ArtistArt } from '../artists/ArtistArt.tsx';
+import { playingAlbumKeyAtom } from '../playingAlbum.ts';
 import { SongArt } from '../SongArt.tsx';
+import { searchHitOptionHandlers } from './searchHitOption.ts';
 import { searchHitKey, type SearchHit } from './searchQuery.ts';
 import styles from './SearchResultRow.module.css';
+import { AlbumIcon } from '../../kit/albumIcons.ts';
 import { useService } from '../../kit/useService.ts';
 import { albumDetailKey } from '../album-detail/albumDetail.ts';
 import type { Modifiers } from '../../kit/keyedSelection.ts';
 import {
-  RecordRegular,
   CalendarLtr16Regular,
   MicRegular,
-  Person48Regular,
+  MoreHorizontal16Regular,
   TextNumberListLtr16Regular,
 } from '@fluentui/react-icons';
 import { pluralAtom } from '../../i18n/plural.ts';
 import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
 import { TrackMetadata } from '../../track/TrackMetadata.tsx';
+
+/** 页面里一首曲目的两行字：曲名、艺人与专辑各自可点。整行单击就打开的地方（下拉）不用它，写纯文字 */
+function TrackLinkLabels({
+  track,
+  title,
+}: {
+  readonly track: LibraryTrackPartial;
+  readonly title: string;
+}) {
+  const links = useTrackLinks(track);
+  return (
+    <>
+      <span className={styles.title}>
+        <ObjectLink to={links.song?.ref ?? null} tabIndex={-1}>
+          {title}
+        </ObjectLink>
+      </span>
+      <TrackMetadata
+        className={styles.subtitle}
+        artist={track.artist ?? ''}
+        album={track.album ?? ''}
+        artistContent={<LinkedArtists artists={links.artists} tabIndex={-1} />}
+        albumContent={<LinkedAlbum album={links.album} tabIndex={-1} />}
+      />
+    </>
+  );
+}
 
 export interface SearchResultRowProps {
   readonly hit: SearchHit;
@@ -28,7 +65,6 @@ export interface SearchResultRowProps {
   readonly selected?: boolean;
   readonly focused?: boolean;
   readonly option?: boolean;
-  readonly tile?: boolean;
   readonly position?: number;
   readonly total?: number;
   onOpen?(): void;
@@ -36,6 +72,8 @@ export interface SearchResultRowProps {
   onActivate?(hit: SearchHit, play: boolean): void;
   onSelect?(hit: SearchHit, modifiers: Modifiers): void;
   onMenu?(hit: SearchHit, at: TablePoint): void;
+  /** 给了时这一行可拖起，艺人行除外；列表里的行由调用方按选中的几项定拖哪些 */
+  onDragStart?(hit: SearchHit, event: DragEvent<HTMLElement>): void;
 }
 
 export const SearchResultRow = memo(function SearchResultRow({
@@ -44,12 +82,12 @@ export const SearchResultRow = memo(function SearchResultRow({
   selected,
   focused,
   option,
-  tile,
   onOpen,
   onPlay,
   onActivate,
   onSelect,
   onMenu,
+  onDragStart,
   position,
   total,
 }: SearchResultRowProps) {
@@ -83,15 +121,21 @@ export const SearchResultRow = memo(function SearchResultRow({
     if (onOpen) onOpen();
     else onActivate?.(hit, false);
   };
-  const contextMenu = (event: MouseEvent) => {
-    if (!onMenu) return;
-    event.preventDefault();
-    onMenu(hit, { x: event.clientX, y: event.clientY });
-  };
+  const handlers = searchHitOptionHandlers(hit, { onOpen, onActivate, onSelect, onMenu });
   const albumDetail = useService(albumDetailKey);
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
-  const size = tile ? 128 : 40;
+  const size = 40;
+  const playingTrack = useAtomValueRawSync(playingTrackKeyAtom);
+  const playingAlbum = useAtomValueRawSync(playingAlbumKeyAtom);
+  const audible = useAtomValueRawSync(playingAudibleAtom);
+  const current =
+    hit.kind === 'track'
+      ? hit.track.path !== undefined &&
+        trackKeyOf({ path: hit.track.path, subsong: hit.track.subsong ?? 0 }) === playingTrack
+      : hit.kind === 'album' && albumKeyOf(hit.album) === playingAlbum;
+  const playing = !current ? 'none' : audible ? 'active' : 'paused';
+  const play = onPlay ?? (onActivate && (() => onActivate(hit, true)));
   const album =
     hit.kind === 'album'
       ? hit.album
@@ -121,20 +165,34 @@ export const SearchResultRow = memo(function SearchResultRow({
       : hit.kind === 'album'
         ? [albumArtistOf(hit.album), albumYearOf(hit.album)].filter(Boolean).join(' · ')
         : [hit.track.artist, hit.track.album].filter(Boolean).join(' - ');
+  // 下拉里几类混排、没有组头，种类写在第二行开头；分了类的列表里写在行尾
+  const mixed = onOpen !== undefined && hit.kind !== 'track';
   const content = (
     <>
       {hit.kind === 'artist' ? (
-        <span className={styles.avatar} style={{ width: size, height: size }} aria-hidden>
-          <Person48Regular />
+        <span className={styles.avatar} aria-hidden>
+          <ArtistArt artist={hit.artist} />
         </span>
+      ) : play ? (
+        <CoverPlay playing={playing} onPlay={play}>
+          <SongArt album={album} size={size} />
+        </CoverPlay>
       ) : (
         <SongArt album={album} size={size} />
       )}
       <span className={styles.labels}>
-        <span className={styles.title}>{title}</span>
-        {hit.kind === 'artist' ? (
+        {!(option && !onOpen && hit.kind === 'track') && (
+          <span className={styles.title}>{title}</span>
+        )}
+        {mixed ? (
+          <span className={styles.line}>
+            {[t(hit.kind === 'artist' ? 'search.kindArtist' : 'search.kindAlbum'), subtitle]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        ) : hit.kind === 'artist' ? (
           <Metadata className={styles.subtitle}>
-            <MetadataItem icon={<RecordRegular />}>{artistCounts[0]}</MetadataItem>
+            <MetadataItem icon={<AlbumIcon />}>{artistCounts[0]}</MetadataItem>
             <MetadataItem icon={<TextNumberListLtr16Regular />}>{artistCounts[1]}</MetadataItem>
           </Metadata>
         ) : hit.kind === 'album' ? (
@@ -150,6 +208,8 @@ export const SearchResultRow = memo(function SearchResultRow({
               </MetadataItem>
             )}
           </Metadata>
+        ) : option && !onOpen ? (
+          <TrackLinkLabels track={hit.track} title={title} />
         ) : (
           <TrackMetadata
             className={styles.subtitle}
@@ -158,13 +218,33 @@ export const SearchResultRow = memo(function SearchResultRow({
           />
         )}
       </span>
-      {!tile && (
+      {playing !== 'none' && (
+        <PlayingMark active={playing === 'active'} label={t('table.nowPlaying')} />
+      )}
+      {!mixed && (
         <span className={styles.tail}>
           {hit.kind === 'artist'
-            ? t('search.artists')
+            ? t('search.kindArtist')
             : hit.kind === 'album'
-              ? t('search.albums')
+              ? t('search.kindAlbum')
               : durationText(hit.track.duration ?? 0)}
+        </span>
+      )}
+      {/* 下拉里的行（带 `onOpen`）不出更多键。行本身是按钮，键用 span */}
+      {onMenu && !onOpen && hit.kind !== 'artist' && (
+        <span
+          role="button"
+          aria-label={t('common.more')}
+          data-tip={t('common.more')}
+          className={styles.more}
+          onClick={(event) => {
+            event.stopPropagation();
+            const box = event.currentTarget.getBoundingClientRect();
+            onMenu(hit, { x: box.left, y: box.bottom });
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <MoreHorizontal16Regular />
         </span>
       )}
     </>
@@ -177,28 +257,16 @@ export const SearchResultRow = memo(function SearchResultRow({
         aria-selected={selected ?? false}
         aria-posinset={position}
         aria-setsize={total}
-        className={tile ? styles.tile : styles.row}
+        className={styles.row}
         data-search-hit={encodeURIComponent(searchHitKey(hit))}
+        data-play-row
+        draggable={onDragStart !== undefined && hit.kind !== 'artist'}
+        onDragStart={onDragStart && ((event) => onDragStart(hit, event))}
+        data-playing={playing !== 'none' || undefined}
         data-selected={selected || undefined}
         data-focused={focused || undefined}
-        title={`${title}\n${subtitle}`}
-        onPointerDown={(event) => {
-          if (event.button === 0) event.preventDefault();
-        }}
-        onClick={(event) => {
-          const ctrl = event.ctrlKey || event.metaKey;
-          if (event.detail < 2) onSelect?.(hit, { ctrl, shift: event.shiftKey });
-          // 连点的后几下不再开，第一下已经开了；修饰键留给多选
-          if (event.detail > 1 || ctrl || event.shiftKey) return;
-          // 下拉里的行只带 onOpen；结果页里专辑与艺人单击即开，曲目仍是双击播放
-          if (onOpen) onOpen();
-          else if (hit.kind !== 'track') onActivate?.(hit, false);
-        }}
-        onDoubleClick={(event) => {
-          if (hit.kind === 'track' && !event.ctrlKey && !event.metaKey && !event.shiftKey)
-            onActivate?.(hit, true);
-        }}
-        onContextMenu={contextMenu}
+        data-tip={`${title}\n${subtitle}`}
+        {...handlers}
       >
         {content}
       </div>
@@ -208,10 +276,15 @@ export const SearchResultRow = memo(function SearchResultRow({
       ref={button}
       type="button"
       data-search-hit={encodeURIComponent(searchHitKey(hit))}
-      className={tile ? styles.tile : styles.row}
-      title={`${title}\n${subtitle}`}
+      data-press-menu
+      data-play-row
+      data-playing={playing !== 'none' || undefined}
+      className={styles.row}
+      data-tip={`${title}\n${subtitle}`}
+      draggable={onDragStart !== undefined && hit.kind !== 'artist'}
+      onDragStart={onDragStart && ((event) => onDragStart(hit, event))}
       onClick={open}
-      onContextMenu={contextMenu}
+      onContextMenu={handlers.onContextMenu}
     >
       {content}
     </button>

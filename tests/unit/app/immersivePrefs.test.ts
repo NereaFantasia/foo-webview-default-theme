@@ -16,6 +16,7 @@ import {
   chooseWaveformMode,
   immersiveFpsCapAtom,
   immersiveHostFullscreenAtom,
+  immersiveKeepAwakeAtom,
   immersiveSceneAtom,
   immersiveTerrainAtom,
   immersiveWashAtom,
@@ -25,7 +26,7 @@ import {
   choosePerfOverlay,
   perfOverlayEnabledAtom,
 } from '../../../src/immersive/perf/perfOverlay.ts';
-import { toolbarCollapsedPref } from '../../../src/immersive/scene/scenePrefs.ts';
+import { sidePairPref, toolbarCollapsedPref } from '../../../src/immersive/scene/scenePrefs.ts';
 import { installPrefStorage } from '../../../src/kit/localPref.ts';
 import type { Store } from '../../../src/kit/store.ts';
 
@@ -33,6 +34,7 @@ const saved = {
   'default-theme.immersive.terrain.v1': 'off',
   'default-theme.immersive.wash.v1': 'static',
   'default-theme.immersive.hostFullscreen.v1': 'on',
+  'default-theme.immersive.keepAwake.v1': 'on',
   'default-theme.immersive.fpsCap.v1': '60',
   'default-theme.immersive.waveformMode.v1': 'lanes',
   'default-theme.immersive.scene.v1': 'paper',
@@ -46,6 +48,7 @@ const saved = {
   'default-theme.immersive.presetPortrait.v1': 'split',
   'default-theme.immersive.collapseWithoutLyrics.v1': 'on',
   'default-theme.immersive.lyricsToolbarCollapsed.v1': 'on',
+  'default-theme.immersive.coverflow.sidePair.v1': 'on',
 };
 
 function prefs(store: Store) {
@@ -53,6 +56,7 @@ function prefs(store: Store) {
     terrain: store.get(immersiveTerrainAtom),
     wash: store.get(immersiveWashAtom),
     fullscreen: store.get(immersiveHostFullscreenAtom),
+    keepAwake: store.get(immersiveKeepAwakeAtom),
     fps: store.get(immersiveFpsCapAtom),
     waveform: store.get(waveformModeAtom),
     scene: store.get(immersiveSceneAtom),
@@ -60,6 +64,7 @@ function prefs(store: Store) {
     backdrop: store.get(backdropChoiceAtom),
     flowSpeed: backdropFlowSpeed(store.get(backdropOptionsAtom)),
     toolbarCollapsed: store.get(toolbarCollapsedPref.atom),
+    sidePair: store.get(sidePairPref.atom),
   };
 }
 
@@ -70,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('沿用十六个存储键，按 store 初始化一次，新 store 独立加载', () => {
+it('沿用十八个存储键，按 store 初始化一次，新 store 独立加载', () => {
   const map = new Map(Object.entries(saved));
   const getItem = vi.fn((key: string) => map.get(key) ?? null);
   const setItem = vi.fn();
@@ -81,6 +86,7 @@ it('沿用十六个存储键，按 store 初始化一次，新 store 独立加�
     terrain: false,
     wash: 'static',
     fullscreen: true,
+    keepAwake: true,
     fps: 60,
     waveform: 'lanes',
     scene: 'paper',
@@ -88,17 +94,18 @@ it('沿用十六个存储键，按 store 初始化一次，新 store 独立加�
     backdrop: 'titanium',
     flowSpeed: 130,
     toolbarCollapsed: true,
+    sidePair: true,
   });
   expect(new Set(getItem.mock.calls.map(([key]) => key))).toEqual(new Set(Object.keys(saved)));
-  expect(getItem).toHaveBeenCalledTimes(16);
+  expect(getItem).toHaveBeenCalledTimes(18);
   expect(setItem).not.toHaveBeenCalled();
   expect(paintFpsCap()).toBe(60);
   initializeImmersivePrefs(store);
-  expect(getItem).toHaveBeenCalledTimes(16);
+  expect(getItem).toHaveBeenCalledTimes(18);
   const another = createStore();
   initializeImmersivePrefs(another);
   expect(prefs(another)).toEqual(prefs(store));
-  expect(getItem).toHaveBeenCalledTimes(32);
+  expect(getItem).toHaveBeenCalledTimes(36);
 });
 
 it('先改设置但存储写入失败，再初始化不能用旧存档覆盖当前值', () => {
@@ -123,6 +130,7 @@ it('先改设置但存储写入失败，再初始化不能用旧存档覆盖当�
     terrain: true,
     wash: 'off',
     fullscreen: false,
+    keepAwake: true,
     fps: 144,
     waveform: 'weighted',
     scene: 'paper',
@@ -130,8 +138,9 @@ it('先改设置但存储写入失败，再初始化不能用旧存档覆盖当�
     backdrop: 'titanium',
     flowSpeed: 130,
     toolbarCollapsed: true,
+    sidePair: true,
   });
-  expect(getItem).toHaveBeenCalledTimes(16);
+  expect(getItem).toHaveBeenCalledTimes(18);
   expect(paintFpsCap()).toBe(144);
 });
 

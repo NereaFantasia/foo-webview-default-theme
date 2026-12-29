@@ -1,0 +1,301 @@
+/* 竖卡：3:4，方形封面在上。封面翻转后模糊成倒影铺满下面一截，封面下缘渐隐进倒影，整体由亮到暗，字写在倒影上 */
+.card {
+  position: relative;
+  isolation: isolate;
+  width: var(--rail-item);
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background-color: var(--bg-hover);
+  will-change: transform;
+}
+
+/* 外框画在最上层的卡内侧：卡外沿留给焦点框 */
+.card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--strokeWidthThin) var(--line-subtle);
+  pointer-events: none;
+}
+
+.card:has(.open:focus-visible) {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: var(--strokeWidthThin);
+}
+
+/* 封面、状态层与压暗先合成一整块，再由卡片裁一次圆角。各层分别裁时，圆角边缘的半透明像素上压暗盖不全，
+   会露出封面的亮色；接近 1 的不透明度让浏览器先把整组画完 */
+.face {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.999;
+}
+
+/* 海报垫在压暗与文字下面 */
+.poster {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mosaic {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+/* 倒影：一份原样、一份翻转，上下拼成一整块再模糊，对称轴落在封面底边。整块模糊，轴两侧连续，
+   交界处不会透出卡片底色；横向放大把模糊后半透明的左右边推到卡外 */
+.mirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  transform: scaleX(1.5);
+  filter: blur(calc(var(--rail-item) * 0.07)) saturate(1.4);
+}
+
+.flipped {
+  transform: scaleY(-1);
+}
+
+/* 封面分两级退进倒影：清晰的一份先退成略模糊的一份，再退成倒影。只叠化一次时，封面上的小字会留下重影。
+   渐隐沿五次平滑曲线取点，折线的斜率突变会露出台阶。遮罩只看不透明度，颜色取哪个 token 都一样 */
+.art,
+.soft {
+  --opaque: var(--colorNeutralForeground1);
+  --span: calc(var(--fade-to) - var(--fade-from));
+
+  mask-image: linear-gradient(
+    to bottom,
+    var(--opaque) var(--fade-from),
+    color-mix(in srgb, var(--opaque) 99.1%, transparent) calc(var(--fade-from) + var(--span) * 0.1),
+    color-mix(in srgb, var(--opaque) 94.2%, transparent) calc(var(--fade-from) + var(--span) * 0.2),
+    color-mix(in srgb, var(--opaque) 83.7%, transparent) calc(var(--fade-from) + var(--span) * 0.3),
+    color-mix(in srgb, var(--opaque) 68.3%, transparent) calc(var(--fade-from) + var(--span) * 0.4),
+    color-mix(in srgb, var(--opaque) 50%, transparent) calc(var(--fade-from) + var(--span) * 0.5),
+    color-mix(in srgb, var(--opaque) 31.7%, transparent) calc(var(--fade-from) + var(--span) * 0.6),
+    color-mix(in srgb, var(--opaque) 16.3%, transparent) calc(var(--fade-from) + var(--span) * 0.7),
+    color-mix(in srgb, var(--opaque) 5.8%, transparent) calc(var(--fade-from) + var(--span) * 0.8),
+    color-mix(in srgb, var(--opaque) 0.9%, transparent) calc(var(--fade-from) + var(--span) * 0.9),
+    transparent var(--fade-to)
+  );
+}
+
+.art {
+  --fade-from: 78%;
+  --fade-to: 98%;
+
+  position: relative;
+}
+
+.soft {
+  --fade-from: 84%;
+  --fade-to: 100%;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  filter: blur(3px);
+}
+
+/* 压暗：从卡高 46% 处透明起步，沿五次平滑曲线一直加深到卡底的 84% 黑。按纯白封面算，字的上沿处白字对比度
+   不低于 4.5:1。压暗画成背景渐变，浏览器会对它做抖动；写进倒影的 filter 时没有抖动，深色处看得出层纹 */
+.shade {
+  position: absolute;
+  inset: calc(var(--rail-item) * 0.613) 0 0;
+  z-index: 2;
+}
+
+.shade::before,
+.shade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.shade::before {
+  --shade: color(from var(--colorBackgroundOverlay) srgb r g b / 100%);
+
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--shade) 0.7%, transparent) 10%,
+    color-mix(in srgb, var(--shade) 4.9%, transparent) 20%,
+    color-mix(in srgb, var(--shade) 13.7%, transparent) 30%,
+    color-mix(in srgb, var(--shade) 26.7%, transparent) 40%,
+    color-mix(in srgb, var(--shade) 42%, transparent) 50%,
+    color-mix(in srgb, var(--shade) 57.3%, transparent) 60%,
+    color-mix(in srgb, var(--shade) 70.3%, transparent) 70%,
+    color-mix(in srgb, var(--shade) 79.1%, transparent) 80%,
+    color-mix(in srgb, var(--shade) 83.3%, transparent) 90%,
+    color-mix(in srgb, var(--shade) 84%, transparent) 100%
+  );
+}
+
+/* 很淡的颗粒，打散倒影模糊后剩下的色阶 */
+.shade::after {
+  background-image: url('/cover-grain.png');
+  opacity: 0.045;
+  mask-image: linear-gradient(to bottom, transparent, var(--colorNeutralForeground1) 30%);
+}
+
+/* 打开键铺满整张卡。悬停提亮、按下压暗画在封面与压暗之间，字下面的压暗不变浅 */
+.open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.face::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transition: background-color var(--durationFaster) var(--curveEasyEase);
+}
+
+.open:hover + .face::before {
+  background-color: color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 8%, transparent);
+}
+
+.open:hover:active + .face::before {
+  background-color: color-mix(in srgb, var(--colorNeutralBackgroundStatic) 12%, transparent);
+}
+
+.open:focus-visible {
+  outline: none;
+}
+
+/* 字区：封面以下的一截，三行字上下居中；不接指针，点在字上也是打开 */
+.chin {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: calc(var(--rail-item) / 3);
+  padding: 0 var(--spacingHorizontalM);
+  color: var(--colorNeutralForegroundStaticInverted);
+  pointer-events: none;
+}
+
+.text {
+  position: relative;
+  min-width: 0;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.caption,
+.title,
+.detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.caption,
+.detail {
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+/* 没有推荐语时说明占两行，卡上仍是三行字 */
+.detail[data-lines='2'] {
+  display: -webkit-box;
+  height: calc(var(--lineHeightBase200) * 2);
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.title {
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase300);
+}
+
+/* 播放键在封面右下角，离字区上沿一个小间距；悬停卡片或焦点在卡内时出现，没露出时点在这里是打开。
+   悬停认 data-hovered，不用 :hover：滚动中从指针下经过的卡不出键 */
+.play {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--spacingVerticalS));
+  opacity: 0;
+  transition: opacity var(--durationFaster) var(--curveEasyEase);
+}
+
+.card[data-hovered] .play,
+.card:focus-within .play {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 没露出时不占图层，见 `global.css` */
+.card:not([data-hovered]) .play {
+  --press-layer: auto;
+}
+
+/* 标识与播放键同位，播放键出现时淡出 */
+.mark {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--spacingVerticalS));
+  display: flex;
+  transition: opacity var(--durationFaster) var(--curveEasyEase);
+}
+
+.card[data-hovered] .mark,
+.card:focus-within .mark {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face::before,
+  .play,
+  .mark {
+    transition: none;
+  }
+}
+
+/* 强制颜色模式：不画倒影与压暗，封面不渐隐，字区用系统色 Canvas 与 CanvasText */
+@media (forced-colors: active) {
+  .mirror,
+  .soft,
+  .shade {
+    display: none;
+  }
+
+  .art {
+    mask-image: none;
+  }
+
+  .chin {
+    background-color: Canvas;
+    color: CanvasText;
+  }
+
+  .card:has(.open:focus-visible) {
+    outline-color: Highlight;
+  }
+}

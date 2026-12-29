@@ -92,7 +92,7 @@ describe('行序号', () => {
       trackNumber: 2,
     };
     const { host, list, played } = await setup([first, second]);
-    const held = host.hold('library.search');
+    const held = host.hold('library.createList');
     list.prefs.sortTracks('title');
     list.prefs.sortTracks('title');
     const playing = list.playAll('list', false);

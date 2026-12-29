@@ -1,4 +1,4 @@
-import { Button } from '@fluentui/react-components';
+import { Spinner } from '@fluentui/react-components';
 import type { LibraryTrackPartial } from 'foo-webview-sdk';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -8,27 +8,38 @@ import { useService } from '../../../kit/useService.ts';
 import { musicStatusKey } from '../../../playback/musicStatus.ts';
 import { onlineKey } from '../../../playback/onlineTracks.ts';
 import { playingOnlineKeyAtom } from '../../../playback/playback.ts';
+import { playingAudibleAtom } from '../../../playback/playingTrack.ts';
 import type { MusicTrack } from '../../../server/musicObjects.ts';
 import type { TablePoint } from '../../../table/tableItems.ts';
-import { useViewControlStyles } from '../../../theme/controlStyles.ts';
+import { PageNotice } from '../../../kit/PageNotice.tsx';
+import { PlatformMark } from '../../../playback/PlatformMark.tsx';
+import { PLATFORM_LABELS } from '../../../playback/musicPlatforms.ts';
+import { pluralAtom } from '../../../i18n/plural.ts';
+import { ResultZone } from '../overview/Overview.tsx';
+import { TrackColumns } from '../overview/TrackColumns.tsx';
 import { SearchResultList } from '../SearchResultList.tsx';
-import { sameSong } from '../searchSuggestions.ts';
+import { sameSong } from '../../../track/sameRecording.ts';
 import {
   NcmSetupPanel,
   OnlineNoResults,
   OnlineSearchFailed,
   OnlineUnavailable,
 } from './OnlineEmpty.tsx';
-import { blockedTrack, OnlineTrackRow, useUnblock } from './OnlineItems.tsx';
+import { ONLINE_KIND_LABELS, ONLINE_KIND_OF } from './onlineCategories.ts';
+import { OnlineCompactRow, OnlineTrackRow, useBlockedTrack, useUnblock } from './OnlineItems.tsx';
+import { OnlineKindGrid } from './OnlineKindGrid.tsx';
+import { OnlineMore } from './OnlineMore.tsx';
 import { OnlineObjectMenu } from './OnlineObjectMenu.tsx';
-import { ONLINE_KIND_LABELS, OnlineOverview } from './OnlineOverview.tsx';
+import { OnlineOverview } from './OnlineOverview.tsx';
 import { onlinePlayKey, onlineSearchSource } from './onlinePlay.ts';
-import { searchableKinds, type OnlineCategory, type OnlineSearch } from './onlineSearch.ts';
-import { OnlineSourceMenu } from './OnlineSourceMenu.tsx';
+import type { OnlineCategory, OnlineSearch } from './onlineSearch.ts';
 import { onlineSourcesKey } from './onlineSources.ts';
 import { OnlineTrackMenu } from './OnlineTrackMenu.tsx';
+import { usePreviewOnlineTrack } from './usePreviewOnlineTrack.ts';
 import { useOnlineTileActions } from './useOnlineTileActions.ts';
-import styles from './OnlineSection.module.css';
+import styles from './OnlineResults.module.css';
+import { usePlayMv } from './usePlayMv.ts';
+import { useWatchMv } from './useWatchMv.ts';
 
 const TRACK_CELL = { width: null, height: 40, stretch: true } as const;
 const keyOfTrack = (track: MusicTrack) => track.ref.id;
@@ -37,50 +48,60 @@ const playsOnEnter = () => true;
 export interface OnlineSectionProps {
   readonly text: string;
   readonly search: OnlineSearch;
+  readonly category: OnlineCategory;
   /** 媒体库已取到的曲目：在线曲目里与它们同一首的不出 */
   readonly localTracks: readonly LibraryTrackPartial[];
   /** 外层的滚动区，曲目表按它虚拟化 */
   readonly scroller: HTMLElement | null;
-  /** 各节的「查看全部结果」：进那一类的在线音乐范围 */
-  onCategory(category: Exclude<OnlineCategory, 'all'>): void;
+  /** 只看这个平台的某一类：点区标题与节标题 */
+  onCategory(category: OnlineCategory): void;
 }
 
 /**
- * 搜索结果「全部」里的在线音乐一区：区标题右端是来源下拉，下面照在线「全部」排艺人、专辑、曲目、歌单各一节，
- * 不出最佳匹配（只出在媒体库那一区）。失败、没下载组件与没有结果的提示只占这一区
+ * 与媒体库合看时的在线一区，区标题写平台名。「全部」照在线总览排，其余分类列出取到的全部并接着取；
+ * 第一页由结果页取；失败、没下载组件与没有结果的提示只占这一区
  */
 export function OnlineSection({
   text,
   search,
+  category,
   localTracks,
   scroller,
   onCategory,
 }: OnlineSectionProps) {
   const t = useAtomValueRawSync(translateAtom);
-  const viewControls = useViewControlStyles();
   const { active: locale } = useAtomValueRawSync(localeAtom);
+  const format = new Intl.NumberFormat(locale);
   const status = useService(musicStatusKey);
   const sources = useService(onlineSourcesKey);
-  const sourceOptions = useAtomValueRawSync(sources.options);
+  const options = useAtomValueRawSync(sources.options);
+  const plural = useAtomValueRawSync(pluralAtom);
+  const videos = useAtomValueRawSync(sources.videos);
   const player = useService(onlinePlayKey);
   const unblock = useUnblock();
+  const blocked = useBlockedTrack(unblock);
   const playing = useAtomValueRawSync(playingOnlineKeyAtom);
+  const audible = useAtomValueRawSync(playingAudibleAtom);
   const platform = useAtomValueRawSync(search.platform);
   const kinds = {
     artist: useAtomValueRawSync(search.kinds.artist),
     album: useAtomValueRawSync(search.kinds.album),
     track: useAtomValueRawSync(search.kinds.track),
     playlist: useAtomValueRawSync(search.kinds.playlist),
+    mv: useAtomValueRawSync(search.kinds.mv),
   };
-  const wanted = useMemo(() => searchableKinds(platform), [platform]);
-  const reload = useCallback(() => search.load(wanted), [search, wanted]);
+  const searchable = useAtomValueRawSync(search.searchable);
+  const reload = useCallback(() => search.load(searchable), [search, searchable]);
   useEffect(() => status.refresh(), [status]);
-  useEffect(() => reload(), [reload]);
   const [notice, setNotice] = useState<MessageKey | null>(null);
+  const playMv = usePlayMv(setNotice);
+  const watchMv = useWatchMv(setNotice);
+  const preview = usePreviewOnlineTrack();
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState<{
     readonly at: TablePoint;
     readonly tracks: readonly MusicTrack[];
+    readonly modal?: boolean;
   } | null>(null);
   const { tileActions, menu: objectMenu, closeMenu } = useOnlineTileActions(setNotice);
   const tracks = useMemo(
@@ -88,20 +109,21 @@ export function OnlineSection({
     [kinds.track.items, localTracks],
   );
   const play = useCallback(
-    (track: MusicTrack) => {
+    (track: MusicTrack): unknown => {
       setNotice(null);
-      void player.play(tracks, tracks.indexOf(track), onlineSearchSource(text)).then((ok) => {
+      if (watchMv(track)) return undefined;
+      return player.play(tracks, tracks.indexOf(track), onlineSearchSource(text)).then((ok) => {
         if (!ok) setNotice('songs.playFailed');
       });
     },
-    [player, tracks, text],
+    [player, tracks, text, watchMv],
   );
   const activate = useCallback(
-    (track: MusicTrack) => {
+    (track: MusicTrack): unknown => {
       setActive(keyOfTrack(track));
-      if (!blockedTrack(track, unblock)) play(track);
+      return blocked(track) ? undefined : play(track);
     },
-    [play, unblock],
+    [play, blocked],
   );
   const openMenu = useCallback(
     (track: MusicTrack, at: TablePoint, selection: readonly MusicTrack[] = [track]) => {
@@ -110,89 +132,151 @@ export function OnlineSection({
     },
     [],
   );
+  /** 最佳匹配、视频与 MV 画成卡片，菜单是模态的 */
+  const openCardMenu = useCallback((track: MusicTrack, at: TablePoint) => {
+    setActive(keyOfTrack(track));
+    setMenu({ at, tracks: [track], modal: true });
+  }, []);
 
+  const kindOf = category === 'all' ? null : ONLINE_KIND_OF[category];
+  const wanted = kindOf ? [kindOf] : searchable;
   const states = wanted.map((kind) => kinds[kind]);
   const failures = states.flatMap((state) => (state.status === 'failed' ? [state.failure] : []));
+  const failedKinds = wanted.filter((kind) => kinds[kind].status === 'failed');
   const pending = wanted.filter(
     (kind) => kinds[kind].status === 'idle' || kinds[kind].status === 'loading',
   );
   const settled = pending.length === 0;
   const empty = settled && states.every((state) => state.items.length === 0);
+  const rowProps = (track: MusicTrack) => ({
+    track,
+    playing: onlineKey(track.ref) === playing,
+    paused: !audible,
+    unblock,
+    onPlayMv: playMv,
+  });
+  const listProps = {
+    keyOf: keyOfTrack,
+    label: t(videos ? 'online.videos' : 'search.tracks'),
+    view: 'online-tracks',
+    scroller,
+    active,
+    onActive: setActive,
+    onLand: preview,
+    onActivate: activate,
+    onMenu: openMenu,
+  };
   const body = () => {
     if (failures.includes('not-installed')) return <NcmSetupPanel onReady={reload} />;
     if (failures.includes('backend-unavailable')) return <OnlineUnavailable onRetry={reload} />;
     if (settled && failures.length === states.length)
       return <OnlineSearchFailed platform={platform} onRetry={reload} />;
     if (empty) return <OnlineNoResults platform={platform} text={text} />;
-    return (
-      <OnlineOverview
-        text={text}
-        withBest={false}
-        pending={pending}
-        artists={kinds.artist.items}
-        albums={kinds.album.items}
-        tracks={tracks}
-        playlists={kinds.playlist.items}
-        onChoose={onCategory}
-        onPlay={activate}
-        tileActions={tileActions}
-        renderTracks={(items) => (
-          <div className={styles.table}>
-            <SearchResultList
+    if (category === 'all')
+      return (
+        <OnlineOverview
+          text={text}
+          pending={pending}
+          artists={kinds.artist.items}
+          albums={kinds.album.items}
+          tracks={tracks}
+          playlists={kinds.playlist.items}
+          mvs={kinds.mv.items}
+          onChoose={onCategory}
+          onPlay={activate}
+          tileActions={tileActions}
+          videos={videos}
+          onTrackMenu={openCardMenu}
+          renderTracks={(items) => (
+            <TrackColumns
+              {...listProps}
               items={items}
-              keyOf={keyOfTrack}
-              cell={TRACK_CELL}
-              playsOnEnter={playsOnEnter}
-              renderItem={(track, props) => (
-                <OnlineTrackRow
-                  {...props}
-                  track={track}
-                  playing={onlineKey(track.ref) === playing}
-                  unblock={unblock}
-                />
-              )}
-              label={t('search.tracks')}
-              view="online-tracks"
-              scroller={scroller}
-              active={active}
-              onActive={setActive}
-              onActivate={activate}
-              onMenu={openMenu}
-              onAll={async () => items}
+              renderItem={(track, props) => <OnlineCompactRow {...props} {...rowProps(track)} />}
             />
-          </div>
-        )}
+          )}
+        />
+      );
+    if (!settled)
+      return <Spinner className={styles.spinner} size="small" aria-label={t('album.loading')} />;
+    if (category === 'tracks' && !videos)
+      return (
+        <div className={`${styles.table} ${styles.flush}`}>
+          <SearchResultList
+            {...listProps}
+            items={tracks}
+            cell={TRACK_CELL}
+            playsOnEnter={playsOnEnter}
+            renderItem={(track, props) => <OnlineTrackRow {...props} {...rowProps(track)} />}
+            onAll={async () => tracks}
+          />
+        </div>
+      );
+    return (
+      <OnlineKindGrid
+        category={category}
+        centered={false}
+        artists={kinds.artist}
+        albums={kinds.album.items}
+        playlists={kinds.playlist.items}
+        tracks={category === 'mvs' ? kinds.mv.items : tracks}
+        videos={videos}
+        scroller={scroller}
+        tileActions={tileActions}
+        onPlay={activate}
+        onTrackMenu={openCardMenu}
       />
     );
   };
-  const failedKinds = wanted.filter((kind) => kinds[kind].status === 'failed');
+  const counted = (value: number | null, one: MessageKey, many: MessageKey) =>
+    value ? [t(plural(value, one, many), { count: format.format(value) })] : [];
+  const counts = [
+    ...(category === 'all' || category === 'artists'
+      ? counted(kinds.artist.total, 'search.artistCountOne', 'search.artistCount')
+      : []),
+    ...(category === 'all' || category === 'albums'
+      ? counted(kinds.album.total, 'search.albumCountOne', 'search.albumCount')
+      : []),
+    ...(category === 'all' || category === 'tracks'
+      ? counted(kinds.track.total, 'album.menuTracksOne', 'album.menuTracks')
+      : []),
+  ];
+  const listed = kindOf && kinds[kindOf];
   return (
-    <section className={styles.root} data-online-section aria-label={t('online.scopeOnline')}>
-      <div className={styles.head}>
-        <h2>{t('online.scopeOnline')}</h2>
-        {sourceOptions.length > 1 && (
-          <OnlineSourceMenu options={sourceOptions} selected={platform} onChoose={sources.choose} />
-        )}
-      </div>
+    <ResultZone
+      title={t(PLATFORM_LABELS[platform])}
+      mark={
+        <PlatformMark logo={options.find((option) => option.platform === platform)?.logo ?? null} />
+      }
+      counts={counts}
+      onOpen={() => onCategory(category)}
+      busy={!settled}
+      dataset={{ 'data-online-section': true }}
+    >
       {/* 部分类别失败：已取到的照常画，提示放在上面 */}
       {settled && failures.length > 0 && failures.length < states.length && (
-        <div role="status" className={styles.notice}>
+        <PageNotice intent="warning" action={{ label: t('album.retry'), run: reload }}>
           {t('online.partialFailed', {
             kinds: new Intl.ListFormat(locale, { type: 'conjunction' }).format(
               failedKinds.map((kind) => t(ONLINE_KIND_LABELS[kind])),
             ),
-          })}{' '}
-          <Button className={viewControls.field} size="small" onClick={reload}>
-            {t('album.retry')}
-          </Button>
-        </div>
+          })}
+        </PageNotice>
       )}
       {notice && (
-        <div role="status" className={styles.notice}>
+        <PageNotice intent="warning" onDismiss={() => setNotice(null)}>
           {t(notice)}
-        </div>
+        </PageNotice>
       )}
       {body()}
+      {listed && settled && (
+        <OnlineMore
+          more={listed.cursor !== null}
+          loadingMore={listed.loadingMore}
+          moreFailed={listed.moreFailed}
+          scroller={scroller}
+          onMore={() => void search.more(kindOf)}
+        />
+      )}
       <OnlineTrackMenu
         menu={menu}
         onClose={() => setMenu(null)}
@@ -204,8 +288,9 @@ export function OnlineSection({
             });
         }}
         onQueued={(ok) => setNotice(ok ? null : 'online.queueFailed')}
+        onFailed={setNotice}
       />
       <OnlineObjectMenu menu={objectMenu} onClose={closeMenu} onFailed={setNotice} />
-    </section>
+    </ResultZone>
   );
 }

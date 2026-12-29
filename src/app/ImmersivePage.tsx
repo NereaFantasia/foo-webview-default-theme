@@ -1,29 +1,28 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useContext, useEffect, useState } from 'react';
-import { fb } from 'foo-webview-sdk/bridge';
-import { createHostFullRatePcm, createHostPcmSource } from '../immersive/analysis/hostPcmSource.ts';
-import { startTrackAnalysis } from '../immersive/analysis/trackAnalysis.ts';
+import { trackAnalysisKey } from '../immersive/analysis/trackAnalysis.ts';
 import { backdropDegradedAtom } from '../immersive/backdrop/backdropState.ts';
 import { immersiveCoverKey, startImmersiveCover } from '../covers/immersiveCover.ts';
 import { trackArtworkKey } from '../covers/trackArtwork.ts';
 import { startTrackExtras } from '../immersive/fields/trackExtras.ts';
 import { startLiveLoudness } from '../immersive/gauges/liveLoudness.ts';
-import { startTrackDynamics } from '../immersive/gauges/trackDynamics.ts';
 import {
   createLeaseRegistry,
   leaseBinding,
   type LeaseRegistry,
 } from '../immersive/lease/leaseRegistry.ts';
 import { NowPlayingPage } from '../immersive/page/NowPlayingPage.tsx';
+import { ShelfMenusContext, type ShelfMenus } from '../immersive/page/shelfMenus.ts';
 import {
-  immersiveSceneAtom,
+  immersiveKeepAwakeAtom,
   immersiveTerrainAtom,
   onlineAnalysisAtom,
   waveformModeAtom,
   type ImmersiveScene,
 } from '../immersive/page/immersivePrefs.ts';
 import type { ImmersiveShell } from '../immersive/page/immersiveShell.ts';
+import { useShownScene } from '../immersive/page/useShownScene.ts';
 import type { ViewServices } from '../immersive/page/viewServices.ts';
 import { sceneTierAtom } from '../immersive/paper/sceneTier.ts';
 import { spectrumStatusAtom, startSpectrumHistory } from '../immersive/spectrum/spectrumHistory.ts';
@@ -34,18 +33,26 @@ import { startFullWaveform } from '../immersive/waveform/fullWaveform.ts';
 import { needsBands } from '../immersive/waveform/waveformModes.ts';
 import type { Store } from '../kit/store.ts';
 import { useService } from '../kit/useService.ts';
+import { useWakeLock } from '../kit/useWakeLock.ts';
 import { mainHistoryAtom } from '../nav/navHistory.ts';
 import { PageEntryContext } from '../nav/usePageSnapshot.ts';
+import { playbackAtom } from '../playback/playback.ts';
 import { playbackKey } from '../playback/playbackContract.ts';
+import { AlbumMenu } from '../library/AlbumMenu.tsx';
+import { TrackMenu } from '../library/TrackMenu.tsx';
 import { BrowserPanel } from '../shell/browser/BrowserPanel.tsx';
 import { immersiveIntegrationKey } from './immersiveIntegration.ts';
 import { initializeImmersivePrefs } from './immersivePrefs.ts';
+import { sharedAnalysisKey, type SharedAnalysis } from './sharedAnalysis.ts';
 
 // 分频画法和完整舞台的拍点共用解码；档位未确定时不提前为舞台启动分析
 const ANALYSIS_WANTED = atom(
   (get) => needsBands(get(waveformModeAtom)) || get(sceneTierAtom) === 'full',
 );
 const INACTIVE = atom(false);
+const playingAtom = atom((get) => get(playbackAtom).state === 'playing');
+/** Coverflow 专辑状态的右键菜单用媒体库的专辑菜单与曲目菜单 */
+const SHELF_MENUS: ShelfMenus = { AlbumMenu, TrackMenu };
 
 interface RunningView {
   readonly shell: ImmersiveShell;
@@ -57,7 +64,7 @@ interface RunningView {
 }
 
 /** 图纸场景的取数服务：只有这个场景在画时才起，换了场景随即停 */
-function startPaperResources(store: Store, active: Atom<boolean>) {
+function startPaperResources(store: Store, active: Atom<boolean>, analysis: SharedAnalysis) {
   const wanted = atom((get) => get(active) && get(ANALYSIS_WANTED));
   const spectrum = startSpectrumHistory(store, {
     terrain: immersiveTerrainAtom,
@@ -74,9 +81,9 @@ function startPaperResources(store: Store, active: Atom<boolean>) {
     terrain,
     stereo,
     startFullWaveform(store, { active, ...online }),
-    startTrackDynamics(store, { source: createHostFullRatePcm(fb, online), active }),
+    analysis.requestDynamics(active),
     startLiveLoudness(store, { active }),
-    startTrackAnalysis(store, { wanted, source: createHostPcmSource(fb, online) }),
+    analysis.request(wanted),
   ];
   return {
     view: { spectrum, terrain, stereo },
@@ -107,22 +114,28 @@ export function ImmersivePage() {
   const integration = useService(immersiveIntegrationKey);
   const playback = useService(playbackKey);
   const artwork = useService(trackArtworkKey);
+  const analysis = useService(sharedAnalysisKey);
   // 场景偏好在解析场景前同步加载至 store（单次幂等初始化）
   initializeImmersivePrefs(store);
-  const scene = useAtomValueRawSync(immersiveSceneAtom);
+  const scene = useShownScene();
   const degraded = useAtomValueRawSync(backdropDegradedAtom);
   const [running, setRunning] = useState<RunningView | null>(null);
+  const visible = useAtomValueRawSync(integration.visible);
+  const keepAwake = useAtomValueRawSync(immersiveKeepAwakeAtom);
+  const playing = useAtomValueRawSync(playingAtom);
+  useWakeLock(current && visible && keepAwake && playing);
 
   useEffect(() => {
     if (!current || !entry) return;
     const paper = scene === 'paper';
     const session = integration.enter(
       entry,
-      paper ? (active) => startPaperResources(store, active) : null,
+      paper ? (active) => startPaperResources(store, active, analysis) : null,
     );
     if (!session) return;
     const leases = createLeaseRegistry([
       leaseBinding(immersiveCoverKey, () => startImmersiveCover(store, { artwork })),
+      leaseBinding(trackAnalysisKey, () => analysis.request(session.active)),
     ]);
     const services: { dispose(): void }[] = [];
     let view: ViewServices;
@@ -154,27 +167,30 @@ export function ImmersivePage() {
       leases.dispose();
       setRunning((last) => (last?.leases === leases ? { ...last, leases: null } : last));
     };
-  }, [current, entry, scene, store, integration, playback, artwork]);
+  }, [current, entry, scene, store, integration, playback, artwork, analysis]);
 
   // 浏览面板只在这一页是当前页时挂：退场过渡里页面还挂着，那时面板已随沉浸视图的这一次打开收了
   return (
     <>
-      <NowPlayingPage
-        current={current}
-        shell={current ? (running?.shell ?? null) : null}
-        leases={current && running?.scene === scene ? running.leases : null}
-        services={
-          running?.services ?? {
-            active: INACTIVE,
-            visible: integration.visible,
-            playback,
-            cover: null,
-            spectrum: null,
-            terrain: null,
-            stereo: null,
+      <ShelfMenusContext value={SHELF_MENUS}>
+        <NowPlayingPage
+          current={current}
+          scene={scene}
+          shell={current ? (running?.shell ?? null) : null}
+          leases={current && running?.scene === scene ? running.leases : null}
+          services={
+            running?.services ?? {
+              active: INACTIVE,
+              visible: integration.visible,
+              playback,
+              cover: null,
+              spectrum: null,
+              terrain: null,
+              stereo: null,
+            }
           }
-        }
-      />
+        />
+      </ShelfMenusContext>
       {current && <BrowserPanel solid={degraded} />}
     </>
   );

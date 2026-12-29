@@ -1,16 +1,12 @@
 import { DURATION_MS } from '../motion/timing.ts';
 
 /**
- * 超长文本单行循环滚动排版模型
- *
- * 支持两种滚动策略：
- * 1. 默认单向回弹滚动：起始停顿后匀速向左滚动至末尾对齐，短暂驻留后淡出复位并重新开始；
- * 2. 传送带无缝滚动：首尾衔接双份文本，连续左移一个循环周期后平滑复位（参见 conveyorCycle）；
- * 时间单位为毫秒，位移单位为像素
+ * 超长文本单行传送带滚动的排版模型：整行是首份字、间隔与相同的次份字，连续左移一圈后次份落在首份原来的位置，
+ * 看上去绕一圈回到原点，停顿后再来；时间单位为毫秒，位移按整行宽度的比例给
  */
 
+/** 每一圈开始前的停顿，首次出现时也停这么久 */
 export const MARQUEE_REST_MS = 3000;
-export const MARQUEE_END_MS = 1500;
 /** 滚动速度，CSS 像素每秒：播放栏的字 12–14，这个速度读得过来 */
 export const MARQUEE_SPEED = 36;
 /** `MARQUEE_SPEED` 是按这个字号定的；更大的字按字号等比加快，一秒里读过的字数才不变 */
@@ -25,78 +21,36 @@ export const MARQUEE_MIN_OVERFLOW = 2;
 /** 渐隐的宽，与 `TruncatedText.module.css` 里放不下时的那一截相同 */
 export const FADE_PX = 24;
 
-/** 相邻两帧遮罩之间的间隔：遮罩不能插值，挨得这么近就等于在这一刻直接换 */
-const SWITCH = 1e-4;
-
-/** 三种遮罩：没滚时只淡右缘，滚动中两边都淡，滚到尾只淡左缘。遮罩只看不透明度 */
-export const MARQUEE_MASKS = {
-  right: `linear-gradient(to right, black calc(100% - ${FADE_PX}px), transparent)`,
-  both: `linear-gradient(to right, transparent, black ${FADE_PX}px, black calc(100% - ${FADE_PX}px), transparent)`,
-  left: `linear-gradient(to right, transparent, black ${FADE_PX}px)`,
-} as const;
-
-/** 传送带里左缘渐隐的宽，由动画推它：不滚时是 0，滚动中是 `FADE_PX`（`TruncatedText.module.css` 注册了这个属性） */
+/** 左缘渐隐的宽，由动画推它：不滚时是 0，滚动中是 `FADE_PX`（`TruncatedText.module.css` 注册了这个属性） */
 export const MARQUEE_LEFT_FADE = '--marquee-left';
 
 export interface MarqueeCycle {
-  /** 停顿之后那一段动画的时长：滚动、末尾停顿、淡出淡入 */
+  /** 一圈的时长 */
   readonly duration: number;
-  /** 给字本身：位移与淡出淡入 */
+  /** 给字本身：位移 */
   readonly text: Keyframe[];
-  /** 给裁切字的那一层：随滚动换遮罩 */
+  /** 给裁切字的那一层：左缘渐隐的宽 */
   readonly mask: Keyframe[];
 }
 
 /**
- * `overflow` 是字比裁切层宽出的部分；不到 `MARQUEE_MIN_OVERFLOW` 时不滚，答 null。`speed` 是滚动速度，
- * CSS 像素每秒，缺省是播放栏那一档
+ * 一圈的关键帧。`share` 是一圈占整行宽的比例，即两份字的左缘之差除以整行宽：两个量取同一种单位量，
+ * 祖先的 `scale` 与 `zoom` 在比值里抵消，位移写成整行宽的百分比，两份才总能落在彼此的位置上。
+ * `width` 是整行的排版宽度，CSS 像素，只用来按 `speed`（CSS 像素每秒）定时长；`share` 不是正数时不滚，答 null
  */
-export function marqueeCycle(overflow: number, speed = MARQUEE_SPEED): MarqueeCycle | null {
-  if (!(overflow >= MARQUEE_MIN_OVERFLOW)) return null;
-  const fade = DURATION_MS.faster;
-  const scroll = (overflow / speed) * 1000;
-  const duration = scroll + MARQUEE_END_MS + 2 * fade;
-  const at = (ms: number) => ms / duration;
-  const moved = `translateX(${-overflow}px)`;
-  const scrollEnd = at(scroll);
-  const fadeStart = at(scroll + MARQUEE_END_MS);
-  const reset = at(scroll + MARQUEE_END_MS + fade);
-  return {
-    duration,
-    text: [
-      { offset: 0, transform: 'translateX(0)', opacity: 1 },
-      { offset: scrollEnd, transform: moved },
-      { offset: fadeStart, transform: moved, opacity: 1 },
-      { offset: reset, transform: moved, opacity: 0 },
-      { offset: reset, transform: 'translateX(0)', opacity: 0 },
-      { offset: 1, transform: 'translateX(0)', opacity: 1 },
-    ],
-    mask: [
-      { offset: 0, maskImage: MARQUEE_MASKS.both },
-      { offset: scrollEnd, maskImage: MARQUEE_MASKS.both },
-      { offset: scrollEnd + SWITCH, maskImage: MARQUEE_MASKS.left },
-      { offset: reset, maskImage: MARQUEE_MASKS.left },
-      { offset: reset + SWITCH, maskImage: MARQUEE_MASKS.right },
-      { offset: 1, maskImage: MARQUEE_MASKS.right },
-    ],
-  };
-}
-
-/**
- * 传送带无缝双份文本循环滚动关键帧生成器
- *
- * 文本后衔接副本并整体左移 loop 距离以实现无缝循环；位移过渡期间动态调节左缘渐隐遮罩，
- * 循环复位时与静态遮罩平滑接合避免闪烁；loop 非正数时返回 null
- */
-export function conveyorCycle(loop: number, speed = MARQUEE_SPEED): MarqueeCycle | null {
-  if (!(loop > 0)) return null;
-  const duration = (loop / speed) * 1000;
+export function conveyorCycle(
+  share: number,
+  width: number,
+  speed = MARQUEE_SPEED,
+): MarqueeCycle | null {
+  if (!(share > 0) || !(width > 0)) return null;
+  const duration = ((share * width) / speed) * 1000;
   const ramp = Math.min(DURATION_MS.normal / duration, 0.5);
   return {
     duration,
     text: [
       { offset: 0, transform: 'translateX(0)' },
-      { offset: 1, transform: `translateX(${-loop}px)` },
+      { offset: 1, transform: `translateX(${-share * 100}%)` },
     ],
     mask: [
       { offset: 0, [MARQUEE_LEFT_FADE]: '0px' },

@@ -1,4 +1,5 @@
-import { Button, Tooltip, mergeClasses } from '@fluentui/react-components';
+import { Button, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { MoreHorizontal24Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -32,7 +33,7 @@ export function MoreKey({ size = 'regular', extraItems }: MoreKeyProps) {
   const menu = useNowPlayingMenu(track, SCOPE);
   return (
     <span className={styles.group} data-scene-element="more">
-      <Tooltip content={t('player.more')} relationship="label">
+      <Tooltip content={t('common.more')} relationship="label">
         <Button
           appearance="subtle"
           shape="rounded"

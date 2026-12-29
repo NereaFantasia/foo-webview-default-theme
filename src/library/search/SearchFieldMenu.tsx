@@ -4,19 +4,17 @@ import {
   MenuItemRadio,
   MenuList,
   MenuTrigger,
-  Tooltip,
   mergeClasses,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { Search20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { Fragment } from 'react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import { useCommandButtonStyles } from '../../kit/CommandBar.tsx';
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { Menu } from '../../motion/Surfaces.tsx';
 import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import type { SearchScope } from './searchQuery.ts';
@@ -72,7 +70,7 @@ export function SearchFieldMenu<S extends SearchScope>({
           </MenuButton>
         </Tooltip>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuSurface>
         <MenuList aria-label={t('query.scope')}>
           {scopes.map((one) => (
             <Fragment key={one}>
@@ -83,7 +81,7 @@ export function SearchFieldMenu<S extends SearchScope>({
             </Fragment>
           ))}
         </MenuList>
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }

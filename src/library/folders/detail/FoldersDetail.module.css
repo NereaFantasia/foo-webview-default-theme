@@ -41,6 +41,9 @@
   gap: var(--spacingHorizontalS);
   color: var(--colorNeutralForeground2);
 }
+.failure {
+  margin-bottom: var(--spacingVerticalM);
+}
 @container folders (max-width: 879px) {
   /* 筛选浮层底栏右端：当前结果数与清除条件 */
   .result {

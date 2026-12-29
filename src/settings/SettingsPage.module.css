@@ -18,11 +18,11 @@
   white-space: nowrap;
 }
 
-/* 左边 168 的目录，右边是卡列 */
+/* 左边是目录，页面宽时加宽到 240，与侧边栏相当；右边是卡列 */
 .body {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-columns: clamp(168px, 24%, 240px) minmax(0, 1fr);
   column-gap: var(--spacingHorizontalXXL);
   min-width: 0;
   min-height: 0;
@@ -41,20 +41,41 @@
   min-height: 0;
   padding-top: var(--spacingVerticalS);
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
+.find {
+  margin-bottom: var(--spacingVerticalS);
+}
+
+/* 分区名在左，查找框在同一行的右端 */
 .narrow .nav {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalM);
   padding: 0 var(--spacingHorizontalM);
   overflow-y: visible;
 }
 
-/* 滚动条贴着内容卡的右边；窄窗时底部让出浮在内容卡上的播放条盖住的那一截 */
+.narrow .find {
+  flex: 0 1 220px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+/*
+ * 滚动条贴着内容卡的右边；窄窗时底部让出浮在内容卡上的播放条盖住的那一截。
+ * 滚动条的位置始终留着：卡展开把页面撑高、滚动条出现时，内容宽度不变，不整体左移
+ */
 .scroller {
   min-width: 0;
   min-height: 0;
   padding: var(--spacingVerticalS) var(--spacingHorizontalXXL)
     calc(var(--spacingVerticalXXL) + var(--player-inset, 0px)) 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   /* 键盘焦点滚入视野时，控件与滚动区边缘之间留出焦点环的位置（焦点环画在控件外 2px） */
   scroll-padding-block: var(--spacingVerticalXS);
 }
@@ -65,11 +86,11 @@
   padding-left: var(--spacingHorizontalM);
 }
 
-/* 卡列最宽 760，额外宽度分到两侧，保持在目录右侧的内容区居中 */
+/* 卡列最宽 1000，额外宽度分到两侧，保持在目录右侧的内容区居中 */
 .column {
   display: flex;
   flex-direction: column;
   gap: var(--spacingVerticalXXL);
-  max-width: 760px;
+  max-width: 1000px;
   margin-inline: auto;
 }

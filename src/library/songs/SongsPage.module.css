@@ -1,4 +1,4 @@
-/* 歌曲页：上面一块页头、分面条、条件行与横幅不跟着滚，下面的曲目表在自己的滚动区里滚 */
+/* 歌曲页：上面一块页头、条件行与横幅不跟着滚，下面左边是筛选栏、右边是曲目表，各在自己的滚动区里滚 */
 .root {
   position: relative;
   display: grid;
@@ -17,8 +17,18 @@
   min-width: 0;
   padding-inline: var(--spacingHorizontalXXL);
 }
+/* 筛选栏收起后出现，等曲目表移开再淡入 */
+.conditions {
+  animation: conditions-in var(--motion-fast) var(--curveLinear);
+}
+@keyframes conditions-in {
+  from {
+    opacity: 0;
+  }
+}
 .table {
-  --table-inset-start: var(--spacingHorizontalXXL);
+  flex: 1;
+  --table-inset-start: var(--beside-inset, var(--spacingHorizontalXXL));
   --table-inset-end: var(--spacingHorizontalXXL);
   --table-bottom-inset: calc(var(--spacingVerticalL) + var(--player-inset, 0px));
   display: grid;
@@ -28,34 +38,11 @@
 .notice {
   margin-bottom: var(--spacingVerticalM);
 }
-/* 空态在表格的可用区域里居中；低窗口允许滚动，按钮不会被挤出可达区域 */
+/* 空状态在表格的可用区域里居中；低窗口允许滚动，按钮不会被挤出可达区域 */
 .empty {
-  box-sizing: border-box;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: 176px;
   height: 100%;
-  text-align: center;
-  gap: var(--spacingVerticalS);
-  padding: var(--spacingVerticalXXL) var(--spacingHorizontalS);
-}
-.emptyIcon {
-  flex-shrink: 0;
-  color: var(--colorNeutralForeground3);
-  margin-bottom: var(--spacingVerticalS);
-}
-.detail {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  color: var(--text-secondary);
-}
-/* 筛选浮层底栏右端：当前结果数与清除条件 */
-.result {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalS);
-  font-size: var(--fontSizeBase200);
-  color: var(--text-secondary);
 }

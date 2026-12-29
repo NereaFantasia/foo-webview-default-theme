@@ -1,0 +1,23 @@
+/* 三列的位置与尺寸由胶囊根节点定（`PlayerCapsule.module.css` 的矩形版式）：左边控制组靠左，中间显示屏落在外框正中，
+   右边是工具（`CapsuleTail`）。 */
+.side {
+  display: flex;
+  justify-self: start;
+  min-width: 0;
+}
+
+/* 中档的独立进度线骑在外框上沿，左右各让开外圆角，命中区上下各伸出一截；两端 28 渐隐，线从描边里淡出 */
+.topline {
+  --fade: 28px;
+  position: absolute;
+  inset: 0 var(--radius-overlay) auto;
+  z-index: 1;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--colorNeutralForeground1) var(--fade),
+    var(--colorNeutralForeground1) calc(100% - var(--fade)),
+    transparent
+  );
+  translate: 0 -50%;
+}

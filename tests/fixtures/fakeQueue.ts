@@ -1,4 +1,4 @@
-import type { Track } from 'foo-webview-sdk';
+import type { LocatedTrack, Track } from 'foo-webview-sdk';
 import { listParam, numberParam } from './hostAnswers.ts';
 import type { FakeHost, HostEvent, HostEventPayload, HostParams } from './fakeHost.ts';
 import { makeTrack } from './tracks.ts';
@@ -33,6 +33,12 @@ const plain = (track: Track): FakeQueueItem => ({
   playlistGuid: null,
   playlistItem: null,
 });
+
+/** 换曲事件的载荷：入队时带了列表位置的，照宿主带上起播的那一行 */
+const located = ({ track, playlist, playlistGuid, playlistItem }: FakeQueueItem): LocatedTrack =>
+  playlist === null || playlistGuid === null || playlistItem === null
+    ? track
+    : { ...track, playlist, playlistGuid, index: playlistItem };
 
 /**
  * 在单测的宿主替身上装一份会变的播放队列，照宿主的规则答 `queue.*`：按下标移除、清空、移到队首、整份重排、
@@ -117,7 +123,9 @@ export function installFakeQueue(
         return { success: true, queueCount: items.length, contentVersion: String(version) };
       },
       insertNext: (params: HostParams) => {
-        const paths = listParam(params, 'paths').filter((path) => typeof path === 'string');
+        const paths = listParam(params, 'paths')
+          .filter((path) => typeof path === 'string')
+          .map((path) => path.replace(/\|subsong:0$/, ''));
         const coords = listParam(params, 'items');
         const fresh = [
           ...coords.map((ref, at) => ({
@@ -151,7 +159,7 @@ export function installFakeQueue(
       playNow: (params: HostParams) => {
         const index = numberParam(params, 'index') ?? 0;
         const [played] = items.splice(index, 1);
-        if (played) host.emit('playback:trackChanged', played.track);
+        if (played) host.emit('playback:trackChanged', located(played));
         changed('playback_advance');
         return {
           success: true,
@@ -172,7 +180,7 @@ export function installFakeQueue(
     },
     advance() {
       const played = items.shift();
-      if (played) host.emit('playback:trackChanged', played.track);
+      if (played) host.emit('playback:trackChanged', located(played));
       changed('playback_advance');
     },
   };

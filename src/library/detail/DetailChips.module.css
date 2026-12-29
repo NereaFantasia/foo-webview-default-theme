@@ -1,0 +1,83 @@
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--spacingHorizontalSNudge);
+  max-width: 100%;
+}
+
+/* 只占一行：换到第二行的几块被裁掉 */
+.chips[data-one-line] {
+  --chip-height: 24px;
+
+  flex: 0 1000 auto;
+  min-width: 0;
+  height: var(--chip-height);
+  overflow: hidden;
+}
+
+.chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  column-gap: var(--spacingHorizontalXS);
+  max-width: 100%;
+  height: var(--chip-height, 26px);
+  padding: 0 var(--spacingHorizontalMNudge);
+  border: 0;
+  border-radius: var(--borderRadiusLarge);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+}
+
+/* 音质标识要等平台的状态读到才有 */
+.icon:empty {
+  display: none;
+}
+
+.text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.words {
+  display: inline-flex;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.words > * + *::before {
+  content: '';
+  display: inline-block;
+  width: var(--strokeWidthThin);
+  height: 10px;
+  margin-inline: var(--spacingHorizontalS);
+  background: currentcolor;
+  opacity: 0.35;
+}
+
+button.chip {
+  cursor: pointer;
+}
+
+button.chip:hover {
+  color: var(--accent-strong);
+}
+
+.chip:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+@media (forced-colors: active) {
+  .chip {
+    border: var(--strokeWidthThin) solid CanvasText;
+  }
+}

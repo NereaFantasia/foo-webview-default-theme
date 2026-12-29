@@ -1,5 +1,9 @@
+import { mergeClasses } from '@fluentui/react-components';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { usePresence } from '../../kit/usePresence.ts';
+import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
+import { DURATION_MS } from '../../motion/timing.ts';
 import { colorSchemeAtom } from '../../theme/colorScheme.ts';
 import { PaperDecor } from '../decor/PaperDecor.tsx';
 import { useDecorGuards } from '../decor/useDecorGuards.ts';
@@ -14,6 +18,19 @@ import { PaperSheet } from './PaperSheet.tsx';
 import { PaperStage } from './PaperStage.tsx';
 import { reportSceneTier } from './sceneTier.ts';
 import { useSceneSize } from './useSceneSize.ts';
+
+/** 关掉封面底色或山脊图后隔多久卸下（毫秒），长于两者各自的淡出 */
+const LEAVE_MS = DURATION_MS.slow + 50;
+
+export interface PaperSceneProps {
+  /**
+   * 为假时不挂封面底色与山脊图。两者各建一个 WebGL 上下文并编译着色器，首次运行时占用 GPU 进程，
+   * 与进场动画重叠会掉帧。沉浸视图在进场动画与场景过渡结束后置真。置真一次后保持放行，换走时的旧画面带着这两层
+   */
+  readonly backdropReleased: boolean;
+  /** 内容层外面的一层，背景各层不在其中 */
+  readonly frontRef: Ref<HTMLDivElement>;
+}
 
 /**
  * 仪表图纸场景：铺满整个视图的纸面，定义各件共用的纸面变量，再按容器尺寸放背景各层与内容层
@@ -31,16 +48,20 @@ import { useSceneSize } from './useSceneSize.ts';
  * 会压上来）→ 内容层。网格的护区取内容层里标了 `data-decor-guard` 的元素盒子（`useDecorGuards`），格线对齐
  * 内容层原点，三段弧随档位挪；舞台上格子、护区与弧跟着缩放，记号按网页版像素换算
  */
-export function PaperScene() {
+export function PaperScene({ backdropReleased, frontRef }: PaperSceneProps) {
   const store = useStore();
   const root = useRef<HTMLDivElement>(null);
   const { width, height } = useSceneSize(root);
   const dark = useAtomValueRawSync(colorSchemeAtom) === 'dark';
-  const wash = useAtomValueRawSync(immersiveWashAtom) !== 'off';
-  const terrain = useAtomValueRawSync(immersiveTerrainAtom);
+  const leaveMs = useAtomValueRawSync(reducedMotionAtom) ? 0 : LEAVE_MS;
+  const wash = usePresence(useAtomValueRawSync(immersiveWashAtom) !== 'off', leaveMs);
+  const terrain = usePresence(useAtomValueRawSync(immersiveTerrainAtom), leaveMs);
+  const leaving = terrain.phase === 'leave' ? styles.leaving : undefined;
   const geometry = useMemo(() => paperGeometry(width, height), [width, height]);
   const { tier, origin, scale } = geometry;
   const stage = tier === 'full';
+  const [released, release] = useState(backdropReleased);
+  if (backdropReleased && !released) release(true);
   const guards = useDecorGuards(root, { origin, scale, tier });
 
   // 换档只报新档，不在两档之间插一个 null：取数服务会把它当成不要了，停掉手上的解码
@@ -51,10 +72,10 @@ export function PaperScene() {
 
   return (
     <div ref={root} className={styles.paper} data-tier={tier} data-dark={dark || undefined}>
-      {wash && <PaperCoverWash />}
-      {terrain && (
+      {wash.mounted && released && <PaperCoverWash />}
+      {terrain.mounted && released && (
         <TerrainCanvas
-          className={geometry.sunkTerrain ? styles.sunk : undefined}
+          className={mergeClasses(geometry.sunkTerrain && styles.sunk, leaving)}
           alphaNear={ALPHA_FAR}
           alphaFar={ALPHA_FAR}
         />
@@ -67,8 +88,10 @@ export function PaperScene() {
         scale={scale}
         unit={stage ? scale : undefined}
       />
-      {terrain && stage && <TerrainRuler />}
-      {stage ? <PaperStage scale={scale} origin={origin} /> : <PaperSheet geometry={geometry} />}
+      {terrain.mounted && stage && <TerrainRuler className={leaving} />}
+      <div ref={frontRef} className={styles.front}>
+        {stage ? <PaperStage scale={scale} origin={origin} /> : <PaperSheet geometry={geometry} />}
+      </div>
     </div>
   );
 }

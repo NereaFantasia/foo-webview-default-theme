@@ -1,13 +1,14 @@
-/* 小节名：与上一张卡隔开一些，紧跟着它管的那一组卡 */
+/* 小节名：与上一组卡隔开，紧跟着它管的那一组卡 */
 .subheading {
-  margin: var(--spacingVerticalM) 0 var(--spacingVerticalXXS);
-  color: var(--text-secondary);
-  font-size: var(--fontSizeBase200);
+  margin: var(--spacingVerticalXXL) 0 var(--spacingVerticalSNudge);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
   font-weight: var(--fontWeightSemibold);
-  line-height: var(--lineHeightBase200);
+  line-height: var(--lineHeightBase300);
 }
 
-/* 紧挨着分区大标题的第一个小节名不再额外隔开 */
-h2 + .subheading {
-  margin-top: 0;
+/* 分区与子页的第一个小节名离大标题近一些；内容包在几层容器里时，小节名是最里层容器的第一个子元素 */
+h2 + .subheading,
+h2 + * .subheading:first-child {
+  margin-top: var(--spacingVerticalM);
 }

@@ -64,6 +64,10 @@
 .field > span {
   min-width: 0;
 }
+.field > .source {
+  display: flex;
+  flex: none;
+}
 .footer {
   grid-column: 1 / -1;
   display: grid;

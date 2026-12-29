@@ -1,6 +1,7 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import { historyAtom, type NavHistoryService, type HistoryEntry } from '../../nav/navHistory.ts';
 import type { Store } from '../../kit/store.ts';
+import { albumGroupsAtom } from '../../host/libraryContract.ts';
 import { genresCatalogAtom } from './genresCatalog.ts';
 import { genreEntryOf } from './genresSubject.ts';
 
@@ -22,7 +23,10 @@ export function startGenresPlaces(
   let disposed = false;
   const exists = (key: string) => {
     const catalog = store.get(genresCatalogAtom);
-    return catalog.generation === 0 || genreEntryOf(catalog.entries, key) !== undefined;
+    return (
+      catalog.generation === 0 ||
+      genreEntryOf(catalog.entries, key, store.get(albumGroupsAtom)) !== undefined
+    );
   };
   function chooseFirst(): void {
     const catalog = store.get(genresCatalogAtom);

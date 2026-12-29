@@ -4,8 +4,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type RefObject,
 } from 'react';
 import type { Modifiers } from '../kit/keyedSelection.ts';
@@ -19,7 +21,9 @@ import { useGroupAnchor } from './useGroupAnchor.ts';
 import type { ScrollFrame } from './useScrollFrame.ts';
 import { useTableFocus } from './useTableFocus.ts';
 import type { TrackTableRows } from './useTrackTableRows.ts';
-import { TablePreviewContext } from './tableContext.ts';
+import { beginTrackDrag } from '../track/drop/beginTrackDrag.ts';
+import type { TrackBatch } from '../track/drop/trackDrop.ts';
+import { TablePreviewContext, useTableServices } from './tableContext.ts';
 
 /**
  * 菜单作用于什么：曲目行是那一批选中（右键落在选中之外时只有它自己），分组头是它本身。只带位置不带身份，
@@ -39,6 +43,11 @@ export interface TableCallbacks<G> {
   /** 双击或回车起播。曲目行与分组头都会来，按条目的种类定播什么 */
   readonly onPlay: (index: number) => void;
   readonly onMenu?: (target: TableMenuTarget, point: TablePoint) => void;
+  /**
+   * 用鼠标拖起曲目行或分组头时换成要拖的曲目，答 null 时不拖。拖起选中之外的行时，它先成为唯一的选中。
+   * 不给则都不能拖起
+   */
+  readonly onDrag?: (target: TableMenuTarget) => TrackBatch | null;
   /** 单击分组头：焦点已经落上去；需要开合时调 toggle，保留滚动位置。按钮、链接上的点击不算 */
   readonly onGroupClick?: (index: number, modifiers: GroupModifiers, toggle: () => void) => void;
   readonly onToggleGroup?: (index: number) => void;
@@ -60,6 +69,7 @@ export interface GroupHandlers {
   menu(index: number, point: TablePoint): void;
   /** 调用方画的开合键调它：开合前后这个分组头在视口里的位置不变 */
   toggle(index: number): void;
+  drag(index: number, event: DragEvent<HTMLElement>): void;
 }
 
 export interface TrackTableInputOptions<G> extends TableCallbacks<G>, ScrollFrame {
@@ -71,6 +81,8 @@ export interface TrackTableInputOptions<G> extends TableCallbacks<G>, ScrollFram
   readonly rows: TrackTableRows;
   /** 行跟着滚的元素：表格自己的滚动区，或调用方给的页面滚动元素 */
   readonly scroller: RefObject<HTMLElement | null>;
+  /** 装行的那一层。按在行上时焦点先落在它上面，随后才转交表格根元素，其间的键照样处理 */
+  readonly body: RefObject<HTMLElement | null>;
   /** 显示位上那一条的元素 id */
   readonly rowId: (index: number) => string;
   readonly rate: RowHandlers['rate'];
@@ -87,6 +99,10 @@ export interface TrackTableInput {
   readonly groupHandlers: GroupHandlers;
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly onKeyUp: (event: KeyboardEvent<HTMLElement>) => void;
+  /**
+   * 挂在行区的捕获阶段：记下按在哪里，起拖时据此判断。不能挂在 Fluent 的 `TableBody` 上，它会丢掉捕获阶段的属性
+   */
+  readonly onPointerDownCapture: (event: PointerEvent<HTMLElement>) => void;
 }
 
 const PLAIN: Modifiers = { ctrl: false, shift: false };
@@ -103,11 +119,14 @@ const modifiersOf = (event: MouseEvent): Modifiers => ({
  */
 export function useTrackTableInput<G>(options: TrackTableInputOptions<G>): TrackTableInput {
   const preview = useContext(TablePreviewContext);
+  const { drops } = useTableServices();
   const { focus, setFocusKey } = useTableFocus(options.items);
-  const latest = useRef({ options, focus, preview });
+  const latest = useRef({ options, focus, preview, drops });
   useLayoutEffect(() => {
-    latest.current = { options, focus, preview };
+    latest.current = { options, focus, preview, drops };
   });
+  // 按下的是鼠标，且不在行手柄上：手柄用指针手势挪行，触摸与笔不起拖
+  const draggable = useRef(false);
   const anchored = useGroupAnchor(options);
 
   const [actions] = useState(() => {
@@ -153,6 +172,15 @@ export function useTrackTableInput<G>(options: TrackTableInputOptions<G>): Track
       }
       if (box && view().items[index]?.key === key) openMenu(index, { x: box.left, y: box.bottom });
     };
+    const drag = (index: number, event: DragEvent<HTMLElement>) => {
+      const { onDrag, selection } = view();
+      const item = onDrag && draggable.current ? land(index, null) : undefined;
+      let batch: TrackBatch | null = null;
+      if (item?.kind === 'row')
+        batch = onDrag?.({ kind: 'rows', index, rows: selection.menuAt(item.order) }) ?? null;
+      else if (item) batch = onDrag?.({ kind: 'group', index }) ?? null;
+      beginTrackDrag(latest.current.drops, event, batch);
+    };
     const rowHandlers: RowHandlers = {
       click(index, event) {
         // 双击的第二下不再改选中：Ctrl 双击不会把刚切换的那一行又切回去
@@ -160,6 +188,7 @@ export function useTrackTableInput<G>(options: TrackTableInputOptions<G>): Track
       },
       play: (index) => view().onPlay(index),
       menu: openMenu,
+      drag,
       rate: (track, value) => view().rate(track, value),
     };
     const groupHandlers: GroupHandlers = {
@@ -171,6 +200,7 @@ export function useTrackTableInput<G>(options: TrackTableInputOptions<G>): Track
       },
       play: (index) => view().onPlay(index),
       menu: openMenu,
+      drag,
       toggle: (index) => {
         if (land(index, null)) anchored(index, view().onToggleGroup);
       },
@@ -219,6 +249,8 @@ export function useTrackTableInput<G>(options: TrackTableInputOptions<G>): Track
     return () => created.dispose();
   }, [actions, typing]);
 
+  const own = (event: KeyboardEvent<HTMLElement>) =>
+    event.target === event.currentTarget || event.target === options.body.current;
   return {
     focus,
     setFocusKey,
@@ -226,12 +258,17 @@ export function useTrackTableInput<G>(options: TrackTableInputOptions<G>): Track
     rowHandlers: actions.rowHandlers,
     groupHandlers: actions.groupHandlers,
     onKeyDown(event) {
-      if (event.target === event.currentTarget && !event.nativeEvent.isComposing) {
+      if (own(event) && !event.nativeEvent.isComposing) {
         input?.keydown(event);
       }
     },
     onKeyUp(event) {
-      if (event.target === event.currentTarget) input?.keyup(event);
+      if (own(event)) input?.keyup(event);
+    },
+    onPointerDownCapture(event) {
+      draggable.current =
+        event.pointerType === 'mouse' &&
+        !(event.target instanceof Element && event.target.closest('[data-table-handle]'));
     },
   };
 }

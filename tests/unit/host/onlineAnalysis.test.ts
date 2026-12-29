@@ -24,4 +24,13 @@ describe('整轨分析怎么取', () => {
     );
     expect(plans).toStrictEqual(['hold', 'read', 'skip']);
   });
+
+  test.each(['', '&rg=1', '&mix=binaural&rg=1'])(
+    'Apple Music 复用来源的分片，整轨分析不再预取第二份音频（%s）',
+    (query) => {
+      const path = `http://127.0.0.1:51234/music/stream/am/1729.m4a?q=320k${query}`;
+      const plans = ONLINE_ANALYSIS_CHOICES.map((choice) => analysisPlan(path, choice));
+      expect(plans).toEqual(['read', 'read', 'skip']);
+    },
+  );
 });

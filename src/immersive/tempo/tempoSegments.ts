@@ -6,16 +6,19 @@ import {
   type BeatTrack,
   type TempoSegment,
 } from './beatTracker.ts';
+import type { BandEnergies } from './onsetEnvelope.ts';
+import { pulseParts } from './pulseTrack.ts';
 import { autocorrelation } from './tempoCorrelation.ts';
 
 /**
- * 变速曲逐段跟拍：整首先跑一遍 `analyseBeats`，再按 20 s 的窗、每 5 s 一个各跑一遍，找连续 40 s 以上、
+ * 整曲先用起音估计速度。分频里若有持续且清晰的周期，按各段的周期跟踪，能识别接近 4:3 的真实变速。
+ * 未确认稳定周期时按 20 s 的窗、每 5 s 一个各跑一遍，找连续 40 s 以上、
  * 彼此同速而与整首不成层级关系的窗。层级关系指整首速度的 1、3/4、4/3、2/3、3/2 倍及其一半、两倍：
  * 窗里数据少，挑层级常挑到这几个比例上，它们不算变速；别的比例（如 140 → 175 的 5:4）才算
  * 候选段里，段自己的拍长还要按挑层级的三道门槛（`outweighs`）胜过整首的拍长，才在那里切：
  * 窗里也会连续挑错成别的比例（标注曲目里有一首连续 50 s 挑成 4:5），那时整首拍长在段内的网格贴合度远高于段内的
  * 切出的各段各跑一遍 `analyseBeats`，拍点接起来，每段一个 BPM。时间单位秒
- * 只比速度，不比层级：两段差一倍（鼓变密、听着快一倍）不切
+ * 两段只差一倍时保留同一层级，不把鼓点密度变化当成变速
  */
 const WINDOW_SECONDS = 20;
 const HOP_SECONDS = 5;
@@ -31,6 +34,8 @@ const SAME_TOLERANCE = 0.06;
 const BUDGET_MS = 12;
 
 export interface TempoOptions {
+  /** 生成起音的同一份分频帧。没有分频时只用起音曲线跟踪 */
+  energies?: BandEnergies;
   /** 让出主线程；缺省等一个 `setTimeout(0)` */
   pause?: () => Promise<void>;
   /** 每次让出之后问一次，给 `false`（换曲了）就停下，结果为 `null` */
@@ -50,7 +55,7 @@ function related(a: number, b: number): boolean {
 const sameTempo = (a: number, b: number): boolean =>
   OCTAVES.some((octave) => near(a / b, octave, SAME_TOLERANCE));
 
-/** 逐拍结果；拍点、显著度与各段 BPM 见 `BeatTrack`，不变速的曲子与 `analyseBeats` 相同 */
+/** 逐拍结果。可靠的分频周期同时决定分段读数和该段拍距 */
 export async function analyseTempo(
   onset: Float32Array,
   framesPerSecond: number,
@@ -71,6 +76,28 @@ export async function analyseTempo(
     since = performance.now();
     return isCurrent();
   };
+
+  if (options.energies) {
+    const parts = await pulseParts(onset, options.energies, framesPerSecond, whole, keepGoing);
+    if (!isCurrent()) return null;
+    if (parts.length > 0) {
+      const beats: number[] = [];
+      const segments: TempoSegment[] = [];
+      let dominant = parts[0];
+      for (const part of parts) {
+        const previous = segments[segments.length - 1];
+        stitch(beats, part.beats, 60 / part.bpm, part.start, previous?.bpm);
+        segments.push({ start: part.start, bpm: part.bpm });
+        if (part.weight > dominant.weight) dominant = part;
+      }
+      return {
+        beats: Float64Array.from(beats),
+        bpm: dominant.bpm,
+        confidence: dominant.confidence,
+        segments,
+      };
+    }
+  }
 
   const tempos: number[] = [];
   for (let from = 0; from + WINDOW_SECONDS <= seconds; from += HOP_SECONDS) {
@@ -110,6 +137,8 @@ export async function analyseTempo(
       beats,
       Array.from(part.beats, (time) => time + offset),
       60 / part.bpm,
+      from,
+      segments[segments.length - 1]?.bpm,
     );
     weighted += part.confidence * part.beats.length;
     counted += part.beats.length;
@@ -119,10 +148,19 @@ export async function analyseTempo(
     }
   }
   if (beats.length < 8 || segments.length < 2) return whole;
-  const span = (beats[beats.length - 1] ?? 0) - (beats[0] ?? 0);
+  // 取持续最久的一段。用各段平均值会报出实际从未出现的速度
+  let dominant = segments[0];
+  let longest = 0;
+  for (let i = 0; i < segments.length; i += 1) {
+    const span = (segments[i + 1]?.start ?? seconds) - segments[i].start;
+    if (span > longest) {
+      longest = span;
+      dominant = segments[i];
+    }
+  }
   return {
     beats: Float64Array.from(beats),
-    bpm: (60 * (beats.length - 1)) / span,
+    bpm: dominant.bpm,
     confidence: weighted / counted,
     segments,
   };
@@ -170,15 +208,30 @@ function confirms(
 
 /**
  * 把下一段的拍接到 `beats` 后面：离上一拍不到半拍的丢掉（两段交界处重铺出来的），
- * 空出一拍半以上时按下一段的拍距等分补上，摆锤不会在交界处慢慢挪过一个长空档
+ * 如果两段之间有长空档，先分别按两侧的速度换算拍数，再插入缺拍。新速度不会提前覆盖上一段
  */
-function stitch(beats: number[], next: readonly number[], gap: number): void {
+function stitch(
+  beats: number[],
+  next: readonly number[],
+  gap: number,
+  boundary: number,
+  previousBpm: number | undefined,
+): void {
   for (const time of next) {
     const last = beats[beats.length - 1];
     if (last !== undefined && time - last < gap / 2) continue;
-    if (last !== undefined && time - last > 1.5 * gap) {
-      const steps = Math.round((time - last) / gap);
-      for (let step = 1; step < steps; step += 1) beats.push(last + ((time - last) * step) / steps);
+    if (last !== undefined) {
+      const cut = Math.max(last, Math.min(time, boundary));
+      const before = previousBpm ? 60 / previousBpm : gap;
+      const left = (cut - last) / before;
+      const distance = left + (time - cut) / gap;
+      // 与逐拍跟踪的对数拍距惩罚一致。取比例偏差更小的整数，避免接缝处漏掉一拍
+      const lower = Math.floor(distance);
+      const steps = distance ** 2 >= lower * (lower + 1) ? lower + 1 : lower;
+      for (let step = 1; step < steps; step += 1) {
+        const offset = (distance * step) / steps;
+        beats.push(offset <= left ? last + offset * before : cut + (offset - left) * gap);
+      }
     }
     beats.push(time);
   }

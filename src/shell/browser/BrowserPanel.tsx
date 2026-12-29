@@ -1,8 +1,11 @@
-import { Button, makeStyles, mergeClasses, Portal, Tooltip } from '@fluentui/react-components';
+import { Button, mergeClasses, Portal } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { Dismiss20Regular, PanelLeft16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
+import { atom } from 'jotai/vanilla';
 import { useContext, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
+import { NavKeyTray, useNavKeyStyles } from '../../kit/NavKeyTray.tsx';
 import { SidePanelHost } from '../../kit/SidePanel.tsx';
 import { useService } from '../../kit/useService.ts';
 import { SurfacePresence } from '../../motion/SurfacePresence.tsx';
@@ -18,23 +21,19 @@ import { useLightDismiss } from '../../nav/useLightDismiss.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { CentralView } from '../CentralView.tsx';
 import { NavButtons } from '../NavButtons.tsx';
+import { NavRowFrame } from '../NavRow.tsx';
 import { Sidebar } from '../sidebar/Sidebar.tsx';
 import { SidebarRail } from '../sidebar/SidebarRail.tsx';
 import { SidebarSplitter } from '../sidebar/SidebarSplitter.tsx';
 import { useSidebarMotion } from '../sidebar/useSidebarMotion.ts';
+import { toDevicePixel } from '../../motion/steadyText.ts';
+import { usePaneShift } from '../usePaneShift.ts';
 import styles from './BrowserPanel.module.css';
 
-// 导航行的键与主窗标题栏的工具键同一规格：40 × 32 的圆角方形、图标 20。Fluent 缺省是 32 见方的圆键，
-// 图标又被收成 16，放在 48 高的导航行里显得小
-const useStyles = makeStyles({
-  key: {
-    minWidth: '40px',
-    width: '40px',
-    height: '32px',
-    padding: '0',
-    '& svg': { width: '20px', height: '20px' },
-  },
-});
+const panesAtom = atom((get) => ({
+  tier: get(sidebarViewAtom).tier,
+  panes: String(get(sidebarPrefsAtom).rail),
+}));
 
 /**
  * 点在这些元素上不算点了面板外部。入口键：否则按下时先收起面板，随后的单击又把面板打开。
@@ -94,10 +93,11 @@ function PanelCommands({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * 面板内部：左边是侧边栏，右边是导航行加中央区域。
+ * 面板内部：左边是侧边栏，右边是中央区域，导航行浮在中央区域顶部，键与键序同主窗的导航行。
  *
+ * 只有这一种排法，不随播放栏的位置变：面板里没有播放栏，侧边栏已在面板的外框里，不再单独成面。
  * 侧边栏的宽度与图标态沿用主窗同一份存档，并写回该存档。
- * 宽档（窗宽 ≥ 1008）里，拖动握柄或点导航行最左的键，都能在展开态与图标态之间切换。窗宽 641–1007 与主窗一样恒为图标态。
+ * 宽档（窗宽 ≥ 1008）里，拖动握柄或点导航行的侧边栏键，都能在展开态与图标态之间切换。窗宽 641–1007 与主窗一样恒为图标态。
  * 存档里的「隐藏整栏」面板不予理会，否则面板里就没有导航
  */
 function PanelBody() {
@@ -108,15 +108,16 @@ function PanelBody() {
   const prefs = useAtomValueRawSync(sidebarPrefsAtom);
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const viewControls = useViewControlStyles();
-  const classes = useStyles();
-  const keyClass = mergeClasses(viewControls.icon, classes.key);
+  const classes = useNavKeyStyles();
+  const roundKey = mergeClasses(viewControls.icon, classes.round);
   const body = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
   const wide = tier === 'wide';
   const form: SidebarForm = wide && !prefs.rail ? 'expanded' : 'rail';
-  const shown = useSidebarMotion({ pane, content, form, tier, width: prefs.width, reduced });
-  const column = form === 'expanded' ? prefs.width : RAIL_WIDTH;
+  const shown = useSidebarMotion({ pane, form, tier, width: prefs.width, reduced });
+  usePaneShift(body, panesAtom);
+  // 取整到设备像素，原因见 `MainWindow`
+  const column = toDevicePixel(form === 'expanded' ? prefs.width : RAIL_WIDTH);
   // 页面窄到折成抽屉时，抽屉挂在这里，而不是主窗的内容区。退场时抽屉要滑过侧边栏那一列
   const hostStyle: CSSProperties & Record<`--${string}`, string> = {
     '--sidebar-column-width': `${column}px`,
@@ -141,39 +142,51 @@ function PanelBody() {
           )}
         </div>
       </aside>
-      <div ref={content} className={styles.main}>
-        <div className={styles.nav}>
-          {wide && (
-            <Tooltip
-              content={t(form === 'expanded' ? 'sidebar.collapse' : 'sidebar.expand')}
-              relationship="label"
-            >
-              <Button
-                appearance="subtle"
-                shape="rounded"
-                className={keyClass}
-                icon={<PanelLeft16Regular />}
-                aria-expanded={form === 'expanded'}
-                data-browser-sidebar-key
-                onClick={() => sidebar.toggleRail()}
-              />
-            </Tooltip>
-          )}
-          <NavButtons className={classes.key} round={false} />
-          <span className={styles.grow} />
-          <Tooltip content={t('immersive.browse.close')} relationship="label">
-            <Button
-              appearance="subtle"
-              shape="rounded"
-              className={keyClass}
-              icon={<Dismiss20Regular />}
-              data-browser-close
-              onClick={() => panel.hide()}
-            />
-          </Tooltip>
-        </div>
+      <div className={styles.main}>
         <SidePanelHost compact={false} className={styles.cardHost} style={hostStyle}>
-          <div className={styles.card}>
+          <div className={styles.card} data-pane-frame>
+            <div className={styles.surface} data-pane-anchor="fill" aria-hidden />
+            <NavRowFrame
+              start={
+                <>
+                  <NavKeyTray>
+                    <NavButtons className={classes.key} divided />
+                  </NavKeyTray>
+                  {wide && (
+                    <NavKeyTray round>
+                      <Tooltip
+                        content={t(form === 'expanded' ? 'sidebar.collapse' : 'sidebar.expand')}
+                        relationship="label"
+                      >
+                        <Button
+                          appearance="subtle"
+                          shape="circular"
+                          className={roundKey}
+                          icon={<PanelLeft16Regular />}
+                          aria-expanded={form === 'expanded'}
+                          data-browser-sidebar-key
+                          onClick={() => sidebar.toggleRail()}
+                        />
+                      </Tooltip>
+                    </NavKeyTray>
+                  )}
+                </>
+              }
+              end={
+                <NavKeyTray round>
+                  <Tooltip content={t('immersive.browse.close')} relationship="label">
+                    <Button
+                      appearance="subtle"
+                      shape="circular"
+                      className={roundKey}
+                      icon={<Dismiss20Regular />}
+                      data-browser-close
+                      onClick={() => panel.hide()}
+                    />
+                  </Tooltip>
+                </NavKeyTray>
+              }
+            />
             <CentralView source={panelHistoryAtom} />
           </div>
         </SidePanelHost>
@@ -188,13 +201,14 @@ function PanelBody() {
 }
 
 /**
- * 沉浸视图里的浏览面板：居中的不透明迷你主窗，左边是侧边栏，右边是导航行加中央区域。
+ * 沉浸视图里的浏览面板：居中的迷你主窗，左边是侧边栏，右边是中央区域。
  *
  * 经 Portal 挂在主题根之下，与沉浸视图并列，因此不继承沉浸预设固定的深色。
  * 面板里的菜单、提示与对话框挂在面板之后，所以能盖在它上面。
  * 中央区域读取面板栈自己的状态。面板打开期间，页面与服务依据面板栈判断，所以在这里打开的页面与在主窗里一样工作。
  * 开关、起始页与离开时的落点由面板服务管理，这里只负责绘制、点击外部与 Esc 收起，以及打开时把焦点收进来。
  * 根元素带 `data-front-surface` 标记：面板里有搜索框时，搜索使用面板里的这一个，而不是被沉浸视图盖住的主窗里的那一个。
+ * 开合取进出沉浸视图的动效（`immerseTransition.ts`），背后场景的前景由沉浸视图同时退后。
  * `solid` 为真时外框不使用亚克力。背景渲染器被帧率守门降级后，先放弃大面积的背景模糊
  */
 export function BrowserPanel({ solid = false }: { readonly solid?: boolean }) {
@@ -222,7 +236,7 @@ export function BrowserPanel({ solid = false }: { readonly solid?: boolean }) {
 
   return (
     <Portal>
-      <SurfacePresence kind="dialog" visible={open} appear unmountOnExit>
+      <SurfacePresence kind="immerse" visible={open} appear unmountOnExit>
         <div
           ref={root}
           className={styles.panel}
@@ -237,6 +251,7 @@ export function BrowserPanel({ solid = false }: { readonly solid?: boolean }) {
           <PanelCommands>
             <PanelBody />
           </PanelCommands>
+          <div className={styles.shade} data-immerse-shade aria-hidden />
         </div>
       </SurfacePresence>
     </Portal>

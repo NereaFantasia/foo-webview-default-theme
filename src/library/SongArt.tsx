@@ -1,16 +1,18 @@
-import { Record48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { memo } from 'react';
 import { albumCoversVersionAtom } from './albumCovers.ts';
 import {
+  albumGroupsAtom,
   albumKeyOf,
-  trackAlbumKeyOf,
+  groupedAlbumKeyOf,
   type Album,
   type TrackAlbumFields,
 } from '../host/libraryContract.ts';
 import type { TableArtwork } from '../table/tableItems.ts';
 import { useCoverLoad } from '../covers/useCoverLoad.ts';
 import styles from './SongArt.module.css';
+import { AlbumIcon48 } from '../kit/albumIcons.ts';
+import { FadeImage } from '../kit/FadeImage.tsx';
 import { useService } from '../kit/useService.ts';
 import { albumsKey } from './albumServices.ts';
 import { albumsAtom } from './albums.ts';
@@ -35,7 +37,8 @@ function AlbumArt({ album, size }: AlbumArtProps) {
     wait: (retry) => albums.covers.wait(retry),
   });
   return image.src ? (
-    <img
+    <FadeImage
+      steady
       className={styles.image}
       src={image.src}
       alt=""
@@ -44,7 +47,7 @@ function AlbumArt({ album, size }: AlbumArtProps) {
       onError={image.onError}
     />
   ) : (
-    <Record48Regular className={styles.placeholder} />
+    <AlbumIcon48 className={styles.placeholder} />
   );
 }
 
@@ -65,7 +68,7 @@ export const SongArt = memo(function SongArt({ album, size }: SongArtProps) {
       {album ? (
         <AlbumArt key={albumKeyOf(album)} album={album} size={size} />
       ) : (
-        <Record48Regular className={styles.placeholder} />
+        <AlbumIcon48 className={styles.placeholder} />
       )}
     </span>
   );
@@ -79,10 +82,11 @@ interface TrackArtProps {
 /** 按曲目自己带的专辑字段在专辑清单里找它所属的专辑；清单换了一份，只重画这一格 */
 const TrackArt = memo(function TrackArt({ track, size }: TrackArtProps) {
   const albums = useAtomValueRawSync(albumsAtom);
-  const key = trackAlbumKeyOf(track);
+  const groups = useAtomValueRawSync(albumGroupsAtom);
+  const key = groupedAlbumKeyOf(track, groups);
   return (
     <SongArt
-      album={key === null ? undefined : (listedAlbum(albums, key) ?? undefined)}
+      album={key === null ? undefined : (listedAlbum(albums, key, groups) ?? undefined)}
       size={size}
     />
   );

@@ -23,9 +23,9 @@ describe('在线筛选的条件片', () => {
       { key: 'preset:lossless', label: '<query.lossless>' },
       { key: 'artist:Nujabes', label: 'Nujabes' },
       { key: 'album:Modal Soul', label: 'Modal Soul' },
-      { key: 'quality:flac24bit', label: '<online.quality.flac24bit>' },
+      { key: 'quality:flac24bit', label: '<online.qualityName.flac24bit>' },
     ]);
-    expect(facetValueLabel('quality', '320k', t)).toBe('<online.quality.320k>');
+    expect(facetValueLabel('quality', '320k', t)).toBe('<online.qualityName.320k>');
     expect(facetValueLabel('quality', '未知档', t)).toBe('未知档');
   });
 

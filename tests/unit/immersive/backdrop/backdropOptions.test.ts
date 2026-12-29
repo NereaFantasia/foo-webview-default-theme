@@ -42,6 +42,7 @@ describe('缺省值与上游一致', () => {
       patch: {},
       audio: false,
       audioGain: 1,
+      beats: false,
       filter: '',
     });
     expect(resolveBackdropOptions(null, parsed('{"flowSpeed":150}'))).toBe(NO_OPTIONS);
@@ -65,6 +66,7 @@ describe('换算给上游', () => {
       },
       audio: false,
       audioGain: 1,
+      beats: false,
       filter: '',
     });
   });
@@ -97,6 +99,7 @@ describe('存档的读与写', () => {
       isolation: { dithering: false },
       mesh: {},
       flow: {},
+      glitter: {},
     });
   });
 
@@ -114,6 +117,7 @@ describe('存档的读与写', () => {
       isolation: {},
       mesh: { audio: true },
       flow: {},
+      glitter: {},
     };
     expect(formatBackdropOptions(stored)).toBe(
       '{"flowSpeed":130,"titanium":{"grain":50},"mesh":{"audio":true}}',
@@ -177,6 +181,7 @@ describe('恢复默认', () => {
     isolation: { lightWave: true },
     mesh: { audio: true },
     flow: {},
+    glitter: {},
   };
 
   it('只清所选渲染器的项，连同共用的流动速度；别的渲染器的项留着', () => {
@@ -185,12 +190,14 @@ describe('恢复默认', () => {
       isolation: { lightWave: true },
       mesh: { audio: true },
       flow: {},
+      glitter: {},
     });
     expect(withoutBackdropOptions(stored, 'isolation')).toEqual({
       titanium: { grain: 10 },
       isolation: {},
       mesh: { audio: true },
       flow: {},
+      glitter: {},
     });
   });
 
@@ -200,6 +207,7 @@ describe('恢复默认', () => {
       isolation: { lightWave: true },
       mesh: {},
       flow: {},
+      glitter: {},
     });
   });
 
@@ -227,6 +235,7 @@ describe('随音乐律动', () => {
       patch: {},
       audio: true,
       audioGain: 1,
+      beats: false,
       filter: '',
     });
     expect(resolveBackdropOptions('titanium', mesh).audio).toBe(false);
@@ -305,6 +314,7 @@ describe('流动色场', () => {
       patch: {},
       audio: false,
       audioGain: 1,
+      beats: false,
       filter: 'hue-rotate(60deg)',
     });
     expect(withBackdropOption(stored, 'flow', 'audio', true)).toBe(stored);
@@ -317,6 +327,7 @@ describe('流动色场', () => {
       isolation: {},
       mesh: { hue: 10 },
       flow: { saturation: 50 },
+      glitter: {},
     };
     expect(formatBackdropOptions(stored)).toBe(
       '{"flowSpeed":120,"mesh":{"hue":10},"flow":{"saturation":50}}',
@@ -327,6 +338,39 @@ describe('流动色场', () => {
       isolation: {},
       mesh: { hue: 10 },
       flow: {},
+      glitter: {},
     });
+  });
+});
+
+describe('流动亮片', () => {
+  it('默认随音乐律动，低频音量与拍点都需要；模糊与律动强度换算为倍率，衰减时长换算为秒', () => {
+    expect(resolveBackdropOptions('glitter', NO_STORED_OPTIONS)).toEqual({
+      flowRate: 1,
+      patch: { soften: 0.3, beatStrength: 1, turnPerBeat: 120, turnDecay: 0.2 },
+      audio: true,
+      audioGain: 1,
+      beats: true,
+      filter: '',
+    });
+    const stored = parsed(
+      '{"glitter":{"blur":60,"audioStrength":150,"turnPerBeat":45,"turnDecayMs":500,"hue":20}}',
+    );
+    expect(resolveBackdropOptions('glitter', stored)).toMatchObject({
+      patch: { soften: 0.6, beatStrength: 1.5, turnPerBeat: 45, turnDecay: 0.5 },
+      filter: 'hue-rotate(20deg)',
+    });
+  });
+
+  it('关掉随音乐律动后低频音量与拍点都不要，这一项进存档；恢复默认后重新要', () => {
+    const off = withBackdropOption(NO_STORED_OPTIONS, 'glitter', 'audio', false);
+    expect(formatBackdropOptions(off)).toBe('{"glitter":{"audio":false}}');
+    expect(resolveBackdropOptions('glitter', off)).toMatchObject({ audio: false, beats: false });
+    expect(withoutBackdropOptions(off, 'glitter')).toEqual(NO_STORED_OPTIONS);
+  });
+
+  it('别的渲染器都不要拍点', () => {
+    for (const id of ['titanium', 'mesh', 'isolation', 'flow'] as const)
+      expect(resolveBackdropOptions(id, NO_STORED_OPTIONS).beats).toBe(false);
   });
 });

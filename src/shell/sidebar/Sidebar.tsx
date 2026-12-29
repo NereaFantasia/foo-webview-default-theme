@@ -30,15 +30,19 @@ import { sidebarPrefsAtom, sidebarPrefsKey } from '../../nav/sidebar/sidebarPref
 import { SidebarSection } from '../../nav/sidebar/SidebarSection.tsx';
 import { useSelectionIndicator } from '../../kit/useSelectionIndicator.ts';
 import { useService } from '../../kit/useService.ts';
+import { downloadsKey } from '../../track/download/service.ts';
+import { useListedEntry } from './useListedEntry.ts';
 
-// 左留 8，与标题栏的 ⋯ 和图标态的项对齐；右留 4，加上内容区左侧的 8，离内容卡 12
+// 左留白随侧边栏到内容卡的间隔变，各项图标的中线与图标态的图标、标题栏的 ⋯ 同在一条竖线上（见 SidebarRail）
+// 右留 4。选中只留浅底，竖条只在强制颜色下显出
 const useStyles = makeStyles({
   nav: {
     gap: tokens.spacingVerticalXXS,
     height: '100%',
     minHeight: 0,
     boxSizing: 'border-box',
-    padding: `0 ${tokens.spacingHorizontalXS} ${tokens.spacingVerticalS} ${tokens.spacingHorizontalS}`,
+    padding: `0 ${tokens.spacingHorizontalXS} ${tokens.spacingVerticalS} calc(${tokens.spacingHorizontalMNudge} + var(--sidebar-gap) / 2)`,
+    '@media (forced-colors: none)': { '& [data-nav-indicator]': { display: 'none' } },
   },
 });
 
@@ -46,13 +50,14 @@ const useStyles = makeStyles({
 const PANE_ONLY = { [PANE_ONLY_ATTR]: true };
 
 /**
- * 侧边栏：搜索框、首页、资料库、播放列表节，设置钉在底部。直接坐在窗口的材质上，不做卡片
+ * 侧边栏：搜索框、首页、资料库、播放列表节，设置钉在底部。直接坐在窗口的材质上，不做卡片。窗口矮得放不下时，
+ * 搜索框与设置之间的各项一起滚动，播放列表节至少留出两张列表的高度
  *
  * 点哪一项都是去一个地点，经全局历史切过去；亮哪一项跟着历史的当前地点走，不自己记
  * 搜索框内的方向键归搜索建议，其他位置的上下方向键在各项之间移动焦点。图标态（`SidebarRail`）里两种形态都有的
  * 项摆在同样的高度，换形态时不跳
  *
- * `omit` 里的地点不列出：浏览面板承载不了视频与设置
+ * 列出哪些项见 `useListedEntry`
  */
 export function Sidebar({
   className,
@@ -69,8 +74,10 @@ export function Sidebar({
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const history = useService(historyKey);
   const sidebar = useService(sidebarPrefsKey);
+  const remaining = useAtomValueRawSync(useService(downloadsKey).remaining);
   const classes = useStyles();
   const root = useRef<HTMLDivElement>(null);
+  const middle = useRef<HTMLDivElement>(null);
   const arrows = useArrowNavigationGroup({ axis: 'vertical', memorizeCurrent: true });
 
   const selection = sidebarSelectionOf(place);
@@ -83,7 +90,10 @@ export function Sidebar({
   }
   useSelectionIndicator(root, selected, reduced);
 
-  const listed = (item: SidebarEntry) => !omit?.has(item.place);
+  // 拖着曲目或文件进来时露出播放列表节：侧边栏里只有它接得住，而拖动中滚轮不起作用
+  const revealPlaylists = () => middle.current?.scrollTo({ top: middle.current.scrollHeight });
+
+  const listed = useListedEntry(omit);
   const entry = (item: SidebarEntry) => (
     <SidebarItem
       key={item.id}
@@ -92,6 +102,8 @@ export function Sidebar({
       label={t(PLACE_LABELS[item.place])}
       selected={selected === itemKey(item.id)}
       ready={item.ready}
+      large
+      {...(item.id === 'downloads' && remaining ? { end: remaining } : {})}
       onSelect={() => history.navigate({ id: item.place })}
     />
   );
@@ -103,22 +115,29 @@ export function Sidebar({
       aria-label={t('sidebar.label')}
       className={mergeClasses(classes.nav, className)}
       selectedValue={selected ?? ''}
+      onDragEnter={revealPlaylists}
       {...arrows}
     >
       <div className={styles.search} {...PANE_ONLY}>
         <slots.SidebarSearch />
       </div>
-      <div className={styles.group}>{TOP_ITEMS.map(entry)}</div>
-      <SidebarSection
-        className={styles.group}
-        label={t('sidebar.library')}
-        expanded={sections.library}
-        onToggle={() => sidebar.toggleSection('library')}
-      >
-        {LIBRARY_ITEMS.filter(listed).map(entry)}
-      </SidebarSection>
-      <div className={styles.playlists} {...PANE_ONLY}>
-        <slots.SidebarPlaylists className={styles.fill} selected={selected} />
+      <div ref={middle} className={styles.middle}>
+        <div className={styles.group}>{TOP_ITEMS.filter(listed).map(entry)}</div>
+        <SidebarSection
+          className={styles.group}
+          label={t('sidebar.library')}
+          expanded={sections.library}
+          onToggle={() => sidebar.toggleSection('library')}
+        >
+          {LIBRARY_ITEMS.filter(listed).map(entry)}
+        </SidebarSection>
+        <div
+          className={styles.playlists}
+          data-expanded={sections.playlists || undefined}
+          {...PANE_ONLY}
+        >
+          <slots.SidebarPlaylists className={styles.fill} selected={selected} />
+        </div>
       </div>
       {listed(SETTINGS_ITEM) && <div className={styles.footer}>{entry(SETTINGS_ITEM)}</div>}
     </Nav>

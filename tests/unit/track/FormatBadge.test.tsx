@@ -43,6 +43,16 @@ describe('FormatBadge', () => {
     expect(lossy).not.toContain('data-hires');
   });
 
+  it('给了文字时只写这段文字，不写格式也不标高解析度', () => {
+    const html = renderToStaticMarkup(
+      <FormatBadge track={flac} reading={lossless(24)} size="small" label="补全" />,
+    );
+    expect(html).toContain('补全');
+    expect(html).not.toContain('FLAC');
+    expect(html).not.toContain('24/96');
+    expect(html).not.toContain('data-hires');
+  });
+
   it('不知道编码时不渲染', () => {
     expect(render(lossless(24), { ...flac, codec: ' ' })).toBe('');
   });

@@ -1,5 +1,6 @@
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import { Button, Input } from '@fluentui/react-components';
+import { Tooltip } from '../../../kit/Tooltip.tsx';
 import { Dismiss16Regular, Search16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
@@ -11,7 +12,7 @@ import type { LyricsCandidate } from '../../../lyrics/online/lyricsSource.ts';
 import { useLyricsSearchQuery } from '../../../lyrics/useLyricsSearchQuery.ts';
 import { createSnapshotSlot } from '../../../nav/historyStack.ts';
 import { useRightCardSnapshot } from '../rightCardContext.ts';
-import { LyricsSubpageHeading } from './LyricsSubpageHeading.tsx';
+import { RightCardHeading } from '../RightCardHeading.tsx';
 import styles from './LyricsSearch.module.css';
 
 const SNAPSHOT = createSnapshotSlot<{ keywords: string; scroll: number; focus: string }>();
@@ -86,9 +87,9 @@ export function LyricsSearch({
           query.submit();
         }}
       >
-        <LyricsSubpageHeading title={t('lyrics.search')} />
+        <RightCardHeading home="lyrics" title={t('lyrics.search')} />
         <Input
-          className={controls.field}
+          className={controls.search}
           ref={input}
           autoFocus
           data-lyrics-focus="query"
@@ -101,17 +102,18 @@ export function LyricsSearch({
           contentBefore={<Search16Regular />}
           contentAfter={
             keywords && (
-              <Button
-                appearance="subtle"
-                size="small"
-                className={controls.icon}
-                icon={<Dismiss16Regular />}
-                aria-label={t('lyrics.clearSearch')}
-                onClick={() => {
-                  input.current?.focus();
-                  query.clear();
-                }}
-              />
+              <Tooltip content={t('lyrics.clearSearch')} relationship="label">
+                <Button
+                  appearance="subtle"
+                  size="small"
+                  className={controls.icon}
+                  icon={<Dismiss16Regular />}
+                  onClick={() => {
+                    input.current?.focus();
+                    query.clear();
+                  }}
+                />
+              </Tooltip>
             )
           }
         />

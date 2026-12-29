@@ -1,8 +1,10 @@
+import { mergeClasses } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CoverGlow } from '../../covers/CoverGlow.tsx';
 import { useElementWidth } from '../../kit/useElementWidth.ts';
 import { colorSchemeAtom } from '../../theme/colorScheme.ts';
+import { useKeyTrayVarStyles } from '../../theme/keyTray.ts';
 import styles from './DetailFrame.module.css';
 
 /** 页面判定为窄屏模式的宽度阈值（CSS 像素），低于此值缩减头部尺寸 */
@@ -15,6 +17,42 @@ const NARROW_WIDTH = 760;
 const GLOW_REACH = 200;
 /** 存在整幅头图时光晕色块的高度（CSS 像素）；光晕随滚动上移至色块顶边接触视口顶部后保持吸附 */
 const GLOW_BLOOM = 400;
+
+/** 灯在封面角内侧的位置，以封面边长为 1。圆形的封面四角是空的，从圆上 45° 的一点往里算 */
+const LAMP_INSET = { square: 0.07, round: 0.2 };
+/** 光铺开的尺度至少按这么大的封面算（CSS 像素），窄屏的小封面不至于只有一小圈光 */
+const LAMP_UNIT_MIN = 170;
+
+/** 元素相对滚动容器的位置，不受换页动画的缩放影响 */
+function offsetWithin(element: HTMLElement, scroller: HTMLElement) {
+  let x = 0;
+  let y = 0;
+  let at: Element | null = element;
+  while (at instanceof HTMLElement && at !== scroller) {
+    x += at.offsetLeft;
+    y += at.offsetTop;
+    at = at.offsetParent;
+  }
+  return { x, y };
+}
+
+/** 灯藏在封面背后，靠近朝向页面中间的上角。封面的投影与迎光边也按这盏灯画，变量写在外框上供两边取用 */
+function placeLamp(frame: HTMLElement, cover: HTMLElement, scroller: HTMLElement): void {
+  const { x, y } = offsetWithin(cover, scroller);
+  const size = cover.offsetWidth;
+  const side = x + size / 2 < scroller.clientWidth / 2 ? 1 : -1;
+  const inset = size * (cover.dataset.round === undefined ? LAMP_INSET.square : LAMP_INSET.round);
+  const variables = {
+    '--lamp-x': `calc(${side > 0 ? x + size - inset : x + inset}px + var(--page-bleed, 0px))`,
+    '--lamp-y': `${y + inset}px`,
+    '--lamp-unit': `${Math.max(size, LAMP_UNIT_MIN)}px`,
+    '--lamp-from-x': `${side * (inset - size / 2)}px`,
+    '--lamp-from-y': `${cover.offsetHeight / 2 - inset}px`,
+    '--lit-size': `${size}px`,
+    '--lit-side': `${side}`,
+  };
+  for (const [name, value] of Object.entries(variables)) frame.style.setProperty(name, value);
+}
 
 export interface DetailFrameProps {
   readonly label: string;
@@ -65,6 +103,7 @@ export function DetailFrame({
 }: DetailFrameProps) {
   const hasBackdrop = !!backdrop;
   const scheme = useAtomValueRawSync(colorSchemeAtom);
+  const keyVars = useKeyTrayVarStyles();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const [introBox, setIntroBox] = useState<HTMLDivElement | null>(null);
   const [narrow, setNarrow] = useState(false);
@@ -114,6 +153,8 @@ export function DetailFrame({
     if (!scroller || !introBox || !layers.length) return;
     const resize = () => {
       const intro = introBox.offsetTop + introBox.offsetHeight;
+      const cover = introBox.querySelector<HTMLElement>('[data-detail-cover]');
+      if (cover && scroller.parentElement) placeLamp(scroller.parentElement, cover, scroller);
       for (const layer of layers) {
         const tall = layer === glowLayer.current && heroReady;
         layer.style.height = `${tall ? intro + GLOW_REACH : intro}px`;
@@ -147,12 +188,13 @@ export function DetailFrame({
   return (
     <section
       ref={measured}
-      className={styles.root}
+      className={mergeClasses(styles.root, keyVars[scheme])}
       aria-label={label}
       data-page={page}
       data-scheme={scheme}
       data-narrow={narrow || undefined}
       data-backdrop={heroReady || undefined}
+      data-lit={(glow && !heroReady) || undefined}
     >
       {glow && <CoverGlow ref={glowLayer} className={styles.glow} synced={heroReady} />}
       {backdrop && (

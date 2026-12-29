@@ -13,7 +13,7 @@ function paintedBackground(html: string): string | undefined {
 }
 
 describe('PlayButtonThumb', () => {
-  it('每种样式的播放键颜色就是播放栏真按钮用的那一份，随深浅变', () => {
+  it('每种样式的播放键颜色就是真按钮用的那一份，随深浅变', () => {
     const store = createStore();
     const tone = store.get(globalAccentToneAtom);
     for (const scheme of ['light', 'dark'] as const) {

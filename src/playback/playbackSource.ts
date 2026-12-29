@@ -7,7 +7,8 @@ import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import type { Translate } from '../i18n/translate.ts';
 import type { AlbumKey } from '../host/libraryContract.ts';
 import type { ObjectRef } from '../nav/objectRef.ts';
-import { isPlainGenre, readOnlineListSubject, type Place } from '../nav/places.ts';
+import { isPlainGenre, readOnlineListSubject, searchSubject, type Place } from '../nav/places.ts';
+import { isHttpUrl } from '../server/musicObjects.ts';
 import { LIBRARY_VIEW_PLAYLIST } from './libraryView.ts';
 import type { Store } from '../kit/store.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
@@ -18,8 +19,8 @@ import { serviceKey } from '../kit/serviceKey.ts';
  *
  * 主题主动发起的播放由调用方显式登记（`record`）；外部操作（宿主菜单、托盘、全局快捷键）则按宿主当前播放的列表识别：
  * 接收到 `playback:starting` 与 `playback:trackChanged` 时查询 `playlist.getPlaying`，若当前播放列表与来源一致则保持，
- * 否则切换为该列表。经专用列表 `[Library View]` 起播的来源（专辑、艺人、文件夹、查询）映射至该专用列表；
- * 若当前播放专用列表但缺乏来源记录（或指向其他列表），显示为「媒体库」；宿主回报无播放列表时保持原状
+ * 否则切换为该列表。主题的起播都经专用列表 `[Library View]`（播放列表也是复制进去再播），在播它时保持记下的来源；
+ * 没有来源记录时显示为「媒体库」；宿主回报无播放列表时保持原状
  *
  * 识别主动起播不依赖事件推断，而依赖 `record` 调用时机：在宿主接收起播命令后调用，此时宿主已切换至目标列表，
  * 后续读取均能匹配对应列表。由于宿主事件常早于起播响应到达，且上一列表的切歌事件可能在起播前触发，
@@ -53,17 +54,23 @@ export const SOURCE_KINDS = [
   'onlinePlaylist',
   'onlineArtist',
   'onlineFavorites',
+  'downloads',
   'home',
+  'category',
+  'radio',
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/** `home` 来源的主体带这个前缀时，那一行在发现页 */
+export const DISCOVER_SUBJECT = 'discover:';
 
 /** 采用 type 定义以便直接存入 config（interface 缺少隐式索引签名） */
 export type RecordedSource = {
   readonly kind: SourceKind;
   /**
    * 记录来源主体标识：专辑对应专辑键，列表对应 GUID，歌曲页对应查询（整库为 ALL），
-   * 流派对应流派标识，在线搜索对应关键词，在线专辑/歌单/热门曲目对应列表地点主体，在线收藏固定写 `track`，
-   * 首页对应它的一行（如 `new-tracks`）
+   * 流派对应流派标识，在线搜索对应关键词，在线专辑/歌单/热门曲目对应列表地点主体，在线收藏与下载固定写 `track`，
+   * 类别对应类别地点主体，首页对应它的一行（如 `new-tracks`），发现页的行前面加 `DISCOVER_SUBJECT`，电台对应平台（私人 FM 如 `wy`，平台编好的电台再接 `:电台 ID`）或种子所在的在线专辑并定位到种子
    */
   // 艺人主体保留原名与大小写；空字符串表示未设置艺人
   readonly subject: string;
@@ -71,6 +78,8 @@ export type RecordedSource = {
    * 记录发起播放时刻的快照名称（专辑名、列表名或歌曲筛选条件说明）；后续源对象改名不联动更新
    */
   readonly name: string;
+  /** 起播时的封面地址，只有电台记：电台没有可打开的页面，事后读不到 */
+  readonly artwork?: string;
 };
 
 /** 在播的是专用列表，主题却没有记下是从哪里起播的：界面写「媒体库」 */
@@ -93,7 +102,10 @@ const SOURCE_LABELS = {
   onlinePlaylist: 'player.source.onlinePlaylist',
   onlineArtist: 'player.source.onlineArtist',
   onlineFavorites: 'player.source.onlineFavorites',
+  downloads: 'place.downloads',
   home: 'player.source.home',
+  category: 'place.category',
+  radio: 'player.source.radio',
   library: 'player.source.library',
 } as const;
 
@@ -107,8 +119,8 @@ export function sourceLabel(source: PlaybackSource, t: Translate): string {
 
 const START_EVENTS = ['playback:starting', 'playback:trackChanged'] as const;
 
-/** 存档是外部数据，种类不认得、主体无效（仅艺人允许空串）、名字不是字符串，都当没有存 */
-function parseSource(raw: unknown): PlaybackSource | undefined {
+/** 存档是外部数据，种类不认得、主体无效（仅艺人允许空串）、名字不是字符串，都当没有存；封面地址不对时只丢地址 */
+export function parseSource(raw: unknown): PlaybackSource | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const kind: unknown = Reflect.get(raw, 'kind');
   if (kind === 'library') return { kind: 'library' };
@@ -123,13 +135,20 @@ function parseSource(raw: unknown): PlaybackSource | undefined {
   ) {
     return undefined;
   }
-  return { kind: known, subject, name };
+  const artwork: unknown = Reflect.get(raw, 'artwork');
+  return { kind: known, subject, name, ...(isHttpUrl(artwork) ? { artwork } : {}) };
 }
 
 const sourceAtom = atom<PlaybackSource | null>(null);
 
 /** 当前的来源；还没有任何记录时为 null */
 export const playbackSourceAtom: Atom<PlaybackSource | null> = atom((get) => get(sourceAtom));
+
+/** 播放来源是播放列表时为那张列表的 GUID，其余为 null */
+export const sourcePlaylistAtom: Atom<string | null> = atom((get) => {
+  const source = get(sourceAtom);
+  return source?.kind === 'playlist' ? source.subject : null;
+});
 
 /**
  * 来源对应的对象：去来源时经对象打开服务走，取数据、转圈、提示与激活都在那里。没有对应对象的为 null：
@@ -147,7 +166,9 @@ export function refOfSource(source: PlaybackSource): ObjectRef | null {
       return isPlainGenre(source.subject) ? { kind: 'genre', value: source.subject } : null;
     case 'onlineAlbum':
     case 'onlinePlaylist':
-    case 'onlineArtist': {
+    case 'onlineArtist':
+    case 'radio': {
+      // 种子电台的主体是种子所在的专辑并定位到种子；私人 FM 一类的主体是平台，读不出，去首页
       const list = readOnlineListSubject(source.subject);
       return list ? { kind: 'onlineList', list } : null;
     }
@@ -155,7 +176,9 @@ export function refOfSource(source: PlaybackSource): ObjectRef | null {
     case 'folder':
     case 'online':
     case 'onlineFavorites':
+    case 'downloads':
     case 'home':
+    case 'category':
     case 'library':
       return null;
   }
@@ -163,7 +186,7 @@ export function refOfSource(source: PlaybackSource): ObjectRef | null {
 
 /**
  * 来源的家：各业务的主体原样交回对应地点，未记录具体来源的媒体库去专辑页。在线搜索回到那个查询词的
- * 搜索结果页；要落在在线音乐范围，由调用方另行告诉搜索结果页
+ * 在线曲目
  */
 export function sourceHome(source: PlaybackSource): Place {
   switch (source.kind) {
@@ -180,14 +203,23 @@ export function sourceHome(source: PlaybackSource): Place {
     case 'folder':
       return { id: 'folders', subject: source.subject };
     case 'online':
-      return { id: 'search', subject: source.subject };
+      return {
+        id: 'search',
+        subject: searchSubject({ text: source.subject, category: 'tracks', scope: 'online' }),
+      };
     case 'onlineAlbum':
     case 'onlinePlaylist':
     case 'onlineArtist':
       return { id: 'onlineList', subject: source.subject };
     case 'onlineFavorites':
       return { id: 'favorites' };
+    case 'downloads':
+      return { id: 'downloads' };
     case 'home':
+      return { id: source.subject.startsWith(DISCOVER_SUBJECT) ? 'discover' : 'home' };
+    case 'category':
+      return { id: 'category', subject: source.subject };
+    case 'radio':
       return { id: 'home' };
     case 'library':
       return { id: 'albums' };
@@ -199,9 +231,8 @@ function followPlaying(
   current: PlaybackSource | null,
   playing: { readonly guid: string; readonly name: string },
 ): PlaybackSource {
-  if (playing.name === LIBRARY_VIEW_PLAYLIST) {
-    return current && current.kind !== 'playlist' ? current : { kind: 'library' };
-  }
+  // 播放列表也是复制进专用列表再播的，来源是哪一张只有起播时记下的知道
+  if (playing.name === LIBRARY_VIEW_PLAYLIST) return current ?? { kind: 'library' };
   if (current?.kind === 'playlist' && current.subject === playing.guid) return current;
   return { kind: 'playlist', subject: playing.guid, name: playing.name };
 }

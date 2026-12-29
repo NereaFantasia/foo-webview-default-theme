@@ -15,6 +15,27 @@
   z-index: 1;
 }
 
+/* 不设层级：按文档次序盖在静态封面上、压在图块的描边与角标下 */
+.image[data-layout='tile'],
+.probe {
+  position: absolute;
+  inset: 0;
+}
+
 .image[data-layout='stack'] {
   grid-area: 1 / 1;
+}
+
+.probe {
+  pointer-events: none;
+}
+
+.video {
+  opacity: 0;
+  transition: opacity var(--motion-slow) var(--curveLinear);
+  pointer-events: none;
+}
+
+.video[data-ready] {
+  opacity: 1;
 }

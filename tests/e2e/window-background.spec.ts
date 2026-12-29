@@ -12,6 +12,7 @@ import { openPlayer } from '../fixtures/playerPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 import { hostFailure } from '../fixtures/hostAnswers.ts';
 import type { PageHost } from '../fixtures/pageHost.ts';
+import { CAPSULE_BODY_TINT_PERCENT, CAPSULE_FILTER } from '../../src/theme/capsuleMaterial.ts';
 
 async function focusWindow(host: PageHost, focused: boolean, minimized = false): Promise<void> {
   host.answer('window.getState', {
@@ -135,6 +136,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await background.boundingBox()).toEqual({ x: 0, y: 0, width, height: 800 });
     }
     await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('[data-settings-nav="directory"]')).toBeVisible();
     expect(settings.host.callsTo('window.setBackdropPolicy')).not.toHaveLength(0);
     for (const call of settings.host.callsTo('window.setBackdropPolicy')) {
       expect(call['backdropPolicy']).toMatchObject({
@@ -176,14 +178,14 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     const shade = page.getByRole('slider', { name: '背景遮罩', exact: true });
-    await expect(shade).toHaveValue(scheme === 'dark' ? '25' : '65');
+    await expect(shade).toHaveValue(scheme === 'dark' ? '88' : '87');
     await shade.focus();
     await shade.press('Home');
     await shade.press('ArrowRight');
     await expect(shade).toHaveValue('1');
     await page.setViewportSize({ width: 1280, height: 800 });
     await settings.choose('颜色模式', scheme === 'dark' ? '浅色' : '深色');
-    await expect(shade).toHaveValue(scheme === 'dark' ? '65' : '25');
+    await expect(shade).toHaveValue(scheme === 'dark' ? '87' : '88');
     await settings.choose('颜色模式', scheme === 'dark' ? '深色' : '浅色');
     await expect(shade).toHaveValue('1');
     await focusWindow(settings.host, false);
@@ -202,8 +204,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(shade).toHaveValue('1');
     await settings.choose('窗口背景', 'Mica');
     await expect(background).toHaveCount(0);
-    // 材质没有可调的项：只有来源与材质两行，没有滑块。
-    await expect(shade).toHaveCount(0);
+    // 系统材质只能叠遮罩，与封面的遮罩分开存，缺省不加
+    await expect(shade).toHaveValue('0');
+    await expect(page.getByRole('slider', { name: '背景模糊', exact: true })).toHaveCount(0);
   });
 }
 
@@ -493,7 +496,8 @@ test('固定流动色场忽略旧背景参数，深浅同源，反复隐藏释�
   const expander = backgroundCard(page);
   const toggle = expander.locator('[data-settings-toggle]');
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  await expect(page.getByRole('slider', { name: '背景遮罩', exact: true })).toHaveCount(0);
+  // 旧存档里封面用的遮罩不带到色场上，色场的遮罩缺省为 0
+  await expect(page.getByRole('slider', { name: '背景遮罩', exact: true })).toHaveValue('0');
   await expect(page.getByRole('slider', { name: '背景模糊', exact: true })).toHaveCount(0);
   await expect(page.getByRole('slider', { name: '内容区域不透明度', exact: true })).toBeVisible();
   await expect(page.getByRole('slider', { name: '背景饱和度', exact: true })).toHaveCount(0);
@@ -574,7 +578,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(splitter).not.toHaveAttribute('aria-valuenow', previousWidth ?? '');
     await checkBackgroundRegions();
     await expect(edge).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
-    await expect(pane).toHaveCSS('backdrop-filter', 'blur(24px) saturate(1.1)');
+    await expect(pane).toHaveCSS('backdrop-filter', 'none');
     expect(
       await pane.evaluate((element) => getComputedStyle(element, '::before').pointerEvents),
     ).toBe('none');
@@ -644,22 +648,20 @@ for (const scheme of ['light', 'dark'] as const) {
 
     const choosePlayer = async (label: string) => {
       await page
-        .getByRole('radiogroup', { name: '播放栏位置', exact: true })
+        .getByRole('radiogroup', { name: '播放栏', exact: true })
         .getByRole('radio', { name: label, exact: true })
         .check();
     };
     for (const [style, selector] of [
-      ['窗口底部', '[data-player-bar]'],
-      ['胶囊', '[data-player-capsule]'],
+      ['底栏', '[data-player-bar]'],
+      ['悬浮栏', '[data-player-capsule]'],
       ['标题栏', 'header [data-now-playing]'],
     ] as const) {
       await choosePlayer(style);
       const bar = page.locator(selector);
       await expect(bar).toBeVisible();
-      await expect(bar).toHaveCSS(
-        'backdrop-filter',
-        style === '胶囊' ? 'blur(24px) saturate(1.1)' : 'none',
-      );
+      // 标题栏的显示屏独立放在窗口背景上，与胶囊共用同一档背景模糊
+      await expect(bar).toHaveCSS('backdrop-filter', style === '底栏' ? 'none' : CAPSULE_FILTER);
       const alpha = await bar.evaluate((element) => {
         const canvas = document.createElement('canvas');
         const context = canvas.getContext('2d');
@@ -668,10 +670,12 @@ for (const scheme of ['light', 'dark'] as const) {
         context.fillRect(0, 0, 1, 1);
         return context.getImageData(0, 0, 1, 1).data[3] / 255;
       });
-      if (style === '胶囊') {
-        expect(alpha).toBeCloseTo(0.45, 2);
+      if (style === '悬浮栏') {
+        // 胶囊本体按自己的着色浓度画，高于其余悬浮界面共用的 `CAPSULE_TINT_PERCENT`
+        expect(alpha).toBeCloseTo(CAPSULE_BODY_TINT_PERCENT / 100, 2);
       } else if (style === '标题栏') {
-        expect(alpha).toBeCloseTo(0.65, 2);
+        // 封面没有色相，显示屏只铺 40% 的中性淡底
+        expect(alpha).toBeCloseTo(0.4, 2);
       } else expect(alpha).toBe(0);
     }
     await page.setViewportSize({ width: 390, height: 800 });
@@ -685,8 +689,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(background).toHaveCount(0);
     await expect(pane).toHaveCSS('backdrop-filter', 'none');
     await expect(edge).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
-    await expect(page.locator('header [data-now-playing]')).toHaveCSS('backdrop-filter', 'none');
-    await choosePlayer('窗口底部');
+    // 系统材质半透明，模糊之后再合到一层不透明的底上
+    await expect(page.locator('header [data-now-playing]')).toHaveCSS(
+      'backdrop-filter',
+      `${CAPSULE_FILTER} url("#blur-bed")`,
+    );
+    await choosePlayer('底栏');
     await expect(page.locator('[data-player-bar]')).toHaveCSS(
       'background-color',
       'rgba(0, 0, 0, 0)',
@@ -818,7 +826,7 @@ test('浅色保留封面染色，连续滑条按层调节，刷新和复位保�
   await expect(page.getByRole('slider', { name: '胶囊播放栏不透明度', exact: true })).toHaveCount(
     0,
   );
-  await choose('播放栏位置', '胶囊');
+  await choose('播放栏', '悬浮栏');
   const capsule = page.locator('[data-player-capsule]');
   await expect(capsule).toHaveCSS('backdrop-filter', 'blur(24px) saturate(1.1)');
   expect(await capsule.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe(
@@ -829,9 +837,13 @@ test('浅色保留封面染色，连续滑条按层调节，刷新和复位保�
   await setValue('背景饱和度', 'End');
   await choose('颜色模式', '浅色');
   await expect(page.getByRole('slider', { name: '背景饱和度', exact: true })).toHaveValue('1');
+  // 刷新回到刷新前的设置页，卡的展开状态随页面快照恢复
   await page.reload();
-  await enterSettings(page);
-  await backgroundCard(page).locator('[data-settings-toggle]').click();
+  await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible();
+  await expect(backgroundCard(page).locator('[data-settings-toggle]')).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
   await expect(page.getByRole('slider', { name: '磨砂模糊', exact: true })).toHaveValue('60');
   await page.getByRole('button', { name: '恢复当前模式默认值', exact: true }).click();
   await expect(page.getByRole('slider', { name: '背景饱和度', exact: true })).toHaveValue('130');
@@ -840,4 +852,30 @@ test('浅色保留封面染色，连续滑条按层调节，刷新和复位保�
   await choose('颜色模式', '深色');
   await expect(page.getByRole('slider', { name: '背景饱和度', exact: true })).toHaveValue('200');
   expect(player.errors).toEqual([]);
+});
+
+test('背景本身平滑时，半透明的面不再叠毛玻璃：流动背景与模糊的封面不加，图片不模糊时才加', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const choose = (source: string, blur: number) =>
+    page.evaluate(
+      ([source, blur]) =>
+        localStorage.setItem(
+          'default-theme.window-background.v2',
+          JSON.stringify({ source, imageName: '', dark: { blur } }),
+        ),
+      [source, blur] as const,
+    );
+  await openPlayer(page);
+  const fill = page.locator('[data-reading-fill]').first();
+  for (const [source, blur, filter] of [
+    ['palette', 0, 'none'],
+    ['cover', 64, 'none'],
+    ['cover', 0, 'blur(24px) saturate(1.1)'],
+  ] as const) {
+    await choose(source, blur);
+    await page.reload();
+    await expect(fill).toHaveCSS('backdrop-filter', filter);
+  }
 });

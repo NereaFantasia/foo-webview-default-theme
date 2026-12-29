@@ -220,6 +220,47 @@ describe('startQueueState', () => {
     service.dispose();
   });
 
+  it('从起播到换曲或真的停止之前，标出下一首正在打开；换曲途中的过渡停止不算', async () => {
+    const host = installFakeHost();
+    const [a] = queueTracks('a');
+    if (!a) throw new Error('缺曲目');
+    installFakeQueue(host, [a]);
+    const store = createStore();
+    const service = startQueueState(store, host.fb);
+    await service.ready;
+    const starting = () => store.get(queueViewAtom).starting;
+    expect(starting()).toBe(false);
+    host.emit('playback:starting', { command: 'previous', paused: false });
+    expect(starting()).toBe(true);
+    host.emit('playback:stopped', { reason: 'starting_another' });
+    expect(starting()).toBe(true);
+    host.emit('playback:trackChanged', a);
+    expect(starting()).toBe(false);
+    host.emit('playback:starting', { command: 'next', paused: false });
+    host.emit('playback:stopped', { reason: 'user' });
+    expect(starting()).toBe(false);
+    service.dispose();
+  });
+
+  it('主题的起播命令从发出时就算正在打开，失败时解除', async () => {
+    const host = installFakeHost();
+    installFakeQueue(host, []);
+    const store = createStore();
+    const service = startQueueState(store, host.fb);
+    await service.ready;
+    const starting = () => store.get(queueViewAtom).starting;
+    // 宿主在答复之前已报起播：命令结束后仍在打开
+    await service.launch(async () => {
+      expect(starting()).toBe(true);
+      host.emit('playback:starting', { command: 'play', paused: false });
+    });
+    expect(starting()).toBe(true);
+    host.emit('playback:stopped', { reason: 'user' });
+    await expect(service.launch(() => Promise.reject(new Error('失败')))).rejects.toThrow('失败');
+    expect(starting()).toBe(false);
+    service.dispose();
+  });
+
   it('几次读同时在途：旧应答不写进原子，也不给命令使用', async () => {
     const host = installFakeHost();
     const queue = installFakeQueue(host, queueTracks('a'));

@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BLUR_FEATHER,
+  bothFeatherShape,
   BLUR_SCALE,
-  SHARP_FEATHER,
-  FEATHER_HOLD,
   featherMask,
   featherShapes,
 } from '../../../../src/immersive/bleed-cover/feather.ts';
 
 // 羽化必须在盒内归零，否则被右界截成硬边；渐隐段用五次平滑曲线，折线会露台阶
 
-describe('羽化的几何', () => {
+const { sharp: SHARP_FEATHER, blur: BLUR_FEATHER } = featherShapes(38, 42);
+
+describe('起点 38%、宽度 42% 的几何', () => {
   it('清晰层：半径 80% × 104%，从 38% 起渐隐', () => {
     expect(SHARP_FEATHER.rx).toBe(80);
     expect(SHARP_FEATHER.ry).toBeCloseTo(104, 6);
@@ -34,7 +34,7 @@ describe('羽化的几何', () => {
 });
 
 describe('featherMask', () => {
-  const mask = featherMask(SHARP_FEATHER);
+  const mask = featherMask(SHARP_FEATHER, 1.4);
   const stops = [
     ...mask.matchAll(
       /color-mix\(in srgb, var\(--colorNeutralForeground1\) ([\d.]+)%, transparent\) ([\d.]+)%/g,
@@ -62,9 +62,8 @@ describe('featherMask', () => {
     expect(stops.at(-1)!.alpha).toBeLessThan(1);
   });
 
-  it('偏向不透明：每个点都比纯五次平滑曲线更不透明，正中比一半高一截，但端点不变', () => {
+  it('浓度大于 1 时偏向不透明：每个点都比纯五次平滑曲线更不透明，正中比一半高一截，但端点不变', () => {
     const smoother = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
-    expect(FEATHER_HOLD).toBeGreaterThan(1);
     for (const stop of stops) {
       const t = (stop.at - 47.5) / (100 - 47.5);
       expect(stop.alpha).toBeGreaterThan(100 * (1 - smoother(t)));
@@ -88,12 +87,6 @@ describe('featherMask', () => {
 });
 
 describe('featherShapes：起点与宽度算出两层的终点', () => {
-  it('缺省的 38 加 42 就是原来定稿的几何', () => {
-    const shapes = featherShapes(38, 42);
-    expect(shapes.sharp).toEqual(SHARP_FEATHER);
-    expect(shapes.blur).toEqual(BLUR_FEATHER);
-  });
-
   it('清晰层终点 = 起点 + 宽度（至多 98），模糊层再晚 15（至多 100）：先后次序由构造保证', () => {
     for (const start of [20, 38, 60]) {
       for (const width of [20, 42, 60]) {
@@ -125,5 +118,18 @@ describe('featherShapes：起点与宽度算出两层的终点', () => {
     for (let index = 0; index < plain.stops.length; index += 1)
       expect(dense.stops[index]!).toBeGreaterThanOrEqual(plain.stops[index]!);
     expect(dense.text.endsWith('transparent 100%)')).toBe(true);
+  });
+});
+
+describe('左右两缘都羽化', () => {
+  it('圆心在正中，封面边界以内归零；宽度越大，不透明的部分越窄', () => {
+    for (const width of [20, 42, 60]) {
+      const { rx, inner } = bothFeatherShape(width);
+      expect(rx).toBeLessThan(50);
+      expect(inner).toBeGreaterThan(0);
+      expect(inner).toBeLessThan(1);
+    }
+    expect(bothFeatherShape(60).inner).toBeLessThan(bothFeatherShape(20).inner);
+    expect(featherMask(bothFeatherShape(42), 1, 'both')).toContain('at 50% 50%');
   });
 });

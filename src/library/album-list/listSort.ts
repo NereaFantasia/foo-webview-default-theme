@@ -12,10 +12,12 @@ export const LIST_SORT_GROUPS = {
   stats: ['added', 'lastPlayed', 'firstPlayed', 'playCount'],
 } as const;
 
+/** `custom` 按用户写的排序串求出的值排，串在 `albumPatterns.ts` */
 export const LIST_SORT_FIELDS = [
   ...LIST_SORT_GROUPS.album,
   ...LIST_SORT_GROUPS.file,
   ...LIST_SORT_GROUPS.stats,
+  'custom',
   'random',
 ] as const;
 export type ListSortField = (typeof LIST_SORT_FIELDS)[number];
@@ -34,6 +36,7 @@ export function isStatsField(field: ListSortField): field is StatsField {
 export function needsAlbumTracks(field: ListSortField): boolean {
   return (
     field === 'rating' ||
+    field === 'custom' ||
     isStatsField(field) ||
     LIST_SORT_GROUPS.file.some((value) => value === field && value !== 'folder')
   );
@@ -80,6 +83,8 @@ export interface ListSortContext {
   readonly statsOf: (track: LibraryTrack) => TrackStats | undefined;
   /** 随机的种子：同一个种子排出同一个顺序，换了种子重洗 */
   readonly seed: number;
+  /** 排序串对这张专辑求出的值；没求出时为 undefined，不按 `custom` 排的调用方不必给 */
+  readonly customOf?: (album: Album) => string | undefined;
 }
 
 type SortValue = number | string | undefined;
@@ -161,6 +166,7 @@ export function albumSortValue(
       ),
     playCount: () => fold(tracks, (track) => context.statsOf(track)?.playCount, sum),
     rating: () => fold(tracks, (track) => track.rating || undefined, average),
+    custom: () => context.customOf?.(album) || undefined,
     random: () => shuffleRank(context.seed, albumKeyOf(album)),
   };
   return values[field]();

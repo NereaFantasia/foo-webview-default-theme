@@ -38,9 +38,12 @@ describe('startLibraryRoots', () => {
     expect(store.get(libraryRootsAtom).loaded).toBe(false);
     await service.ready;
     expect(store.get(libraryRootsAtom)).toEqual({
-      roots: ['E:\\Music'],
+      roots: [ROOT, { ...ROOT, id: '', absolutePath: '' }],
+      enabled: true,
+      skipped: 0,
       relativeBase: 'E:\\FB2K\\foobar2000',
       loaded: true,
+      failed: false,
     });
     expect(host.callsTo('library.getRoots')).toHaveLength(1);
   });
@@ -53,7 +56,12 @@ describe('startLibraryRoots', () => {
     });
     const store = createStore();
     await startLibraryRoots(store, host.fb).ready;
-    expect(store.get(libraryRootsAtom)).toEqual({ roots: [], relativeBase: null, loaded: true });
+    expect(store.get(libraryRootsAtom)).toMatchObject({
+      roots: [],
+      relativeBase: null,
+      loaded: true,
+      failed: true,
+    });
   });
 
   it('释放之后晚到的应答不写', async () => {
@@ -110,11 +118,14 @@ describe('库根随媒体库变更重取', () => {
     expect(host.callsTo('library.getRoots')).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(LIBRARY_COALESCE_MS);
     expect(host.callsTo('library.getRoots')).toHaveLength(2);
-    expect(store.get(libraryRootsAtom).roots).toEqual(['E:\\Music', 'F:\\Hi-Res']);
+    expect(store.get(libraryRootsAtom).roots.map((root) => root.absolutePath)).toEqual([
+      'E:\\Music',
+      'F:\\Hi-Res',
+    ]);
     service.dispose();
   });
 
-  it('重取失败留着上一次的库根；释放后不再重取', async () => {
+  it('重取失败留着上一次的库根并记下失败，重试读成功时收起；释放后不再重取', async () => {
     vi.useFakeTimers();
     const host = installFakeHost();
     host.answer('library.getRoots', rootsAnswer(['E:\\Music']));
@@ -124,10 +135,16 @@ describe('库根随媒体库变更重取', () => {
     host.answer('library.getRoots', hostFailure('OPERATION_FAILED'));
     host.emit('library:itemsRemoved', { count: 1, handles: [], truncated: false, timestamp: 1 });
     await vi.advanceTimersByTimeAsync(LIBRARY_COALESCE_MS);
-    expect(store.get(libraryRootsAtom).roots).toEqual(['E:\\Music']);
+    expect(store.get(libraryRootsAtom).roots.map((root) => root.absolutePath)).toEqual([
+      'E:\\Music',
+    ]);
+    expect(store.get(libraryRootsAtom).failed).toBe(true);
+    host.answer('library.getRoots', rootsAnswer(['E:\\Music']));
+    await service.retry();
+    expect(store.get(libraryRootsAtom).failed).toBe(false);
     service.dispose();
     host.emit('library:itemsAdded', { count: 1, handles: [], truncated: false, timestamp: 2 });
     await vi.advanceTimersByTimeAsync(LIBRARY_COALESCE_MS * 2);
-    expect(host.callsTo('library.getRoots')).toHaveLength(2);
+    expect(host.callsTo('library.getRoots')).toHaveLength(3);
   });
 });

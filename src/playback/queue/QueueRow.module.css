@@ -1,5 +1,5 @@
-/* 一行高 `--queue-row-height`（缺省 48）：左槽的序号与手柄互斥、封面比行高小上下各 4（48 的行是 40，56 的行是 48）、标题两行、
-   右槽 36，槽与槽之间 8，左右各留 8。
+/* 一行高 `--queue-row-height`（缺省 52）：封面比行高小上下各 6、标题两行，有行尾文字时另占一列（播放时刻、沉浸视图的时长），
+   列与列之间 8，左右各留 8。⋯ 不占列，悬停时出现在行尾
 
    外框可以把行画成卡：`--queue-card-bg` 起各项底色，`--queue-row-gap` 是行与行的缝（占行距的一部分，行高相应减去），
    `--queue-row-radius`、`--queue-row-pad`、`--queue-cover` 与 `--queue-cover-radius` 调形状。缝用下外边距：相邻的上下外边距会合并，
@@ -8,19 +8,19 @@
 .row {
   --row-cover: var(
     --queue-cover,
-    calc(var(--queue-row-height, 48px) - 2 * var(--spacingVerticalXS))
+    calc(var(--queue-row-height, 52px) - 2 * var(--spacingVerticalSNudge))
   );
   --row-radius: var(--queue-row-radius, var(--radius-control));
   --edge-radius: var(--queue-edge-radius, var(--row-radius));
+  --row-tail: 36px;
 
   position: relative;
   display: grid;
-  grid-template-columns:
-    max(20px, var(--queue-number-width, 2ch))
-    var(--row-cover) minmax(0, 1fr) minmax(36px, max-content);
+  grid-template-columns: var(--row-cover) minmax(0, 1fr);
+  grid-auto-flow: column;
   align-items: center;
   gap: var(--spacingHorizontalS);
-  height: calc(var(--queue-row-height, 48px) - var(--queue-row-gap, 0px));
+  height: calc(var(--queue-row-height, 52px) - var(--queue-row-gap, 0px));
   margin-block-end: var(--queue-row-gap, 0px);
   padding: 0 var(--queue-row-pad, var(--spacingHorizontalS));
   border-radius: var(--row-radius);
@@ -52,19 +52,49 @@
   background: var(--queue-card-selected, var(--bg-selected));
 }
 
+/* 选中行悬停：外框给了 `--queue-card-selected-hover` 就用它，没给（右侧卡）就在选中底上叠一层悬停状态层 */
 .row[data-selected]:hover {
-  background: var(--queue-card-selected-hover, var(--queue-card-selected, var(--bg-selected)));
+  background: var(
+    --queue-card-selected-hover,
+    linear-gradient(var(--state-hover), var(--state-hover))
+      var(--queue-card-selected, var(--bg-selected))
+  );
+}
+
+/* 正在播的这一行铺一层比选中淡的强调色，悬停的状态层叠在上面；沉浸视图的行不铺 */
+.row[data-playing]:not([data-status-marks], [data-selected]) {
+  background-color: color-mix(in oklab, var(--accent) 9%, transparent);
+}
+
+.row[data-playing]:not([data-status-marks], [data-selected]):hover:not(:active) {
+  background-image: linear-gradient(var(--state-hover), var(--state-hover));
+}
+
+/* 按下时在当时的底色上叠一层按下状态层，选中行同样有反馈 */
+.row:active,
+.row[data-selected]:active {
+  background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
 }
 
 /* 拖动时跟着指针的副本：底由副本的外框画，行本身不再铺，也不带缝 */
 .row[data-preview] {
-  height: var(--queue-row-height, 48px);
+  height: var(--queue-row-height, 52px);
   margin-block-end: 0;
   background: none;
 }
 
+/* 焦点环用 outline：强制颜色模式会去掉 box-shadow */
 .row:focus-visible {
-  box-shadow: inset 0 0 0 var(--strokeWidthThick) var(--colorStrokeFocus2);
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+/* 强制颜色下底色会被系统换掉，选中行另在底边画一道系统高亮色 */
+@media (forced-colors: active) {
+  .row[data-selected] {
+    box-sizing: border-box;
+    border-block-end: var(--strokeWidthThick) solid Highlight;
+  }
 }
 
 /* 拖着的那几行原位变淡，提起的副本跟着指针另画。变淡的程度写成变量：沉浸视图里行带着随滚动的渐隐动画，
@@ -76,29 +106,22 @@
   cursor: grabbing;
 }
 
-.lead {
-  display: grid;
-  justify-items: center;
-  align-items: center;
+.playingMark {
+  font-size: var(--fontSizeBase300);
+  vertical-align: middle;
 }
 
-.number,
+/* 悬停时换内容或出现的几处（手柄、行尾的 ⋯、封面上的播放键）：自绘元素的指针反馈，83 ms 线性淡变。藏起来的一方
+   淡完才 `visibility: hidden`，不接指针也不进读屏；出现的一方立即可见、再淡入
+
+   手柄在左边距里，不占列。边距比图标窄时以边距的中线对齐，图标两侧的空白伸到外面 */
 .handle {
-  grid-area: 1 / 1;
-}
-
-/* 悬停时换内容或出现的几处（序号与手柄、右槽的 ⋯、封面上的播放键）：自绘元素的指针反馈，83 ms 线性淡变。藏起来的一方
-   淡完才 `visibility: hidden`，不接指针也不进读屏；出现的一方立即可见、再淡入 */
-.number {
-  color: var(--text-muted);
-  font-size: var(--fontSizeBase200);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transition: opacity var(--motion-faster) var(--curveLinear);
-}
-
-.handle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
   display: grid;
+  place-content: center;
+  width: var(--queue-row-pad, var(--spacingHorizontalS));
   opacity: 0;
   visibility: hidden;
   color: var(--text-secondary);
@@ -108,15 +131,7 @@
     visibility 0s linear var(--motion-faster);
 }
 
-.row[data-kind='queued']:hover .number {
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity var(--motion-faster) var(--curveLinear),
-    visibility 0s linear var(--motion-faster);
-}
-
-.row[data-kind='queued']:hover .handle,
+.row[data-movable]:hover .handle,
 .row[data-preview] .handle {
   opacity: 1;
   visibility: visible;
@@ -165,13 +180,24 @@
   transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
-.row:hover .play {
+.row:hover .play,
+.play[data-opening] {
   opacity: 1;
+}
+
+/* 没露出时不占图层，见 `global.css` */
+.row:not(:hover) .play {
+  --press-layer: auto;
 }
 
 .identity {
   display: grid;
   min-width: 0;
+}
+
+/* 行尾没有文字时，悬停给 ⋯ 让出位置，两行字在它前面截断 */
+.row:hover .identity:has(+ .tail) {
+  padding-inline-end: calc(var(--row-tail) - var(--spacingHorizontalSNudge));
 }
 
 .titleLine {
@@ -194,6 +220,86 @@
   color: var(--text-primary);
   font-size: var(--fontSizeBase300);
   line-height: var(--lineHeightBase300);
+}
+
+/* 正在播的这一首：曲名取强调色，与歌曲表里正在播放的行一致 */
+.row[data-playing] .title {
+  color: var(--accent);
+}
+
+/* 已播的行（正在播的这一首前面那几行）：内容降到 55% 并去掉三成颜色，看起来暗淡，封面不全灰。降档落在行的子元素上、
+   不落在行本身：行自己的 `opacity` 要给渐隐用。悬停、选中、焦点在行里时内容回到原样 */
+.row[data-kind='earlier'] > * {
+  opacity: 0.55;
+  filter: grayscale(0.35);
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    filter var(--motion-faster) var(--curveLinear);
+}
+
+.row[data-kind='earlier']:is(:hover, :focus-within, [data-selected]) > * {
+  opacity: 1;
+  filter: grayscale(0);
+}
+
+/* 只画文字的行（`QueueTextRow`）没有按键，不响应悬停：悬停会隐去行尾的文字 */
+.row[data-text-row] {
+  pointer-events: none;
+}
+
+.row[data-text-row='earlier'] > * {
+  opacity: 0.55;
+}
+
+/* 时长左边常驻评分与收藏（`QueueStatusMarksContext`）：列与列之间宽一档，曲名大一档 */
+.row[data-status-marks] {
+  column-gap: var(--spacingHorizontalM);
+}
+
+.row[data-status-marks] .title {
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase400);
+}
+
+/* 评分占五颗星宽（Fluent `Rating` 的 small 档，每颗 12、无间隔），其后是收藏的心与时长。没评分、没收藏时槽位留空，
+   各行对成一列，悬停时什么都不挪位。心不用红色：背景取自封面，红色在同色背景上分辨不出 */
+.trail {
+  display: flex;
+  align-items: center;
+  column-gap: var(--spacingHorizontalM);
+  color: var(--text-secondary);
+}
+
+.ratingSlot {
+  display: inline-flex;
+  flex: none;
+  width: 60px;
+  height: 12px;
+}
+
+.favoriteSlot {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+}
+
+.favoriteMark {
+  color: inherit;
+}
+
+.duration {
+  min-width: var(--row-tail);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+/* ⋯ 出现在行尾文字的位置上 */
+.row:hover .duration {
+  opacity: 0;
 }
 
 /* 五颗星只在悬停或焦点在行里时出；占标题行右端，标题在它前面截断 */
@@ -222,9 +328,15 @@
   line-height: var(--lineHeightBase200);
 }
 
+/* ⋯ 的槽浮在行尾，图标右缘对齐行尾文字的右缘：键比图标每边宽 6 */
 .tail {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--queue-row-pad, var(--spacingHorizontalS));
   display: grid;
-  place-items: center;
+  place-items: center end;
+  width: var(--row-tail);
+  margin-inline-end: calc(-1 * var(--spacingHorizontalSNudge));
 }
 
 .more {
@@ -256,4 +368,34 @@
   transition:
     opacity var(--motion-faster) var(--curveLinear),
     background-color var(--motion-faster) var(--curveLinear);
+}
+
+/* 主线程跟不上滚动时列表里没有行（见 `useQueueVirtualRows`），占位的封面与两行文字画成列表的背景，随内容由浏览器滚动。
+   封面与文字的位置同占位行 */
+:global([data-queue-racing]) {
+  --row: var(--queue-row-height, 52px);
+  --cover: var(--queue-cover, calc(var(--row) - 2 * var(--spacingVerticalSNudge)));
+  --start: var(--queue-row-pad, var(--spacingHorizontalS));
+  --ink: var(--colorNeutralStencil1Alpha);
+
+  background-image:
+    linear-gradient(
+      transparent calc((var(--row) - var(--cover)) / 2),
+      var(--ink) 0 calc((var(--row) + var(--cover)) / 2),
+      transparent 0
+    ),
+    linear-gradient(
+      transparent 25%,
+      var(--ink) 0 43%,
+      transparent 0 57%,
+      var(--ink) 0 75%,
+      transparent 0
+    );
+  background-repeat: repeat-y;
+  background-position:
+    var(--start) 0,
+    calc(var(--start) + var(--cover) + var(--spacingHorizontalM)) 0;
+  background-size:
+    var(--cover) var(--row),
+    40% var(--row);
 }

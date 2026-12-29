@@ -1,8 +1,10 @@
-// 把 dist/ 里的构建装进宿主的模板目录，布局与在线安装一致：引导页、版本指针、前端、后端和运行时
+// 把 dist/ 里的构建装进宿主的模板目录，布局与在线安装一致：引导页、版本指针、前端、后端、运行时，
+// 以及 release/sources/ 里构建好的来源包
 // 构建时设置了 THEME_INSTALL_DIR 会自动调用，也可单独运行（要先有 dist/）：
 //   node scripts/release/install-template.mjs <模板目录> [--seed <模板目录>]
 //
-// 运行时、运行时清单缓存和组件描述沿用 seed 模板里正在使用的那一份，缺省取目标旁边的 default-theme。
+// 运行时、运行时清单缓存和组件描述沿用 seed 模板里正在使用的那一份，缺省取目标旁边的 default-theme；
+// 构建好的来源包装进 components/，同名的组件描述改用这些包的。
 // 目标里已装过则不再读取 seed。前端与后端各装进带随机后缀的新目录，内容与已有目录相同则复用
 // 最后才改写 current.json，中途失败不影响正在使用的版本
 
@@ -19,11 +21,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { COMPONENT_MARKER, readComponentPackage } from '../../backend/music/componentInstall.ts';
 import { readBackendManifest } from '../../src/update/backendManifest.ts';
 import { buildBackend } from './build-backend.mjs';
+import { COMPONENT_PLATFORMS, packComponent } from './component-package.mjs';
 import { downloadUrl } from './manifests.mjs';
 import { zipForRelease } from './zip.mjs';
 
@@ -134,6 +138,55 @@ function installDirectory(parent, version, hashes, write, extra) {
 }
 
 /**
+ * 把 release/sources/ 里构建好的来源包按在线安装的布局装进 `components/<名字>-<版本>`，答出各包的描述。
+ * 描述与发布附件的一致；后端目录里有描述、组件目录里有安装标记，后端就加载这一份，不再下载
+ * @param {string} target
+ * @returns {Promise<{ path: string, bytes: Uint8Array }[]>}
+ */
+async function installSources(target) {
+  const parent = join(root, 'release', 'sources');
+  if (!existsSync(parent)) return [];
+  // 来源包与主题同一许可证
+  const own = readJson(join(root, 'package.json'));
+  const descriptors = [];
+  for (const name of readdirSync(parent)) {
+    const manifest = readJson(join(parent, name, 'source.json'));
+    if (manifest?.name !== name || typeof manifest.version !== 'string' || !COMPONENT_PLATFORMS[name])
+      continue;
+    const { tag, files, descriptor } = await packComponent(join(parent, name), name, manifest.version, own);
+    const into = join(target, 'components', tag);
+    if (readJson(join(into, COMPONENT_MARKER))?.sha256 !== descriptor.sha256) {
+      const temp = join(target, 'components', `.${tag}-${suffix()}`);
+      for (const { path, bytes } of files) {
+        mkdirSync(dirname(join(temp, path)), { recursive: true });
+        writeFileSync(join(temp, path), bytes);
+      }
+      const marker = { format: 1, version: descriptor.version, sha256: descriptor.sha256 };
+      writeFileSync(join(temp, COMPONENT_MARKER), JSON.stringify(marker) + '\n');
+      // 版本号不变时内容也会变：旧目录先挪开再换上。换不成时放回旧目录并中止安装，current.json 不变
+      const old = join(target, 'components', `.${tag}-old-${suffix()}`);
+      try {
+        if (existsSync(into)) renameSync(into, old);
+        renameSync(temp, into);
+      } catch (error) {
+        if (existsSync(old) && !existsSync(into)) renameSync(old, into);
+        rmSync(temp, { recursive: true, force: true });
+        throw new Error(
+          `无法替换 ${into}，可能是运行中的后端占用了文件；关闭使用这个模板的 foobar2000 后重试`,
+          { cause: error },
+        );
+      }
+      rmSync(old, { recursive: true, force: true, maxRetries: 3 });
+    }
+    descriptors.push({
+      path: `${name}.json`,
+      bytes: new Uint8Array(Buffer.from(JSON.stringify(descriptor, null, 2) + '\n')),
+    });
+  }
+  return descriptors;
+}
+
+/**
  * @param {{ target: string, seed?: string }} options
  * @returns {Promise<{ frontend: string, backend: string }>}
  */
@@ -155,18 +208,28 @@ export async function installIntoTemplate({ target, seed = join(dirname(target),
   const work = mkdtempSync(join(tmpdir(), 'theme-backend-'));
   try {
     await buildBackend(version, work);
+    const built = await installSources(target);
+    // 其余组件描述来自已装的后端，那边没有就不带，设置里的组件下载随之不可用
+    const descriptors = readdirSync(chain.directory).filter(
+      (file) =>
+        file.endsWith('.json') &&
+        !built.some(({ path }) => path === file) &&
+        readComponentPackage(
+          readFileSync(join(chain.directory, file), 'utf8'),
+          basename(file, '.json'),
+        ) !== null,
+    );
     /** @type {[string, string][]} */
     const sources = [
       ['server.cjs', join(work, 'server.cjs')],
       ['updater.cjs', join(work, 'updater.cjs')],
       ['LICENSE', join(root, 'LICENSE')],
-      ['ncm.json', join(chain.directory, 'ncm.json')],
-      ['lxserver.json', join(chain.directory, 'lxserver.json')],
+      ...descriptors.map((file) => /** @type {[string, string]} */ ([file, join(chain.directory, file)])),
     ];
-    // 组件描述来自已装的后端，那边没有就不带，设置里的组件下载随之不可用
-    const bundle = sources
-      .filter(([, file]) => existsSync(file))
-      .map(([path, file]) => ({ path, bytes: new Uint8Array(readFileSync(file)) }));
+    const bundle = [
+      ...sources.map(([path, file]) => ({ path, bytes: new Uint8Array(readFileSync(file)) })),
+      ...built,
+    ];
     const zip = await zipForRelease(bundle);
     const bundleSha256 = sha256(zip);
     const backendHashes = Object.fromEntries(

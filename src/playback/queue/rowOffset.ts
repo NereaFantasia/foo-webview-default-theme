@@ -7,3 +7,8 @@ import type { CSSProperties } from 'react';
 export function rowOffset(y: number): CSSProperties & Record<'--row-y', string> {
   return { '--row-y': `${y}px` };
 }
+
+/** 行是这一段的第几行，从 0 起，写成 `--slot`：拖动排序让位时与落点比，落点及之后的行下移一行 */
+export function rowSlot(index: number): CSSProperties & Record<'--slot', string> {
+  return { '--slot': String(index) };
+}

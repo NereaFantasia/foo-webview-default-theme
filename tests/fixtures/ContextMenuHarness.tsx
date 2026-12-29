@@ -75,6 +75,18 @@ export function ContextMenuHarness() {
     },
     {
       kind: 'command',
+      id: 'favorite',
+      label: '收藏',
+      onSelect: () => setResult('favorite'),
+      branch: {
+        kind: 'submenu',
+        id: 'favorite-in',
+        label: '收藏到',
+        items: [command('favorite-local', '本地收藏')],
+      },
+    },
+    {
+      kind: 'command',
       id: 'locked',
       label: '从播放列表移除',
       disabled: true,

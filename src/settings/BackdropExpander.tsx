@@ -1,4 +1,5 @@
-import { Button, Slider, Tooltip, makeStyles } from '@fluentui/react-components';
+import { Button, Slider, makeStyles } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { ArrowClockwise20Regular, Image20Regular, Layer20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { Fragment, useId } from 'react';
@@ -23,6 +24,7 @@ import {
   backgroundPreferencesAtom,
   chooseBackgroundParameter,
   resetBackgroundParameters,
+  shadeKeyOf,
   type BackgroundParameters,
 } from '../theme/background/windowBackground.ts';
 import {
@@ -65,8 +67,10 @@ const EFFECT_LABELS: Readonly<Record<BackdropEffect, MessageKey>> = {
   acrylic: 'settings.backdropAcrylic',
 };
 
+/** 设置行的键。「背景遮罩」一行改的是当前来源那一项遮罩（`shadeKeyOf`） */
 type BackgroundSetting =
-  keyof BackgroundParameters | Exclude<keyof BackgroundAppearance, 'capsule'>;
+  | Exclude<keyof BackgroundParameters, 'paletteShade' | 'materialShade'>
+  | Exclude<keyof BackgroundAppearance, 'capsule'>;
 
 interface ParameterGroup {
   readonly label: MessageKey;
@@ -84,7 +88,10 @@ const PARAMETER_GROUPS: readonly ParameterGroup[] = [
   },
 ];
 
-function isBackgroundParameter(key: BackgroundSetting): key is keyof BackgroundParameters {
+/** 一行实际改的存档项：背景参数或颜色与表面参数 */
+type ParameterField = keyof BackgroundParameters | Exclude<keyof BackgroundAppearance, 'capsule'>;
+
+function isBackgroundParameter(key: ParameterField): key is keyof BackgroundParameters {
   return key in BACKGROUND_LIMITS;
 }
 
@@ -225,6 +232,8 @@ function ParameterRows() {
   const prefs = useAtomValueRawSync(backgroundPreferencesAtom);
   const solid = useAtomValueRawSync(backdropSolidAtom);
   const themed = prefs.source === 'material' && solid;
+  const material = prefs.source === 'material' && !solid;
+  const art = prefs.source === 'cover' || prefs.source === 'image';
   const appearance = useAtomValueRawSync(backgroundAppearanceAtom);
   const scheme = useAtomValueRawSync(colorSchemeAtom);
   const { compact } = useSettingsLayout();
@@ -252,46 +261,56 @@ function ParameterRows() {
         </Button>
       </div>
       {themed && <ThemeTintRow />}
-      {PARAMETER_GROUPS.filter(
-        (group) =>
-          (!themed && prefs.source !== 'palette') ||
-          group.label !== 'settings.backgroundColorGroup',
-      ).map((group) => (
+      {PARAMETER_GROUPS.flatMap((group): ParameterGroup[] => {
+        // 封面与图片显示整组色彩参数；流动色场与系统材质只有遮罩；主题色背景是纯色，不加遮罩
+        if (group.label === 'settings.backgroundColorGroup') {
+          if (themed) return [];
+          return [art ? group : { ...group, keys: ['shade'] }];
+        }
+        // 系统材质由宿主绘制，主视图的表面参数不作用于它
+        if (material) return [];
+        return [
+          {
+            ...group,
+            keys: group.keys.filter(
+              (key) => key !== 'tint' || (!themed && prefs.source !== 'image'),
+            ),
+          },
+        ];
+      }).map((group) => (
         <Fragment key={group.label}>
           <div className={styles.group}>{t(group.label)}</div>
-          {group.keys
-            .filter((key) => key !== 'tint' || (!themed && prefs.source !== 'image'))
-            .map((key) => {
-              const [min, max] = isBackgroundParameter(key)
-                ? BACKGROUND_LIMITS[key]
-                : APPEARANCE_LIMITS[key];
-              const value = isBackgroundParameter(key) ? prefs[scheme][key] : appearance[key];
-              const text = key === 'blur' || key === 'surfaceBlur' ? `${value} px` : `${value}%`;
-              return (
-                <SettingsRow key={key} title={t(PARAMETER_LABELS[key])} field>
-                  {({ labelId }) => (
-                    <div className={compact ? `${styles.control} ${styles.fill}` : styles.control}>
-                      <Slider
-                        rail={{ className: classes.rail }}
-                        min={min}
-                        max={max}
-                        step={1}
-                        value={value}
-                        aria-labelledby={labelId}
-                        aria-describedby={headingId}
-                        aria-valuetext={text}
-                        onChange={(_, data) =>
-                          isBackgroundParameter(key)
-                            ? chooseBackgroundParameter(store, scheme, key, data.value)
-                            : chooseBackgroundAppearance(store, scheme, key, data.value)
-                        }
-                      />
-                      <output className={styles.value}>{text}</output>
-                    </div>
-                  )}
-                </SettingsRow>
-              );
-            })}
+          {group.keys.map((key) => {
+            const field: ParameterField = key === 'shade' ? shadeKeyOf(prefs.source) : key;
+            const parameter = isBackgroundParameter(field);
+            const [min, max] = parameter ? BACKGROUND_LIMITS[field] : APPEARANCE_LIMITS[field];
+            const value = parameter ? prefs[scheme][field] : appearance[field];
+            const text = key === 'blur' || key === 'surfaceBlur' ? `${value} px` : `${value}%`;
+            return (
+              <SettingsRow key={key} title={t(PARAMETER_LABELS[key])} field>
+                {({ labelId }) => (
+                  <div className={compact ? `${styles.control} ${styles.fill}` : styles.control}>
+                    <Slider
+                      rail={{ className: classes.rail }}
+                      min={min}
+                      max={max}
+                      step={1}
+                      value={value}
+                      aria-labelledby={labelId}
+                      aria-describedby={headingId}
+                      aria-valuetext={text}
+                      onChange={(_, data) =>
+                        isBackgroundParameter(field)
+                          ? chooseBackgroundParameter(store, scheme, field, data.value)
+                          : chooseBackgroundAppearance(store, scheme, field, data.value)
+                      }
+                    />
+                    <output className={styles.value}>{text}</output>
+                  </div>
+                )}
+              </SettingsRow>
+            );
+          })}
         </Fragment>
       ))}
     </>
@@ -299,14 +318,13 @@ function ParameterRows() {
 }
 
 /**
- * 原生材质由宿主绘制；主题背景与材质回退共用取色和阅读面参数。封面、色场和图片使用各自的背景参数
+ * 原生材质由宿主绘制，只能叠遮罩；主题背景与材质回退共用取色和阅读面参数。封面、色场和图片使用各自的背景参数
  */
 export function BackdropExpander() {
   const t = useAtomValueRawSync(translateAtom);
   const choice = useAtomValueRawSync(backdropChoiceAtom);
   const material = useAtomValueRawSync(materialAtom);
   const fallback = useAtomValueRawSync(backdropFallbackAtom);
-  const solid = useAtomValueRawSync(backdropSolidAtom);
   const { source } = useAtomValueRawSync(backgroundPreferencesAtom);
   const tile = useBackgroundTile();
   const absent = useHostAbsent();
@@ -349,12 +367,11 @@ export function BackdropExpander() {
           <BackgroundThumb tile={tile} />
         </span>
       }
-      defaultOpen={false}
     >
       <BackgroundSourceRows />
       {source === 'image' && <ImageRow />}
       {source === 'palette' && <FlowSpeedRow />}
-      {(source !== 'material' || solid) && <ParameterRows />}
+      <ParameterRows />
     </SettingsExpander>
   );
 }

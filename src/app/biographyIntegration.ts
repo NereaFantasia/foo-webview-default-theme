@@ -1,4 +1,6 @@
+import { fb } from 'foo-webview-sdk/bridge';
 import { atom } from 'jotai/vanilla';
+import { hostCommand } from '../host/hostCall.ts';
 import { localeAtom } from '../i18n/locale.ts';
 import { mainHistoryAtom } from '../nav/navHistory.ts';
 import { albumsAtom } from '../library/albums.ts';
@@ -11,7 +13,11 @@ import {
   pickBiographyArtist,
   type BiographyCandidates,
 } from '../library/biography/biographyArtists.ts';
-import { biographyLanguage, type BiographyLanguage } from '../library/biography/biographyModel.ts';
+import {
+  biographyArtist,
+  biographyLanguage,
+  type BiographyLanguage,
+} from '../library/biography/biographyModel.ts';
 import { biographySearching } from '../library/biography/biographySearching.ts';
 import { startBiographyPrefs } from '../library/biography/biographyPrefs.ts';
 import { startBiographySourcePrefs } from '../library/biography/biographySourcePrefs.ts';
@@ -25,17 +31,37 @@ import { onlinePhotoOf, onlinePhotoReady } from '../library/biography/online/onl
 import { startLastfmKey } from '../library/biography/lastfm-api/lastfmKey.ts';
 import { localAlbumsOf, startBiographyInput } from '../library/biography/biographyInput.ts';
 import { startBiographyResources } from '../library/biography/biographyResources.ts';
+import { artistAlbumsKeyOf, type ArtistAlbumsService } from '../library/online/artistAlbums.ts';
+import { identityAlbumsOf, ownReleases } from '../library/online/artistReleases.ts';
+import { onlineArtistKey } from '../library/online/onlineArtistBiography.ts';
+import { briefNoticeAtom } from '../kit/briefNotice.ts';
 import { startExternalLinkGate } from '../kit/external-link/externalLinkGate.ts';
+import { onlineListKey, type OnlineListsService } from '../playback/onlineLists.ts';
+import { onlineInfoOf, onlineTracksAtom } from '../playback/onlineTracks.ts';
+import type { MusicAlbum, MusicRef } from '../server/musicObjects.ts';
 import type { SettingsNavService } from '../settings/settingsNav.ts';
 import type { AppServices } from './services.ts';
+import { shownPageOf } from '../shell/right-card/rightCard.ts';
+
+interface PlatformAlbums {
+  readonly albums: readonly MusicAlbum[];
+  readonly failed: boolean;
+}
 
 export function startBiographyIntegration({
   store,
   rightCard,
   settingsNav,
   configWriter,
-}: Pick<AppServices, 'store' | 'rightCard' | 'configWriter'> & {
+  artistAlbums,
+  onlineLists,
+  appleMusic,
+}: Pick<AppServices, 'store' | 'rightCard' | 'configWriter' | 'appleMusic'> & {
   readonly settingsNav: Pick<SettingsNavService, 'open'>;
+  /** 在线曲目的艺人按平台上的专辑认人时取名单 */
+  readonly artistAlbums: Pick<ArtistAlbumsService, 'artists' | 'want' | 'retry'>;
+  /** 在线曲目的艺人在平台上的资料，取头像用 */
+  readonly onlineLists: Pick<OnlineListsService, 'lists' | 'want'>;
 }) {
   const prefs = startBiographyPrefs(store, undefined, configWriter);
   const sourcePrefs = startBiographySourcePrefs(store, undefined, configWriter, {
@@ -45,7 +71,12 @@ export function startBiographyIntegration({
   const links = startExternalLinkGate(store, undefined, configWriter);
   ARTIST_MOTION_PREF.load(store);
   const lastfmKey = startLastfmKey(store, undefined, undefined, configWriter);
-  const resources = startBiographyResources(store, undefined, () => store.get(lastfmKey.key));
+  const resources = startBiographyResources(
+    store,
+    undefined,
+    () => store.get(lastfmKey.key),
+    appleMusic,
+  );
   const visible = atom(document.visibilityState !== 'hidden');
   const updateVisibility = () => store.set(visible, document.visibilityState !== 'hidden');
   document.addEventListener('visibilitychange', updateVisibility);
@@ -61,29 +92,46 @@ export function startBiographyIntegration({
   // 用户在多位艺人里选的那位；换曲后不在署名里就作废，回到第一位
   const picked = atom<string | null>(null);
   const artist = atom((get) => pickBiographyArtist(get(candidates), get(picked)));
+  // 在线曲目的艺人带平台引用时，认定与在线艺人页同一套：身份键取平台与艺人 ID，比对的专辑取平台上的，
+  // 名字只用来搜索。平台里同名不同人是常态，按名字加本地专辑认会把没有本地专辑的艺人认成同名的空壳条目
+  const credit = atom((get) => {
+    const name = get(artist);
+    const track = get(rightCard.deps.current);
+    const info = name && track ? onlineInfoOf(track.path, get(onlineTracksAtom)) : null;
+    return info?.artists.find((item) => biographyArtist(item.name) === name) ?? null;
+  });
+  const onlineRef = atom((get): MusicRef | null => get(credit)?.ref ?? null);
+  const subject = atom((get) => {
+    const ref = get(onlineRef);
+    return ref ? onlineArtistKey(ref) : get(artist);
+  });
   // 来源偏好读回之前来源只是缺省值，等读回再放行，免得已存为 Last.fm 的用户白发 Apple 的请求
   const enabled = atom((get) => get(prefs.state).enabled && get(sourcePrefs.loaded));
   const locale = atom((get) => get(localeAtom).active);
   const manual = atom((get) => {
-    const name = get(artist);
-    return get(prefs.state).identities.find((item) => item.artist === name) ?? null;
+    const key = get(subject);
+    return get(prefs.state).identities.find((item) => item.artist === key) ?? null;
   });
   const appleManual = atom((get) => {
-    const name = get(artist);
-    return get(sourcePrefs.identities).find((item) => item.artist === name) ?? null;
+    const key = get(subject);
+    return get(sourcePrefs.identities).find((item) => item.artist === key) ?? null;
   });
   const active = atom((get) => {
-    const view = get(rightCard.card.view);
     return (
       get(visible) &&
       get(mainHistoryAtom).place.id !== 'nowPlaying' &&
-      view.form !== 'none' &&
-      view.prefs.page === 'bio'
+      shownPageOf(get(rightCard.card.view)) === 'bio'
     );
   });
-  const albumList = atom((get) => localAlbumsOf(get(albumsAtom), get(artist)));
+  const albumList = atom((get) => {
+    const ref = get(onlineRef);
+    return ref
+      ? identityAlbumsOf(get(artistAlbums.artists).get(artistAlbumsKeyOf(ref)), ref)
+      : localAlbumsOf(get(albumsAtom), get(artist));
+  });
   const wiring = startBiographyInput(store, {
-    artist,
+    artist: subject,
+    term: artist,
     albums: albumList,
     source: sourcePrefs.source,
     language,
@@ -113,7 +161,8 @@ export function startBiographyIntegration({
   );
   // 面板读的正文：Apple 没有简介时可能换成 Last.fm 补的那份。照片、曲风仍按 Apple 那份
   const text = startLastfmFallback(store, {
-    artist,
+    artist: subject,
+    term: artist,
     albums: albumList,
     active,
     enabled,
@@ -126,6 +175,41 @@ export function startBiographyIntegration({
     lastfmKey: lastfmKey.key,
     resources,
   });
+  // 平台艺人的专辑与头像只在简介显示时订阅；艺人换了就换订阅
+  let heldKey: string | null = null;
+  let release: (() => void) | null = null;
+  const syncPlatform = () => {
+    const ref = store.get(active) ? store.get(onlineRef) : null;
+    const key = ref ? artistAlbumsKeyOf(ref) : null;
+    if (key === heldKey) return;
+    const last = release;
+    const stopsOf = ref
+      ? [artistAlbums.want(ref), onlineLists.want({ kind: 'artist', ref })]
+      : null;
+    release = stopsOf && (() => stopsOf.forEach((stop) => stop()));
+    heldKey = key;
+    last?.();
+  };
+  const platformAlbums = atom((get): PlatformAlbums => {
+    const ref = get(onlineRef);
+    const state = ref && get(artistAlbums.artists).get(artistAlbumsKeyOf(ref));
+    if (!ref || state?.phase !== 'ready')
+      return { albums: [], failed: state ? state.phase === 'failed' : false };
+    const albums = [...ownReleases(state.albums, ref)].sort((a, b) =>
+      (b.releaseDate ?? '').localeCompare(a.releaseDate ?? ''),
+    );
+    return { albums, failed: false };
+  });
+  const platformAvatar = atom((get) => {
+    const ref = get(onlineRef);
+    const state = ref && get(onlineLists.lists).get(onlineListKey({ kind: 'artist', ref }));
+    const owner = state?.owner && 'avatar' in state.owner ? state.owner : null;
+    return {
+      owner,
+      url: owner?.avatar ?? get(credit)?.avatar ?? null,
+      loading: ref !== null && (!state || state.phase === 'loading'),
+    };
+  });
   const stops = [
     store.sub(text.state, () => {
       const { problem, detailsProblem, fallbackProblem } = store.get(text.state);
@@ -136,7 +220,9 @@ export function startBiographyIntegration({
       const name = store.get(picked);
       if (name !== null && !store.get(candidates).names.includes(name)) store.set(picked, null);
     }),
+    ...[onlineRef, active].map((source) => store.sub(source, syncPlatform)),
   ];
+  syncPlatform();
   const photoSource = atom((get) =>
     get(enabled) ? onlinePhotoOf(get(input), get(service.state)) : null,
   );
@@ -157,7 +243,7 @@ export function startBiographyIntegration({
   const searching = biographySearching({
     enabled,
     active,
-    subject: artist,
+    subject,
     identity: atom((get) =>
       get(sourcePrefs.source) === 'apple' ? get(wiring.appleIdentity.state) : get(identity.state),
     ),
@@ -166,7 +252,7 @@ export function startBiographyIntegration({
     images: [{ source: photoSource, state: onlinePhoto.state }],
   });
   const photos = startBiographyPhotos(store, {
-    artist: atom((get) => get(input)?.artist ?? null),
+    artist,
     active,
     albums: albumsAtom,
     probe: probeCover,
@@ -175,7 +261,7 @@ export function startBiographyIntegration({
     online: onlinePhoto.state,
   });
   const local = startBiographyLibrary(store, {
-    artist: atom((get) => get(input)?.artist ?? null),
+    artist,
     active,
   });
   stops.push(
@@ -186,7 +272,10 @@ export function startBiographyIntegration({
   );
   const settingsRequested = atom(false);
   const artistImages = startBiographyArtistImages(store, {
-    artists: atom((get) => get(service.state).details?.similar.map((item) => item.artist) ?? []),
+    artists: atom((get) => [
+      ...(get(service.state).details?.similar.map((item) => item.artist) ?? []),
+      ...(get(local.state).summary?.collaborators.map((item) => item.name) ?? []),
+    ]),
     active,
     albums: albumsAtom,
     probe: probeCover,
@@ -205,6 +294,16 @@ export function startBiographyIntegration({
     artists: atom((get) => get(candidates).names),
     /** 正在看简介的那一位 */
     artist,
+    /** 这一位在平台上的引用，本地曲目的艺人为 null */
+    onlineRef,
+    /** 这一位在平台上的专辑、单曲与合集，新的在前；本地曲目的艺人为空 */
+    platformAlbums,
+    retryPlatformAlbums(): void {
+      const ref = store.get(onlineRef);
+      if (ref) artistAlbums.retry(ref);
+    },
+    /** 这一位在平台上的头像 */
+    platformAvatar,
     select(name: string): void {
       if (store.get(candidates).names.includes(name)) store.set(picked, name);
     },
@@ -246,6 +345,11 @@ export function startBiographyIntegration({
       const results = await Promise.all([service.clearCache(), identity.clearCache()]);
       return results.every(Boolean);
     },
+    copy(text: string): void {
+      void hostCommand(() => fb.clipboard.write(text)).then((done) =>
+        store.set(briefNoticeAtom, { text: done ? 'trackInfo.copied' : 'trackInfo.copyFailed' }),
+      );
+    },
     openSettings() {
       store.set(settingsRequested, true);
       if (store.get(rightCard.card.view).form !== 'docked') rightCard.card.close();
@@ -257,6 +361,7 @@ export function startBiographyIntegration({
     dispose() {
       document.removeEventListener('visibilitychange', updateVisibility);
       stops.forEach((stop) => stop());
+      release?.();
       text.dispose();
       service.dispose();
       wiring.dispose();

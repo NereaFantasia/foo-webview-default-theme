@@ -18,7 +18,7 @@ export const ONBOARDING_KEY = 'defaultTheme.onboarding.record';
 /** 记录的版本。以后给已经走完的人补新的一步时，按它判断要补哪几步 */
 export const ONBOARDING_VERSION = 1;
 
-export const ONBOARDING_STEPS = ['library', 'appearance', 'tray', 'update'] as const;
+export const ONBOARDING_STEPS = ['library', 'appearance', 'system', 'online'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 export type OnboardingOutcome = 'completed' | 'skipped';
 
@@ -39,7 +39,7 @@ export interface OnboardingDeps {
   readonly writer: Pick<ConfigWriter, 'set'>;
   /** 宿主版本核对做完时兑现；在这之前还不知道有没有阻断级消息 */
   readonly checked: Promise<unknown>;
-  /** 信息中心此刻有没有阻断级消息 */
+  /** 消息中心此刻有没有阻断级消息 */
   readonly blocking: Atom<boolean>;
   /** 启动等待层收起之后兑现，对话框在它之后才打开，入场动效不被等待层盖住 */
   readonly shown: Promise<unknown>;
@@ -55,11 +55,9 @@ export interface OnboardingService {
   back(): void;
   /**
    * 关掉引导并写记录，写成了答 true。没写成也关：本次运行不再打开，下次启动再打开
-   * 记录只写一次：先 `save` 过或重复调用，都答第一次写的结果
+   * 记录只写一次，重复调用答第一次写的结果
    */
   finish(outcome: OnboardingOutcome): Promise<boolean>;
-  /** 只写记录、不关：重启前用，重启没成时引导还开着，看得到出错的原因 */
-  save(outcome: OnboardingOutcome): Promise<boolean>;
   dispose(): void;
 }
 
@@ -107,18 +105,6 @@ export function startOnboarding(
     store.set(state, { open: true, step: 'library', direction: 'forward' });
   });
 
-  function save(outcome: OnboardingOutcome): Promise<boolean> {
-    if (written) return written;
-    if (disposed) return Promise.resolve(false);
-    written = deps.writer
-      .set(ONBOARDING_KEY, { version: ONBOARDING_VERSION, outcome }, lifetime.signal)
-      .then(
-        (result) => result.success,
-        () => false,
-      );
-    return written;
-  }
-
   function move(offset: 1 | -1): void {
     const current = store.get(state);
     const step = ONBOARDING_STEPS[ONBOARDING_STEPS.indexOf(current.step) + offset];
@@ -141,9 +127,14 @@ export function startOnboarding(
       if (disposed) return written ?? Promise.resolve(false);
       stopLibrary();
       store.set(state, (current) => ({ ...current, open: false }));
-      return save(outcome);
+      written ??= deps.writer
+        .set(ONBOARDING_KEY, { version: ONBOARDING_VERSION, outcome }, lifetime.signal)
+        .then(
+          (result) => result.success,
+          () => false,
+        );
+      return written;
     },
-    save,
     dispose() {
       disposed = true;
       waiter.cancel();

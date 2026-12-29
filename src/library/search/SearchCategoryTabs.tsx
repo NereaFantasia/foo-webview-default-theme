@@ -3,71 +3,50 @@ import {
   MenuItemRadio,
   MenuList,
   MenuTrigger,
-  Tab,
-  TabList,
-  Tooltip,
   makeStyles,
-  mergeClasses,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
-import type { MessageKey } from '../../i18n/en.ts';
+import type { RefCallback } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { Menu } from '../../motion/Surfaces.tsx';
+import { SegmentedTabs } from '../../kit/SegmentedTabs.tsx';
 import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import type { OnlineCategory } from './online/onlineSearch.ts';
-
-const CATEGORIES: readonly OnlineCategory[] = ['all', 'artists', 'albums', 'tracks', 'playlists'];
-const LABELS: Readonly<Record<OnlineCategory, MessageKey>> = {
-  all: 'search.all',
-  artists: 'search.artists',
-  albums: 'search.albums',
-  tracks: 'search.tracks',
-  playlists: 'online.playlists',
-};
+import { onlineCategoryLabel } from './online/onlineCategories.ts';
 
 /** 检索分类选项定义 */
 export interface CategoryOption<C extends string> {
   readonly value: C;
   readonly label: string;
-  /** 分类不可用提示文本；存在时呈现禁用样式，悬浮展示原因 */
+  /** 选不上的原因；给了时变淡，悬停写原因 */
   readonly unavailable?: string;
-  /** 写在名字后面的个数，灰色小字；没有或为 0 时不写 */
+  /** 写在名字后面的个数，灰色小字；为 0 时不写，名字变淡 */
   readonly count?: number;
 }
 
 const useStyles = makeStyles({
+  // 按内容占宽，不被同一行的命令压窄：命令收不收文字按这里量到的宽度定
+  hold: { flex: 'none' },
   count: {
-    marginInlineStart: tokens.spacingHorizontalXS,
+    marginInlineStart: tokens.spacingHorizontalSNudge,
     color: tokens.colorNeutralForeground3,
+    fontWeight: tokens.fontWeightRegular,
     fontSize: tokens.fontSizeBase200,
     fontVariantNumeric: 'tabular-nums',
   },
-  // 使用自定义禁用样式而非原生 disabled，确保悬浮提示在不可用状态下正常触发
-  unavailable: {
-    color: tokens.colorNeutralForegroundDisabled,
-    cursor: 'not-allowed',
-    ':hover': {
-      color: tokens.colorNeutralForegroundDisabled,
-      backgroundColor: 'transparent',
-    },
-    ':hover:active': {
-      color: tokens.colorNeutralForegroundDisabled,
-      backgroundColor: 'transparent',
-    },
-  },
 });
 
-/** 检索结果分类控制栏：宽屏模式展示横向页签，窄屏折叠为下拉菜单，支持不可用分类悬浮提示 */
+/** 分类页签，搜索结果页与收藏页共用：放得下时是分段胶囊，`narrow` 时收成写着当前分类的下拉 */
 export function CategoryTabs<C extends string>({
   category,
   options,
   narrow,
   label,
+  measure,
   onChoose,
 }: {
   readonly category: C;
@@ -75,14 +54,19 @@ export function CategoryTabs<C extends string>({
   readonly narrow: boolean;
   /** 分类组无障碍标签，兼作窄屏按钮文案上下文 */
   readonly label: string;
+  /** 挂在页签的外层上，量它占多宽；收成下拉时不挂 */
+  readonly measure?: RefCallback<HTMLElement>;
   onChoose(category: C): void;
 }) {
   const controls = useViewControlStyles();
   const styles = useStyles();
   const { active: locale } = useAtomValueRawSync(localeAtom);
+  const format = new Intl.NumberFormat(locale);
   const counted = (option: CategoryOption<C>) =>
     option.count ? (
-      <span className={styles.count}>{new Intl.NumberFormat(locale).format(option.count)}</span>
+      <span className={styles.count} aria-hidden>
+        {format.format(option.count)}
+      </span>
     ) : null;
   const current = options.find((option) => option.value === category);
   const choose = (value: unknown) => {
@@ -110,7 +94,7 @@ export function CategoryTabs<C extends string>({
             {current ? counted(current) : null}
           </MenuButton>
         </MenuTrigger>
-        <MenuPopover>
+        <MenuSurface>
           <MenuList aria-label={label}>
             {options.map((option) => {
               const item = (
@@ -133,64 +117,73 @@ export function CategoryTabs<C extends string>({
               );
             })}
           </MenuList>
-        </MenuPopover>
+        </MenuSurface>
       </Menu>
     );
   return (
-    <TabList
-      selectedValue={category}
-      onTabSelect={(_, data) => choose(data.value)}
-      aria-label={label}
-    >
-      {options.map((option) => {
-        const tab = (
-          <Tab
-            key={option.value}
-            value={option.value}
-            aria-disabled={option.unavailable ? true : undefined}
-            className={mergeClasses(option.unavailable && styles.unavailable)}
-          >
-            {option.label}
-            {counted(option)}
-          </Tab>
-        );
-        return option.unavailable ? (
-          <Tooltip key={option.value} content={option.unavailable} relationship="description">
-            {tab}
-          </Tooltip>
-        ) : (
-          tab
-        );
-      })}
-    </TabList>
+    <div ref={measure} className={styles.hold}>
+      <SegmentedTabs
+        size="medium"
+        label={label}
+        value={category}
+        options={options.map((option) => ({
+          value: option.value,
+          label: (
+            <>
+              {option.label}
+              {counted(option)}
+            </>
+          ),
+          description: option.count ? format.format(option.count) : undefined,
+          muted: option.count === 0,
+          unavailable: option.unavailable,
+        }))}
+        onChange={choose}
+      />
+    </div>
   );
 }
 
-/**
- * 搜索结果页的分类页签：媒体库与在线音乐两个范围共用一行，歌单只有在线音乐有。
- * `unavailable` 是所选在线来源搜不了的分类与原因，只在在线音乐范围里给
- */
+/** 搜索结果页的分类页签。`videos` 时下面是曲目本身为视频的平台的结果，曲目与歌单两类按视频命名 */
 export function SearchCategoryTabs({
   category,
+  categories,
   narrow,
+  videos = false,
   unavailable = {},
+  counts = {},
+  measure,
   onChoose,
 }: {
   readonly category: OnlineCategory;
+  /** 列哪几类：只看媒体库时没有歌单与 MV */
+  readonly categories: readonly OnlineCategory[];
   readonly narrow: boolean;
+  readonly videos?: boolean;
+  /** 所选在线来源搜不了的分类与原因 */
   readonly unavailable?: Readonly<Partial<Record<OnlineCategory, string>>>;
+  /** 各类在所看来源里的个数；不知道的不给 */
+  readonly counts?: Readonly<Partial<Record<OnlineCategory, number>>>;
+  readonly measure?: RefCallback<HTMLElement>;
   onChoose(category: OnlineCategory): void;
 }) {
   const t = useAtomValueRawSync(translateAtom);
   return (
     <CategoryTabs
       category={category}
-      options={CATEGORIES.map((value) => {
+      options={categories.map((value) => {
         const reason = unavailable[value];
-        return { value, label: t(LABELS[value]), ...(reason ? { unavailable: reason } : {}) };
+        const count = counts[value];
+        return {
+          value,
+          label: t(onlineCategoryLabel(value, videos)),
+          ...(reason ? { unavailable: reason } : {}),
+          ...(count === undefined ? {} : { count }),
+        };
       })}
       narrow={narrow}
       label={t('place.search')}
+      {...(measure ? { measure } : {})}
       onChoose={onChoose}
     />
   );

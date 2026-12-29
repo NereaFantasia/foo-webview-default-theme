@@ -13,7 +13,7 @@ describe('QueuePage', () => {
     const html = env.render(<QueuePage top={66} height={667} />);
     expect(html).toContain('data-scene-element="queue"');
     expect(html).toContain(`--queue-row-height:${QUEUE_PAGE_ROW_HEIGHT}px`);
-    expect(html).not.toContain('data-queue-bounds');
+    expect(html).not.toContain('data-queue-history-key');
     // 没有队列也没有接下来：只写「队列是空的」，没有当前曲目卡
     expect(html).toMatch(/队列是空的|Queue is empty/i);
   });
@@ -27,18 +27,11 @@ describe('QueuePage', () => {
     expect(QUEUE_PAGE_ROW_HEIGHT).toBe(56);
   });
 
-  it('列头有撤销、重做、清空、定位当前与发送到播放列表五个键，队列里没有曲目时撤销、重做、清空、发送置灰', async () => {
+  it('列底没有工具条，只有定位键：停在置顶处时藏着，也不进无障碍树', async () => {
     const env = await startSceneEnv();
     await startSceneQueue(env);
     const html = env.render(<QueuePage top={66} height={667} />);
-    for (const name of [
-      /撤销|Undo/,
-      /重做|Redo/,
-      /清空已加入队列|Clear added tracks/,
-      /定位当前|Go to current/,
-      /发送到播放列表|Send added tracks/,
-    ])
-      expect(html).toMatch(name);
-    expect(html).toContain('aria-disabled="true"');
+    expect(html).not.toContain('role="toolbar"');
+    expect(html).toMatch(/data-queue-locate="hidden"[^>]*aria-hidden="true"/);
   });
 });

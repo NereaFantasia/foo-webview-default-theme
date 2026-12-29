@@ -10,8 +10,13 @@ import {
 } from '../../../../src/nav/sidebar/sidebarNav.ts';
 
 describe('sidebar nav', () => {
-  it('每一项去一个一级地点，顶部是首页与收藏；资料库七项，视频在文件夹后面', () => {
-    expect(TOP_ITEMS.map((item) => item.place)).toEqual(['home', 'favorites']);
+  it('每一项去一个一级地点，顶部是首页、发现、收藏与下载；资料库七项，视频在文件夹后面', () => {
+    expect(TOP_ITEMS.map((item) => item.place)).toEqual([
+      'home',
+      'discover',
+      'favorites',
+      'downloads',
+    ]);
     expect(LIBRARY_ITEMS.map((item) => item.place)).toEqual([
       'recent',
       'artists',
@@ -24,10 +29,12 @@ describe('sidebar nav', () => {
     for (const item of SIDEBAR_ITEMS) expect(PLACES[item.place].level).toBe(1);
   });
 
-  it('首页、收藏、艺人、专辑、歌曲、流派、文件夹、视频与设置上线，其余置灰', () => {
+  it('首页、发现、收藏、下载、艺人、专辑、歌曲、流派、文件夹、视频与设置上线，其余置灰', () => {
     expect(SIDEBAR_ITEMS.filter((item) => item.ready).map((item) => item.id)).toEqual([
       'home',
+      'discover',
       'favorites',
+      'downloads',
       'artists',
       'albums',
       'songs',
@@ -45,6 +52,12 @@ describe('sidebar nav', () => {
       id: 'home',
     });
     expect(sidebarSelectionOf({ id: 'albums' })).toEqual({ kind: 'item', id: 'albums' });
+    // 本地曲目的单曲页归「歌曲」；在线曲目不在媒体库里，一处都不亮
+    expect(sidebarSelectionOf({ id: 'song', subject: '["E:/a.flac","A"]' })).toEqual({
+      kind: 'item',
+      id: 'songs',
+    });
+    expect(sidebarSelectionOf({ id: 'song', subject: '["wy","7","A"]' })).toBeNull();
     expect(sidebarSelectionOf({ id: 'album', subject: 'Modal Soul\0Nujabes' })).toEqual({
       kind: 'item',
       id: 'albums',

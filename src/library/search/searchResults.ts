@@ -1,6 +1,6 @@
 import type { LibraryTrackPartial } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
-import { atom, type Atom } from 'jotai/vanilla';
+import { atom, type Atom, type Getter } from 'jotai/vanilla';
 import { settle } from '../../host/hostCall.ts';
 import { waitForHost, type HostReadyFace } from '../../host/waitForHost.ts';
 import type { Store } from '../../kit/store.ts';
@@ -69,6 +69,32 @@ const INITIAL: SearchResultsState = {
   loadingMore: false,
   moreFailed: false,
 };
+
+/**
+ * 下拉用：换词后新结果到齐前，`state`、`albums`、`artists`、`best` 一起留着上一批，列表不先缩短再撑回。
+ * 手上没有可用的结果时照实交出读取中
+ */
+export function holdWhileLoading(source: SearchResultsService): SearchResultsService {
+  const current = (get: Getter) => ({
+    state: get(source.state),
+    albums: get(source.albums),
+    artists: get(source.artists),
+    best: get(source.best),
+  });
+  let held: ReturnType<typeof current> | undefined;
+  const shown = atom((get) => {
+    const next = current(get);
+    if (next.state.status !== 'loading' || held?.state.status !== 'ready') held = next;
+    return held;
+  });
+  return {
+    ...source,
+    state: atom((get) => get(shown).state),
+    albums: atom((get) => get(shown).albums),
+    artists: atom((get) => get(shown).artists),
+    best: atom((get) => get(shown).best),
+  };
+}
 
 /**
  * library.query 没有 offset，续页扩大有序前缀并整份替换，不拼接可能重复或改序的旧页

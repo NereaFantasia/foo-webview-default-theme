@@ -50,7 +50,7 @@ export function layoutBox(frame: Pick<SceneFrame, 'width' | 'height'>): {
   return { width: frame.width / scale, height: frame.height / scale };
 }
 
-/** 侧栏容纳判断：缩放后窗宽小于 700px 时回退至居中布局，页签与菜单中的侧栏切换项亦不渲染 */
+/** 侧栏容纳判断：缩放后窗宽小于 700px 时回退至居中布局，右上角的侧栏键与菜单中的侧栏切换项亦不渲染 */
 export function sidebarFits(frame: Pick<SceneFrame, 'width' | 'height'>): boolean {
   return layoutBox(frame).width >= SIDEBAR_MIN_WIDTH;
 }
@@ -65,14 +65,44 @@ export function coverSizeOf(box: { readonly width: number; readonly height: numb
   return Math.max(COVER_MIN, Math.floor(fit));
 }
 
+/** 键档位对应的命中区边长与图标边长 */
+const KEY_BOX: Readonly<Record<KeySize, number>> = { compact: 36, regular: 40, large: 48 };
+const KEY_ICON: Readonly<Record<KeySize, number>> = { compact: 24, regular: 24, large: 28 };
+
+/** 图标到命中区边缘的距离。行两端的键向外移出这段距离，图标与封面边缘对齐 */
+export const keyInsetOf = (size: KeySize): number => (KEY_BOX[size] - KEY_ICON[size]) / 2;
+
+/** 音量、乱序、上一首、播放、下一首、循环、更多七个键紧挨着排成一行，两端图标对齐封面边缘时的宽度 */
+const spreadWidthOf = (size: KeySize): number => 7 * KEY_BOX[size] - 2 * keyInsetOf(size);
+
+/** 播放控制五个键的最大间距 */
+const KEY_GAP_MAX = 8;
+
+export interface KeyRow {
+  /** 显示乱序键与循环键 */
+  readonly order: boolean;
+  /** 播放控制居中，音量键在行首，更多键在行尾。为假时更多键在曲目信息行 */
+  readonly spread: boolean;
+  /** 播放控制各键的间距（CSS 像素） */
+  readonly gap: number;
+  /** `spread` 为假时，音量键与播放控制之间留空 */
+  readonly volumeGap: boolean;
+}
+
 /**
- * 传输控制行根据封面宽度动态调整按键显示：
- * - 封面宽度 ≥ 216px：五个按键完整显示
- * - 封面宽度处于 176px 至 216px：收起播放顺序切换键
- * - 封面宽度 < 176px：进一步收起音量键前的空白间距
+ * 按封面宽度与键档位决定传输控制行的排法
+ *
+ * 封面容得下七个键时分到两端，多出的宽度先分给间距。容不下时音量键与播放控制紧挨着居中，
+ * 封面不足 216px 收起乱序键与循环键，不足 176px 再收起音量键旁的留空
  */
-export function keyRowOf(cover: number): { readonly order: boolean; readonly volumeGap: boolean } {
-  return { order: cover >= 216, volumeGap: cover >= 176 };
+export function keyRowOf(cover: number, size: KeySize): KeyRow {
+  const spare = cover - spreadWidthOf(size);
+  return {
+    order: cover >= 216,
+    spread: spare >= 0,
+    gap: Math.min(KEY_GAP_MAX, Math.max(0, Math.floor(spare / 6))),
+    volumeGap: cover >= 176,
+  };
 }
 
 /** 信息行收藏按键容纳判断：封面列宽度小于 216px 时曲目文字可用宽度较窄，收藏操作收归至更多菜单中 */
@@ -100,23 +130,16 @@ export const keyBoxOf = (height: number): number => (isCompact(height) ? 36 : 40
 /** 进度组件总高度（进度条 6px、命中区上下各 8px 及底部时间行） */
 export const PROGRESS_HEIGHT = 44;
 
-/** 传输控制行大按键命中区边长与最小容纳封面宽度 */
-const LARGE_KEY_BOX = 48;
-const LARGE_KEYS_MIN_COVER = 5 * LARGE_KEY_BOX + 16;
-
 /**
- * 计算传输控制行（播放顺序、上一曲、播放/暂停、下一曲、音量）的控件尺寸规格
+ * 计算传输控制行（音量、乱序、上一曲、播放/暂停、下一曲、循环）的控件尺寸规格
  *
- * 紧凑高度（窗高 < 466）取 compact（36px）；大窗高（字号大档）且封面宽度容得下大按键序列时取 large（48px，图标 28px），
+ * 紧凑高度（窗高 < 466）取 compact（36px）；大窗高（字号大档）且封面宽度容得下整行大按键时取 large（48px，图标 28px），
  * 其余情况回退为 regular（40px）。中档窗高受列内垂直高度约束，不放大按键尺寸，避免压缩封面区域
  */
 export function keySizeOf(height: number, cover: number): KeySize {
   if (isCompact(height)) return 'compact';
-  return height >= LARGE_HEIGHT && cover >= LARGE_KEYS_MIN_COVER ? 'large' : 'regular';
+  return height >= LARGE_HEIGHT && cover >= spreadWidthOf('large') ? 'large' : 'regular';
 }
-
-/** 键档位对应的命中区边长 */
-const KEY_BOX: Readonly<Record<KeySize, number>> = { compact: 36, regular: 40, large: 48 };
 
 /** 封面列整组元素（封面、曲目信息行、进度、传输控制行）的尺寸规格（CSS 像素） */
 export interface StackLayout {
@@ -158,7 +181,7 @@ const CENTER_LINE_RATIO = 0.5;
  * 侧栏展开时封面列右边界向侧栏区域延伸的补偿量（CSS 像素）
  *
  * 整组元素在「视口左边界至视口中心线」区间内水平居中（即 0.45 栏宽追加 0.05 倍视口宽度）。
- * 若仅按 0.45 栏宽居中，视觉上整组元素偏左（顶部页签位于视口中心线上，导致封面相对中心线距离偏大）
+ * 若仅按 0.45 栏宽居中，视觉上整组元素偏左
  */
 export function columnReachOf(box: { readonly width: number }): number {
   return Math.round(box.width * (CENTER_LINE_RATIO - COVER_COLUMN_RATIO));

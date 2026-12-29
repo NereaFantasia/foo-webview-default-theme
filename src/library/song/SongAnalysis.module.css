@@ -1,0 +1,75 @@
+.vocals {
+  margin-top: var(--spacingVerticalM);
+}
+
+/* 没有人声的地方只剩中线 */
+.strip {
+  position: relative;
+  overflow: hidden;
+  height: 28px;
+}
+
+.strip::before {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 1px) 0 auto;
+  height: 2px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--line-subtle);
+}
+
+.strip > span {
+  position: absolute;
+  top: 50%;
+  min-width: 2px;
+  height: calc(100% * var(--level));
+  translate: 0 -50%;
+  border-radius: var(--borderRadiusSmall);
+  background: var(--accent);
+}
+
+.caption {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+/* 名称一列按最长的一个定宽，各条的起点对齐 */
+.traits {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) 28px;
+  align-items: center;
+  column-gap: var(--spacingHorizontalM);
+  margin: var(--spacingVerticalM) 0 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase200);
+  line-height: 26px;
+}
+
+.traits > div,
+.traits dd {
+  display: contents;
+}
+
+.traits dt {
+  color: var(--text-secondary);
+}
+
+.amount {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.bar {
+  overflow: hidden;
+  height: 4px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--line-subtle);
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}

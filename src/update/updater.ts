@@ -139,6 +139,8 @@ export interface UpdaterOptions {
   readonly now?: () => number;
   readonly suffix?: () => string;
   readonly pause?: () => Promise<void>;
+  /** 重启 foobar2000 经它执行，由装配层在重启前保存页面，答 `quit` 的结果 */
+  readonly leaving?: (quit: () => Promise<boolean>) => Promise<boolean>;
 }
 export interface UpdaterService {
   readonly status: Atom<UpdateStatus>;
@@ -199,6 +201,7 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
   const keys = options.keys ?? BUILT_IN_KEYS;
   const random = options.random ?? Math.random;
   const now = options.now ?? Date.now;
+  const leaving = options.leaving ?? ((quit) => quit());
   const install = {
     suffix: options.suffix ?? randomSuffix,
     pause:
@@ -503,7 +506,7 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
     restart: () =>
       maintaining || store.get(status).phase === 'maintenance'
         ? Promise.resolve(false)
-        : hostCommand(() => host.misc.restart()),
+        : leaving(() => hostCommand(() => host.misc.restart())),
     dispose() {
       disposed = true;
       for (const off of offs) off();

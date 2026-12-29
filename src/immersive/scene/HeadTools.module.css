@@ -1,0 +1,19 @@
+.tools {
+  display: flex;
+  flex: none;
+  gap: var(--spacingHorizontalXS);
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+/* 控制层静止时一起淡出，淡出慢、回来快；菜单开着、键盘焦点在里面、查找框里有字时不淡 */
+:global([data-idle])
+  .tools:not(:has(:focus-visible, [aria-expanded='true'], input:not(:placeholder-shown))) {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--motion-normal);
+}
+
+/* 设置的编辑开着时让位，与控制层的键一样 */
+:global([data-editing]) .tools {
+  opacity: 0;
+}

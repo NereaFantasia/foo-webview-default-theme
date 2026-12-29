@@ -13,6 +13,7 @@ import {
   type LyricsChoiceState,
   type LyricsCandidatePreview,
 } from './lyricsSearchSession.ts';
+import type { AppleLyricsAccess } from './online/appleLyrics.ts';
 import type { LyricsHttpHost } from './online/lyricsHttp.ts';
 import type { createLyricsOnline } from './online/lyricsOnline.ts';
 import type { FoundLyrics } from './online/lyricsSearch.ts';
@@ -21,6 +22,8 @@ import type { LyricsCandidate, LyricsQuery } from './online/lyricsSource.ts';
 export interface LyricsTarget extends LyricsTrack {
   /** 网络流的曲名可在相同路径下变化，查询元数据也参与过期保护 */
   readonly query: LyricsQuery;
+  /** 平台标明这首是纯音乐。本地文件的标签另由本地歌词服务读出，两者任一成立就不到在线来源找词 */
+  readonly instrumental?: true;
 }
 
 export type LyricsState =
@@ -30,7 +33,7 @@ export type LyricsState =
   | {
       readonly status: 'missing';
       readonly key: string;
-      readonly reason: 'local' | 'online' | 'metadata';
+      readonly reason: 'local' | 'online' | 'metadata' | 'instrumental';
     }
   | { readonly status: 'failed'; readonly key: string; readonly stage: 'local' | 'online' }
   | LyricsReady;
@@ -46,6 +49,8 @@ export interface LyricsDeps {
   readonly archive?: LyricsArchive;
   /** 自动取词先问缓存、取到再写回；没有时每次都联网 */
   readonly cache?: Pick<LyricsCacheService, 'lookup' | 'store'>;
+  /** 没有给时不用 Apple Music */
+  readonly apple?: AppleLyricsAccess;
 }
 
 export interface LyricsService {
@@ -181,6 +186,19 @@ export function startLyrics(store: Store, deps: LyricsDeps): LyricsService {
       input = '';
       outcome = null;
       store.set(state, local);
+      return;
+    }
+    // 按曲名与艺人搜纯音乐，搜到的是别的版本的词
+    if (target.instrumental || local.instrumental) {
+      cancel();
+      input = '';
+      outcome = null;
+      store.set(
+        state,
+        local.status === 'ready'
+          ? local
+          : { status: 'missing', key: target.key, reason: 'instrumental' },
+      );
       return;
     }
     // 只交出查询字段，不把曲目路径或调用方附带的其他属性传进在线来源

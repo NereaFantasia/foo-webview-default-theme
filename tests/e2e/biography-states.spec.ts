@@ -9,13 +9,16 @@ import { openPlayer } from '../fixtures/playerPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 import { lastfmCalls, withoutMusicbrainz } from '../fixtures/musicbrainzSamples.ts';
 import {
-  expandBiographyArticle,
+  biographySettled,
+  chooseBiographyAction,
   openBiographyLink,
   openBiographySettings,
+  refreshBiography,
 } from '../fixtures/biographyActions.ts';
 import { openRightCardPage } from '../fixtures/rightCardPage.ts';
 
 const panel = (page: Page) => page.locator('[data-biography]');
+const section = (page: Page, name: string) => panel(page).locator(`[data-info-section="${name}"]`);
 
 async function start(page: Page, width = 1280) {
   const env = await openPlayer(page, {
@@ -54,19 +57,20 @@ async function start(page: Page, width = 1280) {
 }
 
 for (const colorScheme of ['dark', 'light'] as const) {
-  test(`${colorScheme} 关闭态显示真实库内资料，不联网，无图不留大框，直达在线设置并可后退`, async ({
+  test(`${colorScheme} 关闭态显示真实库内资料，不联网，没有照片时显示首字母，直达在线设置并可后退`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     const env = await start(page);
     await expect(panel(page).getByText('在线简介未开启')).toBeVisible();
-    await expect(panel(page).locator('[data-biography-library]')).toContainText(
-      '3 首 · 45分钟 · 1 张专辑 · 1 张参与专辑',
+    await expect(section(page, 'library')).toContainText(
+      /专辑\s*1\s*曲目\s*3\s*时长\s*45\s*分钟\s*参与专辑\s*1/,
     );
-    await expect(panel(page).locator('[data-biography-collaborators]')).toHaveText(
-      '常合作艺人 Guest · Other',
-    );
-    await expect(panel(page).locator('[data-biography-photos]')).toHaveCount(0);
+    await expect(section(page, 'collaborators').getByRole('listitem')).toHaveText([
+      /Guest\s*2 首/,
+      /Other\s*1 首/,
+    ]);
+    await expect(panel(page).locator('[data-biography-monogram]')).toBeVisible();
     expect(lastfmCalls(env.host.callsTo('http.get'))).toEqual([]);
     await openBiographySettings(page);
     await expect(page.getByRole('heading', { level: 2, name: '在线内容' })).toBeFocused();
@@ -93,16 +97,15 @@ test('无资料和网络错误分开，保留本地统计，重选与刷新可�
   await openBiographyLink(page);
   await panel(page).getByRole('button', { name: '确认艺人', exact: true }).click();
   await expect(panel(page).getByText('未找到可用简介')).toBeVisible();
-  await expect(panel(page).locator('[data-biography-library]')).toContainText('3 首');
-  await expect(panel(page).locator('[data-biography-collaborators]')).toContainText('Guest');
-  const refresh = panel(page).getByRole('button', { name: '刷新简介' });
-  await expect(refresh).toBeEnabled();
+  await expect(section(page, 'library')).toContainText(/曲目\s*3/);
+  await expect(section(page, 'collaborators')).toContainText('Guest');
+  await biographySettled(page);
   env.host.answer(
     'http.get',
     withoutMusicbrainz({ success: true, status: 503, headers: {}, body: '' }),
   );
-  await refresh.click();
-  await expect(panel(page).getByText('无法连接数据源', { exact: true })).toBeVisible();
+  await refreshBiography(page);
+  await expect(section(page, 'bio').getByText('无法连接数据源')).toBeVisible();
   await expect(panel(page).getByText('未找到可用简介')).toHaveCount(0);
   env.host.answer(
     'http.get',
@@ -113,11 +116,10 @@ test('无资料和网络错误分开，保留本地统计，重选与刷新可�
       body: String(params['url']).endsWith('/+wiki') ? biographyHtml() : biographyOverviewHtml(),
     })),
   );
-  await refresh.click();
+  await refreshBiography(page);
   await expect(panel(page).getByText('第一段简介。', { exact: true })).toBeVisible();
-  await expandBiographyArticle(page);
   await expect(panel(page).getByText('CC BY-SA 3.0')).toBeVisible();
-  await panel(page).getByRole('button', { name: '重新确认艺人' }).click();
+  await chooseBiographyAction(page, '更换关联艺人');
   await openBiographyLink(page);
   await expect(panel(page).getByRole('textbox', { name: 'Last.fm 艺人链接' })).toBeVisible();
   await expect(panel(page).getByText('第一段简介。', { exact: true })).toHaveCount(0);
@@ -127,7 +129,7 @@ test('无资料和网络错误分开，保留本地统计，重选与刷新可�
 test('窄窗直达设置时收起覆盖层，焦点落到分区标题，不横向溢出', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const env = await start(page, 390);
-  await expect(panel(page).locator('[data-biography-library]')).toContainText('3 首');
+  await expect(section(page, 'library')).toContainText(/曲目\s*3/);
   await openBiographySettings(page);
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 2, name: '在线内容' })).toBeFocused();
@@ -155,7 +157,6 @@ for (const [colorScheme, width] of [
     await expect(note).toBeHidden();
     await expect(panel(page).getByText('尚未关联在线资料')).toHaveCount(0);
     await expect(field).toBeHidden();
-    await expect(panel(page).getByRole('button', { name: '刷新简介' })).toHaveCount(0);
     await summary.focus();
     await page.keyboard.press('Enter');
     await expect(field).toBeVisible();
@@ -177,8 +178,7 @@ for (const [colorScheme, width] of [
     await openBiographyLink(page);
     await expect(field).toHaveValue('https://www.last.fm.evil.example/music/Queen');
     const held = env.host.hold('http.get');
-    await panel(page).getByRole('button', { name: '简介选项' }).click();
-    await page.getByRole('menuitem', { name: '重新匹配', exact: true }).click();
+    await chooseBiographyAction(page, '重新匹配');
     await expect.poll(() => held.pending.length).toBe(1);
     await expect(panel(page).getByRole('progressbar', { name: '正在读取简介' })).toHaveCount(1);
     held.respond(0, { success: true, status: 500, headers: {}, body: '' });

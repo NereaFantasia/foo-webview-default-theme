@@ -45,12 +45,35 @@ function mergeSameTime(lines: readonly LyricLine[]): LyricLine[] {
   return merged;
 }
 
+/**
+ * 网易云把作词、作曲等制作信息写成 JSON 行：`{"t":0,"c":[{"tx":"作曲: "},{"tx":"某人","li":"头像地址"}]}`，`t` 可能缺省。
+ * 取出其中的文字；不是这种格式的行原样返回
+ */
+function creditText(line: string): string {
+  if (!line.startsWith('{')) return line;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(line);
+  } catch {
+    return line;
+  }
+  const parts: unknown = typeof raw === 'object' && raw !== null ? Reflect.get(raw, 'c') : null;
+  if (!Array.isArray(parts)) return line;
+  return parts
+    .map((part: unknown): unknown =>
+      typeof part === 'object' && part !== null ? Reflect.get(part, 'tx') : '',
+    )
+    .filter((text) => typeof text === 'string')
+    .join('')
+    .trim();
+}
+
 function plainLines(text: string): string[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => !META_TAG.test(line))
-    .map((line) => line.replace(TIME_TAGS, '').trim())
+    .map((line) => creditText(line.replace(TIME_TAGS, '').trim()))
     .filter((line) => line !== '');
 }
 
@@ -62,15 +85,26 @@ function parseTtml(text: string): LyricLine[] {
   }
 }
 
+/** 没有时间轴的 TTML（Apple 标 `itunes:timing="None"`）：每个 `<p>` 是一行 */
+function untimedTtml(text: string): string {
+  try {
+    const rows = new DOMParser().parseFromString(text, 'text/xml').querySelectorAll('body p');
+    return [...rows].map((row) => row.textContent).join('\n');
+  } catch {
+    return '';
+  }
+}
+
 /**
- * 整理一份歌词原文：TTML 按 TTML 解析；其余按 LRC 一族（普通、增强、ESLyric 逐字）解析，通篇没有时间码
+ * 整理一份歌词原文：TTML 按 TTML 解析，没有时间轴时当纯文本；其余按 LRC 一族（普通、增强、ESLyric 逐字）解析，通篇没有时间码
  * 就当纯文本。`[offset:]` 不应用：它的正负号各家播放器理解不一，照原码显示与别处看到的时间一致
  * 解析不出一行字时答 null
  */
 export function parseLyricsText(text: string): LyricsContent | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith('<') && /<tt[\s>]/.test(trimmed)) return syncedContent(parseTtml(trimmed));
+  if (trimmed.startsWith('<') && /<tt[\s>]/.test(trimmed))
+    return syncedContent(parseTtml(trimmed)) ?? plainContent(untimedTtml(trimmed));
   const timed = syncedContent(mergeSameTime(parseLrcLike(trimmed).lines));
   if (timed) return timed;
   return plainContent(trimmed);

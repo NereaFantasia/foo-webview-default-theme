@@ -54,6 +54,11 @@ function setup() {
   return { ...env, store, target, service, write, fetcher, descriptor: () => descriptor };
 }
 
+/** 健康检查等满时限没有应答：进程还在，只是忙 */
+const silent = () => new DOMException('等待超时', 'TimeoutError');
+/** 端口连不上：进程已经不在 */
+const refused = () => new TypeError('Failed to fetch');
+
 describe('本地后端连接', () => {
   it('取消一条请求不影响同连接上的其他请求，已取消信号不发送请求', async () => {
     const env = setup();
@@ -272,8 +277,7 @@ describe('本地后端连接', () => {
     const env = setup();
     await env.service.connect(env.target);
     const miss = (times: number) => {
-      for (let at = 0; at < times; at += 1)
-        env.fetcher.mockRejectedValueOnce(new Error('连接中断'));
+      for (let at = 0; at < times; at += 1) env.fetcher.mockRejectedValueOnce(silent());
     };
     miss(2);
     await vi.advanceTimersByTimeAsync(30000);
@@ -285,5 +289,96 @@ describe('本地后端连接', () => {
     expect(env.store.get(env.service.failed)).toBe(true);
     await env.service.connect(env.target);
     expect(env.store.get(env.service.failed)).toBe(false);
+  });
+
+  it('判定中断后同一次启动的后端巡检又答上：撤销中断，请求照常发出', async () => {
+    vi.useFakeTimers();
+    const env = setup();
+    await env.service.connect(env.target);
+    for (let at = 0; at < 3; at += 1) env.fetcher.mockRejectedValueOnce(silent());
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(env.store.get(env.service.failed)).toBe(true);
+    await expect(env.service.request('/ping')).rejects.toThrow('本地后端尚未连接');
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(env.store.get(env.service.failed)).toBe(false);
+    await expect(env.service.request('/ping')).resolves.toMatchObject({ port: 12345 });
+  });
+
+  /** 宿主拉起过几次进程；`alive` 是现在活着的那一个的序号，更早的进程连不上 */
+  function processes(env: ReturnType<typeof setup>) {
+    const spawns = () => env.host.callsTo('shell.spawn').length;
+    const state = { alive: spawns() };
+    env.fetcher.mockImplementation(async () => {
+      if (spawns() < state.alive) throw refused();
+      return Response.json({
+        ...env.descriptor(),
+        runtime: env.target.runtimeVersion,
+        arch: env.target.runtimeArch,
+      });
+    });
+    return { spawns, exit: () => (state.alive = spawns() + 1) };
+  }
+
+  it('连续三次连不上才算进程不在了，自动再拉起一个；只是没应答时不拉起', async () => {
+    vi.useFakeTimers();
+    const env = setup();
+    await env.service.connect(env.target);
+    const { spawns, exit } = processes(env);
+    for (let at = 0; at < 3; at += 1) env.fetcher.mockRejectedValueOnce(silent());
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(env.store.get(env.service.failed)).toBe(true);
+    expect(spawns()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(env.store.get(env.service.failed)).toBe(false);
+    exit();
+    await vi.advanceTimersByTimeAsync(31000);
+    expect(spawns()).toBe(2);
+    expect(env.store.get(env.service.failed)).toBe(false);
+    await expect(env.service.request('/ping')).resolves.toMatchObject({ port: 12345 });
+  });
+
+  it('进程反复退出时最多自动拉起三次，之后等用户重试', async () => {
+    vi.useFakeTimers();
+    const env = setup();
+    await env.service.connect(env.target);
+    const { spawns, exit } = processes(env);
+    for (let round = 0; round < 4; round += 1) {
+      exit();
+      await vi.advanceTimersByTimeAsync(31000);
+    }
+    expect(spawns()).toBe(4);
+    expect(env.store.get(env.service.failed)).toBe(true);
+    await env.service.connect(env.target);
+    expect(spawns()).toBe(5);
+    expect(env.store.get(env.service.failed)).toBe(false);
+  });
+
+  it.each([
+    ['什么都没写', '进程没有开始运行'],
+    ['只写了启动标记', '进程启动未完成'],
+    ['写了连接信息但健康检查不通', '进程已启动，健康检查没有应答'],
+  ] as const)('启动等满 15 秒仍连不上，报错写明后端停在哪一步：%s', async (scene, reason) => {
+    vi.useFakeTimers();
+    const env = setup();
+    const put = (path: string, text: string) => env.files.set(path, new TextEncoder().encode(text));
+    env.host.answer('shell.spawn', (params) => {
+      const args = params['args'];
+      if (!Array.isArray(args)) throw new Error('缺少启动参数');
+      const launchId = String(args[args.indexOf('--launch-id') + 1]);
+      if (scene === '只写了启动标记') put(`state/backend-start-${launchId}.json`, '{}');
+      if (scene === '写了连接信息但健康检查不通')
+        put(
+          `state/backend-run-${launchId}.json`,
+          JSON.stringify({ ...env.descriptor(), launchId }),
+        );
+      return { success: true, processId: 123 };
+    });
+    env.fetcher.mockRejectedValue(new Error('连接被拒绝'));
+    const rejected = expect(env.service.connect(env.target)).rejects.toThrow(
+      `本地后端连接超时：${reason}`,
+    );
+    await vi.advanceTimersByTimeAsync(16000);
+    await rejected;
+    expect(env.store.get(env.service.failed)).toBe(true);
   });
 });

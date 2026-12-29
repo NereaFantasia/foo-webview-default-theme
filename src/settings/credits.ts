@@ -8,6 +8,7 @@ export type CreditId =
   | 'fluentIcons'
   | 'jotai'
   | 'tanstackVirtual'
+  | 'three'
   | 'neteaseApi'
   | 'materialColors'
   | 'amll'
@@ -124,13 +125,23 @@ export const CREDIT_SECTIONS: readonly CreditSection[] = [
         packages: ['@tanstack/react-virtual'],
       },
       {
+        id: 'three',
+        name: 'three.js',
+        author: 'three.js authors',
+        role: 'settings.creditRole3d',
+        license: 'MIT',
+        url: 'https://threejs.org/',
+        packages: ['three'],
+      },
+      {
         id: 'neteaseApi',
-        name: 'NeteaseCloudMusicApi Enhanced',
-        author: 'MoeFurina',
+        name: 'NeteaseCloudMusicApi',
+        author: 'MFC-Creations',
         role: 'settings.creditRoleOnlineMusic',
         license: 'MIT',
-        url: 'https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced',
-        packages: ['@neteasecloudmusicapienhanced/api'],
+        url: 'https://github.com/MFC-Creations/NeteaseCloudMusicApi',
+        // 上游库随网易云模块下载，不在主题自己的依赖里
+        packages: [],
       },
     ],
   },

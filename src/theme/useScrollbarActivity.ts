@@ -112,7 +112,8 @@ export function useScrollbarActivity(boundaryRef?: RefObject<HTMLElement | null>
 
       clearTimers(state);
       state.fadeStep = 0;
-      node.dataset.scrollbarsVisible = 'active';
+      // 连续滚动只延后淡出，避免每次都让滚动条的样式失效
+      if (node.dataset.scrollbarsVisible !== 'active') node.dataset.scrollbarsVisible = 'active';
 
       state.idleTimer = setTimeout(() => {
         startFade(node);

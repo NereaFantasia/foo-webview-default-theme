@@ -8,7 +8,7 @@ import type { GroupRun } from './groupLayout.ts';
 import { readGroupsPrefs, writeGroupsPrefs, type GroupsPrefs } from './playlistGroupsPrefs.ts';
 import { createHolds, createSlots } from '../playlistHolds.ts';
 import type { PlaylistRowsService } from '../playlistRows.ts';
-import { DEFAULT_GROUP_MODE, GROUP_MODES } from '../sortPatterns.ts';
+import { groupPatternsOf, type CustomGroupPatterns, type GroupChoice } from '../sortPatterns.ts';
 
 /** 行变了到重取游程之间的合并窗口，毫秒 */
 export const GROUPS_COALESCE_MS = 150;
@@ -67,8 +67,11 @@ export interface PlaylistGroupsService {
    * 选中当前这一档也重排：依据是各列表共用的偏好，换到别的列表、列表里加了曲目或点过列头之后，
    * 顺序已经对不上它，只有再选一次能让它对上
    * 重排被拒（列表锁着）时照样换档重取，组按现有顺序算；同一组被拆成几段由页面的横幅告知
+   * 选 `custom` 时要已有一级串，没有就不改
    */
-  setMode(guid: string, mode: number): Promise<void>;
+  setMode(guid: string, mode: GroupChoice): Promise<void>;
+  /** 存下自定义的两个串并切到这一档，之后同 `setMode` */
+  setCustom(guid: string, custom: CustomGroupPatterns): Promise<void>;
   setEnabled(enabled: boolean): void;
   retry(guid: string): void;
   dismissFailure(guid: string): void;
@@ -149,8 +152,8 @@ export function startPlaylistGroups(
     const stale = () => disposed || entry.closed || generation !== entry.generation;
     await entry.sorting;
     if (stale()) return;
-    const mode = GROUP_MODES[store.get(prefs).mode] ?? GROUP_MODES[DEFAULT_GROUP_MODE];
-    const patterns = [...(mode?.patterns ?? [])];
+    const { mode, custom } = store.get(prefs);
+    const patterns = [...groupPatternsOf(mode, custom).patterns];
     // 两次读尽量同刻：弱版本比的就是它们之间列表有没有动。页只取一行、只投影 index
     const [grouped, page] = await Promise.all([
       settle(() => host.playlist.getGroupRuns(patterns, entry.guid)),
@@ -241,6 +244,29 @@ export function startPlaylistGroups(
     if (entry) update(entry, { collapsed: change(read(entry).collapsed) });
   }
 
+  /** 换到 `next` 的依据：存下，按它重排这张列表，再让各张重取游程 */
+  async function regroup(guid: string, next: GroupsPrefs): Promise<void> {
+    if (disposed || (next.mode === 'custom' && next.custom.primary.trim() === '')) return;
+    const current = store.get(prefs);
+    if (
+      current.mode !== next.mode ||
+      current.custom.primary !== next.custom.primary ||
+      current.custom.secondary !== next.custom.secondary
+    ) {
+      store.set(prefs, next);
+      persist();
+    }
+    const { sort } = groupPatternsOf(next.mode, next.custom);
+    const sorting = connected ? settle(() => host.playlist.sort(guid, sort, false)) : null;
+    for (const entry of entries()) {
+      entry.generation += 1;
+      if (entry.guid === guid && sorting) entry.sorting = sorting;
+      update(entry, { runs: [], total: 0, collapsed: new Set() });
+      schedule(entry);
+    }
+    await sorting;
+  }
+
   async function connect(): Promise<void> {
     if (!(await waiter.done) || disposed) return;
     connected = true;
@@ -268,23 +294,8 @@ export function startPlaylistGroups(
     expandAll(guid) {
       collapse(guid, (current) => (current.size > 0 ? new Set() : current));
     },
-    async setMode(guid, mode) {
-      const current = store.get(prefs);
-      if (disposed || GROUP_MODES[mode] === undefined) return;
-      if (current.mode !== mode) {
-        store.set(prefs, { ...current, mode });
-        persist();
-      }
-      const sort = GROUP_MODES[mode]?.sort ?? '';
-      const sorting = connected ? settle(() => host.playlist.sort(guid, sort, false)) : null;
-      for (const entry of entries()) {
-        entry.generation += 1;
-        if (entry.guid === guid && sorting) entry.sorting = sorting;
-        update(entry, { runs: [], total: 0, collapsed: new Set() });
-        schedule(entry);
-      }
-      await sorting;
-    },
+    setMode: (guid, mode) => regroup(guid, { ...store.get(prefs), mode }),
+    setCustom: (guid, custom) => regroup(guid, { ...store.get(prefs), mode: 'custom', custom }),
     setEnabled(enabled) {
       const current = store.get(prefs);
       if (disposed || current.enabled === enabled) return;

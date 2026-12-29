@@ -158,7 +158,7 @@ export function FontPicker({
       {names.map((name) => (
         <Option key={name} value={name} text={name}>
           <span className={classes.option}>
-            <span className={classes.name} title={name}>
+            <span className={classes.name} data-tip={name}>
               {name}
             </span>
             <span

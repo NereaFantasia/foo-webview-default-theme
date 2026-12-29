@@ -13,6 +13,7 @@ import { backgroundAppearanceAtom } from './backgroundAppearance.ts';
 import {
   backgroundCoverAtom,
   backgroundParametersAtom,
+  backgroundShadeAtom,
   backgroundSourceAtom,
   type BackgroundSource,
 } from './windowBackground.ts';
@@ -78,6 +79,9 @@ function BackgroundLayer({
       data-scheme={view.scheme}
       aria-hidden="true"
     >
+      {view.source === 'material' && !view.solid && (
+        <div className={styles.shade} data-background-shade />
+      )}
       {view.source !== 'material' && (
         <>
           <div className={styles.art}>
@@ -100,6 +104,7 @@ export function WindowBackground({ solidColor }: { readonly solidColor: string }
   const scheme = useAtomValueRawSync(colorSchemeAtom);
   const solid = useAtomValueRawSync(backdropSolidAtom);
   const parameters = useAtomValueRawSync(backgroundParametersAtom);
+  const shade = useAtomValueRawSync(backgroundShadeAtom);
   const appearance = useAtomValueRawSync(backgroundAppearanceAtom);
   const cover = useAtomValueRawSync(backgroundCoverAtom);
   const image = useAtomValueRawSync(backgroundImageAtom);
@@ -116,11 +121,22 @@ export function WindowBackground({ solidColor }: { readonly solidColor: string }
         '--background-saturation': appearance.saturation / 100,
         '--background-exposure': appearance.brightness / 100,
         '--background-blur': `${parameters.blur}px`,
-        '--background-shade': parameters.shade / 100,
+        '--background-shade': shade / 100,
         '--background-inactive': focused ? 0 : parameters.inactive / 100,
       },
     }),
-    [source, scheme, solid, solidColor, cover.url, image.url, appearance, parameters, focused],
+    [
+      source,
+      scheme,
+      solid,
+      solidColor,
+      cover.url,
+      image.url,
+      appearance,
+      parameters,
+      shade,
+      focused,
+    ],
   );
   const [scene, setScene] = useState<Scene>(() => ({
     serial: 0,

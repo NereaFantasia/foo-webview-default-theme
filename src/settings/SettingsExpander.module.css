@@ -1,39 +1,63 @@
-/* 外框与设置卡相同；圆角里的悬停底色靠这里裁掉。图标 20 宽，换行的控件与子行按它对齐到文字左缘 */
+/*
+ * 外框与底色分在卡头与展开区上，展开区连同底色一起滑出、滑回。图标 20 宽，换行的控件与子行按它对齐到
+ * 文字左缘；子行的右缘与卡头控件的右缘对齐，让出开合键
+ */
 .root {
   --settings-icon-size: 20px;
+  --settings-toggle-size: 32px;
+  --settings-row-start: calc(
+    var(--spacingHorizontalL) + var(--spacingHorizontalXXS) + var(--settings-icon-size) +
+      var(--spacingHorizontalXL)
+  );
+  --settings-row-end: calc(
+    var(--spacingHorizontalXS) + var(--settings-toggle-size) + var(--spacingHorizontalS)
+  );
+
   position: relative;
-  overflow: clip;
-  border: var(--strokeWidthThin) solid var(--line);
-  border-radius: var(--radius-control);
-  background-color: var(--bg-view-control);
 }
 
-/* 卡头：图标 20、文字占余量，控件、预览与箭头按内容宽排在右边；连外框 58 高，与设置卡齐平 */
+.largeIcon {
+  --settings-icon-size: 32px;
+}
+
+/*
+ * 卡头：图标、文字占余量，控件、预览与开合键按内容宽排在右边；连外框 68 高，与设置卡齐平。
+ * 项与项之间隔 8，图标到文字另补到 20
+ */
 .head {
   box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: var(--spacingHorizontalL);
+  column-gap: var(--spacingHorizontalS);
   row-gap: var(--spacingVerticalMNudge);
   width: 100%;
-  min-height: 56px;
+  min-height: 68px;
   margin: 0;
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL);
-  border: 0;
-  background-color: transparent;
+  padding: var(--spacingVerticalL) var(--spacingHorizontalXS) var(--spacingVerticalL)
+    calc(var(--spacingHorizontalL) + var(--spacingHorizontalXXS));
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-settings-card);
   color: inherit;
   font: inherit;
   text-align: start;
   cursor: default;
 }
 
+/* 展开区在场时下沿接着展开区，下面两个角是直角；下沿的线就是两块之间的分隔线 */
+.attached {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/* 悬停、按下的底色叠在卡的底色上 */
 .interactive:hover {
-  background-color: var(--state-hover);
+  background-image: linear-gradient(var(--state-hover), var(--state-hover));
 }
 
 button.interactive:active {
-  background-color: var(--state-pressed);
+  background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
 }
 
 button.head:focus-visible {
@@ -44,25 +68,33 @@ button.head:focus-visible {
 .icon {
   display: inline-flex;
   flex: none;
-  color: var(--text-secondary);
+  margin-inline-end: calc(var(--spacingHorizontalXL) - var(--spacingHorizontalS));
+  color: var(--text-primary);
 }
 
 .accent {
   color: var(--accent);
 }
 
+/* Fluent 图标的字形四周留白，画成 24 才与 WinUI 图标位里 20 宽的字形一样大；图标位仍占 20 */
+.root:not(.largeIcon) .icon > svg {
+  width: 24px;
+  height: 24px;
+  margin: calc(-1 * var(--spacingHorizontalXXS));
+}
+
+/* 标题取字体本身的行高，说明行紧接在下面，与 WinUI 设置卡的两行文字同高 */
 .text {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: var(--spacingVerticalXXS);
   min-width: 0;
 }
 
 .title {
   color: var(--text-primary);
   font-size: var(--fontSizeBase300);
-  line-height: var(--lineHeightBase300);
+  line-height: normal;
 }
 
 .described {
@@ -71,7 +103,7 @@ button.head:focus-visible {
 }
 
 .description {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
@@ -87,17 +119,14 @@ button.head:focus-visible {
   min-width: 0;
 }
 
-/* 卡窄：控件换到下一行，与文字左对齐、占满一行；箭头留在首行右端 */
-.stacked {
-  padding-bottom: var(--spacingVerticalM);
-}
-
+/* 卡窄：控件换到下一行，与文字左对齐、占满一行；开合键留在首行右端 */
 .stacked .control {
   order: 1;
   flex-basis: 100%;
   box-sizing: border-box;
   justify-content: stretch;
-  padding-left: calc(var(--settings-icon-size) + var(--spacingHorizontalL));
+  padding-left: calc(var(--settings-icon-size) + var(--spacingHorizontalXL));
+  padding-right: calc(var(--settings-row-end) - var(--spacingHorizontalXS));
 }
 
 .preview {
@@ -111,9 +140,9 @@ button.head:focus-visible {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin: 0 calc(var(--spacingHorizontalS) * -1) 0 0;
+  width: var(--settings-toggle-size);
+  height: var(--settings-toggle-size);
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: var(--borderRadiusMedium);
@@ -136,20 +165,32 @@ button.head:focus-visible {
 .chevron {
   flex: none;
   color: var(--text-secondary);
+  transition: transform var(--motion-fast) var(--curveDecelerateMid);
+}
+
+/* 整条是按钮的卡头里，箭头两侧各让 8，占开合键同样的 32 宽 */
+button.head > .chevron {
+  margin-inline: var(--spacingHorizontalS);
 }
 
 .flipped {
   transform: rotate(180deg);
 }
 
-/* 展开区滑进滑出时超出的部分裁掉；展开区自己不裁，里面的焦点环画得全 */
-.clip {
-  overflow: clip;
-  border-top: var(--strokeWidthThin) solid var(--line);
+/* 开合时钉在原位当裁剪框（`flowFold.ts`），里面的展开区上下滑动 */
+.fold {
+  display: flow-root;
 }
 
+/* 展开区自成一块，底比卡头暗一级：左右下三边与下面两个圆角，圆角里子行的悬停底色由它裁掉 */
 .panel {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow: clip;
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-top: 0;
+  border-end-start-radius: var(--radius-control);
+  border-end-end-radius: var(--radius-control);
+  background-color: var(--bg-settings-panel);
 }

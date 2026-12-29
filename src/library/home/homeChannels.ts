@@ -25,8 +25,29 @@ export interface HomeChannelsState {
   readonly saveFailed: boolean;
 }
 
+/** 频道的条数上限；存档超过这个数时整份按读取失败处理 */
+export const CHANNEL_LIMIT = 100;
+
+/**
+ * 已保存的频道里查询与 `query` 相同的那一条：去掉首尾空白后逐字比较，名字与排序不计。
+ * `except` 是正在编辑的那一条的 id
+ */
+export function channelWithQuery(
+  items: readonly HomeChannel[],
+  query: string,
+  except?: string,
+): HomeChannel | undefined {
+  const wanted = query.trim();
+  return items.find((item) => item.id !== except && item.query.trim() === wanted);
+}
+
+/** 现在能不能新建频道：存档已读到，没有保存正在进行，条数没到上限 */
+export function canAddChannel(state: HomeChannelsState): boolean {
+  return state.status === 'ready' && !state.saving && state.items.length < CHANNEL_LIMIT;
+}
+
 export function parseHomeChannels(raw: unknown): HomeChannel[] | null {
-  if (!Array.isArray(raw) || raw.length > 100) return null;
+  if (!Array.isArray(raw) || raw.length > CHANNEL_LIMIT) return null;
   const result: HomeChannel[] = [];
   const ids = new Set<string>();
   for (const row of raw) {
@@ -60,7 +81,8 @@ export interface HomeChannelsHost extends HostReadyFace {
 }
 
 /**
- * 保存成功后才替换列表；读回失败时禁止覆盖未知存档
+ * 保存成功后才替换列表；读回失败时禁止覆盖未知存档。
+ * 新建或改了查询时，查询与别的频道相同就不保存；存档里原有的重复条目仍可改名字与排序
  * 写入经公共写入助手，没有传入 `writer` 时每次保存都按失败处理
  */
 export function startHomeChannels(
@@ -126,6 +148,8 @@ export function startHomeChannels(
       const items = store.get(state).items;
       const index = items.findIndex((item) => item.id === channel.id);
       if ((editing && index < 0) || (!editing && index >= 0)) return false;
+      const queryChanged = items[index]?.query.trim() !== channel.query.trim();
+      if (queryChanged && channelWithQuery(items, channel.query, channel.id)) return false;
       return write(
         index < 0
           ? [...items, channel]

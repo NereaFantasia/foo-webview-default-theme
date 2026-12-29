@@ -15,6 +15,11 @@ export interface SeekPreview {
   readonly keyboard: boolean;
   readonly descriptionId: string;
   readonly anchor: { getBoundingClientRect(): DOMRect };
+  /**
+   * 收起这次预览，焦点不动（Esc）。预览画在 Fluent `Tooltip` 里时，显示着的 Tooltip 先在文档上接走 Esc，
+   * 要在它的 `onVisibleChange` 里见到 `documentKeyboardEvent` 时调这个
+   */
+  dismiss(): void;
 }
 
 interface PreviewOptions {
@@ -24,24 +29,50 @@ interface PreviewOptions {
   readonly position: number;
   readonly dragging: boolean;
   readonly descriptionId: string;
+  /** 指针停够多久才出预览，毫秒；缺省 50 */
+  readonly openMs?: number;
+  /** Esc 收起预览时一并调用：外面随这条线展开的内容跟着收起 */
+  readonly onDismiss?: () => void;
 }
 
-/** 悬停等待从进入时开始；显示后跟随输入，拖动与键盘共用真实目标而非动画位置 */
+/**
+ * 键盘寻轨的预览在最后一次按键后留这么久，毫秒：连按时一直在，停手后自己收起，焦点仍留在进度条上。
+ * 聚焦后出现的内容要能不挪开焦点就收起，Esc 立刻收起（`escape`、`dismiss`）
+ */
+const KEY_PREVIEW_MS = 1500;
+
+/**
+ * 悬停等待从进入时开始；显示后跟随输入，拖动与键盘共用真实目标而非动画位置。键盘预览只随按键出现，
+ * 单是聚焦不出
+ */
 export function useSeekPreview(element: RefObject<HTMLElement | null>, options: PreviewOptions) {
-  const { enabled, generation, duration, position, dragging } = options;
+  const { enabled, generation, duration, position, dragging, openMs = 50 } = options;
   const [open, setOpen] = useState(false);
   const [epoch, setEpoch] = useState(generation);
   const [hover, setHover] = useState<number | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const inside = useRef(false);
-  const pressing = useRef(false);
   const pointerType = useRef('');
   const wasDragging = useRef(false);
   const touchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reveal = useMemo(
-    () => createHoverReveal({ openMs: 50, closeMs: 100, onChange: setOpen }),
-    [],
+    () => createHoverReveal({ openMs, closeMs: 100, onChange: setOpen }),
+    [openMs],
   );
+  // 收起键盘预览。拖动中不动拖动的保留理由；指针还停在线上时，下一次移动重新算作进入，悬停预览照常再出
+  const endKey = () => {
+    clearTimeout(keyTimer.current);
+    setKeyboard(false);
+    reveal.hold('focus', false);
+    if (wasDragging.current) return;
+    inside.current = false;
+    reveal.dismiss();
+  };
+  const escape = () => {
+    endKey();
+    options.onDismiss?.();
+  };
   const at = (clientX: number) => {
     const box = element.current?.getBoundingClientRect();
     return box?.width ? Math.min(1, Math.max(0, (clientX - box.left) / box.width)) : 0;
@@ -53,6 +84,7 @@ export function useSeekPreview(element: RefObject<HTMLElement | null>, options: 
     inside.current = false;
     reveal.dismiss();
     clearTimeout(touchTimer.current);
+    clearTimeout(keyTimer.current);
   }, [generation, enabled, reveal]);
   useLayoutEffect(() => {
     const node = element.current;
@@ -96,12 +128,14 @@ export function useSeekPreview(element: RefObject<HTMLElement | null>, options: 
       setHover(null);
       inside.current = false;
       clearTimeout(touchTimer.current);
+      clearTimeout(keyTimer.current);
     };
     document.addEventListener('visibilitychange', visibility);
     return () => {
       document.removeEventListener('visibilitychange', visibility);
       reveal.dispose();
       clearTimeout(touchTimer.current);
+      clearTimeout(keyTimer.current);
     };
   }, [reveal]);
 
@@ -114,6 +148,7 @@ export function useSeekPreview(element: RefObject<HTMLElement | null>, options: 
           generation,
           keyboard,
           descriptionId: options.descriptionId,
+          dismiss: escape,
           anchor: {
             getBoundingClientRect() {
               const node = element.current;
@@ -138,10 +173,14 @@ export function useSeekPreview(element: RefObject<HTMLElement | null>, options: 
       setKeyboard(true);
       reveal.hold('focus', true);
       reveal.show();
+      clearTimeout(keyTimer.current);
+      keyTimer.current = setTimeout(endKey, KEY_PREVIEW_MS);
     },
+    /** Esc：收起键盘预览，焦点不动 */
+    escape,
     press(event: PointerEvent<HTMLElement>) {
       if (!enabled || event.button !== 0) return;
-      pressing.current = true;
+      clearTimeout(keyTimer.current);
       pointerType.current = event.pointerType;
       setKeyboard(false);
       setHover(at(event.clientX));
@@ -153,12 +192,10 @@ export function useSeekPreview(element: RefObject<HTMLElement | null>, options: 
         touchTimer.current = setTimeout(() => reveal.hold('touch', false), 3000);
       }
     },
-    pressed() {
-      pressing.current = false;
-    },
     move(event: PointerEvent<HTMLElement>) {
       if (!enabled || event.pointerType === 'touch') return;
       setHover(at(event.clientX));
+      clearTimeout(keyTimer.current);
       setKeyboard(false);
       reveal.hold('focus', false);
       if (!inside.current && !dragging) {
@@ -166,13 +203,8 @@ export function useSeekPreview(element: RefObject<HTMLElement | null>, options: 
         reveal.enter();
       }
     },
-    focus() {
-      if (!enabled || pressing.current || !element.current?.matches(':focus-visible')) return;
-      setKeyboard(true);
-      reveal.hold('focus', true);
-      reveal.show();
-    },
     blur() {
+      clearTimeout(keyTimer.current);
       setKeyboard(false);
       reveal.hold('focus', false);
     },

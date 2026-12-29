@@ -1,5 +1,6 @@
 import { atom } from 'jotai/vanilla';
 import { defineConfigPref } from '../../host/configPref.ts';
+import { isHotkeyChord } from '../../host/hotkeys.ts';
 import { fontWeightOf } from '../../kit/variableFont.ts';
 import { LYRICS_MOTION_PRESET_VALUES } from '../lyricsMotion.ts';
 import { fontNameOf } from '../../theme/fontStack.ts';
@@ -137,26 +138,6 @@ const AMLL_CUSTOM: DesktopMotionCustom = {
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
-/**
- * 至少一个修饰键，末尾是一个非修饰键的键名。键名本身由宿主校验，这里只拦截明显不合格式的值
- */
-const CHORD =
-  /^((?:(?:Ctrl|Alt|Shift|Win)\+){1,4})((?!(?:Ctrl|Alt|Shift|Win)$)(?:[A-Za-z0-9]{1,9}|[-=[\];',./\\]))$/;
-
-/** 宿主的系统热键拒收的组合：文本编辑与窗口切换的常用键。修饰键按 Ctrl、Alt、Shift、Win 的次序书写，键名大写 */
-const REFUSED_CHORDS: ReadonlySet<string> = new Set([
-  'CTRL+A',
-  'CTRL+C',
-  'CTRL+V',
-  'CTRL+X',
-  'CTRL+Y',
-  'CTRL+Z',
-  'CTRL+SHIFT+Z',
-  'ALT+F4',
-  'ALT+TAB',
-  'ALT+SPACE',
-]);
-
 function field(raw: unknown, key: string): unknown {
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
     ? Reflect.get(raw, key)
@@ -173,78 +154,6 @@ function flag(raw: unknown, fallback: boolean): boolean {
 
 function color(raw: unknown): string {
   return typeof raw === 'string' && HEX.test(raw) ? raw.toLowerCase() : '';
-}
-
-/** 宿主接受的系统热键：要带 Ctrl、Alt 或 Win（只有 Shift 不行，单独的功能键也不行），且不在拒收的组合里 */
-export function isHotkeyChord(raw: unknown): raw is string {
-  const match = typeof raw === 'string' ? CHORD.exec(raw) : null;
-  if (!match) return false;
-  const [, prefix = '', key = ''] = match;
-  const held = new Set(prefix.toUpperCase().split('+').filter(Boolean));
-  if (!held.has('CTRL') && !held.has('ALT') && !held.has('WIN')) return false;
-  const ordered = ['CTRL', 'ALT', 'SHIFT', 'WIN'].filter((name) => held.has(name));
-  return !REFUSED_CHORDS.has([...ordered, key.toUpperCase()].join('+'));
-}
-
-/** 换算按键要用到的几项；浏览器的 `KeyboardEvent` 满足它 */
-export interface HotkeyInput {
-  readonly code: string;
-  readonly ctrlKey: boolean;
-  readonly altKey: boolean;
-  readonly shiftKey: boolean;
-  readonly metaKey: boolean;
-}
-
-/** `KeyboardEvent.code` 与宿主键名不一样的那些；字母与数字另按前缀换 */
-const CODE_NAMES: Readonly<Record<string, string>> = {
-  ArrowUp: 'Up',
-  ArrowDown: 'Down',
-  ArrowLeft: 'Left',
-  ArrowRight: 'Right',
-  Space: 'Space',
-  Enter: 'Enter',
-  Tab: 'Tab',
-  Backspace: 'Backspace',
-  Delete: 'Delete',
-  Insert: 'Insert',
-  Home: 'Home',
-  End: 'End',
-  PageUp: 'PageUp',
-  PageDown: 'PageDown',
-  Minus: '-',
-  Equal: '=',
-  BracketLeft: '[',
-  BracketRight: ']',
-  Semicolon: ';',
-  Quote: "'",
-  Comma: ',',
-  Period: '.',
-  Slash: '/',
-  Backslash: '\\',
-};
-
-/**
- * 录下的一次按键写成宿主 `keyboard.registerHotkey` 认的组合（`Ctrl+Alt+L`）；按键名取物理键位，
- * 不受 Shift 与输入法影响。只按了修饰键、或没有修饰键的普通键答 null，录键时接着等
- */
-export function hotkeyFromKeyboard(input: HotkeyInput): string | null {
-  const { code } = input;
-  const key = /^Key[A-Z]$/.test(code)
-    ? code.slice(3)
-    : /^Digit\d$/.test(code)
-      ? code.slice(5)
-      : /^F(?:[1-9]|1[0-2])$/.test(code)
-        ? code
-        : CODE_NAMES[code];
-  if (!key) return null;
-  const modifiers = [
-    input.ctrlKey && 'Ctrl',
-    input.altKey && 'Alt',
-    input.shiftKey && 'Shift',
-    input.metaKey && 'Win',
-  ].filter((name) => name !== false);
-  const chord = [...modifiers, key].join('+');
-  return isHotkeyChord(chord) ? chord : null;
 }
 
 function integer(raw: unknown, min: number, max: number): number | null {

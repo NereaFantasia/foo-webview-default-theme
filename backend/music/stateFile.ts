@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { rename, unlink, writeFile } from 'node:fs/promises';
-import { MusicError } from './musicError.ts';
+import { MusicError } from '../../src/server/musicError.ts';
 
 /** 先写同目录的临时文件再替换，读的一方看不到写了一半的内容。写不进去时报设置不可用。 */
 export async function writeStateFile(path: string, value: unknown): Promise<void> {

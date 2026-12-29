@@ -1,14 +1,17 @@
 import {
-  Add20Regular,
-  AddSquare20Regular,
-  Record20Regular,
-  Info20Regular,
-  Mic20Regular,
-  MoreHorizontal20Regular,
-  Next20Regular,
-  Play20Regular,
-  Star20Regular,
-  TextBulletListTree20Regular,
+  Add16Regular,
+  AddSquare16Regular,
+  ArrowUndo16Regular,
+  Info16Regular,
+  Live16Regular,
+  Mic16Regular,
+  MoreHorizontal16Regular,
+  MusicNote216Regular,
+  Next16Regular,
+  Play16Regular,
+  Star16Regular,
+  TextBulletListTree16Regular,
+  VideoClip16Regular,
   type FluentIcon,
 } from '@fluentui/react-icons';
 import type { MenuCommand } from 'foo-webview-sdk';
@@ -16,6 +19,7 @@ import { createElement, type ReactElement } from 'react';
 import type { RatingCommands } from '../host/contextMenu.ts';
 import type { MessageKey } from '../i18n/en.ts';
 import type { Translate } from '../i18n/translate.ts';
+import { AlbumIcon16 } from '../kit/albumIcons.ts';
 import type {
   ContextMenuBranch,
   ContextMenuCommand,
@@ -28,9 +32,12 @@ import type { MenuRating } from './trackMenuRating.ts';
 /** 各处曲目菜单共用的标准项。页面按显示顺序写这些 id，中间夹本页自己的条目 */
 export type TrackActionId =
   | 'play'
+  | 'play-mv'
   | 'play-next'
   | 'enqueue'
+  | 'create-station'
   | 'send-to'
+  | 'go-to-song'
   | 'go-to-album'
   | 'go-to-artist'
   | 'rating'
@@ -46,6 +53,16 @@ export interface TrackMenuHandlers {
   sendTo(target: SendTarget): void;
 }
 
+/**
+ * 「创建电台」与紧跟其后的「恢复原队列」。`run` 答是否已经起播。`reason` 不为 null 时「创建电台」置灰，写明原因；
+ * `restore` 为 null 时没有可恢复的队列，不出后一项
+ */
+export interface TrackStation {
+  readonly run: () => Promise<boolean>;
+  readonly reason: string | null;
+  readonly restore: (() => void) | null;
+}
+
 /** 「转到」的一个去处：打不开时 `open` 为 null，此刻已在那里时 `here` 为真 */
 export interface GoToTarget {
   readonly name: string;
@@ -55,8 +72,10 @@ export interface GoToTarget {
   readonly unavailable?: MessageKey;
 }
 
-/** 「转到」一组：所点那一首的专辑与各位艺人，艺人按标签顺序 */
+/** 「转到」一组：所点那一首的单曲页、专辑与各位艺人，艺人按标签顺序 */
 export interface TrackMenuGoTo {
+  /** 没有单曲页的（MV、网络流）不给 */
+  readonly song?: GoToTarget | null;
   readonly album: GoToTarget | null;
   readonly artists: readonly GoToTarget[];
 }
@@ -68,14 +87,22 @@ export interface TrackActionContext {
   readonly usable: boolean;
   /** 作用于多首：播放写「播放所选」，「转到」注明去的是右键的那一首 */
   readonly multiple: boolean;
+  /** 播放顺序是随机类，「下一首播放」置灰（`playNextBlockedAtom`） */
+  readonly playNextBlocked: boolean;
   readonly targets: readonly SendTarget[];
   readonly handlers: TrackMenuHandlers;
+  /** 打开「更多播放列表…」的对话框，从全部目标里选 */
+  readonly sendToMore: () => void;
   readonly goTo: TrackMenuGoTo | null;
   readonly rating: ContextMenuBranch | null;
   /** 宿主树里认出的「属性」；认不出为 null，这一项置灰 */
   readonly properties: (() => void) | null;
   /** 「更多命令」子菜单的内容，为空就不出这一项 */
   readonly more: readonly ContextMenuEntry[];
+  /** 以右键的那一首开电台；作用于多首或开不了时为 null，这一项不出 */
+  readonly station?: TrackStation | null;
+  /** 播放右键的那一首的 MV；作用于多首或它没有 MV 时为 null，这一项不出 */
+  readonly playMv?: (() => void) | null;
 }
 
 /** 一条标准命令：文字、图标、可用与否和执行都按菜单此刻的上下文算 */
@@ -91,29 +118,47 @@ interface TrackCommandAction {
   detail?(context: TrackActionContext): string | undefined;
 }
 
-type TrackCommandId = 'play' | 'play-next' | 'enqueue' | 'go-to-album' | 'properties';
+type TrackCommandId =
+  'play' | 'play-mv' | 'play-next' | 'enqueue' | 'go-to-song' | 'go-to-album' | 'properties';
 
 const COMMANDS: Readonly<Record<TrackCommandId, TrackCommandAction>> = {
   play: {
-    icon: Play20Regular,
+    icon: Play16Regular,
     label: ({ t, multiple }) => t(multiple ? 'context.playSelected' : 'album.play'),
     enabled: ({ usable }) => usable,
     run: ({ handlers }) => handlers.play(),
   },
-  'play-next': {
-    icon: Next20Regular,
-    label: ({ t }) => t('album.playNext'),
+  'play-mv': {
+    icon: VideoClip16Regular,
+    label: ({ t }) => t('online.playMv'),
     enabled: ({ usable }) => usable,
+    run: ({ playMv }) => playMv?.(),
+    hidden: ({ playMv }) => !playMv,
+  },
+  'play-next': {
+    icon: Next16Regular,
+    label: ({ t }) => t('album.playNext'),
+    enabled: ({ usable, playNextBlocked }) => usable && !playNextBlocked,
     run: ({ handlers }) => handlers.next(),
+    reason: ({ t, playNextBlocked }) =>
+      playNextBlocked ? t('context.playNextShuffled') : undefined,
   },
   enqueue: {
-    icon: Add20Regular,
+    icon: Add16Regular,
     label: ({ t }) => t('album.enqueue'),
     enabled: ({ usable }) => usable,
     run: ({ handlers }) => handlers.enqueue(),
   },
+  'go-to-song': {
+    icon: MusicNote216Regular,
+    label: ({ t }) => t('trackMenu.goToSong'),
+    enabled: ({ goTo }) => !!goTo?.song?.open,
+    run: ({ goTo }) => goTo?.song?.open?.(),
+    hidden: ({ goTo }) => !goTo?.song || goTo.song.here,
+    detail: ({ t, multiple }) => (multiple ? t('trackMenu.clickedTrack') : undefined),
+  },
   'go-to-album': {
-    icon: Record20Regular,
+    icon: AlbumIcon16,
     label: ({ t }) => t('trackMenu.goToAlbum'),
     enabled: ({ goTo }) => !!goTo?.album?.open,
     run: ({ goTo }) => goTo?.album?.open?.(),
@@ -123,7 +168,7 @@ const COMMANDS: Readonly<Record<TrackCommandId, TrackCommandAction>> = {
     detail: ({ t, multiple }) => (multiple ? t('trackMenu.clickedTrack') : undefined),
   },
   properties: {
-    icon: Info20Regular,
+    icon: Info16Regular,
     label: ({ t }) => t('trackMenu.properties'),
     enabled: ({ properties }) => !!properties,
     run: ({ properties }) => properties?.(),
@@ -144,32 +189,66 @@ function commandEntry(id: TrackCommandId, context: TrackActionContext): ContextM
   };
 }
 
-function sendToEntry({ t, usable, targets, handlers }: TrackActionContext): ContextMenuBranch {
+/** 「发送到」菜单里最多列出的目标列表数 */
+export const SEND_TO_LIMIT = 20;
+
+/**
+ * 「发送到」的各项，各处的「发送到」菜单都用这一份：新播放列表在前，其后按宿主的顺序列出目标列表，
+ * 锁定的置灰并写原因。目标超过 `SEND_TO_LIMIT` 张时只列前面这些，末尾是「更多播放列表…」，选它调 `more`
+ */
+export function sendToItems(
+  t: Translate,
+  targets: readonly SendTarget[],
+  handlers: Pick<TrackMenuHandlers, 'sendTo' | 'sendToNew'>,
+  more: () => void,
+): ContextMenuEntry[] {
+  const overflow = targets.length > SEND_TO_LIMIT;
+  return [
+    {
+      kind: 'command',
+      id: 'send-to-new',
+      label: t('album.sendToNew'),
+      icon: createElement(AddSquare16Regular),
+      onSelect: () => handlers.sendToNew(),
+    },
+    ...(targets.length > 0 ? [{ kind: 'separator' as const, id: 'targets-divider' }] : []),
+    ...targets.slice(0, SEND_TO_LIMIT).map((target): ContextMenuCommand => ({
+      kind: 'command',
+      id: `send:${target.guid}`,
+      label: target.name,
+      disabled: target.locked,
+      detail: target.locked ? t('context.locked') : undefined,
+      reason: target.locked ? t('playlist.lockedReason') : undefined,
+      onSelect: () => handlers.sendTo(target),
+    })),
+    ...(overflow
+      ? [
+          { kind: 'separator' as const, id: 'more-divider' },
+          {
+            kind: 'command' as const,
+            id: 'send-to-more',
+            label: t('context.sendToMore'),
+            onSelect: more,
+          },
+        ]
+      : []),
+  ];
+}
+
+function sendToEntry({
+  t,
+  usable,
+  targets,
+  handlers,
+  sendToMore,
+}: TrackActionContext): ContextMenuBranch {
   return {
     kind: 'submenu',
     id: 'send-to',
     label: t('album.sendTo'),
-    icon: createElement(TextBulletListTree20Regular),
+    icon: createElement(TextBulletListTree16Regular),
     disabled: !usable,
-    items: [
-      {
-        kind: 'command',
-        id: 'send-to-new',
-        label: t('album.sendToNew'),
-        icon: createElement(AddSquare20Regular),
-        onSelect: () => handlers.sendToNew(),
-      },
-      { kind: 'separator', id: 'targets-divider' },
-      ...targets.map((target): ContextMenuCommand => ({
-        kind: 'command',
-        id: `send:${target.guid}`,
-        label: target.name,
-        disabled: target.locked,
-        detail: target.locked ? t('context.locked') : undefined,
-        reason: target.locked ? t('context.locked') : undefined,
-        onSelect: () => handlers.sendTo(target),
-      })),
-    ],
+    items: sendToItems(t, targets, handlers, sendToMore),
   };
 }
 
@@ -188,7 +267,7 @@ function goToArtistEntries({ t, goTo, multiple }: TrackActionContext): ContextMe
         kind: 'command',
         id: 'go-to-artist',
         label: t('trackMenu.goToArtist'),
-        icon: createElement(Mic20Regular),
+        icon: createElement(Mic16Regular),
         disabled: !only.open,
         reason: only.open ? undefined : t('trackMenu.noArtistPage'),
         detail,
@@ -202,7 +281,7 @@ function goToArtistEntries({ t, goTo, multiple }: TrackActionContext): ContextMe
       kind: 'submenu',
       id: 'go-to-artist',
       label: t('trackMenu.goToArtist'),
-      icon: createElement(Mic20Regular),
+      icon: createElement(Mic16Regular),
       detail,
       items: artists.map((artist, index): ContextMenuCommand => ({
         kind: 'command',
@@ -225,6 +304,33 @@ function actionEntries(id: TrackActionId, context: TrackActionContext): ContextM
       return goToArtistEntries(context);
     case 'rating':
       return context.rating ? [context.rating] : [];
+    case 'create-station': {
+      const { station, multiple, t } = context;
+      return station && !multiple
+        ? [
+            {
+              kind: 'command',
+              id: 'create-station',
+              label: t('home.createStation'),
+              icon: createElement(Live16Regular),
+              disabled: station.reason !== null,
+              reason: station.reason ?? undefined,
+              onSelect: () => void station.run(),
+            },
+            ...(station.restore
+              ? [
+                  {
+                    kind: 'command' as const,
+                    id: 'radio-return',
+                    label: t('home.radioReturn'),
+                    icon: createElement(ArrowUndo16Regular),
+                    onSelect: station.restore,
+                  },
+                ]
+              : []),
+          ]
+        : [];
+    }
     case 'more-commands':
       return context.more.length
         ? [
@@ -232,11 +338,18 @@ function actionEntries(id: TrackActionId, context: TrackActionContext): ContextM
               kind: 'submenu',
               id: 'more-commands',
               label: context.t('album.moreCommands'),
-              icon: createElement(MoreHorizontal20Regular),
+              icon: createElement(MoreHorizontal16Regular),
               items: context.more,
             },
           ]
         : [];
+    case 'play':
+    case 'play-mv':
+    case 'play-next':
+    case 'enqueue':
+    case 'go-to-song':
+    case 'go-to-album':
+    case 'properties':
     default:
       return COMMANDS[id].hidden?.(context) ? [] : [commandEntry(id, context)];
   }
@@ -273,6 +386,34 @@ export function divider(id: string): ContextMenuSeparator {
   return { kind: 'separator', id };
 }
 
+/** 曲目菜单各组的内容。先后与组间的分隔线由 `arrangeTrackMenu` 定，没有内容的组不给 */
+export interface TrackMenuGroups {
+  /** 菜单所在界面的命令，不作用于曲目；还有打开作用对象自己的页面 */
+  readonly lead?: readonly TrackMenuItem[];
+  /** 起播、入队、播放 MV 与创建电台 */
+  readonly play: readonly TrackMenuItem[];
+  /** 收藏、下载、发送到与评分 */
+  readonly keep?: readonly TrackMenuItem[];
+  /** 正在播放的曲目独有的音质与停止 */
+  readonly playing?: readonly TrackMenuItem[];
+  /** 转到单曲、专辑与艺人 */
+  readonly goTo?: readonly TrackMenuItem[];
+  /** 本页对作用对象的命令，如筛选与移除 */
+  readonly page?: readonly TrackMenuItem[];
+  /** 复制、属性与宿主的命令 */
+  readonly info?: readonly TrackMenuItem[];
+}
+
+const GROUP_ORDER = ['lead', 'play', 'keep', 'playing', 'goTo', 'page', 'info'] as const;
+
+/** 转到一组的标准项 */
+export const GO_TO_ITEMS = ['go-to-song', 'go-to-album', 'go-to-artist'] as const;
+
+/** 各处曲目与专辑菜单统一的分组顺序；首尾与空组留下的分隔线由菜单外壳去掉 */
+export function arrangeTrackMenu(groups: TrackMenuGroups): TrackMenuItem[] {
+  return GROUP_ORDER.flatMap((name) => [...(groups[name] ?? []), divider(`${name}-divider`)]);
+}
+
 /**
  * 评分子菜单。`current` 为 null 时写「评分未知」，`'mixed'` 写「评分不同」，0 写「未评分」；点一档写入，
  * 点此刻已勾的那一档不重复写。`available` 是能选的几档，`clear` 为假时清除置灰
@@ -289,7 +430,7 @@ export function trackRatingEntries(
     kind: 'submenu',
     id: 'rating',
     label: t('trackMenu.rating'),
-    icon: createElement(Star20Regular),
+    icon: createElement(Star16Regular),
     disabled,
     items: [
       ...(current === null || current === 'mixed'

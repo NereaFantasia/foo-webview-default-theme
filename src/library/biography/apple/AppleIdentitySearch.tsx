@@ -1,4 +1,5 @@
 import { Button, Input, mergeClasses, Spinner } from '@fluentui/react-components';
+import { Search16Regular } from '@fluentui/react-icons';
 import { useEffect, useRef, useState } from 'react';
 import { useCommand } from '../../../nav/useCommand.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
@@ -90,7 +91,8 @@ export function AppleIdentitySearch({
         }}
       >
         <Input
-          className={mergeClasses(controls.field, styles.input)}
+          className={mergeClasses(controls.search, styles.input)}
+          contentBefore={<Search16Regular />}
           input={{ ref: input }}
           value={term}
           aria-label={t('biography.appleSearchLabel')}

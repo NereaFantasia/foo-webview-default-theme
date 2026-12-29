@@ -1,7 +1,10 @@
 import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { SILENT_SECONDS } from '../../../src/server/onlineAddress.ts';
 import type { MusicClient } from '../../../src/playback/musicClient.ts';
 import {
+  onlineCoverUrl,
+  stationCoverUrl,
   onlineTracksAtom,
   startOnlineTracks,
   withOnlineTrack,
@@ -49,6 +52,17 @@ describe('在线曲目的展示信息', () => {
       path: PATH,
     });
     expect(withOnlineTrack({ ...tagged, duration: 217.5 }, tracks).duration).toBe(217.5);
+    // 打不开时放的是代替它的静音，不当成这首歌的时长
+    expect(withOnlineTrack({ ...tagged, duration: SILENT_SECONDS }, tracks).duration).toBe(218.277);
+  });
+
+  // 流里的标签可能来自别的版本：留着专辑艺人，书脊、艺人行会印出别的曲目的艺人
+  it('清空流里标签的专辑艺人', () => {
+    const tagged = makeTrack({ path: PATH, albumArtist: '别人', albumArtists: ['别人'] });
+    expect(withOnlineTrack(tagged, new Map([['wy:64317', INFO]]))).toMatchObject({
+      albumArtist: '',
+      albumArtists: [],
+    });
   });
 
   it('不是在线曲目、还没取到或后端答没有时原样交回', () => {
@@ -82,6 +96,18 @@ describe('在线曲目的展示信息', () => {
     expect(info().get('tx:000l6b9v0OZO45')?.ref.platform).toBe('tx');
     service.want([{ platform: 'wy', id: '2' }]);
     expect(client.tracks).toHaveBeenCalledTimes(3);
+  });
+
+  it('同一个任务里分几次要的曲目合成一个请求，展示信息只更新一次', async () => {
+    const { store, client, service } = setup(async (input) =>
+      input.ids.map((id) => ({ ...INFO, ref: { platform: input.platform, id } })),
+    );
+    const updates = vi.fn();
+    onTestFinished(store.sub(onlineTracksAtom, updates));
+    for (const id of ['1', '2', '3']) service.want([{ platform: 'wy', id }]);
+    await settle();
+    expect(client.tracks.mock.calls.map(([input]) => input.ids)).toEqual([['1', '2', '3']]);
+    expect(updates).toHaveBeenCalledTimes(1);
   });
 
   it('取不到时不记成没有，下次再要会重取', async () => {
@@ -128,5 +154,53 @@ describe('在线曲目的展示信息', () => {
     service.want([{ platform: 'wy', id: '64317' }]);
     await settle();
     expect(client.tracks).not.toHaveBeenCalled();
+  });
+
+  it('搜到的 MV 没有清晰度，不当作完整的信息记下，仍向后端取；带清晰度的照常记下', async () => {
+    const found: MusicTrack = { ...INFO, ref: { platform: 'wy', id: 'mv_7' }, album: null };
+    const whole: MusicTrack = { ...found, video: { qualities: [720, 1080] } };
+    const { client, service, info } = setup(async () => [whole]);
+    service.remember([found]);
+    service.want([found.ref]);
+    await settle();
+    expect(client.tracks).toHaveBeenCalledTimes(1);
+    expect(info().get('wy:mv_7')?.video).toEqual({ qualities: [720, 1080] });
+    // 再次搜到同一支时，不把取到的清晰度盖掉
+    service.remember([found]);
+    expect(info().get('wy:mv_7')?.video).toEqual({ qualities: [720, 1080] });
+  });
+
+  it('Apple 图床封面按请求边长向上取整到 2 的幂档，最大 1024', () => {
+    const url = 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a/JAY.jpg/600x600bb.jpg';
+    expect(onlineCoverUrl(url)).toBe(url);
+    expect(onlineCoverUrl(url, 80)).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a/JAY.jpg/128x128bb.jpg',
+    );
+    expect(onlineCoverUrl(url, 200)).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a/JAY.jpg/256x256bb.jpg',
+    );
+    expect(onlineCoverUrl(url, 2000)).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a/JAY.jpg/1024x1024bb.jpg',
+    );
+  });
+
+  it('Apple 图床改边长时保留裁切方式、标题语言与宽高比', () => {
+    const base = 'https://is1-ssl.mzstatic.com/image/thumb/Features/v4/a/cover.png';
+    expect(onlineCoverUrl(`${base}/600x600cc.jpg`, 400)).toBe(`${base}/512x512cc.jpg`);
+    expect(onlineCoverUrl(`${base}/600x600SC.DN02.jpg?l=zh-Hans`, 100)).toBe(
+      `${base}/128x128SC.DN02.jpg?l=zh-Hans`,
+    );
+    // 视频画面按短边取：256 是高
+    expect(onlineCoverUrl(`${base}/960x540mv.jpg`, 200)).toBe(`${base}/455x256mv.jpg`);
+  });
+
+  it('Apple Music 的歌曲封面能得出电台封面，缩小后外框还在；视频画面与其他平台没有', () => {
+    const base = 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/a/cover.jpg';
+    const station = stationCoverUrl(`${base}/600x600bb.jpg`);
+    expect(station).toBe(`${base}/600x600AM.RSSB04.jpg`);
+    expect(onlineCoverUrl(station ?? '', 40)).toBe(`${base}/128x128AM.RSSB04.jpg`);
+    expect(stationCoverUrl(`${base}/960x540mv.jpg`)).toBeNull();
+    expect(stationCoverUrl('https://p1.music.126.net/a/600x600bb.jpg')).toBeNull();
+    expect(stationCoverUrl(null)).toBeNull();
   });
 });

@@ -16,6 +16,7 @@
   align-items: center;
   min-width: 0;
   border-top: var(--strokeWidthThin) solid var(--line-subtle);
+  will-change: var(--press-layer);
 }
 /* 状态层垫在内容之下，从细线下沿铺到条的四边，半透明而不是实底 */
 .item::before {
@@ -25,12 +26,13 @@
   z-index: -1;
   border-radius: var(--borderRadiusMedium);
   pointer-events: none;
+  transition: background-color var(--motion-faster) var(--curveLinear);
 }
 .item:hover::before {
-  background-image: linear-gradient(var(--state-hover), var(--state-hover));
+  background-color: var(--state-hover);
 }
 .item:has(.row:active)::before {
-  background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
+  background-color: var(--state-pressed);
 }
 /* ⋯ 键与状态层右缘留出和行内左缘一样的间距 */
 .row + button {
@@ -89,6 +91,12 @@
 
 .text {
   display: grid;
+  min-width: 0;
+}
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacingHorizontalS);
   min-width: 0;
 }
 .title,

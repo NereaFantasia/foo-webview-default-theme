@@ -1,12 +1,13 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom, type createStore } from 'jotai/vanilla';
-import { hostCommand, settle } from '../../host/hostCall.ts';
+import { hostCommand } from '../../host/hostCall.ts';
+import { activateAutoplaylist } from '../../host/hostPlaylists.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import { anyIs, isQueryableValue } from '../../track/trackQuery.ts';
 import type { AlbumsState } from '../albums.ts';
 import { fetchAlbumTracks } from '../albumTracks.ts';
-import { albumKeyOf, trackPathOf } from '../../host/libraryContract.ts';
+import { albumGroupsAtom, albumKeyOf, trackPathOf } from '../../host/libraryContract.ts';
 import type { TrackActionsService } from '../../track/trackActions.ts';
 import type { SendTarget } from '../../track/trackListActions.ts';
 import type { ArtistRow } from './artistIndex.ts';
@@ -61,6 +62,7 @@ export function startArtistActions(
           name,
           albums.albums,
           credited.find((row) => row.name === name),
+          store.get(albumGroupsAtom),
         );
         return [...parts.own, ...parts.guest].map(albumKeyOf);
       }),
@@ -153,12 +155,9 @@ export function startArtistActions(
       );
     },
     autoplaylist(names: readonly string[], query: string) {
-      return run(async () => {
-        const result = await settle(() =>
-          host.playlist.createAutoplaylist(names.join(', '), query),
-        );
-        return !!result && result.success !== false;
-      });
+      return run(
+        async () => (await activateAutoplaylist(host, names.join(', '), { query })) !== null,
+      );
     },
     openSongs: deps.openSongs,
     copy(names: readonly string[]) {

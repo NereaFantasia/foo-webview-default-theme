@@ -3,10 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { READY_TIMEOUT_MS } from '../../../src/host/waitForHost.ts';
 import { currentTrackAtom, playbackAtom, startPlayback } from '../../../src/playback/playback.ts';
 import { startOnlineTracks } from '../../../src/playback/onlineTracks.ts';
+import { installPrefStorage } from '../../../src/kit/localPref.ts';
+import { trackKeyOf } from '../../../src/playback/playbackContract.ts';
+import { startResumePoint } from '../../../src/playback/resumePoint.ts';
 import { skipIntentAtom } from '../../../src/playback/skipIntent.ts';
 import { HIGH_RES_SILENCE_MS } from '../../../src/playback/playbackEvents.ts';
 import { createVolumeSender } from '../../../src/playback/volume/volumeControl.ts';
 import { amplitudeOf } from '../../../src/playback/volumeScale.ts';
+import { entries, resetEventLog } from '../../../src/diagnostics/eventLog.ts';
+import { onlineAddress } from '../../../src/server/onlineAddress.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { makeTrack } from '../../fixtures/tracks.ts';
 import { installFakeHost, type UnitHost } from '../../fixtures/unitHost.ts';
@@ -219,6 +224,67 @@ describe('startPlayback', () => {
     expect(state().trackGeneration).toBe(idle);
   });
 
+  it('在线曲目从宿主开始打开到报换曲超过 3 秒时记进运行日志；本地曲目、没超过的与没有 starting 的不记', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    resetEventLog();
+    const host = installFakeHost();
+    playing(host);
+    await start(host);
+    const online = makeTrack({
+      path: onlineAddress(5000, { platform: 'bl', id: 'BV1' }, '128k') ?? '',
+    });
+    const open = (track: typeof online, ms: number) => {
+      host.emit('playback:starting', { command: 'next', paused: false });
+      vi.setSystemTime(Date.now() + ms);
+      host.emit('playback:trackChanged', track);
+    };
+    open(online, 3200);
+    open(online, 1000);
+    open(LUV, 5000);
+    vi.setSystemTime(Date.now() + 5000);
+    host.emit('playback:trackChanged', online);
+    const slow = entries().filter((entry) => entry.event === 'start.slow');
+    expect(slow.map((entry) => [entry.tag, entry.fields])).toEqual([
+      ['media', { ms: 3200, platform: 'bl' }],
+    ]);
+  });
+
+  it('宿主报播放中、位置停着记为停顿：开始播放到位置第一次走动之前都算，播放中停住满 200 毫秒才算', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const host = installFakeHost();
+    playing(host);
+    const { state } = await start(host);
+    const tick = (position: number, after = 0) => {
+      vi.setSystemTime(Date.now() + after);
+      host.emit('playback:timeHighRes', { hostTime: Date.now(), position });
+      return state().stalled;
+    };
+    expect(tick(42)).toBe(false);
+    // 在线曲目起播：宿主报播放中，位置停在片头等数据
+    host.emit('playback:stopped', { reason: 'starting_another' });
+    host.emit('playback:starting', { command: 'next', paused: false });
+    expect(state().stalled).toBe(true);
+    host.emit('playback:trackChanged', LUV);
+    host.emit('playback:stateChanged', {
+      hostTime: Date.now(),
+      state: 'playing',
+      canSeek: true,
+      position: 0,
+      duration: LUV.duration,
+    });
+    expect([tick(0, 100), tick(0, 100), tick(0, 1000)]).toEqual([true, true, true]);
+    expect(tick(0.1, 100)).toBe(false);
+    // 播放中短暂停住不算，满 200 毫秒才算
+    expect([tick(0.1, 100), tick(0.1, 100)]).toEqual([false, true]);
+    expect(tick(0.2, 100)).toBe(false);
+    host.emit('playback:paused', { paused: true });
+    expect([state().state, state().stalled]).toEqual(['paused', false]);
+    // 继续播放重新计时，不因暂停期间位置没动就算停顿
+    vi.setSystemTime(Date.now() + 5000);
+    host.emit('playback:paused', { paused: false });
+    expect([state().stalled, tick(0.2, 100), tick(0.3, 100)]).toEqual([false, false, false]);
+  });
+
   it('换曲过程中的停止不清展示；用户停止先核对，宿主答停着才清', async () => {
     const host = installFakeHost();
     playing(host);
@@ -366,15 +432,20 @@ describe('startPlayback', () => {
     const tracks = startOnlineTracks(store, client);
     const playback = startPlayback(store, host.fb, tracks);
     await playback.ready;
-    await settle();
     const state = () => store.get(playbackAtom);
-    expect(client.tracks).toHaveBeenCalledWith({ platform: 'wy', ids: ['7'] }, expect.anything());
+    await vi.waitFor(() =>
+      expect(client.tracks).toHaveBeenCalledWith({ platform: 'wy', ids: ['7'] }, expect.anything()),
+    );
     expect(state().track?.title).toBe(path);
     const generation = state().trackGeneration;
     answer([info]);
     await settle();
     expect(state().track).toMatchObject({ title: '在线曲目', artist: '艺人', path });
     expect(state().trackGeneration).toBe(generation);
+    // 别的曲目的展示信息到了，当前曲目对象不换，跟着它的界面不重画
+    const shown = state().track;
+    tracks.remember([{ ...info, ref: { platform: 'wy', id: '8' } }]);
+    expect(state().track).toBe(shown);
     host.emit('playback:trackChanged', LUV);
     expect(state().track?.title).toBe('Luv (sic) Part 3');
     expect(client.tracks).toHaveBeenCalledTimes(1);
@@ -484,6 +555,30 @@ describe('startPlayback', () => {
     host.answer('playback.next', hostFailure('NO_ACTIVE_ITEM'));
     await playback.next();
     expect(state().failure).toBe('command');
+  });
+
+  it('正在准备回到上次的曲目时按播放不发给宿主：那会从活动列表起播', async () => {
+    const point = { guid: 'g', row: 0, key: trackKeyOf(FEATHER), position: 9 };
+    installPrefStorage({ getItem: () => JSON.stringify(point), setItem: () => {} });
+    const host = installFakeHost();
+    host.answer('playback.getState', STOPPED);
+    host.answer('playlist.getPlaying', { success: true, found: false });
+    host.answer('playlist.getTracks', hostFailure('OPERATION_FAILED'));
+    const reading = host.hold('playlist.getTracks');
+    const { store, playback } = await start(host);
+    const resume = startResumePoint(
+      store,
+      { state: playbackAtom, addressed: Promise.resolve() },
+      host.fb,
+    );
+    try {
+      await vi.waitFor(() => expect(reading.pending).toHaveLength(1));
+      await playback.playOrPause();
+      expect(host.callsTo('playback.playOrPause')).toEqual([]);
+    } finally {
+      resume.dispose();
+      installPrefStorage(null);
+    }
   });
 
   it('上一首、下一首由播放服务统一记按键方向：各界面的键调用它就够，没连上宿主时不记', async () => {

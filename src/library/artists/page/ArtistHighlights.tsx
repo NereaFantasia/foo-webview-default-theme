@@ -1,4 +1,5 @@
-import { Spinner, Tab, TabList } from '@fluentui/react-components';
+import { Spinner, Tab } from '@fluentui/react-components';
+import { TabList } from '../../../motion/Surfaces.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useMemo } from 'react';
 import { translateAtom } from '../../../i18n/locale.ts';
@@ -7,7 +8,7 @@ import { newestFirst } from '../albumOrder.ts';
 import { ArtistTopTracks, type ArtistTopRow } from './ArtistTopTracks.tsx';
 import styles from './ArtistHighlights.module.css';
 
-/** 常听与热门：页签切换，最多 12 首（三栏时全露，两栏露前 10 首）；没有播放记录时改列他自己的曲目 */
+/** 常听与热门：页签切换，最多 12 首（三栏时全露，两栏露前 10 首）；没有播放记录时改列本地曲目 */
 export function ArtistHighlights() {
   const services = useArtists();
   const detail = useAtomValueRawSync(services.detail.state);
@@ -37,15 +38,14 @@ export function ArtistHighlights() {
     [mode, popular, played],
   );
   const loading = detail.plays.status === 'loading' || detail.status === 'loading';
-  // 没有播放记录（新导入的库）时改列他自己的曲目，按专辑新的在前，不出空块
-  const fallback = useMemo<readonly ArtistTopRow[]>(
-    () =>
-      newestFirst(detail.detail?.own ?? [], (group) => group.album)
-        .flatMap((group) => group.tracks)
-        .slice(0, 12)
-        .map((track) => ({ title: track.title, track, url: null, plays: null })),
-    [detail.detail],
-  );
+  // 没有播放记录（新导入的库）时改列他自己专辑里的曲目，没有自己专辑的列参与的曲目；按专辑新的在前，不出空块
+  const fallback = useMemo<readonly ArtistTopRow[]>(() => {
+    const { own = [], guest = [] } = detail.detail ?? {};
+    return newestFirst(own.length ? own : guest, (group) => group.album)
+      .flatMap((group) => group.tracks)
+      .slice(0, 12)
+      .map((track) => ({ title: track.title, track, url: null, plays: null }));
+  }, [detail.detail]);
   const unplayed = mode === 'played' && !loading && !rows.length;
   const listed = unplayed ? fallback : rows;
   if (compilation || (!rows.length && !popular.length && !loading && !fallback.length)) return null;

@@ -1,13 +1,16 @@
 import { guidOf } from '../../../../fixtures/fakePlaylists.ts';
-import { createStore } from 'jotai/vanilla';
+import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it } from 'vitest';
 import {
+  earlierPlaysFailedAtom,
+  queueHistoryAtom,
   startQueueReview,
   queueReviewAtom,
 } from '../../../../../src/playback/queue/review/queueReview.ts';
-import { reviewRowAt } from '../../../../../src/playback/queue/review/queueReviewModel.ts';
 import { makeTrack } from '../../../../fixtures/tracks.ts';
 import { installFakeHost } from '../../../../fixtures/unitHost.ts';
+
+import type { ListenEntry } from '../../../../../src/server/listenHistoryProtocol.ts';
 
 const track = (index: number) =>
   makeTrack({ path: `file://E:/Music/${index}.flac`, title: `曲目 ${index}` });
@@ -141,15 +144,13 @@ describe('唯一播放历史', () => {
     expect(s.titles()).toEqual(['曲目 1']);
     s.service.dispose();
   });
-  it('初读失败可由后续事件恢复，越界记录返回 null', async () => {
+  it('初读失败可由后续事件恢复', async () => {
     const s = setup(true);
     await tick();
     s.held?.respond(0, { success: false, code: 'NOT_FOUND', error: '无曲目' });
     await s.service.ready;
     s.change(1, 2);
     expect(s.titles()).toEqual(['曲目 1']);
-    expect(reviewRowAt(s.view(), -1)).toBeNull();
-    expect(reviewRowAt(s.view(), 1)).toBeNull();
     s.service.dispose();
   });
   it('释放后忽略未完成初读与宿主事件', async () => {
@@ -161,5 +162,91 @@ describe('唯一播放历史', () => {
     await s.service.ready;
     s.change(1, 2);
     expect(s.view()).toBe(before);
+  });
+});
+
+describe('历史页的各行', () => {
+  const listen = (index: number, at: number): ListenEntry => ({
+    at,
+    track: { kind: 'local', path: track(index).path, subsong: 0 },
+    title: `曲目 ${index}`,
+    artists: ['甲', '乙'],
+    album: '专辑',
+    duration: 200,
+    source: null,
+  });
+  async function setupHistory(recent: () => Promise<readonly ListenEntry[]>, port = 8000) {
+    const host = installFakeHost({
+      answers: {
+        playback: { getCurrentTrack: { success: true, found: true, track: track(0) } },
+      },
+    });
+    const store = createStore();
+    let time = 1000;
+    const listening = atom<number | null>(port || null);
+    const listens = {
+      port: listening,
+      recent,
+      path: (ref: { id: string }) => (ref.id === '放不了' ? null : `online:${ref.id}`),
+    };
+    const service = startQueueReview(store, host.fb, listens, () => time);
+    await service.ready;
+    const change = (index: number, at: number) => {
+      time = at;
+      host.emit('playback:trackChanged', track(index));
+    };
+    const rows = () => store.get(queueHistoryAtom).map((row) => [row.track.title, row.at]);
+    return { store, service, change, rows, port: listening };
+  }
+
+  it('本次运行的在前、以前的在后，都从新到旧；同一首只留最近一次，不列放不了的在线曲目', async () => {
+    const online = (id: string, at: number): ListenEntry => ({
+      ...listen(0, at),
+      track: { kind: 'online', ref: { platform: 'wy', id } },
+      title: `在线 ${id}`,
+    });
+    const s = await setupHistory(async () => [
+      // 本次运行里记下的，已由播放事件列出
+      listen(1, 2500),
+      listen(1, 900),
+      online('放不了', 850),
+      online('a', 800),
+      listen(5, 700),
+      listen(5, 600),
+    ]);
+    s.change(1, 2000);
+    s.change(2, 3000);
+    await s.service.readEarlier();
+    expect(s.rows()).toEqual([
+      ['曲目 1', 2000],
+      ['曲目 0', 1000],
+      ['在线 a', 800],
+      ['曲目 5', 700],
+    ]);
+    s.service.dispose();
+  });
+
+  it('读取失败时留着上次读到的并标出不全，重读成功后恢复；本地服务没连上时等连上再读', async () => {
+    let fail = false;
+    const s = await setupHistory(() =>
+      fail ? Promise.reject(new Error('读不出')) : Promise.resolve([listen(5, 700)]),
+    );
+    await s.service.readEarlier();
+    fail = true;
+    await s.service.readEarlier();
+    expect(s.rows()).toEqual([['曲目 5', 700]]);
+    expect(s.store.get(earlierPlaysFailedAtom)).toBe(true);
+    fail = false;
+    await s.service.readEarlier();
+    expect(s.store.get(earlierPlaysFailedAtom)).toBe(false);
+    s.service.dispose();
+
+    const none = await setupHistory(async () => [listen(5, 700)], 0);
+    await none.service.readEarlier();
+    expect(none.rows()).toEqual([]);
+    none.store.set(none.port, 8001);
+    await tick();
+    expect(none.rows()).toEqual([['曲目 5', 700]]);
+    none.service.dispose();
   });
 });

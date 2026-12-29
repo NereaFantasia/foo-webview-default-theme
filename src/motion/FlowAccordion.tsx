@@ -21,7 +21,7 @@ import {
   type Ref,
   type ReactNode,
 } from 'react';
-import { createFlowFold, followersOf, partsOf } from './flowFold.ts';
+import { createFlowFold, followersOf, layeredOf, partsOf } from './flowFold.ts';
 import { reducedMotionAtom } from './reducedMotion.ts';
 import { CURVE, durationVar } from './timing.ts';
 import styles from './FlowAccordion.module.css';
@@ -75,6 +75,7 @@ function FlowPanelMotion({ children, visible = false }: PresenceComponentProps) 
       body: () => body.current,
       followers: followersOf,
       parts: partsOf,
+      layered: layeredOf,
       onClosed: () => setPresent(false),
     }),
   );

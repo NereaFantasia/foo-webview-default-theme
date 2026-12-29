@@ -14,12 +14,13 @@ import {
   type PresenceComponentProps,
   type PositioningProps,
 } from '@fluentui/react-components';
-import { useEffect, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps } from 'react';
 import { SurfacePresence } from './SurfacePresence.tsx';
 import { CURVE, durationVar } from './timing.ts';
-import { MENU_SURFACE_MOTION } from './MenuMotion.tsx';
+import { MENU_SURFACE_MOTION, MenuOriginContext, type MenuOrigin } from './MenuMotion.tsx';
 import { useBlockPage } from './useBlockPage.ts';
 import { MENU_OVERLAP } from '../theme/menuStyles.ts';
+import { useScrollMenuBounds } from '../kit/context-menu/useScrollMenuBounds.ts';
 
 /**
  * Popover 这类锚在控件上的浮层：打开时 83 ms 线性淡入，同时从锚点一侧移动 10 px
@@ -46,16 +47,122 @@ export const FLYOUT_MOTION: MenuProps['surfaceMotion'] = {
  * 对话框照 WinUI ContentDialog：打开时从 1.05 缩到原大，250 ms、`(0,0,0,1)`，配 83 ms 淡入；
  * 关闭反着放大到 1.05，167 ms，配 83 ms 淡出
  */
-const DIALOG_MOTION: DialogProps['surfaceMotion'] = {
-  children: (_, props) => <SurfacePresence {...props} kind="dialog" />,
-};
+function dialogMotion(
+  onMotionFinish?: PresenceComponentProps['onMotionFinish'],
+): DialogProps['surfaceMotion'] {
+  return {
+    children: (_, props) => <SurfacePresence {...props} kind="dialog" />,
+    onMotionFinish,
+  };
+}
+
+const DIALOG_MOTION = dialogMotion();
+
+/**
+ * 关闭时由调用方卸载的对话框：调用方一卸载，退场就来不及播。关闭一律调 `close`，对话框先收起，
+ * 退场播完（减弱动效时也照常）再调 `onClosed`，调用方在那时卸载。返回的 `open`、`surfaceMotion` 交给 `Dialog`
+ */
+export function useDialogExit(onClosed: () => void): {
+  readonly open: boolean;
+  readonly close: () => void;
+  readonly surfaceMotion: DialogProps['surfaceMotion'];
+} {
+  const [open, setOpen] = useState(true);
+  return {
+    open,
+    close: () => setOpen(false),
+    surfaceMotion: dialogMotion((_, data) => {
+      if (data.direction === 'exit') onClosed();
+    }),
+  };
+}
 
 const SUBMENU_OFFSET: PositioningProps['offset'] = ({ alignment }) => ({
-  mainAxis: 4 - MENU_OVERLAP,
-  crossAxis: alignment === 'bottom' ? 4 : -4,
+  mainAxis: -MENU_OVERLAP,
+  crossAxis: alignment === 'bottom' ? 2 : -2,
 });
 
-export function Menu(props: ComponentProps<typeof FluentMenu>) {
+/** 只有图标的键最大有这么大，再大的是卡片或封面 */
+const KEY_SIZE = 64;
+
+/**
+ * 落点是某颗键的左下角时，菜单是按这颗键打开的，改从键长出来。先看当前焦点键，再看自成一块的键
+ * （`data-key-shell`）：封面上的键按下时不接焦点
+ */
+function sourceOf(origin: MenuOrigin | null): MenuOrigin | null {
+  if (origin === null || origin === 'trigger' || origin instanceof HTMLElement) return origin;
+  const near = (one: number, other: number) => Math.abs(one - other) < 3;
+  const opened = (key: Element) => {
+    const box = key.getBoundingClientRect();
+    const small = Math.max(box.width, box.height) <= KEY_SIZE;
+    return small && near(box.left, origin.x) && near(box.bottom, origin.y);
+  };
+  const focused = document.activeElement;
+  if (focused instanceof HTMLButtonElement && !focused.textContent?.trim() && opened(focused))
+    return focused;
+  const shells = document.querySelectorAll<HTMLElement>('[data-key-shell]');
+  return [...shells].find(opened) ?? origin;
+}
+
+/**
+ * 从键长出来的菜单盖在键上，从指针弹开的菜单以那一点为角。键的位置在打开时记下：封面上的键随悬停撤掉后量到的是
+ * 零点，菜单会跟着跳到窗口左上角
+ */
+function placementOf(source: MenuOrigin | null): PositioningProps {
+  if (source === null) return {};
+  if (source === 'trigger') return { coverTarget: true };
+  if (source instanceof HTMLElement) {
+    const rect = source.getBoundingClientRect();
+    return {
+      target: { getBoundingClientRect: () => rect },
+      coverTarget: true,
+      position: 'below',
+      align: 'start',
+    };
+  }
+  const { x, y } = source;
+  return {
+    target: { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) },
+    position: 'below',
+    align: 'start',
+  };
+}
+
+/** 菜单或面板盖在打开它的键上时，双击键的第二下会落在里面的项上，不算点它 */
+export function useIgnoreSecondClick(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const swallow = (event: MouseEvent) => {
+      if (event.detail < 2) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener('click', swallow, true);
+    const timer = setTimeout(() => window.removeEventListener('click', swallow, true), 500);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('click', swallow, true);
+    };
+  }, [active]);
+}
+
+/**
+ * 菜单限在可用范围里（`useScrollMenuBounds`，缺省不压到标题栏），放不下时允许移过锚点；
+ * 弹出层（`theme/MenuSurface.tsx`）按同一范围限高，多出的在命令区里滚
+ *
+ * `origin` 给出菜单从哪里长出来，同时决定它的位置：「更多」键与同一托盘里的图标键写 `trigger`，右键菜单给落点，关闭后
+ * 保留到退场结束。带文字的下拉键不给，照 Windows 11 在键的下方展开；键上写的就是菜单的标题时除外，两边各用
+ * `data-menu-anchor` 标出它（见 `menuGrowth.ts`）
+ */
+export function Menu({
+  origin = null,
+  ...props
+}: ComponentProps<typeof FluentMenu> & { readonly origin?: MenuOrigin | null }) {
+  const [opened, setOpened] = useState(() => ({ origin, source: sourceOf(origin) }));
+  if (opened.origin !== origin) setOpened({ origin, source: sourceOf(origin) });
+  const { source } = opened;
+  const placement = useMemo(() => placementOf(source), [source]);
+  const { boundaryPadding } = useScrollMenuBounds();
   const parentId = useMenuContext_unstable((context) => context.triggerId);
   const parentOpen = useMenuContext_unstable((context) => context.open);
   const [open, setOpen] = useState(props.defaultOpen ?? false);
@@ -65,7 +172,8 @@ export function Menu(props: ComponentProps<typeof FluentMenu>) {
   const shown = parentId && !parentOpen ? false : (props.open ?? open);
   // 子菜单随上一级：页面由最外一级挡
   useBlockPage(shown && !parentId);
-  return (
+  useIgnoreSecondClick(shown && (source === 'trigger' || source instanceof HTMLElement));
+  const menu = (
     <FluentMenu
       hoverDelay={400}
       {...props}
@@ -76,12 +184,16 @@ export function Menu(props: ComponentProps<typeof FluentMenu>) {
       }}
       surfaceMotion={props.surfaceMotion ?? MENU_SURFACE_MOTION}
       positioning={{
-        // 锚点是内缩4px的菜单项；外框之间保留8px重叠
+        overflowBoundaryPadding: boundaryPadding,
+        shiftToCoverTarget: true,
+        // 菜单项通栏，锚点的左右两边就是上一级菜单的内沿
         ...(parentId ? { offset: SUBMENU_OFFSET } : {}),
         ...resolvePositioningShorthand(props.positioning),
+        ...placement,
       }}
     />
   );
+  return <MenuOriginContext value={source}>{menu}</MenuOriginContext>;
 }
 
 export function Popover(props: ComponentProps<typeof FluentPopover>) {
@@ -99,7 +211,20 @@ export function Popover(props: ComponentProps<typeof FluentPopover>) {
   );
 }
 
+/**
+ * 对话框打开时，焦点落在标了 `data-dialog-focus` 的键上，没有标的落在第一个可聚焦的元素上。破坏性确认把这个属性
+ * 标在取消键上
+ *
+ * Fluent 打开对话框时在 effect 里聚焦第一个可聚焦的元素，React 的 `autoFocus` 先生效，随即被它盖掉。这里的 effect
+ * 在 Fluent 那个之后跑（父组件的 effect 在子组件之后），从 Fluent 聚焦的元素找到所在的对话框再改聚焦
+ */
 export function Dialog(props: ComponentProps<typeof FluentDialog>) {
+  const { open = false } = props;
+  useEffect(() => {
+    if (!open) return;
+    const surface = document.activeElement?.closest('[role="dialog"], [role="alertdialog"]');
+    surface?.querySelector<HTMLElement>('[data-dialog-focus]')?.focus();
+  }, [open]);
   return <FluentDialog surfaceMotion={DIALOG_MOTION} {...props} />;
 }
 

@@ -1,3 +1,4 @@
+import { STEADY_SCALE } from './steadyText.ts';
 import { CURVE, DURATION_MS, motionDuration } from './timing.ts';
 import type { SurfaceTransition } from './surfaceTransition.ts';
 
@@ -8,6 +9,9 @@ export function createMenuTransition(element: HTMLElement, submenu: boolean): Su
   const content = element.querySelector<HTMLElement>('[data-menu-content]');
   if (!backplate || !viewport || !content) throw new Error('菜单缺少表面层');
   const parts = [backplate, viewport, content];
+  /** 正文移开多远。菜单项的图层（`global.css`）按起点画好后不再重画，起点落在半个像素上，停稳后文字仍发虚 */
+  const offset = (away: number) =>
+    Math.round(content.offsetHeight * away * devicePixelRatio) / devicePixelRatio;
   const hidden = submenu ? 0.67 : 0.5;
   let animations: Animation[] = [];
   let from = 0;
@@ -23,7 +27,7 @@ export function createMenuTransition(element: HTMLElement, submenu: boolean): Su
       {
         clipPath: `inset(calc(max(0, ${direction}) * ${away * 100}%) 0 calc(max(0, calc(-1 * ${direction})) * ${away * 100}%) 0)`,
       },
-      { transform: `translateY(calc(${direction} * ${away * 100}%))` },
+      { transform: `translateY(calc(${direction} * ${offset(away)}px)) scale(${STEADY_SCALE})` },
     ];
   }
 
@@ -48,7 +52,7 @@ export function createMenuTransition(element: HTMLElement, submenu: boolean): Su
             return index === 1 ? { clipPath: style.clipPath } : { transform: style.transform };
           })
         : frames(progress);
-      const opacity = animations.length ? getComputedStyle(element).opacity : '1';
+      const opacity = animations.length ? getComputedStyle(backplate).opacity : '1';
       cancel();
       const mine = generation;
       entering = visible;
@@ -68,13 +72,15 @@ export function createMenuTransition(element: HTMLElement, submenu: boolean): Su
       );
       // 退出途中重开才恢复透明度；首次进入的正文没有淡入
       if (!visible || Number(opacity) < 1)
-        animations.push(
-          element.animate([{ opacity }, { opacity: visible ? 1 : 0 }], {
-            duration: motionDuration(DURATION_MS.faster, reduced),
-            easing: CURVE.linear.timing,
-            fill: 'both',
-          }),
-        );
+        // 写在两层自己身上：外层一有透明度动画，底板的背景模糊就取不到后面的画面
+        for (const layer of [backplate, viewport])
+          animations.push(
+            layer.animate([{ opacity }, { opacity: visible ? 1 : 0 }], {
+              duration: motionDuration(DURATION_MS.faster, reduced),
+              easing: CURVE.linear.timing,
+              fill: 'both',
+            }),
+          );
       return Promise.all(animations.map((animation) => animation.finished)).then(
         () => {
           if (mine !== generation) return false;

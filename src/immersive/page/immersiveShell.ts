@@ -13,7 +13,7 @@ import type { Store } from '../../kit/store.ts';
  * 页面隐藏时暂停控件闲置计时。离开视图后不再更新状态，亦不响应宿主事件：避免退场过渡动画期间因宿主全屏状态变化二次触发导航后退
  *
  * 全屏管理：宿主可用时先订阅 `window:stateChanged`，并初次查询 `isFullscreen`，`hostFullscreenAtom` 实时同步宿主状态
- * 查询失败（面板模式或当前窗口不支持全屏）时置为 null。由本视图请求进入的全屏（进入时按偏好自动触发，或点击视图全屏按钮）
+ * 查询失败（面板模式或当前窗口不支持全屏）时置为 null。由本视图请求进入的全屏（进入时按偏好自动触发，或在视图里按 F11）
  * 仅在 `enterFullscreen` 成功返回 `isFullscreen: true` 时记录有效状态。离开视图时仅撤销由本视图发起的全屏，进入前已处于全屏状态的保持不变
  * 命令执行失败或处于无宿主开发环境时正常停留在视图内，不视作异常
  * 视图发起的全屏若被宿主外部行为退出（例如用户触发全局快捷键），自动联动退出当前视图，且不再重复派发退出全屏指令
@@ -48,11 +48,19 @@ export interface ImmersiveShellDeps {
   history: Pick<NavHistoryService, 'back' | 'navigate'>;
   /** 进入视图时是否请求宿主主窗口同步全屏。初始化时读取一次 */
   fullscreenOnEnter: () => boolean;
+  /**
+   * 刷新前打开着的这一次沉浸视图。刷新不改窗口的全屏状态，所以不再按设置请求全屏；
+   * 全屏是它发起的，离开时照样退出
+   */
+  resumed?: { readonly fullscreenOwned: boolean };
   /** 迷你窗口保存与恢复期间全屏状态由其接管，不据此后退或重新进入全屏 */
   fullscreenManaged?: () => boolean;
   /** 视图隐藏时暂停控件层计时，保留全屏状态记录。未传入时视为始终可见 */
   active?: Atom<boolean>;
-  /** 为真时阻止控件层与光标自动隐藏：浏览面板处于展开态时交互均在面板内进行，需保持入口按钮可见。变为假时重置计时 */
+  /**
+   * 为真时阻止控件层与光标自动隐藏：浏览面板展开时交互都在面板里，入口键要一直看得见；
+   * Coverflow 的搜索框展开时也不藏。变为假时重置计时
+   */
   hold?: Atom<boolean>;
   host?: ImmersiveHost;
   /** 闲置计时调度器，默认使用 `setTimeout` */
@@ -64,10 +72,10 @@ export interface ImmersiveShell {
   current(): boolean;
   /** 接收到指针移动或按键事件：恢复控件层与光标显示，并重置闲置计时 */
   touch(): void;
-  /** 视图全屏切换按钮：当前全屏则退出，否则进入。宿主不可用或不支持全屏时忽略 */
+  /** 视图里按 F11：当前全屏则退出，否则进入。宿主不可用或不支持全屏时忽略 */
   toggleFullscreen(): Promise<void>;
   /**
-   * 退出沉浸视图，供 Esc 键与右上角 Esc 胶囊按钮调用：优先撤销本视图发起的全屏再执行后退，
+   * 退出沉浸视图，供 Esc 键与右上角的退出键调用：优先撤销本视图发起的全屏再执行后退，
    * 没有可后退的记录（此前的记录已被历史上限挤掉）时导航至 `START_PLACE`
    */
   leave(): void;
@@ -84,7 +92,7 @@ const stateAtom = atom<ShellState>(INITIAL);
 
 /** 控件层与光标当前的可见状态 */
 export const controlsVisibleAtom: Atom<boolean> = atom((get) => get(stateAtom).controlsVisible);
-/** 宿主主窗口当前的全屏状态。null 表示未知或不支持，视图全屏按钮隐藏。仅在外壳激活期间跟踪宿主 */
+/** 宿主主窗口当前的全屏状态。null 表示未知或不支持，此时 F11 不起作用。仅在外壳激活期间跟踪宿主 */
 export const hostFullscreenAtom: Atom<boolean | null> = atom(
   (get) => get(stateAtom).hostFullscreen,
 );
@@ -95,7 +103,12 @@ const browserSchedule: Schedule = (run, ms) => {
 };
 
 /** 当前正在与宿主交互的外壳实例。已释放外壳收到的全屏响应交接予该实例 */
-let liveShell: { adopt(): void } | null = null;
+let liveShell: { adopt(): void; owns(): boolean } | null = null;
+
+/** 此刻的宿主全屏是不是打开着的沉浸视图发起的。刷新前记下，刷新后交给 `resumed` */
+export function immersiveOwnsFullscreen(): boolean {
+  return liveShell?.owns() ?? false;
+}
 
 export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): ImmersiveShell {
   const { history, host = fb, schedule = browserSchedule } = deps;
@@ -103,9 +116,11 @@ export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): Imm
   store.set(stateAtom, INITIAL);
   let left = false;
   // 仅在确认由当前视图触发宿主全屏时置为真：离开时据此决定是否派发 exitFullscreen
-  let entered = false;
+  let entered = deps.resumed?.fullscreenOwned ?? false;
   // 全屏状态写入计数器：用于丢弃晚于事件或命令响应到达的 isFullscreen 初始读取结果
   let fullscreenWrites = 0;
+  // 初始读取完成之前状态是未知，此时按下的 F11 等读取完成再处理
+  let probed = Promise.resolve();
   let cancelIdle: (() => void) | undefined;
   let offState: (() => void) | undefined;
   let windowId = MAIN_WINDOW_ID;
@@ -116,6 +131,7 @@ export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): Imm
       entered = true;
       setFullscreen(true);
     },
+    owns: () => !left && entered,
   };
   liveShell = self;
 
@@ -232,12 +248,12 @@ export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): Imm
     : undefined;
 
   armIdle();
-  // 宿主未连接时 SDK 方法约等待 100ms 返回 NOT_SUPPORTED：跳过查询且不显示全屏切换按钮
+  // 宿主未连接时 SDK 方法约等待 100ms 返回 NOT_SUPPORTED：跳过查询，F11 不起作用
   if (host.isAvailable()) {
     offState = host.on('window:stateChanged', onStateChanged);
     void readWindowId();
-    void probeFullscreen();
-    if (deps.fullscreenOnEnter()) void enterOnStart();
+    probed = probeFullscreen();
+    if (deps.fullscreenOnEnter() && !deps.resumed) void enterOnStart();
   }
 
   return {
@@ -248,6 +264,7 @@ export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): Imm
       armIdle();
     },
     async toggleFullscreen() {
+      if (store.get(stateAtom).hostFullscreen === null) await probed;
       if (left || deps.fullscreenManaged?.()) return;
       const fullscreen = store.get(stateAtom).hostFullscreen;
       if (fullscreen === null) return;

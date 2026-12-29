@@ -3,6 +3,7 @@ import type { MessageKey } from '../i18n/en.ts';
 import { useObjectOpener } from '../nav/ObjectLink.tsx';
 import type { ObjectRef } from '../nav/objectRef.ts';
 import { trackOrigin } from '../host/trackOrigin.ts';
+import { albumGroupsAtom } from '../host/libraryContract.ts';
 import { onlineTracksAtom } from '../playback/onlineTracks.ts';
 import { trackLinks, type LinkableTrack, type LinkedName, type TrackLinks } from './trackLinks.ts';
 import type { GoToTarget, TrackMenuGoTo } from './trackMenuEntries.ts';
@@ -33,6 +34,7 @@ export function useLinkedGoTo(
     };
   };
   return {
+    song: links.song && target(links.song),
     album: links.album && target(links.album, noAlbum),
     artists: links.artists.map((artist) => target(artist)),
   };
@@ -44,9 +46,10 @@ export function useTrackGoTo(
   before?: (ref: ObjectRef) => void,
 ): TrackMenuGoTo | null {
   const online = useAtomValueRawSync(onlineTracksAtom);
+  const groups = useAtomValueRawSync(albumGroupsAtom);
   const isOnline = anchor?.path !== undefined && trackOrigin(anchor.path) === 'online';
   return useLinkedGoTo(
-    anchor && trackLinks(anchor, online),
+    anchor && trackLinks(anchor, online, groups),
     before,
     isOnline ? 'trackMenu.noAlbumPage' : undefined,
   );

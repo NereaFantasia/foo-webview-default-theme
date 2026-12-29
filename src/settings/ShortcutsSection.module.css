@@ -1,8 +1,17 @@
-/* 小节之间一条线。每行的文字与卡头的标题左对齐：空出图标那一列 */
+/* 卡面、描边与圆角同设置卡；没有卡头 */
+.card {
+  --settings-icon-size: 20px;
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-settings-card);
+}
+
+/* 小节之间一条线。每行空出图标那一列，文字与其他分区卡上的标题同一起点 */
 .section {
   display: flex;
   flex-direction: column;
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL) var(--spacingVerticalSNudge);
+  padding: var(--spacingVerticalS) var(--spacingHorizontalL) var(--spacingVerticalSNudge)
+    calc(var(--spacingHorizontalL) + var(--spacingHorizontalXXS));
 }
 
 .section + .section {
@@ -12,9 +21,9 @@
 .heading,
 .row {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: var(--settings-icon-size) minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--spacingHorizontalL);
+  column-gap: var(--spacingHorizontalXL);
 }
 
 .heading {
@@ -93,7 +102,7 @@
   display: flex;
   align-items: center;
   gap: var(--spacingHorizontalXS);
-  padding-left: calc(var(--spacingHorizontalXL) + var(--spacingHorizontalL));
+  padding-left: calc(var(--settings-icon-size) + var(--spacingHorizontalXL));
   color: var(--error);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);

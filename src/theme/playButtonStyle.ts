@@ -23,3 +23,7 @@ export function choosePlayButtonStyle(
 ): void {
   stylePref.set(store, style, storage);
 }
+
+export function resetPlayButtonStyle(store: Store): void {
+  stylePref.reset(store);
+}

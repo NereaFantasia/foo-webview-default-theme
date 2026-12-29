@@ -81,7 +81,7 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 
   for (const style of ['bottom', 'titlebar', 'capsule']) {
-    test(`分栏偏好在信息中心汇总，390 窄窗可重试并用 Esc 收起（${scheme} / ${style}）`, async ({
+    test(`分栏偏好在消息中心汇总，390 窄窗可重试并用 Esc 收起（${scheme} / ${style}）`, async ({
       page,
     }) => {
       await page.emulateMedia({ colorScheme: scheme });
@@ -103,7 +103,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await trigger.click();
       await expect(summary(page)).toContainText('部分设置未能保存');
       const bounds = await center(page).boundingBox();
-      if (!bounds) throw new Error('信息中心未出现');
+      if (!bounds) throw new Error('消息中心未出现');
       expect(bounds.x).toBeGreaterThanOrEqual(0);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(391);
       expect(bounds.y + bounds.height).toBeLessThanOrEqual(541);
@@ -112,8 +112,9 @@ for (const scheme of ['light', 'dark'] as const) {
       await allowBrowserWrites(page);
       const retry = summary(page).getByRole('button', { name: '重试保存' });
       await retry.click();
-      await expect(summary(page)).toContainText('已保存');
-      await expect(retry).toBeFocused();
+      // 存上之后这一条撤掉，焦点接到浮层标题上，Esc 仍收得起浮层
+      await expect(summary(page)).toHaveCount(0);
+      await expect(center(page).getByRole('heading', { name: '消息中心' })).toBeFocused();
       expect(JSON.parse((await trustedValue(page, key)) ?? '{}')).toMatchObject({ width: 360 });
       await page.keyboard.press('Escape');
       await expect(center(page)).toBeHidden();
@@ -139,7 +140,7 @@ test('宿主偏好保存失败汇总后重试，成功后原服务和页面一�
     return { success: true, key: name };
   });
   await summary(page).getByRole('button', { name: '重试保存' }).click();
-  await expect(summary(page)).toContainText('已保存');
+  await expect(summary(page)).toHaveCount(0);
   expect(host.config.get(key)).toBe('list');
   await page.keyboard.press('Escape');
   await page.locator('[data-album-tool="view"]').click();

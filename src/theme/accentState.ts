@@ -3,7 +3,12 @@ import { defineLocalPref, ON_OFF, storedRecord, type PrefStorage } from '../kit/
 import type { Store } from '../kit/store.ts';
 import { baseAccentRampAtom, baseAccentToneAtom } from './baseAccent.ts';
 import { rampFrom } from './brandRamp.ts';
-import { isCoverProfile, type CoverProfile, type CoverSeed } from './coverPalette.ts';
+import {
+  coverAccentOf,
+  isCoverProfile,
+  type CoverProfile,
+  type CoverSeed,
+} from './coverPalette.ts';
 
 export const COVER_ACCENT_STORAGE_KEY = 'default-theme.cover-accent.v1';
 export const COVER_PROFILE_STORAGE_KEY = 'default-theme.cover-profile.v1';
@@ -23,7 +28,8 @@ const profileCache = defineLocalPref<CoverProfile | null>({
     const saved = storedRecord(raw);
     return saved.version === 1 && isCoverProfile(saved.profile) ? saved.profile : undefined;
   },
-  format: (profile) => JSON.stringify({ version: 1, profile }),
+  format: (profile) =>
+    JSON.stringify({ version: 1, profile: profile && { ...profile, paletteTail: undefined } }),
 });
 const initializedAtom = atom(false);
 const seedAtom = atom<CoverSeed | null>(null);
@@ -39,7 +45,7 @@ export const accentRampAtom = atom((get) =>
   get(coverAccentEnabledAtom) ? get(coverRampAtom) : get(baseAccentRampAtom),
 );
 export const coverAccentToneAtom = atom(
-  (get) => get(profileAtom)?.accent ?? get(baseAccentToneAtom),
+  (get) => coverAccentOf(get(profileAtom)) ?? get(baseAccentToneAtom),
 );
 export const globalAccentToneAtom = atom((get) =>
   get(coverAccentEnabledAtom) ? get(coverAccentToneAtom) : get(baseAccentToneAtom),
@@ -60,9 +66,13 @@ export function chooseCoverAccentEnabled(
   enabledPref.set(store, next, storage);
 }
 
+export function resetCoverAccentEnabled(store: Store): void {
+  chooseCoverAccentEnabled(store, true);
+}
+
 export function publishCoverProfile(store: Store, profile: CoverProfile | null): void {
   store.set(profileAtom, profile);
-  const next = profile?.accent ?? null;
+  const next = coverAccentOf(profile);
   const current = store.get(seedAtom);
   if (next?.hue !== current?.hue || next?.chroma !== current?.chroma) store.set(seedAtom, next);
 }

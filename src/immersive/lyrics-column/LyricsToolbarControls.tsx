@@ -1,11 +1,5 @@
-import {
-  Button,
-  Slider,
-  Switch,
-  ToggleButton,
-  Tooltip,
-  mergeClasses,
-} from '@fluentui/react-components';
+import { Button, Slider, Switch, ToggleButton, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   ArrowReset20Regular,
   TextAlignCenter20Regular,

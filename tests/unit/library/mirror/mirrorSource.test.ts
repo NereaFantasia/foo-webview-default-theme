@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { createMirrorSource, mirrorColumnOf } from '../../../../src/library/mirror/mirrorSource.ts';
 import { MIRROR_PAGE_LIMIT } from '../../../../src/server/libraryMirrorProtocol.ts';
 import { trackSortPattern } from '../../../../src/track/trackSort.ts';
+import type { AlbumKey } from '../../../../src/host/libraryContract.ts';
 import { trackRow } from '../../../fixtures/libraryRows.ts';
-import { setupMirror } from '../../../fixtures/mirrorEnv.ts';
+import { answerGroupByAlbum, setupMirror } from '../../../fixtures/mirrorEnv.ts';
 
 const row = (title: string, extra: Partial<LibraryTrack> = {}) =>
   trackRow('Album', title, { artists: ['Artist'], ...extra });
@@ -41,11 +42,17 @@ describe('镜像读取源：命中检查', () => {
     expect(await source.tracks()).toBeNull();
   });
 
-  it('宿主又有改动、镜像落后时，先催同步追平再读，读到的是新的', async () => {
+  it('宿主又有改动、镜像落后时，先催同步追平再读，读到的是新的，并交出追平后的纪元与修订号', async () => {
     const env = await built(THREE());
     env.library.edit([row('Delta')]);
-    const tracks = await env.source.tracks();
-    expect(tracks?.map((track) => track.title).sort()).toEqual(['Alpha', 'Beta', 'Delta', 'Gamma']);
+    const read = await env.source.tracks();
+    expect(read?.tracks.map((track) => track.title).sort()).toEqual([
+      'Alpha',
+      'Beta',
+      'Delta',
+      'Gamma',
+    ]);
+    expect(read).toMatchObject({ epoch: env.library.epoch, revision: env.library.revision });
   });
 
   it('落后而同步追不上（本窗口不是同步者）时答 null', async () => {
@@ -95,7 +102,7 @@ describe('镜像读取源：命中检查', () => {
 describe('镜像读取源：读取', () => {
   it('整库曲目逐键同宿主的行，数组是各自独立的', async () => {
     const env = await built(THREE());
-    const tracks = await env.source.tracks();
+    const tracks = (await env.source.tracks())?.tracks;
     expect(tracks).toHaveLength(3);
     const alpha = tracks?.find((track) => track.title === 'Alpha');
     expect(alpha).toMatchObject({
@@ -105,14 +112,14 @@ describe('镜像读取源：读取', () => {
       artists: ['Artist'],
     });
     alpha?.artists.push('改动');
-    expect((await env.source.tracks())?.find((t) => t.title === 'Alpha')?.artists).toEqual([
+    expect((await env.source.tracks())?.tracks.find((t) => t.title === 'Alpha')?.artists).toEqual([
       'Artist',
     ]);
   });
 
   it('整库曲目按库序给出，不随读取用的排序列', async () => {
     const env = await built(THREE());
-    expect((await env.source.tracks())?.map((track) => track.title)).toEqual([
+    expect((await env.source.tracks())?.tracks.map((track) => track.title)).toEqual([
       'Gamma',
       'Alpha',
       'Beta',
@@ -141,9 +148,60 @@ describe('镜像读取源：读取', () => {
 
   it('专辑清单形状同宿主的专辑行，label 为空串', async () => {
     const env = await built([row('A1'), row('A2')]);
-    const albums = await env.source.albums();
+    const read = await env.source.albums();
+    const albums = read === 'behind' ? null : read?.albums;
     expect(albums).toHaveLength(1);
     expect(albums?.[0]).toMatchObject({ name: 'Album', trackCount: 2, label: '' });
+    expect(read).toMatchObject({ groups: null });
+  });
+});
+
+describe('镜像读取源：归并字符串', () => {
+  /** 两张只差专辑艺人的 Blue，按专辑名归并成一张 */
+  async function grouped() {
+    const tracks = [
+      trackRow('Blue', 'One', { albumArtist: 'Joni' }),
+      trackRow('Blue', 'Two', { albumArtist: 'Guest' }),
+    ];
+    const env = await setupMirror(tracks, { grouping: '%album%' });
+    answerGroupByAlbum(env);
+    await env.service.sync();
+    return { ...env, tracks };
+  }
+
+  it('专辑清单带同一份快照的分组表：曲目认得出所在专辑，宿主规则的键换得到合并后的专辑', async () => {
+    const env = await grouped();
+    const source = createMirrorSource({ client: env.client, sync: env.service, host: env.host.fb });
+    const read = await source.albums();
+    const groups = read === 'behind' ? null : read?.groups;
+    expect(read === 'behind' ? null : read?.albums.map((album) => album.handles)).toEqual([
+      env.tracks.map((track) => track.handle),
+    ]);
+    expect(groups?.byTrack.get(env.tracks[1]?.handle ?? '')).toBe('\0Blue');
+    expect(groups?.byBuiltin.get('Blue\0Guest')).toBe('\0Blue');
+    expect(groups?.builtinsByAlbum.get('\0Blue' as AlbumKey)).toEqual([
+      'Blue\0Joni',
+      'Blue\0Guest',
+    ]);
+  });
+
+  it('镜像按归并字符串建成而落后时，专辑清单答 behind、曲目答 null；同步失败时都答 null', async () => {
+    const env = await grouped();
+    env.library.edit([trackRow('Blue', 'Three', { albumArtist: 'Joni' })]);
+    const behind = createMirrorSource({
+      client: env.client,
+      sync: { sync: () => Promise.resolve() },
+      host: env.host.fb,
+    });
+    expect(await behind.albums()).toBe('behind');
+    expect(await behind.tracks()).toBeNull();
+    const failed = createMirrorSource({
+      client: env.client,
+      sync: { sync: () => Promise.resolve() },
+      host: env.host.fb,
+      failed: () => true,
+    });
+    expect(await failed.albums()).toBeNull();
   });
 });
 

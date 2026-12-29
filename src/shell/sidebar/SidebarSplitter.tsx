@@ -18,6 +18,25 @@ export interface SidebarSplitterProps {
 }
 
 const BOUNDS = { min: SIDEBAR_WIDTH.min, max: SIDEBAR_WIDTH.max } as const;
+const COLUMN_WIDTH = '--sidebar-column-width';
+
+/**
+ * 主窗和浏览面板的卡片跟随网格定宽。拖动时固定各卡继承的列宽，避免整页逐像素重算样式
+ * 左侧浮层仍按当前列宽滑出。吸附或结束拖动时恢复继承
+ */
+function holdCardEdges(origin: HTMLElement | null): (() => void) | undefined {
+  const host = origin?.querySelector<HTMLElement>('[data-side-panel-host]');
+  if (!host) return;
+  const width = getComputedStyle(host).getPropertyValue(COLUMN_WIDTH);
+  if (!width) return;
+  const cards = [
+    ...host.querySelectorAll<HTMLElement>(':scope > :not([data-side-panel="start"])'),
+  ].filter((card) => !card.style.getPropertyValue(COLUMN_WIDTH));
+  for (const card of cards) card.style.setProperty(COLUMN_WIDTH, width);
+  return () => {
+    for (const card of cards) card.style.removeProperty(COLUMN_WIDTH);
+  };
+}
 
 /**
  * 主内容卡左缘的分栏握柄。拖动中按吸附规则实时换形态（`sidebarSnap.ts`），每一下都落盘；按 Esc 回到拖动
@@ -49,13 +68,24 @@ export function SidebarSplitter({ origin }: SidebarSplitterProps) {
     // 保存按下位置到侧栏右缘的距离，包含卡片留白与手柄内的抓取偏移
     const offset = event.clientX - left - (rest.rail ? RAIL_WIDTH : rest.width);
     let shape = rest;
+    let releaseEdge: (() => void) | undefined;
     event.preventDefault();
     element.setPointerCapture(pointerId);
     const move = (moved: globalThis.PointerEvent) => {
-      shape = snapDrag(moved.clientX - left - offset, shape, BOUNDS, rest.width);
+      if (moved.pointerId !== pointerId) return;
+      const next = snapDrag(moved.clientX - left - offset, shape, BOUNDS, rest.width);
+      if (next.rail !== shape.rail) {
+        releaseEdge?.();
+        releaseEdge = undefined;
+      } else if (next.width !== shape.width) {
+        releaseEdge ??= holdCardEdges(origin.current);
+      }
+      shape = next;
       sidebar.setShape(shape);
     };
-    const end = () => {
+    const end = (ended?: globalThis.PointerEvent) => {
+      if (ended && ended.pointerId !== pointerId) return;
+      releaseEdge?.();
       element.removeEventListener('pointermove', move);
       element.removeEventListener('pointerup', end);
       element.removeEventListener('pointercancel', end);
@@ -110,6 +140,7 @@ export function SidebarSplitter({ origin }: SidebarSplitterProps) {
       aria-valuemin={RAIL_WIDTH}
       aria-valuemax={SIDEBAR_WIDTH.max}
       dragging={dragging}
+      anchor="start"
       onPointerDown={press}
       onDoubleClick={() => sidebar.toggleRail()}
     />

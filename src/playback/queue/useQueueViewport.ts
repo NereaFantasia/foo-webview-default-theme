@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useService } from '../../kit/useService.ts';
+import { autoplaySplitAtom } from '../autoplayTail.ts';
 import { queueKey } from './queueServices.ts';
-import { upNextAtom } from './upNext.ts';
+import { upListAtom } from './upNext.ts';
 import { rowElement } from './useQueueKeys.ts';
 import type { QueueList } from './useQueueList.ts';
 import { useQueueVirtualRows } from './useQueueVirtualRows.ts';
@@ -19,20 +20,19 @@ export function useQueueViewport(
   active = true,
 ) {
   const { upNext } = useService(queueKey);
-  const view = useAtomValueRawSync(upNextAtom);
+  const view = useAtomValueRawSync(upListAtom);
   const total = view.total;
-  const viewport = useQueueVirtualRows(root, total, undefined, { sticky: false });
+  const splitAt = useAtomValueRawSync(autoplaySplitAtom);
+  const viewport = useQueueVirtualRows(root, total, undefined, { sticky: false, splitAt });
   // 行已按此刻的偏移排好：上方内容刚变了高时，行要到下一次提交才跟上
   const placed = () => Math.abs(viewport.measureMargin() - viewport.margin) < 1;
   useQueueScrollAnchor(root, view.refreshing, home, placed, following);
-  const { visible, virtualizer } = viewport;
+  const { first, last, reveal } = viewport;
   const [requested, requestFocus] = useState<{
     index: number;
     shift: boolean;
     version: number;
   } | null>(null);
-  const first = visible[0]?.index ?? 0;
-  const last = Math.min(total - 1, visible.at(-1)?.index ?? first);
   useEffect(() => {
     if (active && total && last >= first) void upNext.readRange(first, last);
   }, [upNext, active, first, last, view.version, view.refreshing, total]);
@@ -55,7 +55,7 @@ export function useQueueViewport(
       requested.index >= total
     )
       return;
-    virtualizer.scrollToIndex(requested.index, { align: 'auto' });
+    reveal(requested.index);
     const row = list.upNext.find(
       (item) => item.number === list.queued.length + requested.index + 1,
     );
@@ -71,7 +71,7 @@ export function useQueueViewport(
       requestFocus(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [requested, list, upNext, virtualizer, view.version, view.refreshing, root, total]);
+  }, [requested, list, upNext, reveal, view.version, view.refreshing, root, total]);
 
   return {
     ...viewport,

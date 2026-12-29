@@ -25,6 +25,7 @@
   background-color: var(--bg-view-control);
   background-image: linear-gradient(var(--quick-layer), var(--quick-layer));
   transition: --quick-layer var(--motion-faster) var(--curveLinear);
+  will-change: transform;
 }
 
 .cell:hover {
@@ -63,7 +64,21 @@
   cursor: default;
 }
 
-.open [data-song-art] {
+.art {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.mark {
+  position: absolute;
+  right: var(--spacingHorizontalXS);
+  bottom: var(--spacingVerticalXS);
+  display: flex;
+}
+
+.open [data-song-art],
+.art > :first-child {
   border-radius: 0;
 }
 
@@ -110,7 +125,8 @@
 /*
  * 格子末尾的键。固定标记与取消固定键叠在同一格里，悬停或聚焦时互换，不挤动文字。播放键悬停时才占位。
  * 都是 83 ms 线性淡变：藏起来的一方淡完才变为不可见、不占位，出现的一方立即占位，再淡入。
- * 与文字的间距挂在第一个键上，没有键露出时文字一直排到格子末尾
+ * 与文字的间距挂在第一个键上，没有键露出时文字一直排到格子末尾。
+ * 悬停认 data-hovered，不用 :hover：滚动中从指针下经过的格子不出键
  */
 .keys {
   display: flex;
@@ -154,7 +170,7 @@
     display var(--motion-faster) allow-discrete;
 }
 
-.cell:hover .mark,
+.cell[data-hovered] .mark,
 .cell:focus-within .mark {
   opacity: 0;
   visibility: hidden;
@@ -163,14 +179,14 @@
     visibility 0s linear var(--motion-faster);
 }
 
-.cell:hover .unpin,
+.cell[data-hovered] .unpin,
 .cell:focus-within .unpin {
   opacity: 1;
   visibility: visible;
   transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
-.cell:hover .play,
+.cell[data-hovered] .play,
 .cell:focus-within .play {
   display: flex;
   opacity: 1;
@@ -178,7 +194,7 @@
 
 /* 播放键从不占位变为占位的那一刻，从透明开始过渡。选择器与上面同样具体，才能压过悬停时的不透明 */
 @starting-style {
-  .cell:hover .play,
+  .cell[data-hovered] .play,
   .cell:focus-within .play {
     opacity: 0;
   }

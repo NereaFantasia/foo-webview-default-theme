@@ -17,15 +17,15 @@ test('宽窗里底部通栏换成标题栏再换回来：版式即时换，高�
   const { host, errors } = await openPlayer(page, { harness: true });
   const heights = () => host.callsTo('window.setTitlebarHeight');
   const lastRegion = () => host.callsTo('window.setMaximizeButtonRegion').at(-1);
-  await expect.poll(heights).toEqual([{ height: 48 }]);
+  await expect.poll(heights).toEqual([{ height: 60 }]);
   await expect(page.locator('[data-player-bar]')).toBeVisible();
 
   await switchPreference(page, 'player-bar', 'titlebar');
   await expect(page.locator('[data-player-bar]')).toHaveCount(0);
   await expect(page.locator('header [data-now-playing]')).toContainText(PLAYING_TRACK.title);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 64 });
-  await expect.poll(heights).toEqual([{ height: 48 }, { height: 64 }]);
-  await expect.poll(lastRegion).toEqual({ region: { x: 1280 - 92, y: 0, width: 46, height: 64 } });
+  expect(await boxOf(page, 'header')).toMatchObject({ height: 68 });
+  await expect.poll(heights).toEqual([{ height: 60 }, { height: 68 }]);
+  await expect.poll(lastRegion).toEqual({ region: { x: 1280 - 92, y: 0, width: 46, height: 68 } });
   expect(await stored(page, PLAYER_BAR_STORAGE_KEY)).toBe('titlebar');
 
   await page.reload();
@@ -35,8 +35,8 @@ test('宽窗里底部通栏换成标题栏再换回来：版式即时换，高�
   await switchPreference(page, 'player-bar', 'bottom');
   await expect(page.locator('[data-player-bar]')).toContainText(PLAYING_TRACK.title);
   await expect(page.locator('[data-now-playing]')).toHaveCount(0);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 48 });
-  await expect.poll(lastRegion).toEqual({ region: { x: 1280 - 92, y: 0, width: 46, height: 48 } });
+  expect(await boxOf(page, 'header')).toMatchObject({ height: 60 });
+  await expect.poll(lastRegion).toEqual({ region: { x: 1280 - 92, y: 0, width: 46, height: 60 } });
   expect(await stored(page, PLAYER_BAR_STORAGE_KEY)).toBe('bottom');
   expect(errors).toEqual([]);
 });
@@ -71,21 +71,21 @@ test('窄窗里换成标题栏形态：通栏换成卡片底部的胶囊，卡�
   expect(errors).toEqual([]);
 });
 
-test('换成胶囊形态：宽窗里也是卡片底部的胶囊，导航键留在标题栏、没有导航行，标题栏高度不变', async ({
+test('换成胶囊形态：宽窗里也是卡片底部的胶囊，导航键留在导航行，标题栏高度重报给宿主', async ({
   page,
 }) => {
   const { host, errors } = await openPlayer(page, { harness: true });
-  await expect(page.locator('header [data-nav="back"]')).toBeVisible();
-  await expect(page.locator('[data-nav-row]')).toHaveCount(0);
+  const back = page.locator('[data-nav-row] [data-nav="back"]');
+  await expect(back).toBeVisible();
 
   await switchPreference(page, 'player-bar', 'capsule');
   await expect(page.locator('[data-player-capsule]')).toContainText(PLAYING_TRACK.title);
   await expect(page.locator('[data-player-bar]')).toHaveCount(0);
-  await expect(page.locator('header [data-nav="back"]')).toBeVisible();
-  await expect(page.locator('[data-nav-row]')).toHaveCount(0);
-  expect(await boxOf(page, '[data-player-capsule]')).toMatchObject({ width: 680, height: 64 });
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 48 });
-  expect(host.callsTo('window.setTitlebarHeight')).toEqual([{ height: 48 }]);
+  await expect(back).toBeVisible();
+  expect(await boxOf(page, '[data-player-capsule]')).toMatchObject({ width: 880, height: 72 });
+  await expect
+    .poll(() => host.callsTo('window.setTitlebarHeight'))
+    .toEqual([{ height: 60 }, { height: 68 }]);
   expect(errors).toEqual([]);
 });
 

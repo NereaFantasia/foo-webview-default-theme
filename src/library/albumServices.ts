@@ -13,7 +13,12 @@ import {
   type AlbumBrowseFace,
   type AlbumBrowseService,
 } from './albums/albumBrowse.ts';
-import { startAlbumCovers, type AlbumCoversFace, type AlbumCoversService } from './albumCovers.ts';
+import {
+  startAlbumCovers,
+  type AlbumCoversFace,
+  type AlbumCoversOptions,
+  type AlbumCoversService,
+} from './albumCovers.ts';
 import { startAlbumDrag, type AlbumDragFace, type AlbumDragService } from './albumDrag.ts';
 import {
   startDropdownTracks,
@@ -24,7 +29,7 @@ import { startAlbumMenu, type AlbumMenuFace, type AlbumMenuService } from './alb
 import { startAlbumSelection, type AlbumSelectionService } from './albums/albumSelection.ts';
 import { startBrowserPrefs, type BrowserPrefsService } from './albums/browserPrefs.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
-import type { LibraryMirrorSource } from './mirror/mirrorSource.ts';
+import type { AlbumsMirror } from './albums.ts';
 
 /** 专辑页用到的服务。随页面存活，离开专辑页也不停：回来时清单、封面与折叠都还在手上 */
 export interface AlbumServices {
@@ -59,12 +64,13 @@ export function startAlbumServices(
   tracks: TrackActionsService,
   host: AlbumServicesFace = fb,
   writer?: Pick<ConfigWriter, 'set'>,
-  mirror?: Pick<LibraryMirrorSource, 'albums'>,
+  mirror?: AlbumsMirror,
+  thumbs?: AlbumCoversOptions['thumbs'],
 ): AlbumServices {
   const prefs = startBrowserPrefs(store, host, writer);
   const browse = startAlbumBrowse(store, host, writer, mirror);
   const selection = startAlbumSelection(store);
-  const covers = startAlbumCovers(store, host);
+  const covers = startAlbumCovers(store, host, thumbs ? { thumbs } : {});
   const menu = startAlbumMenu(store, host);
   const actions = startAlbumActions(store, tracks, host);
   const drag = startAlbumDrag(dragOut, host);

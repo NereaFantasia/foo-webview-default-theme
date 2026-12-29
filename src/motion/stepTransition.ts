@@ -1,3 +1,4 @@
+import { STEADY_REST, STEADY_SCALE } from './steadyText.ts';
 import { CURVE, DURATION_MS, motionDuration } from './timing.ts';
 
 /** 一个元素上的一段 Web Animations 动画 */
@@ -16,6 +17,12 @@ export const STEP_DISTANCE_PX = 20;
 export const SHADOW_ALLOWANCE_PX = 96;
 
 export type StepDirection = 'forward' | 'back';
+
+/** 上下移开 `y` 像素。移动的块里有常驻图层的键，见 `steadyText.ts` */
+const shifted = (y: number): Keyframe => ({
+  transform: `translateY(${y}px) scale(${STEADY_SCALE})`,
+});
+const REST: Keyframe = { transform: STEADY_REST };
 
 function layer(
   keyframes: Keyframe[],
@@ -36,7 +43,7 @@ export function stepEnter(direction: StepDirection, reduced: boolean): readonly 
   return [
     layer([{ opacity: 0 }, { opacity: 1 }], DURATION_MS.faster, CURVE.linear.timing, reduced),
     layer(
-      [{ transform: `translateX(${from}px)` }, { transform: 'none' }],
+      [{ transform: `translateX(${from}px) scale(${STEADY_SCALE})` }, REST],
       DURATION_MS.normal,
       CURVE.decelerateMid.timing,
       reduced,
@@ -67,12 +74,7 @@ export function edgeMove(
   if (delta > 0) {
     return {
       surface: layer([{ clipPath: clip(delta) }, { clipPath: clip(0) }], ms, easing, reduced),
-      footer: layer(
-        [{ transform: `translateY(${-delta}px)` }, { transform: 'none' }],
-        ms,
-        easing,
-        reduced,
-      ),
+      footer: layer([shifted(-delta), REST], ms, easing, reduced),
     };
   }
   return {
@@ -83,13 +85,7 @@ export function edgeMove(
       reduced,
       'forwards',
     ),
-    footer: layer(
-      [{ transform: 'none' }, { transform: `translateY(${delta}px)` }],
-      ms,
-      easing,
-      reduced,
-      'forwards',
-    ),
+    footer: layer([REST, shifted(delta)], ms, easing, reduced, 'forwards'),
   };
 }
 
@@ -103,12 +99,7 @@ export function insertMotion(
 ): { readonly following: MotionLeg; readonly inserted: MotionLeg } {
   const room = Math.round(shift);
   return {
-    following: layer(
-      [{ transform: `translateY(${-room}px)` }, { transform: 'none' }],
-      DURATION_MS.fast,
-      CURVE.pointToPoint.timing,
-      reduced,
-    ),
+    following: layer([shifted(-room), REST], DURATION_MS.fast, CURVE.pointToPoint.timing, reduced),
     inserted: {
       keyframes: [{ opacity: 0 }, { opacity: 1 }],
       options: {

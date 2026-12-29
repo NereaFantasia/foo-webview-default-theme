@@ -29,7 +29,6 @@ export class FakeLibrary {
   /** 早于它的修订号已不在宿主的记录里，要重建 */
   floor = 0;
   loading = false;
-  hidden = new Set<string>();
   private readonly log: Change[] = [];
 
   constructor(tracks: LibraryTrack[]) {
@@ -48,7 +47,7 @@ export class FakeLibrary {
   }
 
   search(params: HostParams) {
-    const answer = wholeLibrary(this.tracks.filter((track) => !this.hidden.has(track.handle)));
+    const answer = wholeLibrary(this.tracks);
     return typeof answer === 'function' ? answer(params) : answer;
   }
 
@@ -78,7 +77,10 @@ export class FakeLibrary {
   }
 }
 
-export function setupMirror(tracks: LibraryTrack[], options: { locks?: MirrorLocks } = {}) {
+export function setupMirror(
+  tracks: LibraryTrack[],
+  options: { locks?: MirrorLocks; grouping?: string } = {},
+) {
   const host = installFakeHost();
   const library = new FakeLibrary(tracks);
   host.answer('library.getChanges', (params) => library.changes(params));
@@ -111,13 +113,38 @@ export function setupMirror(tracks: LibraryTrack[], options: { locks?: MirrorLoc
     });
     const store = createStore();
     const connected = atom(true);
+    const grouping = atom(options.grouping ?? '');
     const service = startMirrorSync(store, {
       client,
       connected,
       host: host.fb,
       locks: options.locks ?? null,
+      grouping,
     });
     onTestFinished(() => service.dispose());
-    return { host, library, backend, calls, client, store, connected, service };
+    return { host, library, backend, calls, client, store, connected, grouping, service };
+  });
+}
+
+/** 宿主按「只取专辑名」答归并字符串：每首的分组串就是它的专辑名；`broken` 里的路径答求值失败 */
+export function answerGroupByAlbum(
+  env: Pick<Awaited<ReturnType<typeof setupMirror>>, 'host' | 'library'>,
+  broken: readonly string[] = [],
+): void {
+  env.host.answer('titleformat.evalBatch', (params) => {
+    const paths = Array.isArray(params.paths) ? params.paths.map(String) : [];
+    return {
+      success: true as const,
+      pattern: String(params.pattern),
+      total: paths.length,
+      successCount: paths.length,
+      errorCount: 0,
+      results: paths.map((path) => {
+        const track = env.library.tracks.find((item) => item.path === path);
+        return track && !broken.includes(path)
+          ? { path, success: true, result: track.album, infoAvailable: true }
+          : { path, success: false, error: 'Failed to open file' };
+      }),
+    };
   });
 }

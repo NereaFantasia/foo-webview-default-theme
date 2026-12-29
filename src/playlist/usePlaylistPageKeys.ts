@@ -1,23 +1,15 @@
 import { useId } from 'react';
-import type { KeyChord } from '../nav/commandRegistry.ts';
+import {
+  LOCATE_PLAYING_KEYS,
+  REDO_KEYS,
+  REFRESH_COVERS_KEYS,
+  REMOVE_TRACKS_KEYS,
+  UNDO_KEYS,
+} from '../nav/trackTableKeys.ts';
 import { useCommand } from '../nav/useCommand.ts';
 import type { PlaylistTypeSearch } from './playlistTypeSearch.ts';
 import { useService } from '../kit/useService.ts';
 import { playlistPageKey } from './playlistPageServices.ts';
-
-// 播放列表页表格上的键，设置页的快捷键一览也取这几份
-
-/** 移除选中的曲目 */
-export const REMOVE_TRACKS_KEYS: readonly KeyChord[] = [{ key: 'Delete' }];
-/** 定位正在播放 */
-export const LOCATE_PLAYING_KEYS: readonly KeyChord[] = [{ key: 'F2' }];
-/** 重取组封面 */
-export const REFRESH_COVERS_KEYS: readonly KeyChord[] = [{ key: 'F5' }];
-export const UNDO_KEYS: readonly KeyChord[] = [{ key: 'z', ctrl: true }];
-export const REDO_KEYS: readonly KeyChord[] = [
-  { key: 'y', ctrl: true },
-  { key: 'z', ctrl: true, shift: true },
-];
 
 export interface PlaylistPageKeysOptions {
   /** 焦点在这张表上：几条命令只在这时认 */

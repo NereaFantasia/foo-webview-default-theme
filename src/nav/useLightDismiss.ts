@@ -2,11 +2,11 @@ import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from '
 import { CommandsContext, useCommand } from './useCommand.ts';
 
 /**
- * 右键菜单层不算「外面」。文本框的编辑菜单挂在 App 层，在浮层的组件树之外，按它的菜单项不会沿树冒到浮层根上；
- * 但它只会在浮层开着时从浮层里或放行区域里右键出现，按它不该把浮层收掉
+ * 右键菜单层与标了 `data-menu-layer` 的菜单不算「外面」。文本框的编辑菜单与搜索下拉的平台菜单不在浮层的
+ * 组件树里，按它们的菜单项不会沿树冒到浮层根上；但它们只从浮层里或放行区域里打开，按它们不该把浮层收掉
  */
 function inMenuLayer(target: Element): boolean {
-  return target.closest('[data-context-menu-owner]') !== null;
+  return target.closest('[data-context-menu-owner], [data-menu-layer]') !== null;
 }
 
 export interface LightDismissOptions {

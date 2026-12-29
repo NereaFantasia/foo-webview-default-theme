@@ -1,4 +1,5 @@
 import { mergeClasses, Button, Input, makeStyles } from '@fluentui/react-components';
+import { Tooltip } from '../../../kit/Tooltip.tsx';
 import { Eye16Regular, EyeOff16Regular, Open16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
@@ -62,16 +63,20 @@ export function LastfmKeySetting({
         onChange={(_, data) => setDraft(data.value)}
         onBlur={commit}
         contentAfter={
-          <Button
-            className={viewControls.icon}
-            appearance="transparent"
-            size="small"
-            icon={shown ? <EyeOff16Regular /> : <Eye16Regular />}
-            aria-label={t(shown ? 'biography.hideKey' : 'biography.showKey')}
-            aria-pressed={shown}
-            disabled={!online}
-            onClick={() => setShown(!shown)}
-          />
+          <Tooltip
+            content={t(shown ? 'biography.hideKey' : 'biography.showKey')}
+            relationship="label"
+          >
+            <Button
+              className={viewControls.icon}
+              appearance="transparent"
+              size="small"
+              icon={shown ? <EyeOff16Regular /> : <Eye16Regular />}
+              aria-pressed={shown}
+              disabled={!online}
+              onClick={() => setShown(!shown)}
+            />
+          </Tooltip>
         }
       />
       <Button

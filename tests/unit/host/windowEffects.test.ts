@@ -35,13 +35,16 @@ it('窗口兼容性只有一条可恢复提醒，不进入阻断横幅，并附�
   onTestFinished(() => service.dispose());
   await service.ready;
   expect(store.get(infoMessagesAtom)).toEqual([]);
-  for (const reason of ['windows10', 'unknown', 'failed'] as const) {
+  // 系统不支持或认不出系统时没有可做的事，不出消息
+  for (const reason of ['windows10', 'unknown'] as const) {
     store.set(notice, reason);
-    expect(store.get(infoMessagesAtom)).toEqual([
-      { kind: 'windowEffectsLimited', level: 'reminder', params: { reason } },
-    ]);
-    expect(store.get(infoBannerAtom)).toEqual([]);
+    expect(store.get(infoMessagesAtom)).toEqual([]);
   }
+  store.set(notice, 'failed');
+  expect(store.get(infoMessagesAtom)).toEqual([
+    { kind: 'windowEffectsLimited', level: 'reminder', params: {} },
+  ]);
+  expect(store.get(infoBannerAtom)).toEqual([]);
   service.dismissReminder('windowEffectsLimited');
   expect(store.get(infoMessagesAtom)).toEqual([]);
   expect(store.get(dismissedCountAtom)).toBe(1);

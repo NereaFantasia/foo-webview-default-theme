@@ -1,9 +1,8 @@
 import { ChevronDown16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
-import { createFlowFold, followersOf, partsOf } from '../../motion/flowFold.ts';
-import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
+import { useFlowFold } from '../../motion/useFlowFold.ts';
 import { PANE_ONLY_ATTR } from './paneFades.ts';
 import styles from './SidebarSection.module.css';
 
@@ -20,36 +19,6 @@ export interface SidebarSectionProps {
   readonly tools?: ReactNode;
   readonly className?: string;
   readonly children: ReactNode;
-}
-
-/**
- * 节里的项在不在文档里。开合照 Expander（`flowFold.ts`）：项从标题下面滑出、滑回去，下面的内容同步让位、
- * 补位。收起播完才卸掉，所以比 `open` 晚一步变假；展开时当场放回文档
- */
-function useFoldPresence(
-  open: boolean,
-  body: RefObject<HTMLDivElement | null>,
-  toggle: RefObject<HTMLButtonElement | null>,
-): boolean {
-  const reduced = useAtomValueRawSync(reducedMotionAtom);
-  const [present, setPresent] = useState(open);
-  if (open && !present) setPresent(true);
-  const [fold] = useState(() =>
-    createFlowFold({
-      open,
-      body: () => body.current,
-      followers: followersOf,
-      parts: partsOf,
-      onClosed: () => setPresent(false),
-    }),
-  );
-  useLayoutEffect(() => {
-    // 焦点在要收起的项上时交给开合键，不让它随项一起消失、落回 body
-    if (!open && body.current?.contains(document.activeElement)) toggle.current?.focus();
-    fold.set(open, reduced);
-  }, [fold, open, reduced, body, toggle]);
-  useLayoutEffect(() => () => fold.dispose(), [fold]);
-  return present;
 }
 
 /**
@@ -73,7 +42,7 @@ export function SidebarSection({
   const open = !collapsible || expanded;
   const body = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const present = useFoldPresence(open, body, toggle);
+  const present = useFlowFold(open, body, toggle);
   return (
     <div
       className={className ? `${styles.section} ${className}` : styles.section}

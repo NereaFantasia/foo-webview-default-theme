@@ -17,6 +17,7 @@ export interface TrackTableGroupProps<G> {
   /** 列头一共几列：分组头的内容是横跨全部列的一格 */
   readonly columns: number;
   readonly focused: boolean;
+  readonly draggable: boolean;
   readonly handlers: GroupHandlers;
   /** 调用方画的内容 */
   readonly children?: ReactNode;
@@ -49,6 +50,9 @@ export function TrackTableGroup<G>(props: TrackTableGroupProps<G>) {
       aria-level={item.level + 1}
       aria-expanded={expandable ? !item.collapsed : undefined}
       data-row-focus={props.focused || undefined}
+      data-press-menu
+      draggable={props.draggable}
+      onDragStart={(event) => handlers.drag(index, event)}
       onClick={(event) => {
         if (!onControl(event)) handlers.click(index, event);
       }}

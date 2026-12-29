@@ -1,11 +1,12 @@
 import { setPaintFpsCap } from '../frame/frameScheduler.ts';
 import { createSpectrumHistory, type SpectrumHistory } from './terrain.ts';
-import { openTerrainGpu } from './terrainGpu.ts';
+import { openTerrainGpuSettled } from './terrainGpu.ts';
 import {
   canvasDrawer,
   createTerrainPainter,
   type TerrainDrawer,
   type TerrainPainter,
+  type TerrainPaintSettings,
 } from './terrainPainter.ts';
 import {
   isTerrainWorkerMessage,
@@ -22,6 +23,9 @@ import {
  */
 let history: SpectrumHistory = createSpectrumHistory(1, 2);
 let painter: TerrainPainter | null = null;
+/** 画师建好之前收到的设置与计时开关，建好时照最新的起步 */
+let settings: TerrainPaintSettings | null = null;
+let metering = false;
 
 /**
  * 优先整幅交给 GPU 画（`terrainGpu.ts`），Worker 每帧只发绘制命令。用不了就退回 CPU 光栅的 2D canvas：
@@ -29,9 +33,9 @@ let painter: TerrainPainter | null = null;
  * CPU 光栅把这份活留在 Worker 线程里
  * WebGL 上下文丢了，下一次 `draw` 时抛错，按上面 Worker 出错的路子退回主线程
  */
-function openDrawer(canvas: OffscreenCanvas, tryGpu: boolean): TerrainDrawer {
+async function openDrawer(canvas: OffscreenCanvas, tryGpu: boolean): Promise<TerrainDrawer> {
   const gpu = tryGpu
-    ? openTerrainGpu(canvas, () => {
+    ? await openTerrainGpuSettled(canvas, () => {
         throw new Error('山脊图的 WebGL 上下文丢了');
       })
     : null;
@@ -41,34 +45,48 @@ function openDrawer(canvas: OffscreenCanvas, tryGpu: boolean): TerrainDrawer {
   return canvasDrawer(canvas, context);
 }
 
+function applyMeter(): void {
+  painter?.meter(
+    metering
+      ? (stats, surface) =>
+          postMessage({ type: 'paintStats', stats, surface } satisfies TerrainWorkerReply)
+      : null,
+  );
+}
+
+async function init(canvas: OffscreenCanvas, gpu: boolean): Promise<void> {
+  const drawer = await openDrawer(canvas, gpu);
+  if (!settings) return;
+  painter = createTerrainPainter(drawer, () => history, settings);
+  applyMeter();
+  painter.update({});
+  postMessage({ type: 'ready', surface: drawer.kind } satisfies TerrainWorkerReply);
+}
+
 addEventListener('message', (event) => {
   const message: unknown = event.data;
   if (!isTerrainWorkerMessage(message)) return;
   switch (message.type) {
-    case 'init': {
-      const drawer = openDrawer(message.canvas, message.gpu);
-      painter = createTerrainPainter(drawer, () => history, message.settings);
-      postMessage({ type: 'ready', surface: drawer.kind } satisfies TerrainWorkerReply);
+    case 'init':
+      settings = message.settings;
+      // 异步抛出的错误按未捕获异常上报，主线程的 Worker 照样收到 error
+      init(message.canvas, message.gpu).catch(reportError);
       break;
-    }
     case 'rows':
       history = mirrorRows(history, message);
       if (message.arrived) painter?.frameArrived();
       else painter?.update({});
       break;
     case 'update':
-      painter?.update(message.settings);
+      if (painter) painter.update(message.settings);
+      else if (settings) settings = { ...settings, ...message.settings };
       break;
     case 'paintCap':
       setPaintFpsCap(message.fps);
       break;
     case 'meter':
-      painter?.meter(
-        message.on
-          ? (stats, surface) =>
-              postMessage({ type: 'paintStats', stats, surface } satisfies TerrainWorkerReply)
-          : null,
-      );
+      metering = message.on;
+      applyMeter();
       break;
   }
 });

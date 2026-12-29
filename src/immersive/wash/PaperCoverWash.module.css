@@ -10,7 +10,7 @@
 /* 两档的根元素自己铺满这一层，这里只管显隐 */
 .layer {
   opacity: 0;
-  transition: opacity var(--motion-faster) var(--curveLinear);
+  transition: opacity var(--motion-slow) var(--curveLinear);
 }
 
 .visible {

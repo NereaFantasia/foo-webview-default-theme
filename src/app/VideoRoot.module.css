@@ -1,3 +1,11 @@
 .root {
   display: contents;
 }
+
+/* 视频全窗口、全屏时整个应用被盖住并设成 inert。宿主按页面声明的 app-region 判拖动，不看层叠，
+   被盖住的标题栏照样声明着拖动区：这时把底下所有的声明恢复成没有声明（`initial`；写 none 算作 no-drag），
+   窗口只按视频页自己的标题条拖动。各处的声明写在各自的样式里、优先级不一，只能用 !important 一并压住 */
+.root[inert] * {
+  -webkit-app-region: initial !important;
+  app-region: initial !important;
+}

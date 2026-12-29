@@ -57,8 +57,9 @@ test('正在播放条：短悬停轻抬加粗，两端时间在上方，竖条�
   expect(trackBox.y + trackBox.height / 2).toBeCloseTo(
     restingTrack.y + restingTrack.height / 2 - 4,
   );
-  expect(positionBox.x).toBeCloseTo(trackBox.x);
-  expect(durationBox.x + durationBox.width).toBeCloseTo(trackBox.x + trackBox.width);
+  // 显示屏里的时间离轨道两端各内缩 12，与文字区的左右内边距一致
+  expect(positionBox.x).toBeCloseTo(trackBox.x + 12);
+  expect(durationBox.x + durationBox.width).toBeCloseTo(trackBox.x + trackBox.width - 12);
   expect(positionBox.y + positionBox.height).toBeLessThan(trackBox.y);
   expect(durationBox.y + durationBox.height).toBeLessThan(trackBox.y);
   await expect(clock(strip, 'position')).toHaveText('0:42');
@@ -156,14 +157,39 @@ test('细线直接起拖显示目标时间和竖条，命中区不挪位，移�
   expect(errors).toEqual([]);
 });
 
-test('键盘聚焦到进度线直接进悬停态，焦点离开收回', async ({ page }) => {
+test('键盘聚焦到进度线不展开；按键才展开，停手约 1.5 秒或按 Esc 收起，焦点留在线上；悬停展开的也能 Esc 收起', async ({
+  page,
+}) => {
+  await page.clock.install();
   const { errors } = await openPlayer(page);
   const strip = lcd(page);
   await page.locator('header [data-player-key="next"]').focus();
   await seekIn(strip).focus();
+  // 断言不会展开：先把悬停展开的等待推过去
+  await page.clock.fastForward(200);
+  await expect(strip).not.toHaveAttribute('data-scrub', 'on');
+
+  await page.keyboard.press('ArrowRight');
   await expect(strip).toHaveAttribute('data-scrub', 'on');
-  await page.locator('header [data-player-key="next"]').focus();
+  await page.clock.fastForward(1600);
   await expect(strip).toHaveAttribute('data-scrub', 'off');
+  await expect(seekIn(strip)).toBeFocused();
+
+  await page.keyboard.press('ArrowRight');
+  await expect(strip).toHaveAttribute('data-scrub', 'on');
+  await page.keyboard.press('Escape');
+  await expect(strip).toHaveAttribute('data-scrub', 'off');
+  await expect(seekIn(strip)).toBeFocused();
+
+  const { x, y } = await lineCenter(strip);
+  await page.mouse.move(x, y);
+  await expect(strip).toHaveAttribute('data-scrub', 'on');
+  await page.keyboard.press('Escape');
+  await expect(strip).toHaveAttribute('data-scrub', 'off');
+  await expect(seekIn(strip)).toBeFocused();
+  // 指针还在线上，再动一下照常展开
+  await page.mouse.move(x + 10, y);
+  await expect(strip).toHaveAttribute('data-scrub', 'on');
   expect(errors).toEqual([]);
 });
 

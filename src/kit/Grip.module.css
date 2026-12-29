@@ -1,0 +1,44 @@
+/* 圆头细条，尺寸由使用方给。显隐与状态跟着父元素（手柄）：悬停一会儿出现，抓取与键盘聚焦立即出现 */
+.grip {
+  display: block;
+  border-radius: var(--borderRadiusCircular);
+  background-color: var(--colorNeutralForeground3);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-normal) var(--curveLinear),
+    background-color var(--motion-faster) var(--curveLinear);
+}
+
+:hover > .grip {
+  opacity: 1;
+  transition-delay: var(--motion-slow), 0s;
+}
+
+.grip[data-shown],
+:focus-visible > .grip,
+[data-dragging] > .grip {
+  opacity: 1;
+  transition: background-color var(--motion-faster) var(--curveLinear);
+}
+
+[data-dragging] > .grip {
+  background-color: var(--colorCompoundBrandForeground1);
+}
+
+/* 焦点环用 outline：强制颜色模式会去掉 box-shadow */
+:focus-visible > .grip {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+/* 强制颜色下背景色会被系统换成底色，改取系统色 */
+@media (forced-colors: active) {
+  .grip {
+    background-color: CanvasText;
+  }
+
+  [data-dragging] > .grip {
+    background-color: Highlight;
+  }
+}

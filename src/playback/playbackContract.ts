@@ -40,10 +40,20 @@ export interface PlaybackState {
   readonly canSeek: boolean;
   /** 标记在线曲目是否处于换地址续播流程（`holdPosition`）；此时 `position` 保持在原位置 */
   readonly resuming: boolean;
+  /**
+   * 宿主报播放中、位置却没在走时为 true，如在线曲目起播或跳转后等数据。开始播放后，位置第一次走动之前都算停顿，
+   * 此后位置停住满 200 毫秒才算。不在播放中时为 false
+   */
+  readonly stalled: boolean;
   /** 当前装载的曲目。停止播放或无曲目时为 null，暂停时保持原值 */
   readonly track: Track | null;
   /** 确认的播放轮次序号；同一首曲目重新播放时递增，标签更新或位置回读保持不变 */
   readonly trackGeneration: number;
+  /**
+   * 宿主每打开一次曲目（每个 `trackChanged`）加一。比 `trackGeneration` 多算在原位重开同一首（`holdPosition`
+   * 期间）的那几次：轮次不变，但宿主确实重开了曲目
+   */
+  readonly opened: number;
   /** 秒 */
   readonly position: number;
   readonly duration: number;

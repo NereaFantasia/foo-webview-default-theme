@@ -26,14 +26,37 @@ describe('lyricsEmpty：歌词没出来时的说明与能做的事', () => {
     expect(loading.map(([name]) => name)).toEqual(['读取本地', '搜索在线']);
   });
 
-  it('失败给重试，读取歌词；没有或失败才让开在线搜索，其余状态都不给', () => {
+  it('失败给重试，读取歌词；只有没找到歌词才让开在线搜索，其余状态都不给', () => {
     for (const [name, state] of STATES) {
       const empty = lyricsEmpty(state, READY);
       expect(empty.retry, name).toBe('lyrics');
       expect(empty.canRetry, name).toBe(state.status === 'failed');
-      expect(empty.canSearchOnline, name).toBe(
-        state.status === 'missing' || state.status === 'failed',
-      );
+      expect(empty.canSearchOnline, name).toBe(state.status === 'missing');
+    }
+  });
+
+  it('纯音乐：说明是纯音乐，不给开在线搜索的入口', () => {
+    const empty = lyricsEmpty({ status: 'missing', key: 'k', reason: 'instrumental' }, READY);
+    expect(empty).toMatchObject({
+      message: 'song.instrumental',
+      canRetry: false,
+      canSearchOnline: false,
+    });
+  });
+
+  it('本地歌词读取失败：只给重试，不同时给开在线搜索的入口', () => {
+    const empty = lyricsEmpty({ status: 'failed', key: 'k', stage: 'local' }, READY);
+    expect(empty).toMatchObject({
+      message: 'lyrics.localFailed',
+      canRetry: true,
+      canSearchOnline: false,
+    });
+  });
+
+  it('曲目读取失败或读取中：说明是曲目的，不给开在线搜索的入口', () => {
+    for (const trackStatus of ['failed', 'pending'] as const) {
+      const empty = lyricsEmpty(STATES[6]![1], { connected: true, trackStatus });
+      expect(empty.canSearchOnline, trackStatus).toBe(false);
     }
   });
 

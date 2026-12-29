@@ -6,8 +6,8 @@ export const CommandsContext = createContext<Pick<CommandRegistry, 'register' | 
 );
 
 /**
- * 在组件存活期间登记一条命令。`run` 与 `enabled` 每次都取最近一次渲染传进来的，调用方不必记忆化；
- * id、层、`early`、按键与鼠标键变了才重新登记。浮层开着才该接 Esc 时，把「开着」写进 `enabled`
+ * 在组件挂载期间登记一条命令。`run` 与 `enabled` 始终采用最近一次渲染传入的函数，调用方无需缓存。
+ * 只有 id、层、`early`、按键或鼠标键改变时才重新登记。命令只在特定状态下可用时（如浮层打开时处理 Esc），应在 `enabled` 中判断该状态
  */
 export function useCommand(spec: CommandSpec): void {
   const commands = useContext(CommandsContext);
@@ -17,7 +17,7 @@ export function useCommand(spec: CommandSpec): void {
     latest.current = spec;
   });
   const { id, layer, early } = spec;
-  // 按键表多半是每次渲染新建的字面量，按内容比较，免得每次渲染都重新登记
+  // 按键表通常在每次渲染时新建，按内容比较可避免重复登记
   const keys = JSON.stringify(spec.keys ?? []);
   const buttons = JSON.stringify(spec.buttons ?? []);
   useEffect(() => {

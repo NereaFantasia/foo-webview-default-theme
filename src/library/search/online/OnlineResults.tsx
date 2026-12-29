@@ -1,4 +1,4 @@
-import { Button, Spinner } from '@fluentui/react-components';
+import { Spinner } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import {
   useCallback,
@@ -8,21 +8,27 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefCallback,
 } from 'react';
 import type { MessageKey } from '../../../i18n/en.ts';
 import { localeAtom, translateAtom } from '../../../i18n/locale.ts';
-import { COMMAND_BAR_TIERS, type CommandBarTier } from '../../../kit/CommandBar.tsx';
+import { choice, finite, textOrNull } from '../../../kit/jsonRead.ts';
+import { recordOf } from '../../../kit/localPref.ts';
 import { useService } from '../../../kit/useService.ts';
-import { useWidthTier } from '../../../kit/useWidthTier.ts';
-import { pageTransition } from '../../../motion/pageTransition.ts';
-import { reducedMotionAtom } from '../../../motion/reducedMotion.ts';
+import { useViewSwitch } from '../../../motion/useViewSwitch.ts';
 import { createSnapshotSlot } from '../../../nav/navHistory.ts';
+import { SEARCH_CATEGORIES } from '../../../nav/places.ts';
 import { usePageSnapshot } from '../../../nav/usePageSnapshot.ts';
 import { musicStatusKey } from '../../../playback/musicStatus.ts';
 import { onlineKey } from '../../../playback/onlineTracks.ts';
 import { playingOnlineKeyAtom } from '../../../playback/playback.ts';
+import { playingAudibleAtom } from '../../../playback/playingTrack.ts';
 import type { MusicSearchKind } from '../../../server/musicProtocol.ts';
-import type { MusicPlatform, MusicTrack } from '../../../server/musicObjects.ts';
+import {
+  MUSIC_PLATFORMS,
+  type MusicPlatform,
+  type MusicTrack,
+} from '../../../server/musicObjects.ts';
 import type { TablePoint } from '../../../table/tableItems.ts';
 import { SearchResultList } from '../SearchResultList.tsx';
 import {
@@ -31,38 +37,50 @@ import {
   OnlineSearchFailed,
   OnlineUnavailable,
 } from './OnlineEmpty.tsx';
-import { blockedTrack, OnlineTrackHeader, OnlineTrackRow, useUnblock } from './OnlineItems.tsx';
-import { OnlineAlbumTile, OnlineArtistTile, OnlinePlaylistTile, refKey } from './OnlineTiles.tsx';
-import { ARTIST_GRID_SHAPE } from '../../cover-tile/ObjectTile.tsx';
-import { CoverGrid, STANDARD_GRID_SHAPE } from '../../cover-tile/CoverGrid.tsx';
-import { ONLINE_CATEGORY_LABELS, ONLINE_KIND_LABELS, OnlineOverview } from './OnlineOverview.tsx';
-import { onlinePlayKey, onlineSearchSource } from './onlinePlay.ts';
 import {
-  searchableKinds,
-  type OnlineCategory,
-  type OnlineKindState,
-  type OnlineSearch,
-} from './onlineSearch.ts';
-import { ONLINE_KIND_OF as KIND_OF, OnlineControls, platformSearches } from './OnlineControls.tsx';
+  useBlockedTrack,
+  OnlineCompactRow,
+  OnlineTrackHeader,
+  OnlineTrackRow,
+  useUnblock,
+} from './OnlineItems.tsx';
+import { ONLINE_KIND_LABELS, ONLINE_KIND_OF as KIND_OF } from './onlineCategories.ts';
+import { OnlineKindGrid } from './OnlineKindGrid.tsx';
+import { OnlineOverview } from './OnlineOverview.tsx';
+import { PLATFORM_LABELS } from '../../../playback/musicPlatforms.ts';
+import { PlatformMark } from '../../../playback/PlatformMark.tsx';
+import { ResultZone } from '../overview/Overview.tsx';
+import { TrackColumns } from '../overview/TrackColumns.tsx';
+import { onlinePlayKey, onlineSearchSource } from './onlinePlay.ts';
+import type { OnlineCategory, OnlineKindState, OnlineSearch } from './onlineSearch.ts';
 import { onlineSourcesKey } from './onlineSources.ts';
 import { OnlineMore } from './OnlineMore.tsx';
 import { OnlineObjectMenu } from './OnlineObjectMenu.tsx';
 import { useOnlineTileActions } from './useOnlineTileActions.ts';
 import { OnlineTrackMenu } from './OnlineTrackMenu.tsx';
-import { useViewControlStyles } from '../../../theme/controlStyles.ts';
+import { usePreviewOnlineTrack } from './usePreviewOnlineTrack.ts';
+import { PageNotice } from '../../../kit/PageNotice.tsx';
 import {
   OnlineFilterConditions,
   OnlineFilterEmpty,
   OnlineFilterSurface,
   OnlineFilterTools,
 } from './OnlineFilter.tsx';
-import { useOnlineFilter, type OnlineFilterView } from './useOnlineFilter.ts';
+import { ONLINE_FILTER_CODEC, useOnlineFilter, type OnlineFilterView } from './useOnlineFilter.ts';
 import { useOnlineFilterSurface } from './useOnlineFilterSurface.ts';
 import styles from './OnlineResults.module.css';
+import { usePlayMv } from './usePlayMv.ts';
+import { useScrollBack } from '../useScrollBack.ts';
+import { useTabsTier } from '../useTabsTier.ts';
+import { useWatchMv } from './useWatchMv.ts';
 
 const TRACK_CELL = { width: null, height: 40, stretch: true } as const;
 const keyOfTrack = (track: MusicTrack) => track.ref.id;
 const playsOnEnter = () => true;
+/** 字段▾与筛选两枚键的宽度，像素：带文字与只留图标 */
+const TOOLS_WIDTH = { labelled: 220, icons: 72 };
+/** 筛选时预取到的曲目数：分面与筛选结果按取到的曲目算，只按第一页算太少，取光又太多 */
+const FILTER_PREFETCH = 100;
 
 interface OnlineSnapshot {
   readonly category: OnlineCategory;
@@ -74,7 +92,29 @@ interface OnlineSnapshot {
   /** 字段与筛选条件 */
   readonly filtering: OnlineFilterView;
 }
-const SLOT = createSnapshotSlot<OnlineSnapshot>();
+const SLOT = createSnapshotSlot<OnlineSnapshot>({
+  name: 'onlineResults',
+  codec: {
+    encode: (saved) => ({ ...saved, filtering: ONLINE_FILTER_CODEC.encode(saved.filtering) }),
+    decode(value) {
+      const saved = recordOf(value);
+      const category = choice(SEARCH_CATEGORIES, saved.category);
+      const platform = choice(MUSIC_PLATFORMS, saved.platform);
+      const top = finite(saved.top);
+      const loaded = finite(saved.loaded);
+      const active = textOrNull(saved.active);
+      const filtering = ONLINE_FILTER_CODEC.decode(saved.filtering);
+      return category &&
+        platform &&
+        top !== undefined &&
+        loaded !== undefined &&
+        active !== undefined &&
+        filtering
+        ? { category, platform, top, loaded, active, filtering }
+        : undefined;
+    },
+  },
+});
 
 /** 切到媒体库范围时记下的在线范围现场，切回来照它恢复；只对同一个查询词有效 */
 export interface OnlineResume {
@@ -85,11 +125,13 @@ export interface OnlineResume {
 export interface OnlineResultsProps {
   readonly text: string;
   readonly search: OnlineSearch;
-  /** 分类由结果页持有：媒体库与在线音乐共用一行页签 */
+  /** 此刻的分类，要是这个来源搜得了的，见 `searchableCategory`；媒体库与在线音乐共用一行页签 */
   readonly category: OnlineCategory;
   onCategory(category: OnlineCategory): void;
-  /** 分类页签，`narrow` 时收成下拉 */
-  renderTabs(narrow: boolean): ReactNode;
+  /** 分类页签，`narrow` 时收成下拉；`measure` 挂在页签的外层上，量它占多宽 */
+  renderTabs(narrow: boolean, measure: RefCallback<HTMLElement>): ReactNode;
+  /** 上方写平台名，点它只看这个平台；页头的来源已写明是哪一家时不给 */
+  readonly titled?: boolean;
   /** 进来时选中并滚到这首曲目（平台内的 ID） */
   readonly focus?: string;
   /** 范围切换之间保留现场：卸载时写入，挂上时有同一查询词、同一分类的现场就盖过 `focus` */
@@ -97,8 +139,8 @@ export interface OnlineResultsProps {
 }
 
 /**
- * 搜索结果页的在线音乐范围：分类行右端的来源下拉在可选来源多于网易云时出，
- * 换来源只换下面的结果，各来源已取到的结果留着，切回来不重搜
+ * 只看一个在线平台时的结果页内容：分类页签兼作命令栏，下面是「全部」的总览或一个分类的全部结果。
+ * 平台在页头的来源菜单里换，各平台已取到的结果留着，换回来不重搜
  */
 export function OnlineResults({
   text,
@@ -106,25 +148,29 @@ export function OnlineResults({
   category,
   onCategory,
   renderTabs,
+  titled = false,
   focus,
   resume,
 }: OnlineResultsProps) {
   const t = useAtomValueRawSync(translateAtom);
-  const viewControls = useViewControlStyles();
   const { active: locale } = useAtomValueRawSync(localeAtom);
-  const reduced = useAtomValueRawSync(reducedMotionAtom);
   const player = useService(onlinePlayKey);
   const status = useService(musicStatusKey);
   const sources = useService(onlineSourcesKey);
-  const sourceOptions = useAtomValueRawSync(sources.options);
+  const videos = useAtomValueRawSync(sources.videos);
+  const options = useAtomValueRawSync(sources.options);
   const platform = useAtomValueRawSync(search.platform);
+  const searchable = useAtomValueRawSync(search.searchable);
   const unblock = useUnblock();
+  const blocked = useBlockedTrack(unblock);
   const playing = useAtomValueRawSync(playingOnlineKeyAtom);
+  const audible = useAtomValueRawSync(playingAudibleAtom);
   const kinds = {
     track: useAtomValueRawSync(search.kinds.track),
     album: useAtomValueRawSync(search.kinds.album),
     artist: useAtomValueRawSync(search.kinds.artist),
     playlist: useAtomValueRawSync(search.kinds.playlist),
+    mv: useAtomValueRawSync(search.kinds.mv),
   };
   const [resumed] = useState(() =>
     resume.current?.text === text && resume.current.view.category === category
@@ -134,11 +180,16 @@ export function OnlineResults({
   const [active, setActive] = useState<string | null>(resumed ? resumed.active : (focus ?? null));
   const focusing = useRef(resumed ? undefined : focus);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const { restore: restoreScroll, cancel: cancelRestore } = useScrollBack();
   const [menu, setMenu] = useState<{
     readonly at: TablePoint;
     readonly tracks: readonly MusicTrack[];
+    readonly modal?: boolean;
   } | null>(null);
   const [notice, setNotice] = useState<MessageKey | null>(null);
+  const playMv = usePlayMv(setNotice);
+  const watchMv = useWatchMv(setNotice);
+  const preview = usePreviewOnlineTrack();
   const { tileActions, menu: objectMenu, closeMenu } = useOnlineTileActions(setNotice);
   const pending = useRef<OnlineSnapshot | null>(resumed);
   const tracks = kinds.track.items;
@@ -151,22 +202,31 @@ export function OnlineResults({
       if (scroller) scroller.scrollTop = 0;
     },
   });
-  const [measure, tier] = useWidthTier<CommandBarTier, HTMLDivElement>(COMMAND_BAR_TIERS);
+  const { tier, row: controlsRow, tabs: tabsRef } = useTabsTier(TOOLS_WIDTH);
   const surface = useOnlineFilterSurface(tier === 'narrow');
+  // 筛选面板开着或筛选生效时往下预取到上限，到了就停，再要靠「更多」键
+  const trackState = kinds.track;
+  const prefetching =
+    category === 'tracks' &&
+    (surface.open || filtering.active) &&
+    trackState.status === 'ready' &&
+    trackState.cursor !== null &&
+    !trackState.loadingMore &&
+    !trackState.moreFailed &&
+    tracks.length < FILTER_PREFETCH;
+  useEffect(() => {
+    if (prefetching) void search.more('track');
+  }, [prefetching, tracks.length, search]);
   // 只有「曲目」分类按字段与条件筛；「全部」里的预览仍是取到的原样
   const queue = category === 'tracks' ? filtering.shown : tracks;
   // 「全部」只取这个平台搜得了的类；平台搜不了的分类选不上
   const wanted = useMemo(
-    () => (category === 'all' ? searchableKinds(platform) : [KIND_OF[category]]),
-    [category, platform],
+    () => (category === 'all' ? searchable : [KIND_OF[category]]),
+    [category, searchable],
   );
   const reload = useCallback(() => search.load(wanted), [search, wanted]);
   useEffect(() => status.refresh(), [status]);
   useEffect(() => reload(), [reload]);
-  // 换到搜不了当前分类的平台时落到「曲目」；进来时带的分类（下拉里的「查看全部」）同理
-  useEffect(() => {
-    if (!platformSearches(platform, category)) onCategory('tracks');
-  }, [platform, category, onCategory]);
 
   const states: OnlineKindState<MusicSearchKind>[] = wanted.map((kind) => kinds[kind]);
   const failures = states.flatMap((state) => (state.status === 'failed' ? [state.failure] : []));
@@ -195,10 +255,9 @@ export function OnlineResults({
       capture,
       restore: (snapshot) => {
         pending.current = snapshot;
-        shownCategory.current = snapshot.category;
-        onCategory(snapshot.category);
+        shownView.current = `${snapshot.platform}:${snapshot.category}`;
         filtering.restore(snapshot.filtering);
-        sources.choose(snapshot.platform);
+        sources.restore(snapshot.platform);
       },
     },
     ready && !!scroller,
@@ -216,18 +275,7 @@ export function OnlineResults({
   );
   // 排在恢复现场的 effect 之前：同一次提交里恢复会先清掉 pending，排在后面就看不到它，返回时会误播切分类的上滑
   const view = `${platform}:${category}`;
-  const switching = useRef(view);
-  useLayoutEffect(() => {
-    if (switching.current === view || !scroller) return;
-    switching.current = view;
-    if (pending.current || reduced || document.visibilityState !== 'visible') return;
-    const animations = pageTransition('refresh', 'forward', false).enter.map((motion) =>
-      scroller.animate(motion.keyframes, motion.options),
-    );
-    return () => {
-      for (const animation of animations) animation.cancel();
-    };
-  }, [view, scroller, reduced]);
+  useViewSwitch({ current: scroller }, view, () => pending.current !== null);
   // 返回时先补回离开时已加载的条数，再恢复滚动与焦点项
   useLayoutEffect(() => {
     const saved = pending.current;
@@ -241,8 +289,8 @@ export function OnlineResults({
     }
     pending.current = null;
     setActive(saved.active);
-    scroller.scrollTop = saved.top;
-  }, [category, scroller, ready, focusKind, focusState, search]);
+    restoreScroll(scroller, saved.top);
+  }, [category, scroller, ready, focusKind, focusState, search, restoreScroll]);
 
   // 列表按选中项保证那一行已画出；画出后滚过去一次
   useLayoutEffect(() => {
@@ -253,40 +301,35 @@ export function OnlineResults({
     row.scrollIntoView({ block: 'center' });
   });
 
-  // 分类由页面换过来时关菜单与筛选浮层、清选中、回到顶上；后退恢复现场时不清
-  const shownCategory = useRef(category);
+  // 分类与平台由页面换过来时关菜单与筛选浮层、清选中、回到顶上；后退恢复现场时不清
+  const shownView = useRef(view);
   const closeFilter = surface.setOpen;
   useLayoutEffect(() => {
-    if (shownCategory.current === category) return;
-    shownCategory.current = category;
+    if (shownView.current === view) return;
+    shownView.current = view;
     setMenu(null);
     closeFilter(false);
     setActive(null);
+    cancelRestore();
     if (scroller) scroller.scrollTop = 0;
-  }, [category, scroller, closeFilter]);
-  const chooseSource = (next: MusicPlatform) => {
-    if (next === platform) return;
-    setMenu(null);
-    setActive(null);
-    if (scroller) scroller.scrollTop = 0;
-    sources.choose(next);
-  };
+  }, [view, scroller, closeFilter, cancelRestore]);
 
   const play = useCallback(
-    (track: MusicTrack) => {
+    (track: MusicTrack): unknown => {
       setNotice(null);
-      void player.play(queue, queue.indexOf(track), onlineSearchSource(text)).then((ok) => {
+      if (watchMv(track)) return undefined;
+      return player.play(queue, queue.indexOf(track), onlineSearchSource(text)).then((ok) => {
         if (!ok) setNotice('songs.playFailed');
       });
     },
-    [player, queue, text],
+    [player, queue, text, watchMv],
   );
   const activate = useCallback(
-    (track: MusicTrack) => {
+    (track: MusicTrack): unknown => {
       setActive(keyOfTrack(track));
-      if (!blockedTrack(track, unblock)) play(track);
+      return blocked(track) ? undefined : play(track);
     },
-    [play, unblock],
+    [play, blocked],
   );
   const openMenu = useCallback(
     (track: MusicTrack, at: TablePoint, selection: readonly MusicTrack[] = [track]) => {
@@ -295,115 +338,122 @@ export function OnlineResults({
     },
     [],
   );
+  /** 最佳匹配、视频与 MV 画成卡片，菜单是模态的 */
+  const openCardMenu = useCallback((track: MusicTrack, at: TablePoint) => {
+    setActive(keyOfTrack(track));
+    setMenu({ at, tracks: [track], modal: true });
+  }, []);
   // 「曲目」分类的列头放在滚动区外面，滚动时不跟着走；「全部」里的预览照本地结果页不带列头
-  const headed = category === 'tracks' && shown;
-  const trackList = (items: readonly MusicTrack[], label: string) => (
-    <div className={styles.table}>
-      <SearchResultList
-        items={items}
-        keyOf={keyOfTrack}
-        cell={TRACK_CELL}
-        playsOnEnter={playsOnEnter}
-        renderItem={(track, props) => (
-          <OnlineTrackRow
-            {...props}
-            track={track}
-            playing={onlineKey(track.ref) === playing}
-            unblock={unblock}
-          />
-        )}
-        label={label}
-        view="online-tracks"
-        scroller={scroller}
-        active={active}
-        onActive={setActive}
-        onActivate={activate}
-        onMenu={openMenu}
-        onAll={async () => items}
-      />
-    </div>
-  );
+  const headed = category === 'tracks' && shown && !videos;
+  const rowProps = (track: MusicTrack) => ({
+    track,
+    playing: onlineKey(track.ref) === playing,
+    paused: !audible,
+    unblock,
+    onPlayMv: playMv,
+  });
+  const listProps = {
+    keyOf: keyOfTrack,
+    label: t('search.tracks'),
+    view: 'online-tracks',
+    scroller,
+    active,
+    onActive: setActive,
+    onLand: preview,
+    onActivate: activate,
+    onMenu: openMenu,
+  };
 
   const body = () => {
     if (failures.includes('not-installed')) return <NcmSetupPanel onReady={reload} />;
     if (failures.includes('backend-unavailable')) return <OnlineUnavailable onRetry={reload} />;
     if (!loading && failures.length === states.length)
       return <OnlineSearchFailed platform={platform} onRetry={reload} />;
-    if (!shown) {
-      if (loading) return <Spinner className={styles.spinner} size="small" />;
-      return <OnlineNoResults platform={platform} text={text} />;
-    }
+    if (!shown && !loading) return <OnlineNoResults platform={platform} text={text} />;
+    // 「全部」的版式已知，还在取的各节画骨架
+    if (!shown && category !== 'all')
+      return <Spinner className={styles.spinner} size="small" aria-label={t('album.loading')} />;
     if (category === 'all')
       return (
-        <OnlineOverview
-          text={text}
-          pending={pendingKinds}
-          artists={kinds.artist.items}
-          albums={kinds.album.items}
-          tracks={tracks}
-          playlists={kinds.playlist.items}
-          onChoose={onCategory}
-          onPlay={activate}
-          tileActions={tileActions}
-          renderTracks={(items) => trackList(items, t('search.tracks'))}
+        <ResultZone>
+          <OnlineOverview
+            text={text}
+            pending={pendingKinds}
+            artists={kinds.artist.items}
+            albums={kinds.album.items}
+            tracks={tracks}
+            playlists={kinds.playlist.items}
+            mvs={kinds.mv.items}
+            onChoose={onCategory}
+            onPlay={activate}
+            tileActions={tileActions}
+            renderTracks={(items) => (
+              <TrackColumns
+                {...listProps}
+                items={items}
+                renderItem={(track, props) => <OnlineCompactRow {...props} {...rowProps(track)} />}
+              />
+            )}
+            videos={videos}
+            onTrackMenu={openCardMenu}
+          />
+        </ResultZone>
+      );
+    if (category === 'tracks' && filtering.active && filtering.shown.length === 0)
+      return (
+        <OnlineFilterEmpty
+          filtering={filtering}
+          loaded={tracks.length}
+          available={trackState.total}
         />
       );
-    if (category === 'tracks') {
-      if (filtering.active && filtering.shown.length === 0)
-        return <OnlineFilterEmpty filtering={filtering} loaded={tracks.length} />;
-      return trackList(filtering.shown, t('search.tracks'));
-    }
-    const label = t(ONLINE_CATEGORY_LABELS[category]);
-    if (category === 'artists')
+    if (category === 'tracks' && !videos)
       return (
-        <CoverGrid
-          shape={ARTIST_GRID_SHAPE}
-          keyOf={refKey}
-          label={label}
-          // 还有下一页时末行会随续页补满，等取完再居中，免得滚到底时末行跳位
-          centerTail={kinds.artist.cursor === null}
-          items={kinds.artist.items}
-          render={(artist) => <OnlineArtistTile artist={artist} {...tileActions(artist)} />}
-        />
-      );
-    if (category === 'albums')
-      return (
-        <CoverGrid
-          shape={STANDARD_GRID_SHAPE}
-          keyOf={refKey}
-          label={label}
-          items={kinds.album.items}
-          render={(album) => <OnlineAlbumTile album={album} {...tileActions(album)} />}
-        />
+        <div className={styles.table}>
+          <SearchResultList
+            {...listProps}
+            items={filtering.shown}
+            cell={TRACK_CELL}
+            playsOnEnter={playsOnEnter}
+            renderItem={(track, props) => <OnlineTrackRow {...props} {...rowProps(track)} />}
+            onAll={async () => filtering.shown}
+          />
+        </div>
       );
     return (
-      <CoverGrid
-        shape={STANDARD_GRID_SHAPE}
-        keyOf={refKey}
-        label={label}
-        items={kinds.playlist.items}
-        render={(playlist) => <OnlinePlaylistTile playlist={playlist} {...tileActions(playlist)} />}
+      <OnlineKindGrid
+        category={category}
+        artists={kinds.artist}
+        albums={kinds.album.items}
+        playlists={kinds.playlist.items}
+        tracks={category === 'mvs' ? kinds.mv.items : filtering.shown}
+        videos={videos}
+        scroller={scroller}
+        tileActions={tileActions}
+        onPlay={activate}
+        onTrackMenu={openCardMenu}
       />
     );
   };
 
   return (
     <>
-      <OnlineControls
-        platform={platform}
-        options={sourceOptions}
-        measure={measure}
-        tabs={renderTabs(tier === 'narrow')}
-        tools={
-          category === 'tracks' && (
+      <div ref={controlsRow} className={styles.controls} data-online-controls>
+        {renderTabs(tier === 'narrow', tabsRef)}
+        {category === 'tracks' && (
+          <div className={styles.tools}>
             <OnlineFilterTools filtering={filtering} surface={surface} labelled={tier === 'wide'} />
-          )
-        }
-        onSource={chooseSource}
-      />
+          </div>
+        )}
+      </div>
       {category === 'tracks' && (
         <>
-          <OnlineFilterSurface filtering={filtering} surface={surface} loaded={tracks.length} />
+          <OnlineFilterSurface
+            filtering={filtering}
+            surface={surface}
+            loaded={tracks.length}
+            available={trackState.total}
+          />
           <OnlineFilterConditions filtering={filtering} />
         </>
       )}
@@ -411,21 +461,26 @@ export function OnlineResults({
       {((ready && failures.length > 0) || notice) && (
         <div className={styles.notices}>
           {ready && failures.length > 0 && (
-            <div role="status" className={styles.notice}>
+            <PageNotice
+              className={styles.notice}
+              intent="warning"
+              action={{ label: t('album.retry'), run: reload }}
+            >
               {t('online.partialFailed', {
                 kinds: new Intl.ListFormat(locale, { type: 'conjunction' }).format(
                   failedKinds.map((kind) => t(ONLINE_KIND_LABELS[kind])),
                 ),
-              })}{' '}
-              <Button className={viewControls.field} size="small" onClick={reload}>
-                {t('album.retry')}
-              </Button>
-            </div>
+              })}
+            </PageNotice>
           )}
           {notice && (
-            <div role="status" className={styles.notice}>
+            <PageNotice
+              className={styles.notice}
+              intent="warning"
+              onDismiss={() => setNotice(null)}
+            >
               {t(notice)}
-            </div>
+            </PageNotice>
           )}
         </div>
       )}
@@ -442,15 +497,30 @@ export function OnlineResults({
         data-headed={headed || undefined}
         aria-busy={loading}
       >
-        {body()}
+        {titled ? (
+          <ResultZone
+            title={t(PLATFORM_LABELS[platform])}
+            mark={
+              <PlatformMark
+                logo={options.find((option) => option.platform === platform)?.logo ?? null}
+              />
+            }
+            onOpen={() => onCategory(category)}
+          >
+            {body()}
+          </ResultZone>
+        ) : (
+          body()
+        )}
         {ready && focusKind && focusState && (
           <OnlineMore
             more={focusState.cursor !== null}
             loadingMore={focusState.loadingMore}
             moreFailed={focusState.moreFailed}
             scroller={scroller}
-            // 筛到一首都没有时不一页页往下取，免得为一个落空的条件把整个搜索取光；留着「更多」键由人决定
-            auto={!(category === 'tracks' && filtering.active && filtering.shown.length === 0)}
+            // 开着筛选时，每页筛剩几首撑不满一屏，末尾一直露着；按露出就取会一页接一页把整个搜索取光。
+            // 所以改成往下滚一次取一页，预取见 `FILTER_PREFETCH`
+            trigger={category === 'tracks' && filtering.active ? 'scroll' : 'visible'}
             onMore={() => void search.more(focusKind)}
           />
         )}
@@ -466,6 +536,7 @@ export function OnlineResults({
             });
         }}
         onQueued={(ok) => setNotice(ok ? null : 'online.queueFailed')}
+        onFailed={setNotice}
       />
       <OnlineObjectMenu menu={objectMenu} onClose={closeMenu} onFailed={setNotice} />
     </>

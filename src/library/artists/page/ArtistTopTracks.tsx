@@ -1,16 +1,24 @@
 import { Button } from '@fluentui/react-components';
+import { Tooltip } from '../../../kit/Tooltip.tsx';
 import { MoreHorizontal16Regular, Open16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useMemo, useState } from 'react';
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { localeAtom, translateAtom } from '../../../i18n/locale.ts';
 import { useExternalLinks } from '../../../kit/external-link/ExternalLinkProvider.tsx';
+import { useService } from '../../../kit/useService.ts';
 import { onlineTracksAtom } from '../../../playback/onlineTracks.ts';
+import { trackKeyOf } from '../../../playback/playbackContract.ts';
+import { playingAudibleAtom, playingTrackKeyAtom } from '../../../playback/playingTrack.ts';
 import { durationText } from '../../../table/cellText.ts';
+import { CoverPlay } from '../../../track/CoverPlayKey.tsx';
+import { beginTrackDrag } from '../../../track/drop/beginTrackDrag.ts';
+import { dropsKey } from '../../../track/drop/drops.ts';
+import { PlayingMark } from '../../../track/PlayingMark.tsx';
 import { LinkedAlbum } from '../../../track/TrackCredits.tsx';
 import { trackLinks } from '../../../track/trackLinks.ts';
 import type { TablePoint } from '../../../table/tableItems.ts';
-import { albumYearOf, trackPathOf } from '../../../host/libraryContract.ts';
+import { albumGroupsAtom, albumYearOf, trackPathOf } from '../../../host/libraryContract.ts';
 import {
   TopTrackButton,
   TopTrackEnd,
@@ -19,6 +27,7 @@ import {
   TopTrackText,
 } from '../../detail/TopTrackList.tsx';
 import { SongArt } from '../../SongArt.tsx';
+import { dragTracks } from '../../trackDrag.ts';
 import { TrackMenu } from '../../TrackMenu.tsx';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import { useArtists } from '../artistsContext.ts';
@@ -34,7 +43,7 @@ export interface ArtistTopRow {
 
 /**
  * 热门曲目：区宽不小于 720 时两栏（前 10 首）、不小于 1080 时三栏（前 12 首），都按栏排；一栏时只列前 5 首。外链行与本地行按原次序排在
- * 同一张表里。本地行双击或回车从这一首起播，队列是这一组全部的本地曲目；右键出曲目菜单
+ * 同一张表里。本地行双击、回车或点封面上的播放键从这一首起播，队列是这一组全部的本地曲目；右键出曲目菜单，可拖起
  */
 export function ArtistTopTracks({
   rows,
@@ -48,8 +57,12 @@ export function ArtistTopTracks({
   const links = useExternalLinks();
   const state = useAtomValueRawSync(services.detail.state);
   const online = useAtomValueRawSync(onlineTracksAtom);
+  const groups = useAtomValueRawSync(albumGroupsAtom);
   const t = useAtomValueRawSync(translateAtom);
   const locale = useAtomValueRawSync(localeAtom).active;
+  const playingKey = useAtomValueRawSync(playingTrackKeyAtom);
+  const audible = useAtomValueRawSync(playingAudibleAtom);
+  const drops = useService(dropsKey);
   const [menuAt, setMenuAt] = useState<TablePoint | null>(null);
   const albumFor = useMemo(() => {
     const groups = state.detail ? [...state.detail.own, ...state.detail.guest] : [];
@@ -109,9 +122,10 @@ export function ArtistTopTracks({
             );
           const album = albumFor(track);
           // 专辑名能跳的可点（链接自己接住单击、双击与按下，不触发起播），年份跟在后面
-          const credit = trackLinks(track, online).album;
+          const { song, album: credit } = trackLinks(track, online, groups);
           const albumName = album?.name ?? credit?.text ?? track.album;
           const year = album ? albumYearOf(album) : '';
+          const playing = trackKeyOf(track) !== playingKey ? 'none' : audible ? 'active' : 'paused';
           const openMenu = (x: number, y: number) => {
             void services.trackMenu.prepare([track], track, state.stamp);
             setMenuAt({ x, y });
@@ -122,6 +136,12 @@ export function ArtistTopTracks({
               row={
                 <TopTrackButton
                   data-artist-top-track
+                  data-press-menu
+                  playing={playing !== 'none'}
+                  draggable
+                  onDragStart={(event) =>
+                    beginTrackDrag(drops, event, dragTracks([track], t, track))
+                  }
                   onDoubleClick={() => play(queued[index] ?? -1)}
                   onKeyDown={(event) => {
                     if (event.key !== 'Enter') return;
@@ -133,9 +153,12 @@ export function ArtistTopTracks({
                     openMenu(event.clientX, event.clientY);
                   }}
                 >
-                  <SongArt album={album} size={40} />
+                  <CoverPlay playing={playing} onPlay={() => play(queued[index] ?? -1)}>
+                    <SongArt album={album} size={40} />
+                  </CoverPlay>
                   <TopTrackText
                     title={track.title}
+                    to={song?.ref}
                     sub={
                       albumName || year ? (
                         <>
@@ -152,24 +175,27 @@ export function ArtistTopTracks({
                     }
                   />
                   <TopTrackEnd>
+                    {playing !== 'none' && (
+                      <PlayingMark active={playing === 'active'} label={t('table.nowPlaying')} />
+                    )}
                     {row.plays === null ? durationText(track.duration) : plays(row.plays)}
                   </TopTrackEnd>
                 </TopTrackButton>
               }
               more={
-                <Button
-                  appearance="subtle"
-                  shape="circular"
-                  size="small"
-                  className={controls.icon}
-                  icon={<MoreHorizontal16Regular />}
-                  aria-label={t('album.tileMore')}
-                  tabIndex={-1}
-                  onClick={(event) => {
-                    const box = event.currentTarget.getBoundingClientRect();
-                    openMenu(box.left, box.bottom);
-                  }}
-                />
+                <Tooltip content={t('common.more')} relationship="label">
+                  <Button
+                    appearance="subtle"
+                    size="small"
+                    className={controls.icon}
+                    icon={<MoreHorizontal16Regular />}
+                    tabIndex={-1}
+                    onClick={(event) => {
+                      const box = event.currentTarget.getBoundingClientRect();
+                      openMenu(box.left, box.bottom);
+                    }}
+                  />
+                </Tooltip>
               }
             />
           );

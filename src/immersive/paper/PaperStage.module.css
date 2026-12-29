@@ -2,6 +2,7 @@
   position: absolute;
   transform-origin: 0 0;
   color: var(--colorNeutralForeground1);
+  --press-layer: auto;
 }
 
 .slot {
@@ -16,7 +17,7 @@
 .spectrum {
   top: 457px;
   height: 224px;
-  --spectrum-font: 13px;
+  --spectrum-font: var(--fontSizeBase200);
   --spectrum-trim: trim-end;
   --spectrum-hz-font: 14px;
   --spectrum-hz-top: 30px;
@@ -24,7 +25,7 @@
   --spectrum-mark-left: 14px;
   --spectrum-mark-top: calc(100% + 4px);
   --spectrum-plot-inset: 40px 0 0;
-  --spectrum-caption-font: 13px;
+  --spectrum-caption-font: var(--fontSizeBase200);
   --spectrum-caption-shift: 0 -100%;
   --spectrum-axis-left: -36px;
   --spectrum-axis-right: auto;
@@ -38,7 +39,7 @@
 .waveform {
   top: 705px;
   height: 100px;
-  --wave-font: 13px;
+  --wave-font: var(--fontSizeBase200);
   --wave-trim: trim-end;
   --wave-times-font: 14px;
   --wave-times-top: 20px;
@@ -55,7 +56,7 @@
   --wave-message-inset: 4px 6px auto auto;
   --wave-lane-left: -36px;
   --wave-lane-right: auto;
-  --wave-lane-font: 13px;
+  --wave-lane-font: var(--fontSizeBase200);
   --wave-playhead-top: 23px;
   --wave-playhead-height: 74px;
   --wave-clock-top: -23px;
@@ -68,13 +69,13 @@
   --wave-mode-inset: auto 6px 6px auto;
   --wave-chip-height: 20px;
   --wave-chip-pad: 0 7px;
-  --wave-chip-font: 13px;
-  --wave-chip-line: 18px;
+  --wave-chip-font: var(--fontSizeBase200);
+  --wave-chip-line: var(--lineHeightBase200);
   --wave-swatch: 8px;
 }
 
 /* 两块各宽 250、间隔 32：小标基线 843，大数字左缘在块左 16、基线 889，单位跟在数字后隔 8、同一基线，
-   轨在 927，值条下沿 930，离垫纸底边 956 留 26；轨下刻度长 5，刻度字 13、基线 947（与相关条的刻度字同号）。 */
+   轨在 927，值条下沿 930，离垫纸底边 956 留 26；轨下刻度长 5，刻度字 12、基线 947（与相关条的刻度字同号）。 */
 .gauges {
   top: 828px;
   width: 532px;
@@ -98,7 +99,7 @@
   --gauge-track-top: 99px;
   --gauge-track-gap: 0;
   --gauge-tick-length: 5px;
-  --gauge-scale-font: 13px;
+  --gauge-scale-font: var(--fontSizeBase200);
   --gauge-scale-baseline: 20px;
 }
 
@@ -114,7 +115,7 @@
   --info-lift: 0 -100%;
   --info-trim: trim-end;
   --info-key-top: 15px;
-  --info-key-font: 13px;
+  --info-key-font: var(--fontSizeBase200);
   --info-value-top: 39px;
   --info-value-font: 18px;
   --info-value-width: 128px;

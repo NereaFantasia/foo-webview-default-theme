@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 跨域请求不带 Referer：B 站等图片 CDN 拒绝来源页属于其他站点的请求 -->
+    <meta name="referrer" content="same-origin" />
     <title>foo-webview-default-theme</title>
     <!-- 宿主窗口不显示页面图标；给个空图标，免得浏览器去取 /favicon.ico 报 404。 -->
     <link rel="icon" href="data:," />

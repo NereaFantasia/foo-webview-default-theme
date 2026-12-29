@@ -1,7 +1,7 @@
 import {
-  ArrowShuffle20Regular,
-  ChevronDown20Regular,
-  ChevronRight20Regular,
+  ArrowShuffle16Regular,
+  ChevronDown16Regular,
+  ChevronRight16Regular,
 } from '@fluentui/react-icons';
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -11,9 +11,13 @@ import type { Translate } from '../i18n/translate.ts';
 import { pluralAtom } from '../i18n/plural.ts';
 import type { TablePoint } from '../table/tableItems.ts';
 import { TrackContextMenu } from '../track/TrackContextMenu.tsx';
-import { divider, type TrackMenuItem } from '../track/trackMenuEntries.ts';
+import { trackDiagnosis } from '../covers/coverDiagnosis.ts';
+import {
+  GO_TO_ITEMS,
+  type TrackMenuGroups,
+  type TrackMenuItem,
+} from '../track/trackMenuEntries.ts';
 import { useTrackMenuRating } from '../track/useTrackMenuRating.ts';
-import { spanText, totalSeconds } from '../track/trackSpan.ts';
 import { MENU_HANDLES_LIMIT } from './albumMenu.ts';
 import { trackPathOf } from '../host/libraryContract.ts';
 import { trackMenuAtom } from './trackMenu.ts';
@@ -27,6 +31,8 @@ export interface TrackMenuProps {
   readonly at: TablePoint | null;
   readonly onClose: () => void;
   readonly isCurrent?: () => boolean;
+  /** 本页自己的命令，在「属性」之前单独一组 */
+  readonly extra?: readonly TrackMenuItem[];
   readonly group?: {
     readonly label: string;
     readonly collapsed: boolean;
@@ -36,7 +42,10 @@ export interface TrackMenuProps {
 }
 
 /** 发送到新播放列表时的名字：同一张专辑就用专辑名，否则写「某首等 N 首」 */
-export function batchNameOf(tracks: readonly LibraryTrack[], t: Translate): string {
+export function batchNameOf(
+  tracks: readonly Pick<LibraryTrack, 'title' | 'album'>[],
+  t: Translate,
+): string {
   const first = tracks[0];
   return new Set(tracks.map((track) => track.album)).size === 1 && first?.album
     ? first.album
@@ -47,7 +56,7 @@ export function batchNameOf(tracks: readonly LibraryTrack[], t: Translate): stri
       });
 }
 
-export function TrackMenu({ at, onClose, isCurrent, group }: TrackMenuProps) {
+export function TrackMenu({ at, onClose, isCurrent, extra, group }: TrackMenuProps) {
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const menu = useAtomValueRawSync(trackMenuAtom);
@@ -67,69 +76,60 @@ export function TrackMenu({ at, onClose, isCurrent, group }: TrackMenuProps) {
     count: tracks.length,
   });
   const artists = new Set(tracks.map((track) => track.artist));
-  const meta = single
-    ? single.artist
-    : [artists.size === 1 ? tracks[0]?.artist : '', spanText(totalSeconds(tracks), t, plural)]
-        .filter(Boolean)
-        .join(' · ');
+  const meta = single ? single.artist : artists.size === 1 ? tracks[0]?.artist : undefined;
   const batchName = batchNameOf(tracks, t);
   const base = pathHandlers(trackActions, paths, batchName, LIBRARY_SOURCE);
-  // 单选且页面给了沿列表起播的做法：「播放」与双击一样，接着往下播
-  const handlers = single && menu.play && !group ? { ...base, play: menu.play } : base;
-  const items: TrackMenuItem[] = group
-    ? [
-        { action: 'play', label: t('context.playGroup') },
-        {
-          kind: 'command',
-          id: 'shuffle-group',
-          label: t('context.shuffleGroup'),
-          icon: <ArrowShuffle20Regular />,
-          disabled: !paths.length,
-          onSelect: () =>
-            void trackActions.playPaths(
-              paths,
-              Math.floor(Math.random() * paths.length),
-              LIBRARY_SOURCE,
-            ),
-        },
-        'play-next',
-        'enqueue',
-        divider('send-divider'),
-        'send-to',
-        divider('properties-divider'),
-        'rating',
-        'properties',
-        'more-commands',
-        divider('group-divider'),
-        {
-          kind: 'command',
-          id: 'toggle-group',
-          label: t(group.collapsed ? 'context.expandGroup' : 'context.collapseGroup'),
-          icon: group.collapsed ? <ChevronRight20Regular /> : <ChevronDown20Regular />,
-          onSelect: group.toggle,
-        },
-        {
-          kind: 'command',
-          id: 'expand-siblings',
-          label: t('context.expandSiblings'),
-          icon: <ChevronDown20Regular />,
-          onSelect: group.expandSiblings,
-        },
-      ]
-    : [
-        'play',
-        'play-next',
-        'enqueue',
-        divider('send-divider'),
-        'send-to',
-        divider('navigation-divider'),
-        'go-to-album',
-        'go-to-artist',
-        divider('properties-divider'),
-        'rating',
-        'properties',
-        'more-commands',
-      ];
+  // 单选且页面给了沿列表起播的做法：「播放」与双击一样，接着往下播；多选时页面可以换掉播放与发送
+  const handlers =
+    single && menu.play && !group
+      ? { ...base, play: menu.play }
+      : menu.batch && !group
+        ? { ...base, ...menu.batch }
+        : base;
+  const groups: TrackMenuGroups = group
+    ? {
+        play: [
+          { action: 'play', label: t('context.playGroup') },
+          {
+            kind: 'command',
+            id: 'shuffle-group',
+            label: t('context.shuffleGroup'),
+            icon: <ArrowShuffle16Regular />,
+            disabled: !paths.length,
+            onSelect: () =>
+              void trackActions.playPaths(
+                paths,
+                Math.floor(Math.random() * paths.length),
+                LIBRARY_SOURCE,
+              ),
+          },
+          'play-next',
+          'enqueue',
+        ],
+        keep: ['send-to', 'rating'],
+        page: [
+          {
+            kind: 'command',
+            id: 'toggle-group',
+            label: t(group.collapsed ? 'context.expandGroup' : 'context.collapseGroup'),
+            icon: group.collapsed ? <ChevronRight16Regular /> : <ChevronDown16Regular />,
+            onSelect: group.toggle,
+          },
+          {
+            kind: 'command',
+            id: 'expand-siblings',
+            label: t('context.expandSiblings'),
+            icon: <ChevronDown16Regular />,
+            onSelect: group.expandSiblings,
+          },
+        ],
+      }
+    : {
+        play: ['play', 'play-next', 'enqueue', 'create-station'],
+        keep: ['send-to', 'rating'],
+        goTo: GO_TO_ITEMS,
+        page: extra,
+      };
   return (
     <TrackContextMenu
       at={at}
@@ -146,13 +146,13 @@ export function TrackMenu({ at, onClose, isCurrent, group }: TrackMenuProps) {
                 .join(' · ')
             : meta
       }
-      items={items}
+      groups={groups}
       usable={paths.length > 0}
       multiple={tracks.length > 1}
       targets={menu.targets}
       handlers={handlers}
       anchor={anchor}
-
+      diagnose={anchor ? () => trackDiagnosis(anchor) : undefined}
       rating={rating}
       tree={menu.tree}
       runCommand={(node) => void trackActions.runCommandIn(menu.tree, node)}

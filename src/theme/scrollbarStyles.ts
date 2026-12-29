@@ -6,8 +6,7 @@ import { tokens } from '@fluentui/react-components';
  * 采用 4 档色彩混合阶梯实现丝滑淡出，且直接通过属性选择器确保跨 SPA 稳定生效
  */
 export const SCROLLBAR_CSS_RULES = `
-[data-scrollbars-visible='active']::-webkit-scrollbar-thumb,
-[data-scrollbars-visible='true']::-webkit-scrollbar-thumb {
+[data-scrollbars-visible='active']::-webkit-scrollbar-thumb {
   background-color: var(--colorScrollbarOverlay) !important;
 }
 [data-scrollbars-visible='fade-3']::-webkit-scrollbar-thumb {

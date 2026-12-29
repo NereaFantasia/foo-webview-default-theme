@@ -1,4 +1,3 @@
-import { Button } from '@fluentui/react-components';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -27,13 +26,13 @@ import { COMMAND_BAR_TIERS, type CommandBarTier } from '../../kit/CommandBar.tsx
 import { useWidthTier } from '../../kit/useWidthTier.ts';
 import { foldersFilterDockedAtom, foldersPrefsAtom } from './foldersPrefs.ts';
 import { useFoldersSnapshot } from './useFoldersSnapshot.ts';
-import { useLibrarySplit } from '../split-view/useLibrarySplit.ts';
-import { LibrarySplitHandle } from '../split-view/LibrarySplitHandle.tsx';
-import { LibraryDrawer } from '../split-view/LibraryDrawer.tsx';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { useLibrarySplit } from '../../nav/split-view/useLibrarySplit.ts';
+import { LibrarySplitHandle } from '../../nav/split-view/LibrarySplitHandle.tsx';
+import { LibraryDrawer } from '../../nav/split-view/LibraryDrawer.tsx';
 import styles from './FoldersPage.module.css';
 import { useService } from '../../kit/useService.ts';
 import { AddFoldersAction } from '../AddFoldersAction.tsx';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 
 interface OpenMenu {
   readonly inDrawer: boolean;
@@ -43,7 +42,6 @@ interface OpenMenu {
 }
 export function FoldersPage({ place }: PageProps) {
   const folders = useService(foldersKey);
-  const viewControls = useViewControlStyles();
   const store = useStore();
   const entry = useContext(PageEntryContext);
   const history = useAtomValueRawSync(historyAtom);
@@ -162,20 +160,17 @@ export function FoldersPage({ place }: PageProps) {
         onMenu={showMenu}
       />
       {notice && (
-        <div role="alert" className={styles.notice}>
+        <PageNotice intent="warning" onDismiss={folders.actions.dismiss}>
           {t(`folders.${notice}`)}
-          <Button className={viewControls.field} size="small" onClick={folders.actions.dismiss}>
-            {t('folders.dismiss')}
-          </Button>
-        </div>
+        </PageNotice>
       )}
       {catalog.status === 'failed' && (
-        <div role="alert" className={styles.notice}>
-          {t('folders.failed')}
-          <Button className={viewControls.field} onClick={() => void folders.tree.retry()}>
-            {t('folders.retry')}
-          </Button>
-        </div>
+        <PageNotice
+          intent="error"
+          action={{ label: t('folders.retry'), run: () => void folders.tree.retry() }}
+        >
+          {t('folders.treeFailed')}
+        </PageNotice>
       )}
       {catalog.status === 'ready' && !catalog.enabled && (
         <>

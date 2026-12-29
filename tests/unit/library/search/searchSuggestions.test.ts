@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SUGGESTION_METRICS,
-  sameSong,
+  reservedOnlineRows,
   searchSuggestions,
   type LocalSuggestions,
   type OnlineSuggestions,
@@ -9,9 +9,9 @@ import {
 import { albumRow, trackRow } from '../../../fixtures/libraryRows.ts';
 import { musicAlbum, musicArtist, musicTrack } from '../../../fixtures/music.ts';
 
-const { row, groupHead, sectionHead } = SUGGESTION_METRICS;
+const { row, sectionHead } = SUGGESTION_METRICS;
 
-function local(albums: number, tracks: number, best = true): LocalSuggestions {
+function local(albums: number, tracks: number, best = true, artists = 0): LocalSuggestions {
   const albumHits = Array.from({ length: albums }, (_, index) => ({
     kind: 'album' as const,
     album: albumRow(`Album ${index}`, 'Artist'),
@@ -22,6 +22,10 @@ function local(albums: number, tracks: number, best = true): LocalSuggestions {
   }));
   return {
     recent: ['旧词'],
+    artists: Array.from({ length: artists }, (_, index) => ({
+      kind: 'artist' as const,
+      artist: { name: `Artist ${index}`, albumCount: 1, trackCount: 1, duration: 1, albums: [] },
+    })),
     albums: albumHits,
     tracks: trackHits,
     best: best ? (albumHits[0] ?? null) : null,
@@ -65,6 +69,34 @@ describe('搜索下拉的各行', () => {
     );
   });
 
+  it('在线结果未到时的占位行数就是到齐后在线各组的行数', () => {
+    const source = local(6, 9);
+    const found = online(5, 5, 9);
+    for (const budget of [null, 600]) {
+      const rows = searchSuggestions('词', source, found, budget);
+      expect(reservedOnlineRows(source, { ...found, result: null }, budget)).toBe(
+        rows.filter((item) => item.group.startsWith('online')).length,
+      );
+    }
+  });
+
+  it('媒体库的艺人排在最佳匹配之后，最多两位；当上最佳匹配的那位不重复', () => {
+    const source = local(1, 1, true, 4);
+    expect(groups(searchSuggestions('词', source, null, null))).toEqual([
+      'best',
+      'artists',
+      'artists',
+      'tracks',
+    ]);
+    const first = source.artists[0] ?? null;
+    const rows = searchSuggestions('词', { ...source, best: first }, null, null);
+    expect(rows.map((item) => item.key).slice(0, 3)).toEqual([
+      'artist:Artist 0',
+      'artist:Artist 1',
+      'artist:Artist 2',
+    ]);
+  });
+
   it('不带在线一区时只有媒体库各组', () => {
     expect(groups(searchSuggestions('词', local(1, 2, false), null, null))).toEqual([
       'albums',
@@ -77,7 +109,7 @@ describe('搜索下拉的各行', () => {
 describe('按高度收条数', () => {
   it('放不下时每组先保 1 行，余下的按组的先后一轮一组加 1 行', () => {
     // 两个区标题、六组各 1 行之外，还能再放两行：落在最佳匹配之后的头两组（媒体库专辑、曲目）
-    const budget = 2 * sectionHead + 6 * (groupHead + row) + 2 * row;
+    const budget = 2 * sectionHead + 6 * row + 2 * row;
     const rows = searchSuggestions('词', local(6, 9), online(5, 5, 9), budget);
     expect([
       count(rows, 'best'),
@@ -102,7 +134,7 @@ describe('按高度收条数', () => {
   });
 
   it('在线结果到了不改媒体库的条数，在线各组只分预留与余下的高度', () => {
-    const budget = 2 * sectionHead + 6 * (groupHead + row) + 4 * row;
+    const budget = 2 * sectionHead + 6 * row + 4 * row;
     const waiting = searchSuggestions(
       '词',
       local(6, 9),
@@ -119,7 +151,7 @@ describe('按高度收条数', () => {
   });
 
   it('只搜曲目的来源只为在线曲目预留高度', () => {
-    const budget = 2 * sectionHead + 4 * (groupHead + row) + 3 * row;
+    const budget = 2 * sectionHead + 4 * row + 3 * row;
     const rows = searchSuggestions('词', local(6, 9), { kinds: ['track'], result: null }, budget);
     expect([count(rows, 'best'), count(rows, 'albums'), count(rows, 'tracks')]).toEqual([1, 2, 2]);
   });
@@ -133,21 +165,10 @@ describe('同歌去重', () => {
   const theirs = (patch: Parameters<typeof musicTrack>[1]) =>
     musicTrack('1', { title: 'feather', durationMs: 176_500, ...patch });
 
-  it('曲名相同、艺人对上一位、时长差不到 2 秒算同一首', () => {
-    expect(sameSong(mine, theirs({}))).toBe(true);
-    expect(sameSong(mine, theirs({ artists: [{ ref: null, name: 'Cise Starr' }] }))).toBe(true);
-  });
-
-  it('曲名、艺人或时长有一项对不上就不算', () => {
-    expect(sameSong(mine, theirs({ title: 'Feather (Remix)' }))).toBe(false);
-    expect(sameSong(mine, theirs({ artists: [{ ref: null, name: 'Other' }] }))).toBe(false);
-    expect(sameSong(mine, theirs({ durationMs: 177_000 }))).toBe(false);
-    expect(sameSong(mine, theirs({ durationMs: null }))).toBe(false);
-  });
-
   it('下拉里与媒体库同一首的在线曲目不出，媒体库那首照常', () => {
     const library: LocalSuggestions = {
       recent: [],
+      artists: [],
       albums: [],
       tracks: [{ kind: 'track', track: mine }],
       best: null,

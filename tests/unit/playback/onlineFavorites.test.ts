@@ -128,6 +128,7 @@ describe('在线收藏服务', () => {
     expect(t.has('album', '9')).toBe(true);
     expect(t.has('track', '9')).toBe(false);
     expect(t.store.get(t.favorites.counts)).toEqual({ track: 1, album: 1, artist: 0, playlist: 0 });
+    expect([...t.store.get(t.favorites.platformCounts)]).toEqual([['wy', 2]]);
   });
 
   it('后端没连上时读不到，连上后自己重读', async () => {

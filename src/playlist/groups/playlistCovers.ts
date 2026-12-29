@@ -120,12 +120,14 @@ export function startPlaylistCovers(
     return fresh;
   }
 
-  async function pathAt(guid: string, row: number): Promise<string> {
+  /** 超时或通道断开时答 null；宿主答失败时答空串，按没有路径算 */
+  async function pathAt(guid: string, row: number): Promise<string | null> {
     // 行增删重排之后留着显示的旧页，行号已经对不上：拿它的路径会给新的组取到别的专辑的封面
     const cached = deps.rows.currentAt(guid, row) ? deps.rows.rowAt(guid, row) : undefined;
     if (cached) return cached.path;
     const page = await settle(() => host.playlist.getTracks(guid, row, 1, undefined, ['path']));
-    return page && page.success !== false ? (page.tracks[0]?.path ?? '') : '';
+    if (page === null) return null;
+    return page.success === true ? (page.tracks[0]?.path ?? '') : '';
   }
 
   /** 游程在重取：列表刚增删重排过，手上这份游程的起止可能已经对不上宿主那边的行 */
@@ -142,6 +144,11 @@ export function startPlaylistCovers(
     };
     const paths = await Promise.all(samplePoints(run).map((row) => pathAt(guid, row)));
     if (stale()) return;
+    // 超时或通道断开不等于没有封面：这一组不写缓存，下次画到时再取。宿主答的失败重取结果相同，照常记缺图
+    if (paths.includes(null)) {
+      list.pending.delete(key);
+      return;
+    }
     // 每个目录留第一条路径当代表；超过上限就退回一张，取第一个目录
     const byDirectory = new Map<string, string>();
     for (const path of paths) {
@@ -155,6 +162,10 @@ export function startPlaylistCovers(
       ),
     );
     if (stale()) return;
+    if (answers.includes(null)) {
+      list.pending.delete(key);
+      return;
+    }
     const urls = answers.flatMap((answer) =>
       answer && answer.success !== false && answer.available && answer.dataUrl
         ? [withRefresh(answer.dataUrl)]

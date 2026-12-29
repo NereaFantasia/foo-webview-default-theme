@@ -1,0 +1,26 @@
+/* 行里的左右留白伸到栏外，曲序与标题对齐 */
+.list {
+  margin: 0 calc(-1 * var(--spacingHorizontalS));
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  height: 40px;
+  border-radius: var(--borderRadiusMedium);
+  background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  transition: --hover-tint var(--motion-faster) var(--curveLinear);
+}
+
+.row[aria-current] {
+  background-color: var(--bg-selected);
+}
+
+.row:hover {
+  --hover-tint: var(--state-hover);
+}
+
+.row:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}

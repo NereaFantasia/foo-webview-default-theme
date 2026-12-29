@@ -24,6 +24,7 @@ import {
   appleManualStateOf,
   IDLE_APPLE_IDENTITY,
   readAppleIdentityRecord,
+  type AppleGivenArtist,
   type AppleIdentityRecord,
   type AppleIdentityState,
   type AppleManualIdentity,
@@ -50,6 +51,8 @@ export interface AppleIdentityDeps {
   /** 本地专辑艺人归属他的专辑；媒体库还没读完时为 null，等读完再认定 */
   readonly albums: Atom<readonly LocalAlbum[] | null>;
   readonly manual: Atom<AppleManualIdentity | null>;
+  /** 来源已经给出 ID 的那位：直接采用，不搜索。用户说过「不是这位」或另外手选时不用它。缺省都要认定 */
+  readonly given?: Atom<AppleGivenArtist | null>;
   readonly enabled: Atom<boolean>;
   readonly active: Atom<boolean>;
   /**
@@ -150,6 +153,13 @@ export function startAppleIdentity(
     publish({ artist, status: 'failed', problem: failure.problem });
   }
 
+  /** 来源给出的那位；用户否定过时答 null。要在缓存读完之后调用 */
+  function givenOf(artist: string): AppleGivenArtist | null {
+    const known = cache.get(artist);
+    const denied = rejected === artist || (known?.status === 'ambiguous' && known.rejected);
+    return !denied && deps.given ? store.get(deps.given) : null;
+  }
+
   function candidatesOf(artist: string): readonly AppleCandidate[] {
     const current = store.get(state);
     if (current.artist === artist && current.status === 'ambiguous') return current.candidates;
@@ -163,6 +173,8 @@ export function startAppleIdentity(
     const force = fresh;
     fresh = false;
     if (!artist || store.get(deps.manual)) return;
+    const given = givenOf(artist);
+    if (given) return publish({ artist, status: 'resolved', ...given, manual: false });
     const known = cache.get(artist);
     if (known && known.expiresAt > Date.now() && !force)
       return publish(appleIdentityStateOf(known));
@@ -215,10 +227,12 @@ export function startAppleIdentity(
     const enabled = store.get(deps.enabled) && store.get(deps.active) && !!artist;
     const manual = store.get(deps.manual);
     const waiting = store.get(deps.albums) === null;
+    const given = deps.given ? store.get(deps.given) : null;
     const next = JSON.stringify([
       enabled,
       artist,
       manual,
+      given,
       waiting,
       deps.term ? store.get(deps.term) : null,
     ]);
@@ -242,7 +256,7 @@ export function startAppleIdentity(
       return publish(appleManualStateOf(manual));
     }
     const known = cache.get(artist);
-    if (!refresh && known && known.expiresAt > Date.now()) {
+    if (!refresh && !given && known && known.expiresAt > Date.now()) {
       publish(appleIdentityStateOf(known));
       return;
     }
@@ -251,7 +265,7 @@ export function startAppleIdentity(
         pending = true;
         void pump();
       },
-      refresh ? 0 : Math.max(0, DEBOUNCE_MS - (Date.now() - subjectSince)),
+      refresh || given ? 0 : Math.max(0, DEBOUNCE_MS - (Date.now() - subjectSince)),
     );
   }
 
@@ -260,6 +274,7 @@ export function startAppleIdentity(
     ...(deps.term ? [deps.term] : []),
     deps.albums,
     deps.manual,
+    ...(deps.given ? [deps.given] : []),
     deps.enabled,
     deps.active,
   ].map((source) => store.sub(source, () => schedule()));

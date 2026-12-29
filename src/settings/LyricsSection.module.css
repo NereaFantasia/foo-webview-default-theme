@@ -4,7 +4,7 @@
 
 .fields {
   display: grid;
-  gap: var(--spacingVerticalS);
+  gap: var(--spacingVerticalXS);
   min-width: 0;
   border: 0;
   margin: 0;

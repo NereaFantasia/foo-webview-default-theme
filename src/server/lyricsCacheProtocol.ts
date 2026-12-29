@@ -14,11 +14,6 @@ export type LyricsCacheLimitMb = (typeof LYRICS_CACHE_LIMITS_MB)[number];
 export type LyricsCacheGetReply =
   { readonly found: false } | { readonly found: true; readonly data: string | null };
 
-export interface LyricsCacheStats {
-  readonly count: number;
-  readonly bytes: number;
-}
-
 function field(raw: unknown, key: string): unknown {
   return typeof raw === 'object' && raw !== null ? Reflect.get(raw, key) : undefined;
 }
@@ -28,17 +23,4 @@ export function readLyricsCacheGet(raw: unknown): LyricsCacheGetReply | null {
   if (found === false) return { found: false };
   const data = field(raw, 'data');
   return found === true && (typeof data === 'string' || data === null) ? { found, data } : null;
-}
-
-export function readLyricsCacheStats(raw: unknown): LyricsCacheStats | null {
-  const count = field(raw, 'count');
-  const bytes = field(raw, 'bytes');
-  return Number.isSafeInteger(count) &&
-    Number.isSafeInteger(bytes) &&
-    typeof count === 'number' &&
-    typeof bytes === 'number' &&
-    count >= 0 &&
-    bytes >= 0
-    ? { count, bytes }
-    : null;
 }

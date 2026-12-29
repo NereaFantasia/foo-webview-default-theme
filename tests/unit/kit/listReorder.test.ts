@@ -18,15 +18,25 @@ describe('list reorder', () => {
 
   it('插入位按行的上下半定：上半插在它之前，末行之下是末尾', () => {
     const rows = [
-      { top: 0, bottom: 32 },
-      { top: 34, bottom: 66 },
-      { top: 68, bottom: 100 },
+      { top: 0, bottom: 32, index: 0 },
+      { top: 34, bottom: 66, index: 1 },
+      { top: 68, bottom: 100, index: 2 },
     ];
     expect(slotAt(-5, rows)).toBe(0);
     expect(slotAt(10, rows)).toBe(0);
     expect(slotAt(20, rows)).toBe(1);
     expect(slotAt(90, rows)).toBe(3);
     expect(slotAt(200, rows)).toBe(3);
+  });
+
+  it('按视口渲染只画了一段时，插入位按行在清单里的位置算', () => {
+    const rows = [
+      { top: 0, bottom: 32, index: 40 },
+      { top: 34, bottom: 66, index: 41 },
+      { top: 68, bottom: 100, index: 42 },
+    ];
+    expect(slotAt(20, rows)).toBe(41);
+    expect(slotAt(90, rows)).toBe(43);
   });
 
   it('完整排列：第 i 位放原来的第几张；原位与越界不发', () => {

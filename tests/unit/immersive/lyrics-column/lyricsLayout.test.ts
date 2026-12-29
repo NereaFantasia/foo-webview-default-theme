@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchorRatio,
+  currentLinePlace,
   LYRICS_BASE_SIZE,
   lyricsFontSize,
   scaleDisplay,
@@ -35,16 +35,28 @@ describe('lyricsFontSize', () => {
   });
 });
 
-describe('anchorRatio', () => {
-  it('比例乘栏高就是当前行上沿距窗口顶：800 高 300，600 高 240，400 高 180', () => {
-    expect(anchorRatio(800) * 800).toBeCloseTo(300, 6);
-    expect(anchorRatio(600) * 600).toBeCloseTo(240, 6);
-    expect(anchorRatio(400) * 400).toBeCloseTo(180, 6);
+describe('currentLinePlace', () => {
+  it('高栏里当前行的上沿停在中间偏上：800 高时距顶 300，600 高时 240', () => {
+    for (const [height, top] of [
+      [800, 300],
+      [600, 240],
+    ] as const) {
+      const { alignAnchor, alignPosition } = currentLinePlace(height);
+      expect(alignAnchor).toBe('top');
+      expect(alignPosition * height).toBeCloseTo(top, 6);
+    }
+    expect(currentLinePlace(6000).alignPosition).toBeCloseTo(0.31, 6);
   });
 
-  it('超高的窗口比例趋近 0.3，还没量到栏高时取 0.3', () => {
-    expect(anchorRatio(6000)).toBeCloseTo(0.31, 6);
-    expect(anchorRatio(0)).toBe(0.3);
+  it('矮栏里整句居中在工具条与底部渐隐之间，工具条往下挪时跟着挪', () => {
+    const { alignAnchor, alignPosition } = currentLinePlace(222);
+    expect(alignAnchor).toBe('center');
+    expect(alignPosition * 222).toBeCloseTo((40 + 190) / 2, 6);
+    expect(currentLinePlace(222, 20).alignPosition * 222).toBeCloseTo((60 + 190) / 2, 6);
+  });
+
+  it('还没量到栏高时按高栏处理', () => {
+    expect(currentLinePlace(0)).toEqual({ alignAnchor: 'top', alignPosition: 0.3 });
   });
 });
 

@@ -6,12 +6,14 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useMemo, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ReactNode } from 'react';
+import { TextTips } from '../kit/TextTips.tsx';
 import { reducedMotionAtom } from '../motion/reducedMotion.ts';
 import { MOTION_VARIABLES, REDUCED_MOTION_VARIABLES } from '../motion/timing.ts';
 import { accentRampAtom } from '../theme/accentState.ts';
 import { fontChoiceAtom } from '../theme/fontChoice.ts';
 import { fontStack } from '../theme/fontStack.ts';
+import { MenuThemeOverrideContext, WindowMenuThemeContext } from '../theme/MenuSurface.tsx';
 import { ROLE_VALUES, roleProperties } from '../theme/roles.ts';
 
 // 这一层的 className 会被抄到里面弹出的提示、菜单的挂载节点上，只放浮层里也该生效的：
@@ -29,14 +31,17 @@ const useStyles = makeStyles({
 });
 
 /**
- * 画面与它的控件、菜单固定深色，看视频不随整窗深浅；品牌色与字体仍跟全局走，
- * 强调色取封面、Windows 或自定义色，字体跟字体设置，不落回固定青绿与缺省字体
+ * 画面与它的控件固定深色，看视频不随整窗深浅；品牌色与字体仍跟全局走，
+ * 强调色取封面、Windows 或自定义色，字体跟字体设置，不落回固定青绿与缺省字体。
+ * 控件里弹出的菜单与浮层面板照整窗的深浅与底色画，与别处的一致（`MenuThemeOverrideContext`）
  */
 export function VideoTheme({ children }: { readonly children: ReactNode }) {
   const ramp = useAtomValueRawSync(accentRampAtom);
   const font = useAtomValueRawSync(fontChoiceAtom);
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const classes = useStyles();
+  const windowMenu = useContext(WindowMenuThemeContext);
+  const [view, setView] = useState<HTMLElement | null>(null);
   const theme = useMemo(() => {
     const next = createDarkTheme(ramp);
     next.fontFamilyBase = fontStack(font);
@@ -44,10 +49,14 @@ export function VideoTheme({ children }: { readonly children: ReactNode }) {
   }, [ramp, font]);
   return (
     <FluentProvider
+      ref={setView}
       theme={theme}
       className={mergeClasses(classes.root, reduced && classes.reduced)}
     >
-      {children}
+      <MenuThemeOverrideContext value={windowMenu}>
+        {children}
+        <TextTips scope={view} />
+      </MenuThemeOverrideContext>
     </FluentProvider>
   );
 }

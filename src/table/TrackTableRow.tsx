@@ -1,15 +1,14 @@
-import {
-  mergeClasses,
-  Skeleton,
-  SkeletonItem,
-  TableCell,
-  TableRow,
-} from '@fluentui/react-components';
-import { memo, type MouseEvent, type ReactNode } from 'react';
+import { mergeClasses, TableCell, TableRow } from '@fluentui/react-components';
+import { Bone } from '../kit/Bone.tsx';
+import { Tooltip } from '../kit/Tooltip.tsx';
+import { ReOrderDotsVertical16Regular } from '@fluentui/react-icons';
+import { memo, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Translate } from '../i18n/translate.ts';
+import { onlineKeyAt } from '../playback/onlineTracks.ts';
 import type { TableServices } from './tableContext.ts';
-import { TrackAlbum, TrackArtists } from '../track/TrackCredits.tsx';
-import { trackDisplayTitle } from '../track/trackDisplayTitle.ts';
+import { CoverPlay } from '../track/CoverPlayKey.tsx';
+import { TrackAlbum, TrackArtists, TrackTitle } from '../track/TrackCredits.tsx';
+import { TrackPlayKey } from '../track/TrackPlayKey.tsx';
 import type { TrackFieldValues } from '../track/trackFields.ts';
 import {
   bitDepthText,
@@ -25,16 +24,35 @@ import { columnDef, type ColumnId } from './columns/columns.ts';
 import { RatingCell } from './RatingCell.tsx';
 import type { TableArtwork, TablePoint, TableRowItem, TableTrack } from './tableItems.ts';
 import textStyles from './TrackTableRow.module.css';
+import type { RowReorder } from './useRowReorder.ts';
 import { useTrackTableStyles } from './useTrackTableStyles.ts';
 
 /** 这一行与正在播放的关系：不是它、是它但暂停着、是它且正在出声 */
 export type PlayingState = 'none' | 'paused' | 'active';
+
+/** 不分列的表交给调用方画行内容时的状态与动作，起播、菜单与评分同分列的行 */
+export interface TrackRowState {
+  /** 序号格的字，见 `numberText` */
+  readonly number: string;
+  readonly playing: PlayingState;
+  /** 选中了，或焦点停在这一行 */
+  readonly active: boolean;
+  readonly rating: number;
+  readonly ratable: boolean;
+  play(): void;
+  menu(point: TablePoint): void;
+  rate(value: number): void;
+}
+
+/** 画一行曲目的内容。必须是稳定的函数：行按属性判断是否跳过重新渲染 */
+export type RenderTrack = (track: TableTrack, state: TrackRowState) => ReactNode;
 
 /** 行的事件，由表格给一份不变的；下标是显示位 */
 export interface RowHandlers {
   click(index: number, event: MouseEvent): void;
   play(index: number): void;
   menu(index: number, point: TablePoint): void;
+  drag(index: number, event: DragEvent<HTMLElement>): void;
   rate(track: TableTrack, value: number): void;
 }
 
@@ -52,6 +70,8 @@ export interface TrackTableRowProps {
   readonly firstColumn: number;
   readonly selected: boolean;
   readonly focused: boolean;
+  /** 能用鼠标拖起；曲目还没取到时不能 */
+  readonly draggable?: boolean;
   readonly playing: PlayingState;
   readonly PlayingMark: TableServices['PlayingMark'];
   readonly rating: number;
@@ -64,25 +84,39 @@ export interface TrackTableRowProps {
   /** 缩略图边长，CSS 像素 */
   readonly artSize: number;
   readonly handlers: RowHandlers;
+  /** 不传则没有手柄 */
+  readonly reorder?: RowReorder | undefined;
+  /** 给了时整行一格、由它画内容，`cells` 不用；正在播放的样子也由它画 */
+  readonly render?: RenderTrack | undefined;
   readonly t: Translate;
 }
 
 /**
- * 艺人、专辑格里的名字可点。不进 Tab 次序：键盘走行，跳转用菜单里的「转到」；带修饰键的单击照常交给行
+ * 曲名、艺人、专辑格里的名字可点。不进 Tab 次序：键盘走行，跳转用菜单里的「转到」；带修饰键的单击照常交给行
  * 去改选中
  */
 function content(id: ColumnId, track: TableTrack, props: TrackTableRowProps): ReactNode {
   const { playing, t, PlayingMark } = props;
   const text = (value: string, extra?: string) => (
-    <span className={extra ? `${textStyles.text} ${extra}` : textStyles.text} title={value}>
+    <span className={extra ? `${textStyles.text} ${extra}` : textStyles.text} data-tip={value}>
       {value}
     </span>
   );
   switch (id) {
     case 'cover':
       return null;
-    case 'art':
-      return props.artwork?.(track, props.artSize) ?? null;
+    case 'art': {
+      const art = props.artwork?.(track, props.artSize);
+      return art ? (
+        <CoverPlay
+          playing={playing}
+          opens={onlineKeyAt(track.path)}
+          onPlay={() => props.handlers.play(props.index)}
+        >
+          {art}
+        </CoverPlay>
+      ) : null;
+    }
     case 'status':
       // 序号列不在时，正在播放的记号挪到这一格
       if (playing !== 'none' && !props.cells.includes('number')) {
@@ -96,7 +130,13 @@ function content(id: ColumnId, track: TableTrack, props: TrackTableRowProps): Re
         <PlayingMark active={playing === 'active'} label={t('table.nowPlaying')} />
       );
     case 'title':
-      return text(trackDisplayTitle(track), textStyles.title);
+      return (
+        <TrackTitle
+          track={track}
+          className={`${textStyles.text} ${textStyles.title}`}
+          tabIndex={-1}
+        />
+      );
     case 'artist':
       return (
         <TrackArtists
@@ -170,6 +210,37 @@ function content(id: ColumnId, track: TableTrack, props: TrackTableRowProps): Re
   }
 }
 
+const stop = (event: MouseEvent) => event.stopPropagation();
+
+/**
+ * 序号格或状态格的内容与拖动手柄：悬停这一行时内容换成手柄。在手柄上单击不改变选中，双击不开始播放；
+ * 置灰的手柄留在原位，但不能拖动
+ */
+function ReorderSlot(props: {
+  readonly reorder: RowReorder;
+  readonly index: number;
+  readonly children: ReactNode;
+}) {
+  const { reorder, index } = props;
+  return (
+    <span className={textStyles.slot} data-slot={reorder.column}>
+      <span className={textStyles.value}>{props.children}</span>
+      <Tooltip content={reorder.label} relationship="description">
+        <span
+          className={textStyles.handle}
+          data-disabled={!reorder.enabled || undefined}
+          data-table-handle
+          onPointerDown={(event) => reorder.down(event, index)}
+          onClick={stop}
+          onDoubleClick={stop}
+        >
+          <ReOrderDotsVertical16Regular />
+        </span>
+      </Tooltip>
+    </span>
+  );
+}
+
 /**
  * 表格里的一行曲目：Fluent 的 `TableRow` 与 `TableCell`，各格按列模型给的列排进行的栅格。还没取到曲目时
  * 画骨架。正在播放的那一行在序号格画记号、文字取品牌色；选中使用底色与侧边指示器，不与播放记号混在一起
@@ -178,14 +249,22 @@ export const TrackTableRow = memo(function TrackTableRow(props: TrackTableRowPro
   const styles = useTrackTableStyles();
   const { id, index, item, top, cells, selected, focused, playing, handlers } = props;
   const track = item.track;
+  // 缩略图列藏着时播放键放进序号格或状态格；拖动手柄占着的那一格不放
+  const keyColumn = cells.includes('art')
+    ? undefined
+    : (['number', 'status'] as const).find(
+        (column) => cells.includes(column) && column !== props.reorder?.column,
+      );
   return (
     <TableRow
       id={id}
       data-table-item-key={item.key}
+      data-play-row
+      data-press-menu
       className={mergeClasses(
         styles.row,
         selected && styles.selected,
-        playing !== 'none' && styles.playing,
+        playing !== 'none' && !props.render && styles.playing,
       )}
       style={{ transform: `translateY(${top}px)` }}
       aria-rowindex={props.rowIndex}
@@ -193,6 +272,8 @@ export const TrackTableRow = memo(function TrackTableRow(props: TrackTableRowPro
       aria-selected={selected}
       aria-busy={track === undefined || undefined}
       data-row-focus={focused || undefined}
+      draggable={(props.draggable && track !== undefined) || undefined}
+      onDragStart={(event) => handlers.drag(index, event)}
       onClick={(event) => handlers.click(index, event)}
       onDoubleClick={() => handlers.play(index)}
       onContextMenu={(event) => {
@@ -200,6 +281,24 @@ export const TrackTableRow = memo(function TrackTableRow(props: TrackTableRowPro
         handlers.menu(index, { x: event.clientX, y: event.clientY });
       }}
     >
+      {props.render && (
+        <TableCell role="gridcell" className={mergeClasses(styles.cell, styles.wholeCell)}>
+          {track ? (
+            props.render(track, {
+              number: props.numberText(track),
+              playing,
+              active: selected || focused,
+              rating: props.rating,
+              ratable: props.ratable,
+              play: () => handlers.play(index),
+              menu: (point) => handlers.menu(index, point),
+              rate: (value) => handlers.rate(track, value),
+            })
+          ) : (
+            <Bone flat still width="70%" height="12px" />
+          )}
+        </TableCell>
+      )}
       {cells.map((column, at) => (
         <TableCell
           key={column}
@@ -209,11 +308,26 @@ export const TrackTableRow = memo(function TrackTableRow(props: TrackTableRowPro
           className={mergeClasses(styles.cell, columnDef(column).numeric && styles.numeric)}
         >
           {track ? (
-            content(column, track, props)
+            props.reorder && column === props.reorder.column ? (
+              <ReorderSlot reorder={props.reorder} index={index}>
+                {content(column, track, props)}
+              </ReorderSlot>
+            ) : column === keyColumn ? (
+              <span className={textStyles.slot} data-slot={column}>
+                <span className={textStyles.value}>{content(column, track, props)}</span>
+                <TrackPlayKey
+                  className={textStyles.playKey}
+                  playing={playing}
+                  opens={onlineKeyAt(track.path)}
+                  onPlay={() => handlers.play(index)}
+                  stopClick
+                />
+              </span>
+            ) : (
+              content(column, track, props)
+            )
           ) : (
-            <Skeleton className={styles.skeleton} aria-hidden>
-              <SkeletonItem size={12} />
-            </Skeleton>
+            <Bone flat still width="70%" height="12px" />
           )}
         </TableCell>
       ))}

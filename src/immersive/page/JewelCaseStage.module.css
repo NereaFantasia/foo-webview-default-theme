@@ -1,0 +1,67 @@
+/* 舞台铺满外框。外框给元素的一组表面变量与各预设共用（根上的 `SurfaceFrame`）。
+   --cf-cover 平面封面边长、--cf-top 平面封面上沿、--cf-bar 播放栏高度由舞台写进来 */
+.stage {
+  position: absolute;
+  inset: 0;
+}
+
+/* 播放栏那一层铺满舞台、自己不接指针，播放栏照常贴底；歌词本取出期间的不透明度由舞台逐帧写 */
+.bar {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bar > * {
+  pointer-events: auto;
+}
+
+/* 平面样式入场时中间那张的临时封面：与三维舞台里的这张同位同大，圆角与投影同旧版平面卡；不接指针，撤掉前淡出 */
+.standIn {
+  position: absolute;
+  top: var(--cf-top);
+  left: calc(50% - var(--cf-cover) / 2);
+  width: var(--cf-cover);
+  height: var(--cf-cover);
+  border-radius: calc(var(--cf-cover) * 0.0375);
+  background: var(--bg-surface) center / cover no-repeat;
+  box-shadow: 0 20px 48px var(--scene-shadow, var(--colorNeutralShadowKeyDarker));
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+.standIn:not([data-shown]) {
+  opacity: 0;
+}
+
+/* 主副标题在平面封面下 24，行宽就是平面封面宽；随选中那张为侧栏让位的横移由舞台逐帧写。
+   不显示时淡出后藏起，不接指针 */
+.info {
+  position: absolute;
+  top: calc(var(--cf-top) + var(--cf-cover) + 24px);
+  left: calc(50% - var(--cf-cover) / 2);
+  width: var(--cf-cover);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-fast) var(--curveLinear),
+    visibility 0s var(--motion-fast);
+}
+
+.info[data-shown] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+/* 专辑状态下媒体库为空或读取失败时舞台中间的一行说明，不接指针 */
+.empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: var(--fontSizeBase400);
+  line-height: var(--lineHeightBase400);
+  color: var(--text-secondary);
+  pointer-events: none;
+}

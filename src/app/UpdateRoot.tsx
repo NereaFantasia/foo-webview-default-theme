@@ -1,13 +1,8 @@
 import { Button, Field, makeStyles, Radio, RadioGroup, tokens } from '@fluentui/react-components';
-import {
-  ArrowClockwise16Regular,
-  ArrowDownload20Regular,
-  ArrowSync16Regular,
-  Open16Regular,
-  Server20Regular,
-} from '@fluentui/react-icons';
+import { ArrowDownload20Regular, Server20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { PLUGIN_RELEASES_PAGE, THEME_RELEASES_PAGE } from '../host/releasePages.ts';
 import { useExternalLinks } from '../kit/external-link/ExternalLinkProvider.tsx';
 import { useInsertMotion } from '../motion/useInsertMotion.ts';
 import type { MessageKey } from '../i18n/en.ts';
@@ -20,8 +15,12 @@ import { SettingsSaveNotice } from '../settings/SettingsSaveNotice.tsx';
 import { SettingsSelect } from '../settings/SettingsSelect.tsx';
 import { UpdateSettingsContext } from '../settings/updateSettingsContext.ts';
 import { UPDATE_MODES, updaterKey, type UpdateMode } from '../update/updater.ts';
-import { onboardingKey } from '../settings/onboarding/onboarding.ts';
-import { OnboardingUpdateContext } from '../settings/onboarding/onboardingSlots.ts';
+import { MusicComponentsCard } from '../settings/MusicComponentsCard.tsx';
+import {
+  OnboardingModulesContext,
+  OnboardingUpdateContext,
+} from '../settings/onboarding/onboardingSlots.ts';
+import { musicStatusKey } from '../playback/musicStatus.ts';
 import { ChangelogDialog } from '../update/ChangelogDialog.tsx';
 import { startupBlockAtom } from '../update/loaderConfirmation.ts';
 import { changelogViewKey } from '../update/changelogView.ts';
@@ -64,22 +63,15 @@ function UpdateModeRow() {
 }
 
 interface UpdateStatusCardProps {
-  /** 按钮使用次要样式，向导流程将主要样式留给完成动作 */
+  /** 引导里用：按钮取次要样式；更新下好后不出「立即重启」，由引导之后的消息中心提醒 */
   readonly quiet?: boolean;
-  /** 重启前的前置回调，例如向导流程写入完成标记 */
-  readonly beforeRestart?: () => Promise<unknown>;
 }
-
-/** 完整主题包发行页面，与在线更新共用分发源 */
-const RELEASES_PAGE = 'https://cnb.cool/foo-ui-webview2/default-theme/-/releases';
-/** 插件版本不够时手动下载插件的页面；应用内的插件更新要等启动确认通过 */
-const PLUGIN_RELEASES_PAGE = 'https://github.com/NereaFantasia/foo_ui_webview2/releases';
 
 /**
  * 汇总更新状态卡片文案与交互操作
  * 按钮文案与动作随更新阶段动态派发，更新执行中或更新器未运行时禁用
  */
-function useUpdateStatus({ quiet = false, beforeRestart }: UpdateStatusCardProps = {}) {
+function useUpdateStatus({ quiet = false }: UpdateStatusCardProps = {}) {
   const t = useAtomValueRawSync(translateAtom);
   const updater = useService(updaterKey);
   const links = useExternalLinks();
@@ -112,11 +104,11 @@ function useUpdateStatus({ quiet = false, beforeRestart }: UpdateStatusCardProps
       ? { text: t('update.restartFailed'), error: true }
       : statusLine(status, t, block);
   const restart = async () => {
-    await beforeRestart?.();
     const done = await updater.restart();
     if (alive.current) setRestartFailed(!done);
   };
   return {
+    ready,
     description: line.text,
     error: line.error,
     control: ({ labelId, descriptionId }: SettingsCardIds) => (
@@ -125,10 +117,6 @@ function useUpdateStatus({ quiet = false, beforeRestart }: UpdateStatusCardProps
         appearance={emphasized ? 'primary' : 'secondary'}
         // 主操作保留品牌实底，其余的是主阅读面里的文字按钮，用半透明的控件底
         className={emphasized ? undefined : controls.field}
-        icon={
-          ready ? <ArrowClockwise16Regular /> : manual ? <Open16Regular /> : <ArrowSync16Regular />
-        }
-        iconPosition="after"
         disabledFocusable={busy}
         aria-labelledby={`${buttonId} ${labelId}`}
         aria-describedby={descriptionId}
@@ -138,7 +126,7 @@ function useUpdateStatus({ quiet = false, beforeRestart }: UpdateStatusCardProps
             : available
               ? void updater.install()
               : manual
-                ? links.open(link === 'plugin' ? PLUGIN_RELEASES_PAGE : RELEASES_PAGE)
+                ? links.open(link === 'plugin' ? PLUGIN_RELEASES_PAGE : THEME_RELEASES_PAGE)
                 : broken
                   ? void updater.reset()
                   : void updater.check()
@@ -172,7 +160,7 @@ function UpdateStatusCard(props: UpdateStatusCardProps) {
       description={status.description}
       error={status.error}
     >
-      {status.control}
+      {props.quiet && status.ready ? () => null : status.control}
     </SettingsCard>
   );
 }
@@ -210,7 +198,6 @@ function UpdateSettingsExpander() {
       error={status.error}
       control={status.control}
       feedback={<SettingsSaveNotice persistence={updater.persistence} keys={[...saving.keys()]} />}
-      defaultOpen={false}
     >
       <UpdateModeRow />
       <BackendStatusRow />
@@ -279,7 +266,7 @@ function BackendStatusRow() {
   );
 }
 
-/** 引导里的本地服务状态卡。随第 4 步一起出现的不播放动效，后来才开始准备的，按列表增加的方式播放进场动效 */
+/** 引导里的本地服务状态卡。随所在的一步出现时不播放动效，后来才开始准备的，按列表增加的方式播放进场动效 */
 function BackendStatusCard() {
   const t = useAtomValueRawSync(translateAtom);
   const status = useBackendStatus();
@@ -302,6 +289,8 @@ function BackendStatusCard() {
 }
 
 const useOnboardingStyles = makeStyles({
+  // 组名与上面的托盘卡隔开，不挨着卡片的间距
+  mode: { paddingTop: tokens.spacingVerticalM },
   option: { display: 'flex', flexDirection: 'column' },
   hint: {
     color: tokens.colorNeutralForeground4,
@@ -311,14 +300,30 @@ const useOnboardingStyles = makeStyles({
 });
 
 /**
- * 引导向导更新配置步：变更策略即时持久化，选择定时提醒或自动下载时触发即时检查。
- * 触发首次检查后挂载更新状态卡片，后续切回手动检查仍持续保留。最后是本地服务的准备状态，与更新方式无关，
- * 前端带着本地服务描述时才显示
+ * 引导里的本地服务与在线音乐模块。模块由本地服务下载：它还在准备时模块卡写明在等，连上后列出各包
+ * 前端没有携带本地服务、或本机用不了时不出模块卡；开发服务器自己接上后端，读得到状态就出
+ */
+function OnboardingModules() {
+  const backend = useService(backendBootstrapKey);
+  const { phase } = useAtomValueRawSync(backend.status);
+  const connected = useAtomValueRawSync(useService(musicStatusKey).state).status === 'ready';
+  return (
+    <>
+      <BackendStatusCard />
+      {(connected || (phase !== 'off' && phase !== 'unsupported')) && (
+        <MusicComponentsCard waiting={!connected && phase !== 'ready'} />
+      )}
+    </>
+  );
+}
+
+/**
+ * 引导里的更新配置：变更策略即时持久化，选择定时提醒或自动下载时触发即时检查。
+ * 触发首次检查后挂载更新状态卡片，后续切回手动检查仍持续保留
  */
 function OnboardingUpdate() {
   const t = useAtomValueRawSync(translateAtom);
   const updater = useService(updaterKey);
-  const onboarding = useService(onboardingKey);
   const mode = useAtomValueRawSync(updater.mode);
   const status = useAtomValueRawSync(updater.status);
   const block = useAtomValueRawSync(startupBlockAtom);
@@ -335,6 +340,7 @@ function OnboardingUpdate() {
   return (
     <>
       <Field
+        className={classes.mode}
         label={{ children: t('update.modeTitle'), weight: 'semibold' }}
         hint={off ? statusLine(status, t, block).text : undefined}
       >
@@ -362,10 +368,9 @@ function OnboardingUpdate() {
       </Field>
       {checked && (
         <div ref={insert}>
-          <UpdateStatusCard quiet beforeRestart={() => onboarding.save('completed')} />
+          <UpdateStatusCard quiet />
         </div>
       )}
-      <BackendStatusCard />
     </>
   );
 }
@@ -375,8 +380,10 @@ export function UpdateRoot({ children }: { readonly children: ReactNode }) {
   return (
     <UpdateSettingsContext value={<UpdateSettingsExpander />}>
       <OnboardingUpdateContext value={<OnboardingUpdate />}>
-        {children}
-        <ChangelogDialog />
+        <OnboardingModulesContext value={<OnboardingModules />}>
+          {children}
+          <ChangelogDialog />
+        </OnboardingModulesContext>
       </OnboardingUpdateContext>
     </UpdateSettingsContext>
   );

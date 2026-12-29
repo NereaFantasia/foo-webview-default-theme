@@ -52,11 +52,12 @@ function onlineReplies(env: PlayerPage) {
 }
 
 async function openLyrics(page: Page) {
-  const env = await openPlayer(page, { state: { state: 'paused' } });
-  env.host.answer('lyrics.get', localReply(LOCAL));
+  const env = await openPlayer(page, {
+    state: { state: 'paused' },
+    configure: (host) => host.answer('lyrics.get', localReply(LOCAL)),
+  });
   onlineReplies(env);
   await page.locator('[data-right-card-key="lyrics"]').click();
-  await panel(page).getByRole('button', { name: '重新读取歌词' }).click();
   await expect(panel(page).locator('[data-lyrics-status]')).toHaveAttribute(
     'data-lyrics-status',
     'ready',
@@ -78,7 +79,7 @@ for (const scheme of ['light', 'dark'] as const) {
       .getByRole('button', { name: '歌词预览', exact: true })
       .click();
     await panel(page).getByRole('button', { name: '使用歌词', exact: true }).click();
-    await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('LRCLIB');
+    await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('LRCLIB');
     const reads = env.host.callsTo('lyrics.get').length;
     const requests = env.host.callsTo('http.get').length;
     env.state.state = 'playing';
@@ -125,7 +126,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(view(page).locator('[data-field="lyric-main"]')).toHaveText('所选下一句');
     await page.keyboard.press('Escape');
     await expect(view(page)).toHaveCount(0);
-    await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('LRCLIB');
+    await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('LRCLIB');
     await entry(page).click();
     await expect(view(page).locator('[data-field="lyric-main"]')).toHaveText('所选下一句');
     expect(env.host.callsTo('lyrics.get')).toHaveLength(reads);
@@ -154,7 +155,7 @@ test('未打开预览也能在沉浸视图取在线词，关闭联网后不再�
   await expect(view(page).locator('[data-field="lyric-main"]')).toHaveText('所选句');
   await page.keyboard.press('Escape');
   await page.locator('[data-right-card-key="lyrics"]').click();
-  await expect(panel(page).locator('[data-lyrics-source]')).toHaveText('LRCLIB');
+  await expect(panel(page).locator('[data-lyrics-source]')).toHaveAccessibleName('LRCLIB');
   await panel(page).hover();
   await panel(page).getByRole('switch', { name: '在线歌词' }).uncheck();
   await expect(panel(page)).toContainText('没有找到本地歌词');
@@ -209,9 +210,6 @@ test('进入沉浸视图取消候选搜索；恢复预览后可继续查找', as
   await expect(view(page).locator('[data-field="lyric-main"]')).toHaveText('本地句');
   held.release();
   await expect(panel(page).locator('[data-lyrics-candidate]')).toHaveCount(0);
-  // 指针还停在刚点的入口上，它的悬停提示会先吃掉第一下 Esc；挪开等提示收了再按
-  await page.mouse.move(640, 700);
-  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(view(page)).toHaveCount(0);
   await expect(panel(page).locator('[data-lyrics-candidate]')).toHaveCount(1);

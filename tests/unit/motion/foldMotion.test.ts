@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   FOLD_CLOSE,
   FOLD_OPEN,
-  FOLD_RESIZE,
+  WALL_RESIZE,
   followTween,
   foldTween,
   resizeTween,
   tweenAt,
   tweenDone,
+  WALL_CLOSE,
+  WALL_OPEN,
 } from '../../../src/motion/foldMotion.ts';
 import { CURVE } from '../../../src/motion/timing.ts';
 
@@ -28,34 +30,37 @@ describe('补间', () => {
   });
 });
 
-describe('折叠卡', () => {
-  it('从合着展开走全程 333 ms、从展开收起走全程 167 ms，各用自己的曲线', () => {
-    expect(foldTween(0, 300, 300, 0, false)).toMatchObject({
-      duration: 333,
-      curve: FOLD_OPEN.curve,
-    });
-    expect(foldTween(300, 0, 300, 0, false)).toMatchObject({
-      duration: 167,
-      curve: FOLD_CLOSE.curve,
-    });
+describe('开合', () => {
+  it('折叠卡先快后慢地展开，收起另用一条曲线', () => {
     expect(FOLD_OPEN.curve.timing).toBe('cubic-bezier(0,0,0,1)');
     expect(FOLD_CLOSE.curve.timing).toBe('cubic-bezier(1,1,0,1)');
   });
 
+  it('封面墙下拉从合着展开走全程 333 ms、从展开收起走全程 250 ms，都用点到点曲线', () => {
+    expect(foldTween(0, 300, 300, 0, false)).toMatchObject({
+      duration: 333,
+      curve: CURVE.pointToPoint,
+    });
+    expect(foldTween(300, 0, 300, 0, false)).toMatchObject({
+      duration: 250,
+      curve: CURVE.pointToPoint,
+    });
+  });
+
   it('展开到三成时收起：用收起时长的三成走回去', () => {
     const back = foldTween(90, 0, 300, 50, false);
-    expect(back.duration).toBeCloseTo(167 * 0.3);
+    expect(back.duration).toBeCloseTo(WALL_CLOSE.duration * 0.3);
     expect(back).toMatchObject({ from: 90, to: 0, start: 50 });
   });
 
   it('收起到只剩一成时再展开：用展开时长的九成走完', () => {
-    expect(foldTween(30, 300, 300, 0, false).duration).toBeCloseTo(333 * 0.9);
+    expect(foldTween(30, 300, 300, 0, false).duration).toBeCloseTo(WALL_OPEN.duration * 0.9);
   });
 
   it('连着反向两次，剩下的时长与 CSS 过渡的反向缩短一致', () => {
     // 展开走到三成反向，收起走到一成再反向：CSS 的缩短因子是 0.667 × 0.3 + (1 − 0.3) = 0.9。
     const again = foldTween(30, 300, 300, 0, false);
-    expect(again.duration / FOLD_OPEN.duration).toBeCloseTo((2 / 3) * 0.3 + 0.7);
+    expect(again.duration / WALL_OPEN.duration).toBeCloseTo((2 / 3) * 0.3 + 0.7);
   });
 
   it('减弱动效时时长为 0', () => {
@@ -68,7 +73,7 @@ describe('折叠卡', () => {
       from: 300,
       to: 200,
       start: 5,
-      duration: FOLD_RESIZE.duration,
+      duration: WALL_RESIZE.duration,
       curve: CURVE.pointToPoint,
     });
   });

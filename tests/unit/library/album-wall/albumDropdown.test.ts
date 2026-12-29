@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   DROPDOWN_METRICS,
-  dropdownCoverSize,
+  dropdownFrame,
   dropdownPanelHeight,
+  estimatedShapes,
   flowItemSize,
   itemTops,
+  layoutTracks,
   rowHolding,
   scrollTargetFor,
-  trackCell,
-  trackColumns,
-  trackLines,
+  trackColumnCount,
+  trackShapes,
+  trackUnits,
   withDropdowns,
   type DropdownPlacement,
 } from '../../../../src/library/album-wall/albumDropdown.ts';
@@ -52,37 +54,142 @@ function shape(items: readonly GridItem[]): string[] {
   });
 }
 
-describe('高度', () => {
-  it('八首以内一栏，超过分两栏、左栏先排满；露出的行数至多 8', () => {
-    expect([0, 1, 8, 9, 15, 16, 17, 200].map(trackLines)).toEqual([0, 1, 8, 5, 8, 8, 8, 8]);
-    expect([8, 9].map(trackColumns)).toEqual([1, 2]);
+/** 排栏用的曲目：只要曲名与碟号 */
+const song = (title: string, discNumber = 1) => ({ title, discNumber });
+
+describe('作品与碟', () => {
+  it('同一碟里连续两首以上曲名冒号前相同才算一个作品；只有一首、冒号在开头或跨碟的都不成组', () => {
+    const shapes = trackShapes([
+      song('Spring: I. Allegro', 0),
+      song('Spring: II. Largo'),
+      song('Intermezzo'),
+      song('Summer: I. Allegro'),
+      song('Summer: II. Adagio', 2),
+      song(': odd', 2),
+      song(': odd', 2),
+    ]);
+    expect(shapes.map((shape) => shape.work)).toEqual([
+      'Spring',
+      'Spring',
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    // 没有碟号（0）的算第 1 碟
+    expect(shapes.map((shape) => shape.disc)).toEqual([1, 1, 1, 1, 2, 2, 2]);
   });
 
-  it('面板高固定：头、八行曲目与尾正好是封面边长，不论首数', () => {
-    const { head, foot, rowHeight, cover } = DROPDOWN_METRICS;
-    expect(cover).toBe(head + 8 * rowHeight + foot);
-    expect([0, 1, 8, 16, 17, 200].map(dropdownPanelHeight)).toEqual(Array(6).fill(cover));
+  it('排栏单元：作品整组一个，其余一首一个；碟名只挂在多碟专辑每碟的第一个单元上', () => {
+    const shapes = trackShapes([
+      song('A: 1'),
+      song('A: 2'),
+      song('x'),
+      song('y', 2),
+      song('B: 1', 2),
+      song('B: 2', 2),
+    ]);
+    expect(trackUnits(shapes)).toEqual([
+      { first: 0, count: 2, disc: 1, work: 'A' },
+      { first: 2, count: 1, disc: null, work: null },
+      { first: 3, count: 1, disc: 2, work: null },
+      { first: 4, count: 2, disc: null, work: 'B' },
+    ]);
+    const single = trackUnits(trackShapes([song('x'), song('y')]));
+    expect(single.map((unit) => unit.disc)).toEqual([null, null]);
   });
 
-  it('封面框的宽不随首数变，窄面板里让到面板宽的四成', () => {
-    expect(dropdownCoverSize(1000)).toBe(DROPDOWN_METRICS.cover);
-    expect(dropdownCoverSize(600)).toBe(240);
-    expect(dropdownCoverSize(0)).toBe(0);
+  it('曲目没到时按首数与碟数估：各碟均分，不成组', () => {
+    expect(estimatedShapes(5, 2)).toEqual([1, 1, 1, 2, 2].map((disc) => ({ disc, work: null })));
+    expect(estimatedShapes(3, 0).map((shape) => shape.disc)).toEqual([1, 1, 1]);
+    expect(estimatedShapes(0, 3)).toEqual([]);
+  });
+});
+
+describe('分栏', () => {
+  const plain = (count: number) => trackUnits(estimatedShapes(count, 1));
+
+  it('按宽放得下几栏分几栏，至多三栏；首数少时每栏至少摊到两首', () => {
+    expect(trackColumnCount(879, plain(100))).toBe(1);
+    expect(trackColumnCount(880, plain(100))).toBe(2);
+    expect(trackColumnCount(5000, plain(100))).toBe(3);
+    expect([1, 2, 3, 4, 5].map((count) => trackColumnCount(5000, plain(count)))).toEqual([
+      1, 1, 2, 2, 3,
+    ]);
   });
 
-  it('曲目的格：一栏一首一行；两栏时一段 16 首先排满左栏，最后一段两栏对半、左栏多一首', () => {
-    const cells = (count: number) =>
-      Array.from({ length: count }, (_, index) => {
-        const { row, column } = trackCell(index, count);
-        return `${row}.${column}`;
-      });
-    expect(cells(3)).toEqual(['1.1', '2.1', '3.1']);
-    expect(cells(9)).toEqual(['1.1', '2.1', '3.1', '4.1', '5.1', '1.2', '2.2', '3.2', '4.2']);
-    const long = cells(21);
-    expect(long.slice(0, 8)).toEqual(Array.from({ length: 8 }, (_, at) => `${at + 1}.1`));
-    expect(long.slice(8, 16)).toEqual(Array.from({ length: 8 }, (_, at) => `${at + 1}.2`));
-    // 第二段 5 首：左栏 3、右栏 2，接在第 8 行下面。
-    expect(long.slice(16)).toEqual(['9.1', '10.1', '11.1', '9.2', '10.2']);
+  it('作品不拆到两栏：放进当前栏会超出平均高一半以上，就整组换到下一栏', () => {
+    const { rowHeight, workHeight } = DROPDOWN_METRICS;
+    const shapes = trackShapes([
+      ...['1', '2', '3', '4', '5', '6'].map((title) => song(title)),
+      ...['I', 'II', 'III', 'IV'].map((movement) => song(`W: ${movement}`)),
+    ]);
+    const layout = layoutTracks(trackUnits(shapes), 2);
+    expect(layout.items.find((item) => item.kind === 'work')).toMatchObject({
+      column: 1,
+      top: 0,
+      divided: false,
+    });
+    expect(layout.tracks.map((track) => track.column)).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1]);
+    expect(layout.tracks.slice(6).map((track) => track.top)).toEqual(
+      [0, 1, 2, 3].map((at) => workHeight + at * rowHeight),
+    );
+    expect(layout.height).toBe(6 * rowHeight);
+  });
+
+  it('同一栏里相邻两个作品之间留出分隔线的位置；碟名是栏里的小标题，后面的作品不画分隔线', () => {
+    const { rowHeight: row, workHeight: work, discHeight: disc, workGap: gap } = DROPDOWN_METRICS;
+    const shapes = trackShapes([
+      song('A: 1'),
+      song('A: 2'),
+      song('B: 1'),
+      song('B: 2'),
+      song('x', 2),
+      song('y', 2),
+    ]);
+    const layout = layoutTracks(trackUnits(shapes), 1);
+    const second = disc + work + 2 * row + gap;
+    const discTwo = second + work + 2 * row;
+    expect(layout.items.map((item) => `${item.kind}@${item.top}`)).toEqual([
+      'disc@0',
+      `work@${disc}`,
+      `track@${disc + work}`,
+      `track@${disc + work + row}`,
+      `work@${second}`,
+      `track@${second + work}`,
+      `track@${second + work + row}`,
+      `disc@${discTwo}`,
+      `track@${discTwo + disc}`,
+      `track@${discTwo + disc + row}`,
+    ]);
+    expect(layout.items.filter((item) => item.kind === 'work').map((item) => item.divided)).toEqual(
+      [false, true],
+    );
+    expect(layout.height).toBe(discTwo + disc + 2 * row);
+  });
+});
+
+describe('面板高', () => {
+  const WIDE = 1300;
+  const { cover, padding, head } = dropdownFrame(WIDE);
+
+  it('头部加曲目区与上下内边距；不矮于封面，不高于视口减 200', () => {
+    expect(dropdownPanelHeight(100, WIDE, 2000)).toBe(cover + 2 * padding);
+    expect(dropdownPanelHeight(600, WIDE, 2000)).toBe(600 + head + 2 * padding);
+    expect(dropdownPanelHeight(2000, WIDE, 1000)).toBe(800);
+  });
+
+  it('窗口矮到放不下封面时以上限为准；上限至少 280', () => {
+    expect(dropdownPanelHeight(100, WIDE, 500)).toBe(300);
+    expect(dropdownPanelHeight(2000, WIDE, 300)).toBe(DROPDOWN_METRICS.minHeight);
+  });
+
+  it('面板窄时曲目排到封面下方：头部不矮于封面', () => {
+    const narrow = dropdownFrame(600);
+    expect(narrow.narrow).toBe(true);
+    expect(narrow.head).toBeGreaterThanOrEqual(narrow.cover);
+    expect(dropdownFrame(860).narrow).toBe(false);
   });
 });
 
@@ -178,43 +285,80 @@ describe('条目的高与上沿', () => {
 
 describe('展开时的滚动目标', () => {
   const base = { viewport: 600, gap: GAP, maxScroll: 5000 };
+  const keep = DROPDOWN_METRICS.viewportReserve - GAP;
 
   it('行与下拉都放得下、底下还留一个行间距：不滚', () => {
-    expect(scrollTargetFor({ ...base, scrollTop: 100, rowTop: 200, dropdownBottom: 688 })).toBe(
-      100,
-    );
+    expect(
+      scrollTargetFor({
+        ...base,
+        scrollTop: 100,
+        rowTop: 200,
+        dropdownTop: 440,
+        dropdownBottom: 688,
+      }),
+    ).toBe(100);
   });
 
   it('放不下：滚到下拉底边连同行间距贴视口底边', () => {
-    expect(scrollTargetFor({ ...base, scrollTop: 100, rowTop: 400, dropdownBottom: 900 })).toBe(
-      900 + GAP - 600,
-    );
-  });
-
-  it('行加下拉比视口还高：行顶贴视口顶，不让行顶滚出视口', () => {
-    expect(scrollTargetFor({ ...base, scrollTop: 100, rowTop: 400, dropdownBottom: 1300 })).toBe(
-      400,
-    );
-  });
-
-  it('行顶在视口上面：往上滚到行顶露出来为止', () => {
-    expect(scrollTargetFor({ ...base, scrollTop: 500, rowTop: 450, dropdownBottom: 800 })).toBe(
-      450,
-    );
-  });
-
-  it('夹在 0 与动画结束后能滚到的最低处之间', () => {
     expect(
       scrollTargetFor({
         ...base,
         scrollTop: 100,
         rowTop: 400,
+        dropdownTop: 640,
         dropdownBottom: 900,
-        maxScroll: 250,
       }),
-    ).toBe(250);
+    ).toBe(900 + GAP - 600);
+  });
+
+  it('行加下拉比视口还高：行顶可以滚出视口，下拉上面留出预留高减行间距那么高的一截', () => {
     expect(
-      scrollTargetFor({ ...base, scrollTop: 100, rowTop: 400, dropdownBottom: 900, maxScroll: -5 }),
-    ).toBe(0);
+      scrollTargetFor({
+        ...base,
+        scrollTop: 100,
+        rowTop: 400,
+        dropdownTop: 640,
+        dropdownBottom: 1300,
+      }),
+    ).toBe(640 - keep);
+    // 下拉到了高度上限：底边贴视口底边时，上面正好留出那一截
+    const capped = 600 - DROPDOWN_METRICS.viewportReserve;
+    expect(
+      scrollTargetFor({
+        ...base,
+        scrollTop: 100,
+        rowTop: 400,
+        dropdownTop: 640,
+        dropdownBottom: 640 + capped,
+      }),
+    ).toBe(640 - keep);
+    // 那一行比预留的矮：整行留在视口里
+    expect(
+      scrollTargetFor({
+        ...base,
+        scrollTop: 100,
+        rowTop: 400,
+        dropdownTop: 500,
+        dropdownBottom: 1300,
+      }),
+    ).toBe(400);
+  });
+
+  it('行顶在视口上面：往上滚到行顶露出来为止', () => {
+    expect(
+      scrollTargetFor({
+        ...base,
+        scrollTop: 500,
+        rowTop: 450,
+        dropdownTop: 690,
+        dropdownBottom: 800,
+      }),
+    ).toBe(450);
+  });
+
+  it('夹在 0 与动画结束后能滚到的最低处之间', () => {
+    const shape = { rowTop: 400, dropdownTop: 640, dropdownBottom: 900 };
+    expect(scrollTargetFor({ ...base, ...shape, scrollTop: 100, maxScroll: 250 })).toBe(250);
+    expect(scrollTargetFor({ ...base, ...shape, scrollTop: 100, maxScroll: -5 })).toBe(0);
   });
 });

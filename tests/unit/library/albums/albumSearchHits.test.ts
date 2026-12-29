@@ -57,7 +57,7 @@ describe('startAlbumSearchHits', () => {
       {
         query: '"blue"',
         limit: HIT_LIMIT,
-        fields: ['album', 'albumArtists', 'artists', 'albumId'],
+        fields: ['handle', 'album', 'albumArtists', 'artists', 'albumId'],
       },
     ]);
     expect(state().pending).toBe(false);
@@ -197,7 +197,7 @@ describe('startAlbumSearchHits 的高级查询', () => {
       {
         query: '%rating% GREATER 3',
         limit: TRACK_LIMIT,
-        fields: ['album', 'albumArtists', 'artists', 'albumId'],
+        fields: ['handle', 'album', 'albumArtists', 'artists', 'albumId'],
       },
     ]);
     expect([...(state().hits ?? [])]).toEqual(['Blue\0A', 'Red\0A']);

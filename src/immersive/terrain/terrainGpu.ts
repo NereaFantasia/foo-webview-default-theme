@@ -1,4 +1,5 @@
 import { rgbaOf } from '../frame/cssColor.ts';
+import { linkSettled } from '../frame/shaderLink.ts';
 import {
   ALPHA_FAR,
   ALPHA_NEAR,
@@ -59,17 +60,28 @@ interface Program {
   uniforms: Uniforms;
 }
 
+/** 已提交编译与链接、还没取结果的程序 */
+interface Linking {
+  program: WebGLProgram;
+  shaders: readonly WebGLShader[];
+}
+
+const SOURCES = [
+  [FULLSCREEN_VERTEX, SKYLINE_SEED_FRAGMENT],
+  [FULLSCREEN_VERTEX, SKYLINE_SCAN_FRAGMENT],
+  [LINE_VERTEX, LINE_FRAGMENT],
+] as const;
+
+// 编译出错由链接结果一并反映，这里不查编译状态：查询会让 GPU 进程停等编译
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader | null {
   const shader = gl.createShader(type);
   if (!shader) return null;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
-  gl.deleteShader(shader);
-  return null;
+  return shader;
 }
 
-function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): Program | null {
+function startLink(gl: WebGL2RenderingContext, vertex: string, fragment: string): Linking | null {
   const vs = compile(gl, gl.VERTEX_SHADER, vertex);
   const fs = compile(gl, gl.FRAGMENT_SHADER, fragment);
   const program = gl.createProgram();
@@ -82,10 +94,20 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): Pro
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
-  gl.detachShader(program, vs);
-  gl.detachShader(program, fs);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
+  return { program, shaders: [vs, fs] };
+}
+
+/** 缺浮点渲染目标的扩展时返回 `null`；否则提交三个程序的编译与链接 */
+function startPrograms(gl: WebGL2RenderingContext): (Linking | null)[] | null {
+  if (!gl.getExtension('EXT_color_buffer_float')) return null;
+  return SOURCES.map(([vertex, fragment]) => startLink(gl, vertex, fragment));
+}
+
+function finishLink(gl: WebGL2RenderingContext, { program, shaders }: Linking): Program | null {
+  for (const shader of shaders) {
+    gl.detachShader(program, shader);
+    gl.deleteShader(shader);
+  }
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     gl.deleteProgram(program);
     return null;
@@ -115,12 +137,13 @@ interface Renderer {
   dispose(): void;
 }
 
-/** 编着色器、建纹理与缓冲；缺扩展或编不过返回 `null` */
-function createRenderer(gl: WebGL2RenderingContext, canvas: GpuCanvas): Renderer | null {
-  if (!gl.getExtension('EXT_color_buffer_float')) return null;
-  const seed = link(gl, FULLSCREEN_VERTEX, SKYLINE_SEED_FRAGMENT);
-  const scan = link(gl, FULLSCREEN_VERTEX, SKYLINE_SCAN_FRAGMENT);
-  const line = link(gl, LINE_VERTEX, LINE_FRAGMENT);
+/** 取 `startPrograms` 提交的链接结果，建纹理与缓冲；有程序编不过返回 `null` */
+function createRenderer(
+  gl: WebGL2RenderingContext,
+  canvas: GpuCanvas,
+  linkings: readonly (Linking | null)[],
+): Renderer | null {
+  const [seed, scan, line] = linkings.map((linking) => linking && finishLink(gl, linking));
   const historyTexture = floatTexture(gl);
   const skylines = [floatTexture(gl), floatTexture(gl)];
   const framebuffers = [gl.createFramebuffer(), gl.createFramebuffer()];
@@ -273,31 +296,47 @@ function createRenderer(gl: WebGL2RenderingContext, canvas: GpuCanvas): Renderer
   };
 }
 
+function buildNow(gl: WebGL2RenderingContext, canvas: GpuCanvas): Renderer | null {
+  const linkings = startPrograms(gl);
+  return linkings && createRenderer(gl, canvas, linkings);
+}
+
+async function buildSettled(
+  gl: WebGL2RenderingContext,
+  canvas: GpuCanvas,
+): Promise<Renderer | null> {
+  const linkings = startPrograms(gl);
+  if (!linkings) return null;
+  await linkSettled(
+    gl,
+    linkings.flatMap((linking) => (linking ? [linking.program] : [])),
+  );
+  return createRenderer(gl, canvas, linkings);
+}
+
 /**
  * 先在一块 1 × 1 的 `OffscreenCanvas` 上试建：要画的那块 canvas 一旦开了 WebGL 就再也要不到 2D 上下文，
  * 探测不能拿它试。试完立刻丢掉上下文，不占着显存
  */
-export function probeTerrainGpu(): boolean {
-  if (typeof OffscreenCanvas === 'undefined') return false;
+function probeContext(): { canvas: OffscreenCanvas; gl: WebGL2RenderingContext } | null {
+  if (typeof OffscreenCanvas === 'undefined') return null;
   const canvas = new OffscreenCanvas(1, 1);
   const gl = canvas.getContext('webgl2', GPU_ATTRIBUTES);
-  if (!gl) return false;
-  const renderer = createRenderer(gl, canvas);
+  return gl ? { canvas, gl } : null;
+}
+
+function probeResult(gl: WebGL2RenderingContext, renderer: Renderer | null): boolean {
   renderer?.dispose();
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   return renderer !== null;
 }
 
-/**
- * 探测通过才动要画的 canvas；返回 `null` 时它没开过任何上下文，调用方可以接着要 2D
- * 探测通过而这块 canvas 建不起渲染器（同一块显卡上不该发生）时抛错：它已经开了 WebGL，只能换一块新的
- * 上下文丢了，下一次 `draw` 调一次 `onLost`，之后不再画
- */
-export function openTerrainGpu(canvas: GpuCanvas, onLost: () => void): TerrainDrawer | null {
-  if (!probeTerrainGpu()) return null;
-  const gl = canvas.getContext('webgl2', GPU_ATTRIBUTES);
-  if (!gl) return null;
-  const renderer = createRenderer(gl, canvas);
+function drawerOf(
+  canvas: GpuCanvas,
+  gl: WebGL2RenderingContext,
+  renderer: Renderer | null,
+  onLost: () => void,
+): TerrainDrawer {
   if (!renderer) throw new Error('山脊图的 WebGL2 渲染器建不起来');
   let lost = false;
   return {
@@ -320,4 +359,31 @@ export function openTerrainGpu(canvas: GpuCanvas, onLost: () => void): TerrainDr
       renderer.draw(history, options);
     },
   };
+}
+
+/**
+ * 探测通过才动要画的 canvas；返回 `null` 时它没开过任何上下文，调用方可以接着要 2D
+ * 探测通过而这块 canvas 建不起渲染器（同一块显卡上不该发生）时抛错：它已经开了 WebGL，只能换一块新的
+ * 上下文丢了，下一次 `draw` 调一次 `onLost`，之后不再画
+ *
+ * 链接结果当场同步查询，首次编译时 GPU 进程停等编译，整页随之停帧。Worker 里用 `openTerrainGpuSettled`
+ */
+export function openTerrainGpu(canvas: GpuCanvas, onLost: () => void): TerrainDrawer | null {
+  const probe = probeContext();
+  if (!probe || !probeResult(probe.gl, buildNow(probe.gl, probe.canvas))) return null;
+  const gl = canvas.getContext('webgl2', GPU_ATTRIBUTES);
+  if (!gl) return null;
+  return drawerOf(canvas, gl, buildNow(gl, canvas), onLost);
+}
+
+/** 同 `openTerrainGpu`，等着色器链接走完再取结果（`linkSettled`），GPU 进程不停等编译 */
+export async function openTerrainGpuSettled(
+  canvas: GpuCanvas,
+  onLost: () => void,
+): Promise<TerrainDrawer | null> {
+  const probe = probeContext();
+  if (!probe || !probeResult(probe.gl, await buildSettled(probe.gl, probe.canvas))) return null;
+  const gl = canvas.getContext('webgl2', GPU_ATTRIBUTES);
+  if (!gl) return null;
+  return drawerOf(canvas, gl, await buildSettled(gl, canvas), onLost);
 }

@@ -3,7 +3,7 @@ import type { LibraryTrack } from 'foo-webview-sdk';
 import { LIBRARY_VIEW_PLAYLIST } from '../../src/playback/libraryView.ts';
 import { albumsAnswer, albumTracksAnswer } from './albumLibrary.ts';
 import type { AnswerTable, HostParams } from './fakeHost.ts';
-import { hostFailure, numberParam, stringParam } from './hostAnswers.ts';
+import { hostFailure, libraryLists, listParam, numberParam, stringParam } from './hostAnswers.ts';
 import { albumRow, albumTrackRow, playlistRow } from './libraryRows.ts';
 import { collectPageErrors, installPageHost, type PageHost } from './pageHost.ts';
 import { wholeLibrary } from './wholeLibrary.ts';
@@ -75,11 +75,12 @@ function sorted(query: string, sort: string): string[] {
 /** 查询里 `%` 不成对就当宿主认不出 */
 const malformed = (query: string) => (query.match(/%/g)?.length ?? 0) % 2 === 1;
 
-/** 查询结果里的一行：起播要路径与子曲目号，表格只用 handle，一并给上 */
-function songRow(handle: string, index: number) {
-  const track = SONG_TRACKS.find((row) => row.handle === handle);
-  return { index, handle, path: track?.path, subsong: track?.subsong };
-}
+/** 查询结果里的一行 */
+const songRow = (handle: string, index: number) => ({
+  ...SONG_TRACKS.find((row) => row.handle === handle),
+  handle,
+  index,
+});
 
 const pathToHandle = new Map(
   SONG_TRACKS.map((track) => [
@@ -92,10 +93,33 @@ function songsAnswers(): AnswerTable {
   // 专用列表此刻的内容（handle），起播前核对行时照它答
   let filled: string[] = [];
   const view = playlistRow(1, LIBRARY_VIEW_PLAYLIST);
+  // 列表交整行。整库副本读的整库列表照此刻 library.search 的应答，用例换了媒体库也跟着换；
+  // 其余查询按本替身的曲目筛选排序
+  const lists = libraryLists(
+    (query, sort, library) =>
+      query === 'ALL' && sort === ''
+        ? library()
+        : sorted(query, sort).map(
+            (handle) => SONG_TRACKS.find((row) => row.handle === handle) ?? handle,
+          ),
+    (handles) => {
+      filled = [...filled, ...handles];
+    },
+  );
   return {
     library: {
+      ...lists.answers,
       getAlbums: albumsAnswer(SONG_ALBUMS),
       getAlbumTracks: albumTracksAnswer,
+      getTracks: (params: HostParams) => {
+        const handles = listParam(params, 'handles').map(String);
+        const known = (handle: string) => SONG_TRACKS.some((row) => row.handle === handle);
+        return {
+          success: true,
+          tracks: handles.filter(known).map(songRow),
+          missing: handles.filter((handle) => !known(handle)),
+        };
+      },
       search: wholeLibrary(SONG_TRACKS),
       query: (params: HostParams) => {
         const query = stringParam(params, 'query');

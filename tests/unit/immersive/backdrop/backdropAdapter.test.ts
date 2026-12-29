@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import {
-  BACKDROP_LEAVE_MS,
   BACKDROP_LOW_FREQ,
   BACKDROP_MAX_FPS,
   BACKDROP_RENDER_SCALE,
@@ -31,8 +30,10 @@ import type { BackdropRenderer } from '../../../../src/immersive/backdrop/backdr
 import type { FrameClock } from '../../../../src/immersive/frame/frameScheduler.ts';
 
 /** 替身渲染器：记下收到的调用，canvas 是真元素 */
-function fakeRenderer(id: BackdropRendererId, hangAlbum = false) {
+function fakeRenderer(id: BackdropRendererId, hangAlbum = false, restVolume?: number) {
   const calls: string[] = [];
+  const beats: unknown[] = [];
+  const regions: unknown[] = [];
   const canvas = document.createElement('canvas');
   canvas.dataset['renderer'] = id;
   const renderer: BackdropRenderer = {
@@ -48,9 +49,13 @@ function fakeRenderer(id: BackdropRendererId, hangAlbum = false) {
     setOptions: (patch) => void calls.push(`options:${JSON.stringify(patch)}`),
     setStaticMode: (enable) => void calls.push(`static:${enable}`),
     setHasLyric: (has) => void calls.push(`lyric:${has}`),
+    setBeats: (feed) => void beats.push(feed),
+    ...(restVolume === undefined ? {} : { restVolume }),
+    setRegions: (next) => void regions.push(next),
+    setSwap: (direction) => void calls.push(`swap:${direction}`),
     dispose: () => void calls.push('dispose'),
   };
-  return { renderer, calls, canvas };
+  return { renderer, calls, beats, regions, canvas };
 }
 
 /** 手动走的帧时钟：`frame(ms)` 让排着的那一拍在 ms 毫秒之后到 */
@@ -144,6 +149,7 @@ function setup(
     lowFreq?: boolean;
     withFades?: boolean;
     hangAlbum?: boolean;
+    restVolume?: number;
   } = {},
 ) {
   const host = document.createElement('div');
@@ -155,7 +161,7 @@ function setup(
   const backdrop = createBackdrop(host, {
     create: (id) => {
       if (id === options.failOn) throw new Error('context');
-      const fake = fakeRenderer(id, options.hangAlbum);
+      const fake = fakeRenderer(id, options.hangAlbum, options.restVolume);
       made.push(fake);
       return fake.renderer;
     },
@@ -216,6 +222,43 @@ describe('createBackdrop：建与拆', () => {
       'lyric:true',
       'album:fb2k://cover/a',
     ]);
+  });
+
+  it('渲染器定了不接音频时的低频音量时，按它的下发，并交给音频驱动当静止值', () => {
+    const { last, backdrop, drives } = setup({ lowFreq: true, restVolume: 0 });
+    backdrop.update(base);
+    expect(last().calls).toContain('lowfreq:0');
+    expect(drives[0]!.restVolume).toBe(0);
+  });
+
+  it('换曲先于新封面下发；建立时已有的记录与电台换曲名不下发', () => {
+    const { last, backdrop } = setup();
+    const swap = { serial: 3, kind: 'track', direction: 'next', sameCover: false, at: 0 } as const;
+    backdrop.update({ ...base, swap });
+    const before = last().calls.length;
+    backdrop.update({ ...base, swap: { ...swap, serial: 4, kind: 'refresh' } });
+    expect(last().calls).toHaveLength(before);
+    backdrop.update({
+      ...base,
+      cover: 'fb2k://cover/b',
+      swap: { ...swap, serial: 5, direction: 'previous' },
+    });
+    expect(last().calls.slice(before)).toEqual(['swap:previous', 'album:fb2k://cover/b']);
+  });
+
+  it('拍点只交给要它的渲染器；界面元素的位置照实下发，没变不再发', () => {
+    const { last, backdrop } = setup();
+    const beats = { bpm: 120, count: () => 0, energy: () => 1, seconds: () => 0, drums: null };
+    const regions = [{ role: 'list' as const, x: 0, y: 0, width: 10, height: 10 }];
+    backdrop.update({ ...base, beats, regions });
+    expect(last().beats).toEqual([null]);
+    expect(last().regions).toEqual([regions]);
+    const wanted = { ...base, beats, regions, options: { ...NO_OPTIONS, beats: true } };
+    backdrop.update(wanted);
+    backdrop.update({ ...wanted });
+    backdrop.update({ ...wanted, beats: null, regions: [] });
+    expect(last().beats).toEqual([null, beats, null]);
+    expect(last().regions).toEqual([regions, []]);
   });
 
   it('输入没变就不再发，重复更新无害', () => {
@@ -515,6 +558,19 @@ describe('createBackdrop：帧率守门', () => {
     backdrop.update(base);
     expect(last().calls.filter((call) => call === 'static:false')).toHaveLength(1);
     expect(timing.pending()).toBe(0);
+  });
+
+  it('页面滚动时的慢帧不算背景扛不住', () => {
+    const { timing, events, backdrop } = setup();
+    const list = document.createElement('div');
+    document.body.append(list);
+    backdrop.update(base);
+    for (let i = 0; i < 400; i++) {
+      list.dispatchEvent(new Event('scroll'));
+      timing.frame(60);
+    }
+    expect(events).toEqual([]);
+    list.remove();
   });
 
   it('跳闸后隔 30 s 通知撤销，调用方撤销后重新量；再跳闸隔 60 s', () => {
@@ -936,7 +992,7 @@ describe('createBackdrop：进场淡入与换渲染器的交叉淡变', () => {
     off.fades[0]!.finish();
     await flush();
     off.backdrop.update({ ...base, renderer: null });
-    expect(off.fades.at(-1)).toMatchObject({ from: 1, to: 0, ms: BACKDROP_LEAVE_MS });
+    expect(off.fades.at(-1)).toMatchObject({ from: 1, to: 0, ms: BACKDROP_SWAP_MS });
     expect(off.host.querySelectorAll('canvas')).toHaveLength(1);
     off.fades.at(-1)!.finish();
     await flush();

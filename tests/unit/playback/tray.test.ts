@@ -1,20 +1,26 @@
 import { atom, createStore } from 'jotai/vanilla';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { translateAtom } from '../../../src/i18n/locale.ts';
 import { startOnlineTracks } from '../../../src/playback/onlineTracks.ts';
+import { miniWindowAtom } from '../../../src/host/miniWindow.ts';
 import { startPlayback } from '../../../src/playback/playback.ts';
-import { chooseVolumeScale, dbOf, positionOf } from '../../../src/playback/volumeScale.ts';
+import { ORDER_IDS } from '../../../src/playback/playbackOrder.ts';
+import { chooseVolumeScale } from '../../../src/playback/volumeScale.ts';
 import {
   MENU_COALESCE_MS,
   startTray,
   trayAtom,
   type TrayDeps,
 } from '../../../src/playback/tray.ts';
+import { installPrefStorage } from '../../../src/kit/localPref.ts';
+import { chooseTrayClick, TRAY_CLICKS_KEY } from '../../../src/playback/trayClicks.ts';
 import { accentRampAtom } from '../../../src/theme/accentState.ts';
 import { chooseBaseAccent, chooseCustomAccent } from '../../../src/theme/baseAccent.ts';
+import { capsuleTint, MENU_TINT_PERCENT } from '../../../src/theme/capsuleMaterial.ts';
 import { watchColorScheme } from '../../../src/theme/colorScheme.ts';
 import { startBackdrop } from '../../../src/theme/backdrop.ts';
 import { themeFor, themeWithRamp } from '../../../src/theme/themes.ts';
+import { menuBackgroundAtom } from '../../../src/theme/windowSurface.ts';
 import { createMemoryConfigWriter } from '../../fixtures/dataWriter.ts';
 import { fakeMedia } from '../../fixtures/fakeMedia.ts';
 import { hostFailure, isRecord } from '../../fixtures/hostAnswers.ts';
@@ -38,12 +44,15 @@ function launch(host: UnitHost, client?: Parameters<typeof startOnlineTracks>[1]
   chooseVolumeScale(store, 'db', null);
   const playback = startPlayback(store, host.fb, client && startOnlineTracks(store, client));
   const deps: TrayDeps = {
-    playback: { setOrder: vi.fn(async () => {}), setVolume: vi.fn(async () => {}) },
     icon: () => undefined,
     configWriter: createMemoryConfigWriter(host.fb),
     desktopLyrics: atom({ open: false, locked: false }),
+    history: { navigate: vi.fn() },
+    mini: { enter: vi.fn(async () => {}), leave: vi.fn(async () => {}) },
   };
   const tray = startTray(store, deps, host.fb);
+  // 还没到点的重发会发给下一个测试的宿主替身，测试结束就释放
+  onTestFinished(() => tray.dispose());
   const ready = Promise.all([playback.ready, tray.ready]);
   const trayCalls = () => host.calls.filter((call) => TRAY_METHODS.includes(call.method));
   return { store, tray, deps, media, ready, trayCalls };
@@ -67,6 +76,23 @@ function zonesOf(params: Record<string, unknown> | undefined): Record<string, st
   };
 }
 
+/** 一次 `setMenuZones` 下发里某一区 id 为 `id` 的那一项 */
+function itemOf(params: Record<string, unknown> | undefined, zone: string, id: string): unknown {
+  const items = params?.[zone];
+  return Array.isArray(items)
+    ? items.find((item) => isRecord(item) && item['id'] === id)
+    : undefined;
+}
+
+/** 宿主此刻每种点击的动作 */
+function clickActions(host: UnitHost): Record<string, unknown> {
+  return Object.fromEntries(
+    host
+      .callsTo('tray.setClickAction')
+      .map(({ gesture, action }) => [String(gesture ?? 'click'), action]),
+  );
+}
+
 describe('startTray', () => {
   it.each(['10.0.0', '13.0.0'])(
     '平台版本 %s 的托盘材质跟随系统检测结果',
@@ -88,7 +114,7 @@ describe('startTray', () => {
       expect(host.callsTo('tray.setMenuZones').at(-1)?.['config']).toMatchObject({
         backdrop: platformVersion === '10.0.0' ? 'none' : 'acrylic',
         css: expect.stringContaining(
-          `background: ${platformVersion === '10.0.0' ? themeFor('light').colorNeutralBackground1 : themeFor('light').colorNeutralBackgroundAlpha2}`,
+          `background: ${capsuleTint(store.get(menuBackgroundAtom), platformVersion === '10.0.0' ? 100 : MENU_TINT_PERCENT)}`,
         ),
       });
       backdrop.dispose();
@@ -104,10 +130,67 @@ describe('startTray', () => {
     const [menu] = host.callsTo('tray.setMenuZones');
     expect(zonesOf(menu)).toEqual({
       top: ['np'],
-      playback: ['prev', 'playPause', 'next'],
-      bottom: ['_sys_show', 'desktopLyrics', 'desktopLyricsLock', 'volume', 'order', '_sys_exit'],
+      playback: ['prev', 'playPause', 'next', 'mute', 'volume'],
+      bottom: [
+        'order',
+        'desktopLyrics',
+        'desktopLyricsLock',
+        'undefined',
+        '_sys_show',
+        'miniPlayer',
+        'undefined',
+        '_sys_exit',
+      ],
     });
     expect(menu?.['config']).toMatchObject({ backdropDarkMode: false, showSystemItems: false });
+  });
+
+  it('缺省单击显隐主窗、双击照单击、中键播放或暂停，由宿主执行，在建图标之前设好', async () => {
+    const host = installFakeHost();
+    await start(host);
+    const order = host.calls.map(({ method }) => method);
+    const created = order.indexOf('tray.create');
+    expect(order.lastIndexOf('tray.setClickAction')).toBeLessThan(created);
+    expect(clickActions(host)).toEqual({
+      click: 'toggleMainWindow',
+      doubleClick: 'followClick',
+      middleClick: 'play-pause',
+    });
+  });
+
+  it('点击动作照保存过的设，不认识的动作用缺省；改了立即交给宿主', async () => {
+    const saved = JSON.stringify({ click: 'next', doubleClick: 'dance', middleClick: 'none' });
+    installPrefStorage({
+      getItem: (key) => (key === TRAY_CLICKS_KEY ? saved : null),
+      setItem() {},
+    });
+    onTestFinished(() => installPrefStorage(null));
+    const host = installFakeHost();
+    const { store } = await start(host);
+    const expected = { click: 'next', doubleClick: 'followClick', middleClick: 'none' };
+    expect(clickActions(host)).toEqual(expected);
+    chooseTrayClick(store, 'doubleClick', 'toggle-mute');
+    await settle();
+    expect(clickActions(host)).toEqual({ ...expected, doubleClick: 'toggle-mute' });
+  });
+
+  it('点击动作改到宿主接受后，收走错误', async () => {
+    const host = installFakeHost();
+    host.answer('tray.setClickAction', hostFailure('OPERATION_FAILED'));
+    const { store } = await start(host);
+    host.answer('tray.setClickAction', { success: true });
+    chooseTrayClick(store, 'click', 'next');
+    await settle();
+    expect(store.get(trayAtom).failure).toBeNull();
+  });
+
+  it('点击动作设不上只记一笔，图标与菜单照常', async () => {
+    const host = installFakeHost();
+    host.answer('tray.setClickAction', hostFailure('OPERATION_FAILED'));
+    const { store } = await start(host);
+    expect(store.get(trayAtom).failure).toBe('click');
+    expect(host.callsTo('tray.create')).toHaveLength(1);
+    expect(host.callsTo('tray.setMenuZones')).toHaveLength(1);
   });
 
   it('图标建不成照走后面，只记一笔', async () => {
@@ -118,29 +201,34 @@ describe('startTray', () => {
     expect(host.callsTo('tray.setMenuZones')).toHaveLength(1);
   });
 
-  it(`深浅、顺序这些输入变了整份重发，${MENU_COALESCE_MS} ms 内的变化合成一次`, async () => {
+  it(`深浅、刻度这些输入变了整份重发，${MENU_COALESCE_MS} ms 内的变化合成一次`, async () => {
     const host = installFakeHost();
-    const { media } = await start(host);
+    const { store, media } = await start(host);
     vi.useFakeTimers();
-    host.answer('playback.getPlaybackOrder', {
-      success: true,
-      order: 3,
-      orderIndex: 3,
-      orderName: 'random',
-      name: 'random',
-    });
-    host.emit('playback:orderChanged', { order: 3, orderIndex: 3 });
+    chooseVolumeScale(store, 'perceptual', null);
     media.set(DARK, true);
     await vi.advanceTimersByTimeAsync(MENU_COALESCE_MS);
     const menus = host.callsTo('tray.setMenuZones');
     expect(menus).toHaveLength(2);
     expect(menus[1]?.['config']).toMatchObject({ backdropDarkMode: true });
+    expect(itemOf(menus[1], 'playback', 'volume')).toMatchObject({ volumeScale: 'perceptual' });
   });
 
-  it('强调色变了整份重发：菜单里的品牌色（播放键、音量条）跟着主窗口，不停在青绿', async () => {
+  it('播放状态、音量与顺序变了不重发：这几项由宿主在打开菜单时填写', async () => {
+    const host = installFakeHost();
+    await start(host);
+    vi.useFakeTimers();
+    host.emit('playback:paused', { paused: true });
+    host.emit('playback:volumeChanged', { volume: 50, volumeDb: -6, muted: false, isMuted: false });
+    host.emit('playback:orderChanged', { order: 3, orderIndex: 3 });
+    await vi.advanceTimersByTimeAsync(MENU_COALESCE_MS);
+    expect(host.callsTo('tray.setMenuZones')).toHaveLength(1);
+  });
+
+  it('强调色变了整份重发：菜单里的强调色（音量条、勾）跟着主窗口，不停在青绿', async () => {
     const host = installFakeHost();
     const { store } = await start(host);
-    const teal = themeFor('light').colorBrandBackground;
+    const teal = themeFor('light').colorBrandForeground1;
     expect(host.callsTo('tray.setMenuZones').at(-1)?.['config']).toMatchObject({
       css: expect.stringContaining(teal),
     });
@@ -148,7 +236,7 @@ describe('startTray', () => {
     chooseBaseAccent(store, 'custom', null);
     chooseCustomAccent(store, '#c2185b', null);
     await vi.advanceTimersByTimeAsync(MENU_COALESCE_MS);
-    const custom = themeWithRamp('light', store.get(accentRampAtom)).colorBrandBackground;
+    const custom = themeWithRamp('light', store.get(accentRampAtom)).colorBrandForeground1;
     expect(custom).not.toBe(teal);
     const menus = host.callsTo('tray.setMenuZones');
     expect(menus).toHaveLength(2);
@@ -184,10 +272,12 @@ describe('startTray', () => {
   it('页面加载时已在放歌：曲目的初读赶在图标建好之前到，订上之后补发提示', async () => {
     const host = installFakeHost();
     host.answer('playback.getCurrentTrack', { success: true, found: true, track: makeTrack() });
+    const read = host.hold('playback.getCurrentTrack');
     const create = host.hold('tray.create');
     const { ready } = launch(host);
+    await vi.waitFor(() => expect(create.pending).toEqual([{ tooltip: 'foobar2000' }]));
+    read.release();
     await settle();
-    expect(create.pending).toEqual([{ tooltip: 'foobar2000' }]);
     create.release();
     await ready;
     await settle();
@@ -235,7 +325,7 @@ describe('startTray', () => {
         type: 'nowplaying',
         title: '在线曲目',
         subtitle: '艺人',
-        cover: 'https://p1.music.126.net/abc/123.jpg?param=128y128',
+        cover: 'https://p1.music.126.net/abc/123.jpg?param=256y256',
       },
     ]);
 
@@ -259,48 +349,56 @@ describe('startTray', () => {
     expect(host.callsTo('tray.setTooltip')).toEqual([{ tooltip: 'Nujabes - Feather' }]);
   });
 
-  it('菜单点击：歌曲卡聚焦主窗，音量条转 dB 设音量，顺序子项按 id 设顺序', async () => {
+  it('页面挂起时也能用：播放键、音量条与顺序子项交给宿主执行，宿主照收这些键', async () => {
     const host = installFakeHost();
-    const { deps } = await start(host);
+    const { store } = await start(host);
+    expect(store.get(trayAtom).failure).toBeNull();
+    const [menu] = host.callsTo('tray.setMenuZones');
+    expect(itemOf(menu, 'playback', 'playPause')).toMatchObject({
+      playbackAction: 'play-pause',
+      hostState: 'playback',
+    });
+    expect(itemOf(menu, 'playback', 'volume')).toMatchObject({ bind: 'volume', volumeScale: 'db' });
+    const order = itemOf(menu, 'bottom', 'order');
+    const submenu = isRecord(order) && Array.isArray(order['submenu']) ? order['submenu'] : [];
+    expect(submenu.map((item) => (isRecord(item) ? item['playbackOrder'] : null))).toEqual(
+      ORDER_IDS,
+    );
+  });
+
+  it('点歌曲卡叫出主窗口并进正在播放；已经是迷你播放器时只叫出窗口', async () => {
+    const host = installFakeHost();
+    const { store, deps } = await start(host);
     host.emit('tray:menuItemClicked', { id: 'np' });
-    host.emit('tray:menuItemClicked', { id: 'volume', value: 70 });
-    host.emit('tray:menuItemClicked', { id: 'repeat-track' });
     host.emit('tray:menuItemClicked', { id: 'unknown' });
     await settle();
     expect(host.callsTo('window.focus')).toHaveLength(1);
-    expect(deps.playback.setVolume).toHaveBeenCalledWith(-30, false);
-    expect(deps.playback.setOrder).toHaveBeenCalledWith('repeat-track');
+    expect(deps.history.navigate).toHaveBeenCalledExactlyOnceWith({ id: 'nowPlaying' });
+    store.set(miniWindowAtom, { ...store.get(miniWindowAtom), active: true });
+    host.emit('tray:menuItemClicked', { id: 'np' });
+    await settle();
+    expect(host.callsTo('window.focus')).toHaveLength(2);
+    expect(deps.history.navigate).toHaveBeenCalledOnce();
   });
 
-  it('换了音量刻度：菜单按新刻度重发音量条的位置，之后的拖动也按新刻度换 dB', async () => {
+  it('点迷你播放器先叫出主窗口再切换；窗口形态变了菜单重发，再点就返回完整界面', async () => {
     const host = installFakeHost();
-    // 满音量在两种刻度下都在最右端，换一个两种刻度下位置不同的音量
-    host.answer('playback.getVolume', {
-      success: true,
-      volume: 10,
-      volumeDb: -20,
-      muted: false,
-      isMuted: false,
-    });
     const { store, deps } = await start(host);
-    const volumeOf = () => {
-      const bottom = host.callsTo('tray.setMenuZones').at(-1)?.['bottom'];
-      const item = Array.isArray(bottom)
-        ? bottom.find((entry) => isRecord(entry) && entry['id'] === 'volume')
-        : undefined;
-      return isRecord(item) ? item['value'] : undefined;
-    };
-    expect(volumeOf()).toBe(Math.round(positionOf(-20, 'db')));
-    vi.useFakeTimers();
-    chooseVolumeScale(store, 'perceptual', null);
-    await vi.advanceTimersByTimeAsync(MENU_COALESCE_MS);
-    expect(host.callsTo('tray.setMenuZones')).toHaveLength(2);
-    expect(volumeOf()).toBe(Math.round(positionOf(-20, 'perceptual')));
-    vi.useRealTimers();
-
-    host.emit('tray:menuItemClicked', { id: 'volume', value: 70 });
+    host.emit('tray:menuItemClicked', { id: 'miniPlayer' });
     await settle();
-    expect(deps.playback.setVolume).toHaveBeenCalledWith(dbOf(70, 'perceptual'), false);
+    expect(host.callsTo('window.focus')).toHaveLength(1);
+    expect(deps.mini.enter).toHaveBeenCalledOnce();
+    vi.useFakeTimers();
+    store.set(miniWindowAtom, { ...store.get(miniWindowAtom), active: true });
+    await vi.advanceTimersByTimeAsync(MENU_COALESCE_MS);
+    vi.useRealTimers();
+    expect(itemOf(host.callsTo('tray.setMenuZones').at(-1), 'bottom', 'miniPlayer')).toMatchObject({
+      label: store.get(translateAtom)('mini.restore'),
+    });
+    host.emit('tray:menuItemClicked', { id: 'miniPlayer' });
+    await settle();
+    expect(deps.mini.leave).toHaveBeenCalledOnce();
+    expect(deps.mini.enter).toHaveBeenCalledOnce();
   });
 
   it.each(['visible', 'hidden'] as const)(

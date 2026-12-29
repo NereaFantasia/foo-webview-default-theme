@@ -44,8 +44,8 @@ export function appleArtistId(value: unknown): string | null {
   return typeof id === 'string' && /^[1-9]\d{0,17}$/.test(id) ? id : null;
 }
 
-/** 艺人页的规范地址：music.apple.com 的 https 艺人页，路径里的 ID 要对上，去掉查询串与片段 */
-export function appleArtistPageUrl(value: unknown, id: string): string | null {
+/** 任意 Apple 艺人页的规范地址：music.apple.com 的 https 艺人页，去掉查询串与片段 */
+export function appleAnyArtistPageUrl(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 600) return null;
   try {
     const url = new URL(value);
@@ -58,10 +58,16 @@ export function appleArtistPageUrl(value: unknown, id: string): string | null {
     )
       return null;
     const match = /^\/[a-z]{2}\/artist\/[^/]+\/(\d+)$/.exec(url.pathname);
-    return match?.[1] === id ? `${url.origin}${url.pathname}` : null;
+    return match?.[1] ? `${url.origin}${url.pathname}` : null;
   } catch {
     return null;
   }
+}
+
+/** 艺人页的规范地址：music.apple.com 的 https 艺人页，路径里的 ID 要对上，去掉查询串与片段 */
+export function appleArtistPageUrl(value: unknown, id: string): string | null {
+  const normalized = appleAnyArtistPageUrl(value);
+  return normalized?.endsWith(`/${id}`) ? normalized : null;
 }
 
 /** 取不到 iTunes 给的地址时的兜底：cn 区的艺人页，名字位置写 `-`，页面会 301 到规范地址 */

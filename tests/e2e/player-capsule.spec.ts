@@ -17,10 +17,10 @@ const keysIn = (page: Page, scope: string) =>
 
 // 进度线也是一个件，排在最后
 for (const [width, keys] of [
-  [1000, ['cover', 'order', 'previous', 'play', 'next', 'volume', 'more', 'seek']],
-  [900, ['cover', 'order', 'previous', 'play', 'next', 'volume', 'more', 'seek']],
-  [640, ['cover', 'previous', 'play', 'next', 'more', 'seek']],
-  [390, ['cover', 'previous', 'play', 'next', 'more', 'seek']],
+  [1000, ['cover', 'shuffle', 'previous', 'play', 'next', 'repeat', 'volume', 'more', 'seek']],
+  [900, ['cover', 'shuffle', 'previous', 'play', 'next', 'repeat', 'volume', 'more', 'seek']],
+  [640, ['cover', 'shuffle', 'previous', 'play', 'next', 'repeat', 'more', 'seek']],
+  [390, ['cover', 'shuffle', 'previous', 'play', 'next', 'repeat', 'more', 'seek']],
 ] as const) {
   test(`${width} 宽：标题栏里没有播放键与正在播放条，胶囊里是这几个键`, async ({ page }) => {
     const { errors } = await openPlayer(page, { width });
@@ -41,7 +41,7 @@ test('胶囊的键调到与宽窗相同的命令；进度线跟着宿主的进�
   state.state = 'paused';
   await capsuleKey(page, 'play').click();
   await expect(capsuleKey(page, 'play')).toHaveAccessibleName('播放');
-  await expect(capsuleKey(page, 'order')).toHaveAccessibleName('播放顺序：默认');
+  await expect(capsuleKey(page, 'shuffle')).toHaveAccessibleName('播放顺序：默认');
 
   const seek = capsule(page).getByRole('slider', { name: '播放进度' });
   const fraction = () =>
@@ -119,17 +119,21 @@ test('减弱动效下胶囊的文字只截断、不滚动；放得下的不渐�
     capsule(page)
       .locator('span')
       .filter({ hasText: text })
-      .first()
-      .evaluate((element) => ({
-        overflow: getComputedStyle(element).overflow,
-        mask: getComputedStyle(element).maskImage,
-        timed: element
-          .getAnimations({ subtree: true })
-          .filter((animation) => animation.timeline instanceof DocumentTimeline).length,
-      }));
+      .evaluateAll((spans) => {
+        // 截断与渐隐在裁切层上，它外面还有排布整行的层
+        const clip = spans.find((span) => getComputedStyle(span).overflow === 'hidden');
+        if (!clip) return null;
+        return {
+          overflow: getComputedStyle(clip).overflow,
+          mask: getComputedStyle(clip).maskImage,
+          timed: clip
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation.timeline instanceof DocumentTimeline).length,
+        };
+      });
   const truncated = await styleOf(long);
   expect(truncated).toMatchObject({ overflow: 'hidden', timed: 0 });
-  expect(truncated.mask).toContain('linear-gradient');
+  expect(truncated?.mask).toContain('linear-gradient');
 
   const short = { ...PLAYING_TRACK, path: 'file://E:/Music/short.flac', title: 'Short' };
   state.track = short;
@@ -149,7 +153,7 @@ test('停止时胶囊收掉、卡片不再让位，焦点在胶囊里的落到 �
   await host.emit('playback:stopped', { reason: 'user' });
   await expect(capsule(page)).toHaveCount(0);
   await expect(page.locator('[data-capsule]')).toHaveCount(0);
-  await expect(page.locator('header [data-menu="main"]')).toBeFocused();
+  await expect(page.locator('[data-menu="main"]')).toBeFocused();
 
   state.state = 'playing';
   state.track = PLAYING_TRACK;

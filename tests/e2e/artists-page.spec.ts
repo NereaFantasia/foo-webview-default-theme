@@ -34,6 +34,26 @@ test('墙上的排序字段、方向与列出依据独立选择', async ({ page 
   expect(env.errors).toEqual([]);
 });
 
+test('窗口变矮、墙开始滚动时图块不横移：滚动条的位置一直留着', async ({ page }) => {
+  const env = await openArtists(page);
+  const tile = env.artist('Nujabes');
+  await expect(tile).toBeVisible();
+  const x = (await tile.boundingBox())?.x;
+  await page.setViewportSize({ width: 1280, height: 320 });
+  // 先确认墙已经溢出、出了滚动条，再比位置
+  await expect
+    .poll(() =>
+      env.wall.evaluate((list) => {
+        let node = list.parentElement;
+        while (node && getComputedStyle(node).overflowY !== 'auto') node = node.parentElement;
+        return node !== null && node.scrollHeight > node.clientHeight;
+      }),
+    )
+    .toBe(true);
+  await expect.poll(async () => (await tile.boundingBox())?.x).toBe(x);
+  expect(env.errors).toEqual([]);
+});
+
 test('墙上打开艺人详情、后退回墙与筛选 @smoke', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   const env = await openArtists(page);
@@ -46,7 +66,7 @@ test('墙上打开艺人详情、后退回墙与筛选 @smoke', async ({ page })
   await expect(env.view.locator('[data-artist-albums="guest"]')).toContainText('Luv(sic) Hexalogy');
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(env.wall).toBeVisible();
-  await env.view.getByRole('textbox', { name: '筛选艺人' }).fill('Shing');
+  await env.view.getByRole('searchbox', { name: '筛选艺人' }).fill('Shing');
   await expect(env.artist('Nujabes')).toHaveCount(0);
   await env.artist('Shing02').click();
   await expect(env.view.getByRole('heading', { name: 'Shing02', exact: true })).toBeVisible();
@@ -67,6 +87,20 @@ test('在详情页点侧边栏「艺人」回到墙，后退依次回到详情�
   await expect(heading).toBeVisible();
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(env.wall).toBeVisible();
+  expect(env.errors).toEqual([]);
+});
+
+test('专辑清单还没到时艺人页头已在原位、墙上画骨架；到了换成头像', async ({ page }) => {
+  let held: { release(): void } | undefined;
+  const env = await openArtists(page, 1280, (host) => {
+    held = host.hold('library.getAlbums');
+  });
+  await expect(env.view.getByRole('heading', { name: '艺人', level: 1 })).toBeVisible();
+  await expect(env.view.getByRole('progressbar', { name: '正在读取艺人…' })).toBeVisible();
+  await expect(env.wall).toHaveCount(0);
+  held?.release();
+  await expect(env.artist('Nujabes')).toBeVisible();
+  await expect(env.view.getByRole('progressbar')).toHaveCount(0);
   expect(env.errors).toEqual([]);
 });
 
@@ -156,6 +190,18 @@ test('署名口径改名先显示单值与多值分界，取消不写标签', as
   expect(env.errors).toEqual([]);
 });
 
+test('只参与、没有自己专辑的艺人：没有播放记录时列出他署名的曲目', async ({ page }) => {
+  const env = await openArtists(page);
+  await env.artist('Nujabes').click();
+  await env.view.locator('[data-artist-facts]').getByText('Cise Starr', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Cise Starr' })).toBeVisible();
+  const songs = env.view.getByRole('list', { name: '曲目', exact: true });
+  await expect(songs.locator('[data-artist-top-track]')).toHaveCount(2);
+  await expect(songs).toContainText('Feather');
+  await expect(songs).toContainText('Lady Brown');
+  expect(env.errors).toEqual([]);
+});
+
 test('没有照片时头像画人像占位且不拿专辑封面凑，仍可播放；合辑同样没有照片入口', async ({
   page,
 }) => {
@@ -176,11 +222,10 @@ test('没有照片时头像画人像占位且不拿专辑封面凑，仍可播�
   await expect(header.locator('[data-song-art]')).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(header.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
-  await expect(header.getByRole('button', { name: '艺人照片', exact: true })).toBeDisabled();
   await header.getByRole('button', { name: '更多', exact: true }).click();
   await page.locator('[data-action="compilation"]').click();
-  await expect(header.getByRole('button', { name: '艺人照片', exact: true })).toHaveCount(0);
   await expect(avatar).toHaveAttribute('data-artist-photo-state', 'empty');
+  await expect(avatar).toBeDisabled();
   await expect(header.locator('[data-song-art]')).toHaveCount(0);
   await expect(env.view.getByRole('region', { name: '常听', exact: true })).toHaveCount(0);
   expect(env.errors).toEqual([]);

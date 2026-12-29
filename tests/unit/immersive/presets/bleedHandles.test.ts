@@ -57,12 +57,19 @@ describe('布局组', () => {
     expect(handleOf('sideStart', bleedHandles(input({}, true)))).toBeUndefined();
   });
 
-  it('底部边距：一条横跨整窗的横线，换出的是离窗底的距离', () => {
+  it('底部边距：胶囊底与右栏底各一段，只有胶囊那段画握条；居中时没有右栏那段。换出的是离窗底的距离', () => {
     const handle = handleOf('capsuleBottom')!;
     expect(lineOf(handle)).toMatchObject({
-      from: { x: 0, y: 720 - 36 },
-      to: { x: 1280, y: 720 - 36 },
+      from: { y: 720 - 36 },
+      to: { y: 720 - 36 },
     });
+    expect(lineOf(handle).bare).toBeUndefined();
+    expect(lineOf(handle, 1)).toMatchObject({
+      from: { x: 640, y: 720 - 36 },
+      to: { x: 1280, y: 720 - 36 },
+      bare: true,
+    });
+    expect(handleOf('capsuleBottom', bleedHandles(input({}, true)))?.guides).toHaveLength(1);
     expect(handle.value({ x: 0, y: 660 })).toBe(60);
   });
 
@@ -94,7 +101,7 @@ describe('布局组', () => {
 
 describe('遮罩组', () => {
   it('羽化起点与终点：两道椭圆弧以封面左缘中点为圆心，横半径按封面宽的百分数；宽度是终点减起点', () => {
-    const plan = bleedHandles(input());
+    const plan = bleedHandles(input({ featherStart: 38, featherWidth: 42 }));
     const start = ellipseOf(handleOf('featherStart', plan));
     const end = ellipseOf(handleOf('featherWidth', plan));
     expect(start.center).toEqual({ x: 0, y: 360 });
@@ -103,10 +110,12 @@ describe('遮罩组', () => {
     expect(handleOf('featherWidth', plan)!.value({ x: (742 * 90) / 100, y: 0 })).toBeCloseTo(52);
   });
 
-  it('羽化关着时没有羽化的线，压暗带的还在', () => {
-    const plan = bleedHandles(input({ feather: false }));
-    expect(handleOf('featherStart', plan)).toBeUndefined();
-    expect(handleOf('scrimHeight', plan)).toBeDefined();
+  it('羽化关着或封面居中时没有羽化的线，压暗带的还在', () => {
+    for (const plan of [bleedHandles(input({ feather: false })), bleedHandles(input({}, true))]) {
+      expect(handleOf('featherStart', plan)).toBeUndefined();
+      expect(handleOf('featherWidth', plan)).toBeUndefined();
+      expect(handleOf('scrimHeight', plan)).toBeDefined();
+    }
   });
 
   it('压暗高度：横线在压暗带上沿、横跨看得见的封面，换出的是占窗高的百分数', () => {

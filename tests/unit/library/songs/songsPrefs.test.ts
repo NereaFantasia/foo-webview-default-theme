@@ -3,9 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SONGS_PREFS,
   parseSongsPrefs,
-  SONGS_FILTER_STORAGE_KEY,
   SONGS_STORAGE_KEY,
-  songsFilterDockedAtom,
+  SONGS_PANE,
   songsPrefsAtom,
   startSongsPrefs,
 } from '../../../../src/library/songs/songsPrefs.ts';
@@ -39,7 +38,19 @@ describe('读回偏好', () => {
       scope: 'genre',
       facetsOpen: true,
       density: 'standard',
+      pattern: '',
     });
+  });
+
+  it('「自定义字符串」一档要有排序串，没有时按缺省列排', () => {
+    const custom = (pattern: unknown) =>
+      parseSongsPrefs(JSON.stringify({ sort: { column: 'custom', descending: true }, pattern }));
+    expect(custom('%date%')).toMatchObject({
+      sort: { column: 'custom', descending: true },
+      pattern: '%date%',
+    });
+    expect(custom(' ').sort).toEqual({ column: 'artist', descending: true });
+    expect(custom(3)).toMatchObject({ sort: { column: 'artist' }, pattern: '' });
   });
 
   it('疏密只认三档，别的值回标准档', () => {
@@ -70,6 +81,23 @@ describe('改偏好', () => {
     expect(store.get(songsPrefsAtom).sort).toEqual(DEFAULT_SONGS_PREFS.sort);
   });
 
+  it('保存排序串就按它排、方向不变；改回某一列后排序串仍保留', () => {
+    const store = createStore();
+    const storage = memory();
+    const prefs = startSongsPrefs(store, storage);
+    prefs.sortBy('artist');
+    prefs.setPattern('%date%');
+    expect(store.get(songsPrefsAtom)).toMatchObject({
+      sort: { column: 'custom', descending: true },
+      pattern: '%date%',
+    });
+    prefs.sortBy('title');
+    expect(store.get(songsPrefsAtom).sort).toEqual({ column: 'title', descending: false });
+    const again = createStore();
+    startSongsPrefs(again, storage);
+    expect(again.get(songsPrefsAtom).pattern).toBe('%date%');
+  });
+
   it('换疏密落盘，下次启动读回；同一档不重写', () => {
     const store = createStore();
     const storage = memory();
@@ -97,33 +125,34 @@ describe('改偏好', () => {
   });
 });
 
-describe('筛选的形态', () => {
-  it('没有新键时跟着旧的分面展开偏好：展开过的按嵌入打开', () => {
-    const store = createStore();
-    startSongsPrefs(store, memory(JSON.stringify({ facetsOpen: true })));
-    expect(store.get(songsFilterDockedAtom)).toBe(true);
-    const fresh = createStore();
-    startSongsPrefs(fresh, memory());
-    expect(fresh.get(songsFilterDockedAtom)).toBe(false);
-  });
-
-  it('选过形态之后各记各的，旧格式不动；坏值按旧偏好', () => {
+describe('筛选栏的四节', () => {
+  it('折叠、展开都落盘，下次启动读回，歌曲偏好的旧格式不动；认不出的节丢掉', () => {
     const store = createStore();
     const storage = memory(JSON.stringify({ facetsOpen: true }));
     const prefs = startSongsPrefs(store, storage);
     const before = storage.saved.get(SONGS_STORAGE_KEY);
-    prefs.setFilterDocked(false);
-    expect(store.get(songsFilterDockedAtom)).toBe(false);
-    expect(storage.saved.get(SONGS_FILTER_STORAGE_KEY)).toBe('popover');
+    prefs.toggleFolded('genre');
+    prefs.toggleFolded('album');
+    prefs.toggleFolded('genre');
     expect(storage.saved.get(SONGS_STORAGE_KEY)).toBe(before);
-    prefs.setFacetsOpen(false);
-    prefs.setFilterDocked(true);
     const again = createStore();
     startSongsPrefs(again, storage);
-    expect(again.get(songsFilterDockedAtom)).toBe(true);
-    storage.saved.set(SONGS_FILTER_STORAGE_KEY, 'sideways');
+    expect([...again.get(SONGS_PANE.folded)]).toEqual(['album']);
+    storage.saved.set('default-theme.songs-filter-folded.v1', 'sideways,decade');
     const broken = createStore();
     startSongsPrefs(broken, storage);
-    expect(broken.get(songsFilterDockedAtom)).toBe(false);
+    expect([...broken.get(SONGS_PANE.folded)]).toEqual(['decade']);
+  });
+
+  it('四节的次序落盘读回；存档缺了几节时接在后面，认不出的丢掉', () => {
+    const storage = memory();
+    startSongsPrefs(createStore(), storage).setFacetOrder(['artist', 'genre', 'decade', 'album']);
+    const again = createStore();
+    startSongsPrefs(again, storage);
+    expect(again.get(SONGS_PANE.order)).toEqual(['artist', 'genre', 'decade', 'album']);
+    storage.saved.set('default-theme.songs-filter-order.v1', 'album,sideways,genre');
+    const broken = createStore();
+    startSongsPrefs(broken, storage);
+    expect(broken.get(SONGS_PANE.order)).toEqual(['album', 'genre', 'decade', 'artist']);
   });
 });

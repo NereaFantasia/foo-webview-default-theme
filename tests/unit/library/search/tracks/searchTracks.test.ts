@@ -31,6 +31,7 @@ function setup(text = 'Nujabes') {
     service,
     matches: () => store.get(service.matches),
     rows: () => store.get(service.rows),
+    base: () => store.get(service.facetBase),
   };
 }
 
@@ -78,6 +79,33 @@ describe('曲目一类的取数', () => {
       query: `(${compiled?.query}) AND (${presetOf('lossless').query})`,
       sort: compiled?.sort,
     });
+  });
+
+  it('分面计数用的曲目只按预设与自定义条件筛，勾分面不改它', async () => {
+    const { host, service, rows, base } = setup();
+    service.acquire();
+    await vi.waitFor(() => expect(rows().status).toBe('ready'));
+    expect(base()).toBeNull();
+    service.filter.toggleFacet('genre', 'Jazz');
+    await vi.waitFor(() => expect(rows().handles).toEqual(['b']));
+    expect(base()).toBeNull();
+    service.filter.clearConditions();
+    service.filter.togglePreset('lossless');
+    await vi.waitFor(() => expect(base()).toEqual(['b']));
+    service.filter.toggleFacet('genre', 'Jazz');
+    await vi.waitFor(() => expect(rows().answered?.query).toContain('genre IS "Jazz"'));
+    expect(rows().answered?.query).toContain(presetOf('lossless').query);
+    // 换勾分面沿用上一份，不为它另问
+    const asked = host.callsTo('library.query').length;
+    service.filter.toggleFacet('genre', 'Rock');
+    await vi.waitFor(() => expect(rows().answered?.query).toContain('genre IS "Rock"'));
+    expect(
+      host
+        .callsTo('library.query')
+        .slice(asked)
+        .every((call) => String(call['query']).includes('genre IS')),
+    ).toBe(true);
+    expect(base()).toEqual(['b']);
   });
 
   it('按列排序换成那一列的排序串，降序反过来；回到相关度用回相关度', async () => {

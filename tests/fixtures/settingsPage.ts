@@ -50,6 +50,8 @@ export interface SettingsPage {
   row(title: string): Locator;
   /** 展开卡头标题为 `title` 的可展开卡，已展开时不做操作 */
   expand(title: string): Promise<void>;
+  /** 点分区页上标题为 `title` 的导航卡进子页，等页标题换成它 */
+  enterSubpage(title: string): Promise<void>;
   /** 标题为 `title` 的下拉框 */
   select(title: string): Locator;
   /** 在标题为 `title` 的控件中选择 `option`，按实际出现的控件（缩略图单选、图标分段或下拉框）操作 */
@@ -78,13 +80,9 @@ export async function openBackground(page: Page): Promise<void> {
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** 材质行：卡片较宽时是页签，较窄时（右侧卡打开或窗口较窄）是单选，按实际出现的控件点击与断言 */
-function materialRow(page: Page) {
-  return {
-    tabs: page.getByRole('tablist', { name: '材质', exact: true }),
-    radios: page.getByRole('radiogroup', { name: '材质', exact: true }),
-  };
-}
+/** 系统材质下的材质下拉框 */
+const materialBox = (page: Page): Locator =>
+  page.getByRole('combobox', { name: '材质', exact: true });
 
 /** 选择窗口背景：五个来源之一，或系统材质下的某一档材质（未选系统材质时先选中它） */
 export async function chooseBackground(page: Page, option: string): Promise<void> {
@@ -96,10 +94,8 @@ export async function chooseBackground(page: Page, option: string): Promise<void
   }
   const material = sources.getByRole('radio', { name: '系统材质', exact: true });
   if (!(await material.isChecked())) await material.check();
-  const { tabs, radios } = materialRow(page);
-  await tabs.or(radios).first().waitFor();
-  if ((await tabs.count()) > 0) await tabs.getByRole('tab', { name: option, exact: true }).click();
-  else await radios.getByRole('radio', { name: option, exact: true }).check();
+  await materialBox(page).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
 }
 
 /** 断言窗口背景当前选中 `option`，断言前会展开卡片 */
@@ -111,14 +107,7 @@ export async function expectBackground(page: Page, option: string): Promise<void
     return;
   }
   await expect(sources.getByRole('radio', { name: '系统材质', exact: true })).toBeChecked();
-  const { tabs, radios } = materialRow(page);
-  await tabs.or(radios).first().waitFor();
-  if ((await tabs.count()) > 0)
-    await expect(tabs.getByRole('tab', { name: option, exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-  else await expect(radios.getByRole('radio', { name: option, exact: true })).toBeChecked();
+  await expect(materialBox(page)).toHaveText(option);
 }
 
 /**
@@ -206,6 +195,13 @@ function handle(page: Page): Omit<SettingsPage, 'host' | 'errors'> {
       const toggle = expander(title).locator('[data-settings-toggle]');
       if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    },
+    async enterSubpage(title) {
+      await page
+        .locator('[data-settings-scroller]')
+        .getByRole('button', { name: title, exact: true })
+        .click();
+      await expect(page.getByRole('heading', { level: 2 })).toContainText(title);
     },
     select,
     choose: (title, option) => chooseOption(page, title, option),

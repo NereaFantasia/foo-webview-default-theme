@@ -148,7 +148,9 @@ test('键盘焦点与菜单保持当前卡片取色，关闭后正确释放', as
 });
 
 for (const mode of ['gray', 'missing', 'unreadable'] as const) {
-  test(`灰图、缺图与分析失败不借用上一张的颜色 ${mode}`, async ({ page }) => {
+  test(`灰图用中性灰，缺图与分析失败用全局强调色，都不借用上一张的颜色 ${mode}`, async ({
+    page,
+  }) => {
     const { view, card, analysis } = await openColoredHome(page, mode);
     const base = await playColor(globalPlay(view));
     await card(0).hover();
@@ -165,7 +167,11 @@ for (const mode of ['gray', 'missing', 'unreadable'] as const) {
         await coverAnalysis.read('/home-color-2.png').catch(() => null);
       });
     }
-    await expect.poll(() => playColor(playOf(fallback))).toBe(base);
+    if (mode === 'gray') {
+      await expect.poll(() => playColor(playOf(fallback))).toMatch(/^#([0-9a-f]{2})\1\1$/);
+    } else {
+      await expect.poll(() => playColor(playOf(fallback))).toBe(base);
+    }
     await expect.poll(() => playColor(playOf(card(0)))).toBe(base);
     await expect(view.getByRole('button', { name: /全库随机/ })).toBeEnabled();
   });

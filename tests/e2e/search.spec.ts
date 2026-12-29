@@ -96,7 +96,7 @@ test('侧栏搜索可用，最近历史可单条删除和清空，Esc 先关闭�
   expect(errors).toEqual([]);
 });
 
-test('最佳匹配不自动选中，Enter 进入结果页，分类不增加导航历史 @smoke', async ({ page }) => {
+test('最佳匹配不自动选中，Enter 进入结果页，后退先回上一个页签再离开 @smoke', async ({ page }) => {
   const { errors, input, flyout } = await openSearch(page);
   await input.fill('Nujabes');
   await expect(flyout.getByRole('option')).toHaveCount(4);
@@ -107,6 +107,11 @@ test('最佳匹配不自动选中，Enter 进入结果页，分类不增加导�
   await expect(flyout).toHaveCount(0);
   await view.getByRole('tab', { name: '曲目', exact: true }).click();
   await expect(trackTitles(view)).toHaveCount(2);
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(view.getByRole('tab', { name: '全部', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(page.locator('[data-page="search"]')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -130,7 +135,7 @@ test('建议键盘进入专辑，后退恢复原页面、查询、浮层与焦�
   expect(errors).toEqual([]);
 });
 
-test('最佳匹配可以是艺人并打开艺人页；节头「查看 N 张」进结果页的专辑类 @smoke', async ({
+test('最佳匹配可以是艺人并打开艺人页；区标题里的「专辑」进结果页的专辑类 @smoke', async ({
   page,
 }) => {
   const { errors, input, flyout } = await openSearch(page);
@@ -142,7 +147,7 @@ test('最佳匹配可以是艺人并打开艺人页；节头「查看 N 张」�
   await expect(page.locator('[data-page="artists"]')).toBeVisible();
   await page.keyboard.press('Alt+ArrowLeft');
   await expect(flyout).toBeVisible();
-  await flyout.getByRole('button', { name: '查看 1 张', exact: true }).click();
+  await flyout.getByRole('button', { name: '专辑 1', exact: true }).click();
   const view = page.locator('[data-page="search"]');
   await expect(view.getByRole('tab', { name: '专辑', exact: true })).toHaveAttribute(
     'aria-selected',
@@ -241,7 +246,13 @@ test('从专辑页后退回结果页：过渡期间版式位置不变，结果�
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-page="album"]')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  // 跟着页面滚动走的动画常驻，不算
+  const playing = () =>
+    page.evaluate(
+      () =>
+        document.getAnimations().filter(({ timeline }) => timeline === document.timeline).length,
+    );
+  await expect.poll(playing).toBe(0);
   // offsetTop 不受过渡的缩放影响，只反映版式：离场的专辑页带封面光晕，它被移走时不能让新页面整体下移
   const sampled = page.evaluate(
     () =>
@@ -279,6 +290,17 @@ test('IME 组词期间 Enter 不导航，不发中间态查询', async ({ page }
   await input.dispatchEvent('compositionend', { data: 'Nujabes' });
   await input.press('Enter');
   await expect(page.locator('[data-page="search"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('IME 组词期间下拉保持组词前的结果', async ({ page }) => {
+  const { errors, input, flyout } = await openSearch(page);
+  await input.fill('Feather');
+  const hit = flyout.getByRole('option').first();
+  await expect(hit).toContainText('Feather');
+  await input.dispatchEvent('compositionstart');
+  await input.fill('Feathery');
+  await expect(hit).toContainText('Feather');
   expect(errors).toEqual([]);
 });
 
@@ -421,7 +443,9 @@ for (const width of [1280, 900, 390]) {
   });
 }
 
-test('曲目表按 handle 一次取全命中，只画看得见的行；分类切换不新增历史', async ({ page }) => {
+test('曲目表按 handle 一次取全命中，只画看得见的行；换到没有命中的分类写明，后退回到原来的滚动位置', async ({
+  page,
+}) => {
   const { host, errors, input } = await openSearch(page);
   await input.fill('Match');
   await input.press('Enter');
@@ -444,8 +468,38 @@ test('曲目表按 handle 一次取全命中，只画看得见的行；分类切
   });
   await expect(trackTitles(view).filter({ hasText: 'Match 0319' })).toBeVisible();
   await expect.poll(() => trackTitles(view).count()).toBeLessThan(80);
+  // 有曲目命中、没有艺人命中：这一类照样写明，不留空白页
+  await view.getByRole('tab', { name: '艺人', exact: true }).click();
+  await expect(view.getByText('没有匹配结果')).toBeVisible();
   await page.keyboard.press('Alt+ArrowLeft');
-  await expect(view).toHaveCount(0);
+  await expect(trackTitles(view).filter({ hasText: 'Match 0319' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('「全部」里的曲目单击只选中，双击才播放；滚动后换页签再后退，停在原处', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
+  const { host, errors, input } = await openSearch(page);
+  await input.fill('Match');
+  await input.press('Enter');
+  const view = page.locator('[data-page="search"]');
+  const row = view.getByRole('listbox', { name: '曲目' }).getByRole('option').last();
+  await row.click();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  expect(host.callsTo('playlist.playTrack')).toEqual([]);
+  const scroller = view.locator('[data-search-scroller]');
+  const top = await scroller.evaluate((node) => {
+    node.scrollTop = 120;
+    return node.scrollTop;
+  });
+  expect(top).toBeGreaterThan(0);
+  await view.getByRole('tab', { name: '专辑', exact: true }).click();
+  await expect(view.getByText('没有匹配结果')).toBeVisible();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(row).toBeVisible();
+  await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBe(top);
+  await row.dblclick();
+  await expect.poll(() => host.callsTo('playlist.playTrack').length).toBe(1);
+  await expect(view).toBeVisible();
   expect(errors).toEqual([]);
 });
 test('筛选只收窄曲目表：勾了条件出条件行，筛完没有时可一键清除', async ({ page }) => {
@@ -592,7 +646,9 @@ test('网格专辑菜单可打开详情，改查询会作废旧菜单', async ({
   await input.press('Enter');
   const view = page.locator('[data-page="search"]');
   await view.getByRole('tab', { name: '专辑', exact: true }).click();
-  await view.getByLabel('网格视图', { exact: true }).click();
+  await view.locator('[data-view-panel]').click();
+  await page.getByRole('tab', { name: '网格', exact: true }).click();
+  await page.keyboard.press('Escape');
   await view.getByRole('option').click({ button: 'right' });
   await expect(page.locator('[data-search-menu]')).toBeVisible();
   await page.getByRole('menuitem', { name: '打开专辑详情', exact: true }).click();
@@ -624,7 +680,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       'data-search-category',
       'albums',
     );
-    await view.getByLabel('网格视图', { exact: true }).click();
+    await view.locator('[data-view-panel]').click();
+    await page.getByRole('tab', { name: '网格', exact: true }).click();
+    await page.keyboard.press('Escape');
     const list = view.locator('[data-search-list]');
     await expect(list.getByRole('option').first()).toBeVisible();
     await expect

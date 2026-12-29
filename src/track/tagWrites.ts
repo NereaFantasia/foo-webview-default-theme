@@ -20,12 +20,17 @@ export interface TagWrites {
 
 interface Waiter {
   readonly resolve: (written: boolean | null) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+  /** 收到写入完成事件：立即校验，并把等待时限缩短到 `settleMs` */
+  completed(): void;
+  stop(): void;
   check(): void;
 }
 
-/** 创建标签写入等待器，`timeoutMs` 为等待事件与校验的超时时限（毫秒） */
-export function createTagWrites(timeoutMs: number): TagWrites {
+/**
+ * 创建标签写入等待器，`timeoutMs` 为等待事件与校验的超时时限（毫秒）。给定 `settleMs` 时，收到完成事件后
+ * 最多再等这么久：宿主已报告写完、读到的仍与目标值不同时，不必等满时限
+ */
+export function createTagWrites(timeoutMs: number, settleMs?: number): TagWrites {
   const waiting = new Map<string, Waiter[]>();
   const keyOf = (file: string, subsong: number) => `${file}|${subsong}`;
 
@@ -35,7 +40,7 @@ export function createTagWrites(timeoutMs: number): TagWrites {
     if (!list || at < 0) return false;
     list.splice(at, 1);
     if (list.length === 0) waiting.delete(key);
-    clearTimeout(waiter.timer);
+    waiter.stop();
     return true;
   }
 
@@ -50,15 +55,24 @@ export function createTagWrites(timeoutMs: number): TagWrites {
       const done = new Promise<boolean | null>((resolve) => {
         settleWith = resolve;
       });
+      const expire = () => {
+        expired = true;
+        waiter.check();
+      };
+      let timer = setTimeout(expire, timeoutMs);
       const waiter: Waiter = {
         resolve(written) {
           active = false;
           settleWith(written);
         },
-        timer: setTimeout(() => {
-          expired = true;
+        completed() {
+          if (settleMs !== undefined && !expired) {
+            clearTimeout(timer);
+            timer = setTimeout(expire, settleMs);
+          }
           waiter.check();
-        }, timeoutMs),
+        },
+        stop: () => clearTimeout(timer),
         check() {
           if (!active) return;
           if (checking) {
@@ -92,12 +106,12 @@ export function createTagWrites(timeoutMs: number): TagWrites {
     },
     deliver(payload) {
       const key = keyOf(normalizeHostPath(payload.path), payload.subsong);
-      for (const waiter of waiting.get(key) ?? []) waiter.check();
+      for (const waiter of waiting.get(key) ?? []) waiter.completed();
     },
     dispose() {
       for (const list of waiting.values()) {
         for (const waiter of list) {
-          clearTimeout(waiter.timer);
+          waiter.stop();
           waiter.resolve(null);
         }
       }

@@ -1,154 +1,281 @@
-/* 一条下拉：外框在行层里绝对定位，宽与图块行一样；面板从顶边往下按 --fold-visible 裁剪露出。
-   头、尾两段的高由组件经 --dropdown-head、--dropdown-foot 给，与面板总高按同一套几何算：
-   头 = 顶边留白 XXL + 专辑名一行 + 艺术家一行 + 到曲目的留白 M；尾 = 留白 M + 尾注一行 + 底边留白 XL。 */
+/* 一条下拉：外框在行层里绝对定位，宽与图块行一样。位移与不透明度由 `AlbumDropdown.tsx` 逐帧写在各元素上 */
 .slot {
   position: absolute;
   top: 0;
   left: 0;
+  /* 图层边缘不做抗锯齿，边画在图层最外面时只能一格一格地走。图层比画面多出这么高，边才能停在小数位置上 */
+  --soft-edge: 2px;
+  --cover-shadow:
+    0 1px 3px color-mix(in srgb, var(--colorNeutralShadowAmbient) 50%, transparent),
+    0 6px 22px var(--colorNeutralShadowAmbient);
 }
 
-/* 箭头画在行间距里，指着被点的那一块；换一张时滑到新封面下，是已在场元素的移动。它跟着面板一起开合：
-   面板露出得不到箭头高时，箭头只露出那么高，收到 0 时一起消失，不会单独留下一个小三角。 */
-.caret {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  width: var(--spacingHorizontalL);
-  height: min(var(--spacingVerticalS), var(--fold-visible));
-  translate: calc(var(--caret-x) - var(--spacingHorizontalL) / 2) 0;
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  background: var(--bg-elevated);
-  transition: translate var(--motion-normal) var(--motion-curve-point-to-point);
+.slot[data-scheme='dark'] {
+  --cover-shadow: 0 6px 28px var(--colorNeutralShadowKeyDarker);
 }
 
 .panel {
   position: relative;
-  height: max(var(--panel-height), var(--fold-visible));
-  overflow: hidden;
-  border-radius: var(--radius-card);
-  background: var(--bg-elevated);
-  clip-path: inset(0 0 calc(100% - var(--fold-visible)) 0 round var(--radius-card));
+  height: var(--panel-height);
 }
 
-/* 内容从封面框右缘往回压一个留白起，叠在封面渐隐的那一段上。新旧两份内容叠在同一格里。 */
-.stack {
+/* 往两边伸到滚动区的边。主视图羽化的一侧，在图块以外的留白里跟着渐隐；主视图是硬边，或旁边的栏收走、羽化段推到
+   窗口外的一侧，直接到边。`--mask-start-at`、`--mask-end-at` 由主视图给（`MainWindow.module.css`）：羽化时是 0，
+   推到窗口外时是负值，外框不羽化时没有
+   遮罩不动，里面的底在它下面移动；上沿也由遮罩收边，多出的 1 像素过渡让它随滚动平移时不一格一格地跳 */
+.well {
+  --opaque: var(--colorNeutralForeground1);
+  --fade-start: var(--beside-inset, var(--spacingHorizontalXXL));
+  --fade-end: var(--spacingHorizontalXXL);
+  --start-at: var(--mask-start-at, calc(-1 * var(--fade-start)));
+  --end-at: calc(100% - var(--mask-end-at, calc(-1 * var(--fade-end))));
   position: absolute;
-  inset: 0 0 0 calc(var(--cover-size) - var(--spacingHorizontalXXL));
-  display: grid;
+  inset: 0 calc(-1 * var(--fade-end)) auto calc(-1 * var(--fade-start));
+  height: calc(var(--panel-extent) + var(--soft-edge));
+  overflow: clip;
+  mask:
+    linear-gradient(
+        to right,
+        transparent var(--start-at),
+        color-mix(in srgb, var(--opaque) 16%, transparent)
+          calc(var(--start-at) + 0.25 * var(--fade-start)),
+        color-mix(in srgb, var(--opaque) 50%, transparent)
+          calc(var(--start-at) + 0.5 * var(--fade-start)),
+        color-mix(in srgb, var(--opaque) 84%, transparent)
+          calc(var(--start-at) + 0.75 * var(--fade-start)),
+        var(--opaque) calc(var(--start-at) + var(--fade-start)),
+        var(--opaque) calc(var(--end-at) - var(--fade-end)),
+        color-mix(in srgb, var(--opaque) 84%, transparent)
+          calc(var(--end-at) - 0.75 * var(--fade-end)),
+        color-mix(in srgb, var(--opaque) 50%, transparent)
+          calc(var(--end-at) - 0.5 * var(--fade-end)),
+        color-mix(in srgb, var(--opaque) 16%, transparent)
+          calc(var(--end-at) - 0.25 * var(--fade-end)),
+        transparent var(--end-at)
+      )
+      intersect,
+    linear-gradient(transparent, var(--opaque) 1px);
 }
 
-/* 右边留出收起键的位置。 */
+/* 底、内容与下沿的阴影在同一块上，跟着下面几行走 */
+.sheet {
+  position: absolute;
+  inset: 0;
+}
+
+/* 改高时底从下沿往上逐渐拉伸，不在一帧里换成新的高 */
+.ground {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% calc(100% - var(--soft-edge));
+  will-change: scale;
+}
+
+/* 图层一直留着，停稳时不拆，见 `AlbumWall.module.css` */
+.sheet,
+.front {
+  will-change: translate;
+}
+
+.shade,
+.sill {
+  will-change: opacity;
+}
+
+.head,
+.list {
+  will-change: opacity, translate;
+}
+
+/* 内容比底走得慢，会超出下沿，在这里裁掉 */
+.stage {
+  position: absolute;
+  inset: 0 0 var(--soft-edge);
+  overflow: clip;
+}
+
+.front {
+  position: absolute;
+  inset: 0 var(--fade-end) 0 var(--fade-start);
+}
+
+/* 没展开时整层压暗，墙分开时逐渐照亮 */
+.shade {
+  position: absolute;
+  inset: 0 0 var(--soft-edge);
+  background: var(--colorBackgroundOverlay);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 上下沿的内阴影：墙在上面一层，影子落进来 */
+.lip,
+.sill {
+  --shade-strong: var(--colorBackgroundOverlay);
+  position: absolute;
+  inset-inline: 0;
+  height: calc(20px + var(--soft-edge));
+  pointer-events: none;
+}
+
+.sill {
+  top: 0;
+  background: linear-gradient(
+    var(--shade-strong),
+    color-mix(in srgb, var(--shade-strong) 40%, transparent) 30%,
+    color-mix(in srgb, var(--shade-strong) 10%, transparent) 70%,
+    transparent
+  );
+}
+
+.lip {
+  bottom: 0;
+  background:
+    linear-gradient(var(--line-subtle) 0 0) no-repeat 0 20px / 100% var(--strokeWidthThin),
+    linear-gradient(
+        to top,
+        var(--shade-strong),
+        color-mix(in srgb, var(--shade-strong) 40%, transparent) 30%,
+        color-mix(in srgb, var(--shade-strong) 10%, transparent) 70%,
+        transparent
+      )
+      no-repeat 0 0 / 100% 20px;
+}
+
+.slot[data-scheme='light'] :is(.lip, .sill) {
+  --shade-strong: color-mix(in srgb, var(--colorBackgroundOverlay) 40%, transparent);
+}
+
+.slot[data-scheme='light'] .shade {
+  background: color-mix(in srgb, var(--colorBackgroundOverlay) 45%, transparent);
+}
+
+/* 新旧两份内容叠在一起，铺满面板。左边是封面；右边上面是头部，下面是曲目 */
 .content {
-  grid-area: 1 / 1;
+  position: absolute;
+  inset: 0;
   display: grid;
-  grid-template-rows: var(--dropdown-head) 1fr var(--dropdown-foot);
-  min-width: 0;
-  padding-inline-end: calc(var(--spacingHorizontalXXXL) + var(--spacingHorizontalXXL));
+  grid-template-columns: var(--cover-size) minmax(0, 1fr);
+  grid-template-rows: var(--head-height) minmax(0, 1fr);
+  column-gap: var(--panel-gap);
+  padding-block: var(--panel-padding);
   transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+.content > [data-dropdown-cover] {
+  grid-area: 1 / 1 / -1 / 2;
 }
 
 .content[data-dim] {
   opacity: 0.5;
 }
 
-/* 同一行换一张：新内容直接进场 250 ms 配 83 ms 淡入，旧内容直接退场 167 ms 配淡出，朝相反方向滑。 */
-.content[data-enter] {
-  animation:
-    dropdown-slide-in var(--motion-normal) var(--curveDecelerateMid) both,
-    dropdown-fade-in var(--motion-faster) var(--curveLinear) both;
-}
-
-.content[data-enter='right'] {
-  --slide-from: calc(-1 * var(--spacingHorizontalM));
-}
-
-.content[data-enter='left'] {
-  --slide-from: var(--spacingHorizontalM);
-}
-
 .content[data-leave] {
   pointer-events: none;
-  animation:
-    dropdown-slide-out var(--motion-fast) var(--curveDecelerateMid) both,
-    dropdown-fade-out var(--motion-faster) var(--curveLinear) both;
 }
 
-.content[data-leave='right'] {
-  --slide-to: calc(-1 * var(--spacingHorizontalM));
-}
-
-.content[data-leave='left'] {
-  --slide-to: var(--spacingHorizontalM);
-}
-
-@keyframes dropdown-slide-in {
-  from {
-    translate: var(--slide-from) 0;
-  }
-}
-
-@keyframes dropdown-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes dropdown-slide-out {
-  to {
-    translate: var(--slide-to) 0;
-  }
-}
-
-@keyframes dropdown-fade-out {
-  to {
-    opacity: 0;
-  }
-}
-
+/* 头部两行高 68：名字 40、标签 24，相隔 4；按键在右边居中，再往右留出收起键 */
 .head {
+  grid-column: 2;
   display: flex;
-  align-items: flex-start;
-  gap: var(--spacingHorizontalM);
+  align-items: center;
+  gap: var(--spacingHorizontalXXL);
   min-width: 0;
-  padding-top: var(--spacingVerticalXXL);
+  height: 68px;
+  padding-inline-end: calc(var(--spacingHorizontalXXXL) + var(--spacingHorizontalXS));
 }
 
-.titles {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
+.identity {
+  flex: 1 1 0;
+  display: grid;
+  gap: var(--spacingVerticalXS);
   min-width: 0;
 }
 
-.name,
-.artist,
-.foot {
+.name {
   overflow: hidden;
+  font-size: var(--fontSizeHero800);
+  font-weight: var(--fontWeightBold);
+  line-height: var(--lineHeightHero800);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.name {
-  font-size: var(--fontSizeBase500);
-  font-weight: var(--fontWeightSemibold);
-  line-height: var(--lineHeightBase500);
+/* 只占一行：宽度不够时信息块先少显示几项，再截断艺人名 */
+.facts {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  height: 24px;
 }
 
 .artist {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--accent);
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  line-height: 24px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.summary {
+  flex: none;
   color: var(--text-secondary);
-  font-size: var(--fontSizeBase300);
-  line-height: var(--lineHeightBase300);
+  font-size: var(--fontSizeBase200);
+  line-height: 24px;
 }
 
 .keys {
-  display: flex;
   flex: none;
+  display: flex;
+  align-items: center;
   gap: var(--spacingHorizontalS);
 }
 
-.foot {
-  padding-top: var(--spacingVerticalM);
-  color: var(--text-secondary);
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
+.close {
+  top: calc(var(--panel-padding) + 18px);
+  right: calc(-1 * var(--spacingHorizontalS));
+}
+
+.list {
+  grid-column: 2;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 窄：按键落到名字下面，曲目排在封面下方、占满整宽 */
+.slot[data-narrow] .head {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0;
+  height: var(--cover-size);
+  padding-inline-end: 0;
+}
+
+.slot[data-narrow] .identity {
+  flex: none;
+  gap: 0;
+  padding-inline-end: var(--spacingHorizontalXXXL);
+}
+
+.slot[data-narrow] .name {
+  font-size: var(--fontSizeBase600);
+  line-height: var(--lineHeightBase600);
+}
+
+.slot[data-narrow] .close {
+  top: var(--spacingVerticalL);
+  right: calc(-1 * var(--spacingHorizontalS));
+}
+
+.slot[data-narrow] .list {
+  grid-column: 1 / -1;
+}
+
+.spinner {
+  align-self: center;
 }

@@ -12,7 +12,8 @@ import { ChevronDown20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useLayoutEffect, useRef, type ReactElement, type RefObject } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
-import { ScrollMenu as Menu, ScrollMenuPopover as MenuPopover } from '../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../theme/MenuSurface.tsx';
+import { Menu } from '../motion/Surfaces.tsx';
 import { SidebarItem } from '../nav/sidebar/SidebarItem.tsx';
 import { useSelectionIndicator } from '../kit/useSelectionIndicator.ts';
 import { reducedMotionAtom } from '../motion/reducedMotion.ts';
@@ -40,9 +41,9 @@ const useStyles = makeStyles({
   title: {
     minWidth: 0,
     paddingInline: 0,
-    fontSize: tokens.fontSizeBase600,
+    fontSize: tokens.fontSizeHero700,
     fontWeight: tokens.fontWeightSemibold,
-    lineHeight: tokens.lineHeightBase600,
+    lineHeight: tokens.lineHeightHero700,
   },
 });
 
@@ -105,6 +106,7 @@ function SettingsDirectory({ items, current, onSelect, handoff }: LayoutProps) {
           value={item.id}
           icon={item.icon}
           label={item.label}
+          large
           selected={item.id === current}
           onSelect={() => onSelect(item.id)}
         />
@@ -144,7 +146,7 @@ function SettingsTitleMenu({ items, current, onSelect, handoff }: LayoutProps) {
             {label}
           </Button>
         </MenuTrigger>
-        <MenuPopover>
+        <MenuSurface>
           <MenuList>
             {items.map((item) => (
               <MenuItemRadio key={item.id} name="section" value={item.id} icon={item.icon}>
@@ -152,7 +154,7 @@ function SettingsTitleMenu({ items, current, onSelect, handoff }: LayoutProps) {
               </MenuItemRadio>
             ))}
           </MenuList>
-        </MenuPopover>
+        </MenuSurface>
       </Menu>
     </nav>
   );

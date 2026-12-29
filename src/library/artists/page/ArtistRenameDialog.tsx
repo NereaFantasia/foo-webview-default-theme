@@ -9,26 +9,31 @@ import {
   Input,
   Spinner,
 } from '@fluentui/react-components';
-import { Dialog } from '../../../motion/Surfaces.tsx';
+import { Dialog, useDialogExit } from '../../../motion/Surfaces.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useState } from 'react';
 import { translateAtom } from '../../../i18n/locale.ts';
 import type { MessageKey } from '../../../i18n/en.ts';
+import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import { useArtists } from '../artistsContext.ts';
+import type { ArtistBasis } from '../artistPrefs.ts';
 import { artistWritePlan, type ArtistWritePlan } from '../artistWrites.ts';
 
 export function ArtistRenameDialog({
   names,
   target,
+  basis,
   onClose,
 }: {
   readonly names: readonly string[];
   readonly target: string;
+  /** 打开对话框时确定。写标签会改变艺人清单，途中重算可能换成另一个字段 */
+  readonly basis: ArtistBasis;
   readonly onClose: () => void;
 }) {
   const services = useArtists();
+  const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
-  const basis = useAtomValueRawSync(services.catalog.state).basis;
   const writing = useAtomValueRawSync(services.writes.state);
   const [name, setName] = useState(target);
   const [plan, setPlan] = useState<ArtistWritePlan | null>(null);
@@ -44,11 +49,13 @@ export function ArtistRenameDialog({
       active = false;
     };
   }, [services, names, basis]);
+  const exit = useDialogExit(onClose);
   return (
     <Dialog
-      open
+      open={exit.open}
+      surfaceMotion={exit.surfaceMotion}
       onOpenChange={(_, data) => {
-        if (!data.open && !writing.busy) onClose();
+        if (!data.open && !writing.busy) exit.close();
       }}
     >
       <DialogSurface>
@@ -59,6 +66,7 @@ export function ArtistRenameDialog({
           <DialogContent>
             <Field label={t('artists.targetName')}>
               <Input
+                className={controls.field}
                 value={name}
                 disabled={writing.busy}
                 onChange={(_, data) => setName(data.value)}
@@ -76,6 +84,7 @@ export function ArtistRenameDialog({
             )}
             {!!plan?.skipped.length && (
               <Button
+                className={controls.field}
                 disabled={writing.busy}
                 onClick={() => {
                   void services.writes
@@ -90,9 +99,6 @@ export function ArtistRenameDialog({
             {failure && <p role="alert">{t(failure)}</p>}
           </DialogContent>
           <DialogActions>
-            <Button disabled={writing.busy} onClick={onClose}>
-              {t('artists.cancel')}
-            </Button>
             <Button
               appearance="primary"
               disabled={writing.busy || !name.trim() || !plan?.changes.length}
@@ -101,13 +107,16 @@ export function ArtistRenameDialog({
                   setFailure(null);
                   void services.writes.rename(plan, name).then((ok) => {
                     services.retry();
-                    if (ok) onClose();
+                    if (ok) exit.close();
                     else setFailure('artists.writeFailed');
                   });
                 }
               }}
             >
               {t(names.length > 1 ? 'artists.merge' : 'artists.rename')}
+            </Button>
+            <Button className={controls.field} disabled={writing.busy} onClick={exit.close}>
+              {t('artists.cancel')}
             </Button>
           </DialogActions>
         </DialogBody>

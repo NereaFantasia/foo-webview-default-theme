@@ -5,14 +5,13 @@ import type { OptionSchema } from '../scene/presetOptions.ts';
 import type { PanelGroup } from '../scene/presetPanel.ts';
 import type { PresetTemplateProps } from '../scene/presetTemplate.ts';
 import type { SceneFrame } from '../scene/sceneContext.ts';
+import { BleedThumb, SplitThumb } from '../thumbnails/ViewThumbs.tsx';
 import { BleedPreset } from './bleed/BleedPreset.tsx';
 import { bleedHandles } from './bleed/bleedHandles.ts';
-import { BleedPreview } from './bleed/BleedPreview.tsx';
 import { BLEED_MIN_SIZE } from './bleed/bleedLayout.ts';
 import { BLEED_SCHEMA } from './bleed/bleedOptions.ts';
 import { BLEED_PANEL } from './bleed/bleedPanel.ts';
 import { SplitPreset } from './split/SplitPreset.tsx';
-import { SplitPreview } from './split/SplitPreview.tsx';
 import { SPLIT_MIN_SIZE, sidebarFits } from './split/splitLayout.ts';
 
 type Size = Pick<SceneFrame, 'width' | 'height'>;
@@ -20,7 +19,7 @@ type Size = Pick<SceneFrame, 'width' | 'height'>;
 /** 预设注册条目；封装模板组件、朝向约束、最小尺寸要求及侧栏容纳判据 */
 export interface PresetEntry {
   readonly id: string;
-  /** 设置编辑里预设单选显示的名字 */
+  /** 编辑面板里布局单选显示的名字 */
   readonly name: MessageKey;
   /** 适用屏幕朝向 */
   readonly orientation: 'landscape' | 'portrait' | 'any';
@@ -31,12 +30,12 @@ export interface PresetEntry {
   readonly Template: ComponentType<PresetTemplateProps>;
   /** 可调项声明；没有可调项的预设给空表。存档按它校验，面板按它画控件 */
   readonly schema: OptionSchema;
-  /** 这个预设的几组可调项；设置编辑里一组是一个分类 */
+  /** 这个预设的几组可调项；编辑面板里一组是一个内页 */
   readonly panel: readonly PanelGroup[];
-  /** 设置编辑里在画面上直接拖的拖柄与手势；没有就只在卡片里调 */
+  /** 设置编辑里在画面上直接拖的拖柄与手势；没有就只在面板里调 */
   readonly handles?: (input: HandleInput) => EditHandles;
-  /** 设置编辑里预设单选的线框缩略图 */
-  readonly Preview: ComponentType<{ readonly className?: string }>;
+  /** 编辑面板里布局单选的缩略图，铺满所在的方框 */
+  readonly Preview: ComponentType;
 }
 
 const SPLIT: PresetEntry = {
@@ -48,7 +47,7 @@ const SPLIT: PresetEntry = {
   Template: SplitPreset,
   schema: {},
   panel: [],
-  Preview: SplitPreview,
+  Preview: SplitThumb,
 };
 
 const BLEED: PresetEntry = {
@@ -62,7 +61,7 @@ const BLEED: PresetEntry = {
   schema: BLEED_SCHEMA,
   panel: BLEED_PANEL,
   handles: bleedHandles,
-  Preview: BleedPreview,
+  Preview: BleedThumb,
 };
 
 /** 预设注册列表；首项为通用兜底默认预设 */

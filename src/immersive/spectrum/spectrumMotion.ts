@@ -5,7 +5,7 @@ import {
   settleBars,
   settlePeaks,
   SPECTRUM_BARS,
-} from './spectrumBars.ts';
+} from '../../playback/spectrum/spectrumBars.ts';
 
 /**
  * 频谱柱与柱顶峰值点的逐帧推进，不碰 DOM。时刻一律是 `performance.now()` 那条时间轴上的毫秒

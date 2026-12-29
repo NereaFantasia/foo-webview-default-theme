@@ -4,7 +4,7 @@ import { LIBRARY_COALESCE_MS } from '../../../../src/host/libraryContract.ts';
 import type { createMirrorClient } from '../../../../src/library/mirror/mirrorClient.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
 import { trackRow } from '../../../fixtures/libraryRows.ts';
-import { setupMirror } from '../../../fixtures/mirrorEnv.ts';
+import { answerGroupByAlbum, setupMirror } from '../../../fixtures/mirrorEnv.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -45,12 +45,19 @@ describe('媒体库镜像的同步：整库重建', () => {
     expect(env.host.callsTo('library.getTracks')).toHaveLength(0);
   });
 
-  it('翻页时漏掉的曲目靠 resync 给的全部句柄补取，不会少一首', async () => {
+  it('整库重建读 resync 之后建的列表快照：读的途中库变了也不漏行，变化由下一次对账补上', async () => {
     const env = await setupMirror(THREE());
-    env.library.hidden.add(row('Beta').handle);
-    await env.service.sync();
-    expect(await mirrorTitles(env.client)).toEqual(['Alpha', 'Beta', 'Gamma']);
-    expect(env.host.callsTo('library.getTracks')).toHaveLength(1);
+    const reading = env.host.hold('library.getListTracks');
+    const synced = env.service.sync();
+    await vi.waitFor(() => expect(reading.pending).toHaveLength(1));
+    env.library.edit([], [row('Beta').handle]);
+    reading.release();
+    await synced;
+    expect(env.host.callsTo('library.createList')).toEqual([{ query: 'ALL', sort: '' }]);
+    expect(env.host.callsTo('library.releaseList')).toHaveLength(1);
+    expect(env.host.callsTo('library.getTracks')).toHaveLength(0);
+    expect(await mirrorTitles(env.client)).toEqual(['Alpha', 'Gamma']);
+    expect(await env.client.status()).toMatchObject({ revision: 2, count: 2 });
   });
 
   it('宿主换了纪元（异常退出后）就整库重建，旧纪元里有而新库里没有的曲目被清掉', async () => {
@@ -69,9 +76,9 @@ describe('媒体库镜像的同步：整库重建', () => {
     env.library.edit([row('Delta')]);
     env.library.floor = 5;
     env.library.revision = 9;
-    const before = env.host.callsTo('library.search').length;
+    const before = env.host.callsTo('library.createList').length;
     await env.service.sync();
-    expect(env.host.callsTo('library.search').length).toBeGreaterThan(before);
+    expect(env.host.callsTo('library.createList').length).toBeGreaterThan(before);
     expect(await env.client.status()).toMatchObject({ revision: 9, count: 4 });
   });
 
@@ -80,9 +87,9 @@ describe('媒体库镜像的同步：整库重建', () => {
     const env = await setupMirror(many);
     await env.service.sync();
     env.library.edit(many.map((track) => ({ ...track, genre: 'New' })));
-    const searches = env.host.callsTo('library.search').length;
+    const searches = env.host.callsTo('library.createList').length;
     await env.service.sync();
-    expect(env.host.callsTo('library.search').length).toBeGreaterThan(searches);
+    expect(env.host.callsTo('library.createList').length).toBeGreaterThan(searches);
     expect(env.host.callsTo('library.getTracks')).toHaveLength(0);
     expect(await env.client.status()).toMatchObject({ revision: 2, count: 3500 });
   });
@@ -92,10 +99,10 @@ describe('媒体库镜像的同步：增量', () => {
   it('改、删、加几首后只取变化的行，镜像追平宿主，不再翻页', async () => {
     const env = await setupMirror(THREE());
     await env.service.sync();
-    const searches = env.host.callsTo('library.search').length;
+    const searches = env.host.callsTo('library.createList').length;
     env.library.edit([row('Alpha', { title: 'Zulu' }), row('Delta')], [row('Gamma').handle]);
     await env.service.sync();
-    expect(env.host.callsTo('library.search')).toHaveLength(searches);
+    expect(env.host.callsTo('library.createList')).toHaveLength(searches);
     expect(env.host.callsTo('library.getTracks')).toEqual([
       { handles: [row('Alpha').handle, row('Delta').handle] },
     ]);
@@ -117,6 +124,19 @@ describe('媒体库镜像的同步：增量', () => {
     await env.service.sync();
     expect(await env.client.status()).toMatchObject({ revision: 2, count: 3 });
     expect(env.host.callsTo('library.getTracks')).toHaveLength(0);
+  });
+
+  it('播放统计推进修订号、行没变时追平宿主，不让读取方重读', async () => {
+    const env = await setupMirror(THREE());
+    await env.service.sync();
+    const generation = env.store.get(env.service.state).generation;
+    env.library.edit([row('Beta')]);
+    await env.service.sync();
+    expect(await env.client.status()).toMatchObject({ revision: 2, count: 3 });
+    expect(env.store.get(env.service.state).generation).toBe(generation);
+    env.library.edit([row('Beta', { genre: 'X' })]);
+    await env.service.sync();
+    expect(env.store.get(env.service.state).generation).toBeGreaterThan(generation);
   });
 
   it('改的曲目在取行时已经不在库里，当作删除', async () => {
@@ -199,7 +219,7 @@ describe('媒体库镜像的同步：时机与窗口', () => {
     const env = await setupMirror(THREE());
     await vi.advanceTimersByTimeAsync(0);
     await env.service.sync();
-    const searches = env.host.callsTo('library.search').length;
+    const searches = env.host.callsTo('library.createList').length;
     const changed = row('Alpha', { rating: 5 });
     env.library.edit([changed]);
     env.host.emit('library:itemsModified', {
@@ -215,7 +235,7 @@ describe('媒体库镜像的同步：时机与窗口', () => {
     env.library.floor = env.library.revision;
     await env.service.sync();
     expect(await env.client.status()).toMatchObject({ ready: true, revision: 2, count: 3 });
-    expect(env.host.callsTo('library.search')).toHaveLength(searches);
+    expect(env.host.callsTo('library.createList')).toHaveLength(searches);
   });
 
   it('多个窗口只有拿到锁的那个同步，它关掉后下一个接手', async () => {
@@ -253,6 +273,110 @@ describe('媒体库镜像的同步：时机与窗口', () => {
     await vi.waitFor(async () =>
       expect(await second.client.status()).toMatchObject({ ready: true }),
     );
+  });
+});
+
+type MirrorEnv = Awaited<ReturnType<typeof setupMirror>>;
+
+const albumKeys = async (env: MirrorEnv) =>
+  (await env.client.albums()).map((album) => [album.key, album.trackCount]);
+
+/** 两张只差专辑艺人的 Blue，加一张 Court */
+const SPLIT = () => [
+  trackRow('Blue', 'One', { albumArtist: 'Joni' }),
+  trackRow('Blue', 'Two', { albumArtist: 'Guest' }),
+  trackRow('Court', 'Three', { albumArtist: 'Joni' }),
+];
+
+describe('媒体库镜像的同步：归并字符串', () => {
+  it('设了归并字符串时整库重建按它归并：只差专辑艺人的两张合成一张，状态记下这个串', async () => {
+    const env = await setupMirror(SPLIT(), { grouping: '%album%' });
+    answerGroupByAlbum(env);
+    await env.service.sync();
+    expect(await albumKeys(env)).toEqual([
+      ['\0Blue', 2],
+      ['\0Court', 1],
+    ]);
+    expect(await env.client.status()).toMatchObject({ ready: true, grouping: '%album%' });
+  });
+
+  it('某一首求值失败时，这一首按专辑名与专辑艺人归并，其余照常', async () => {
+    const env = await setupMirror(SPLIT(), { grouping: '%album%' });
+    answerGroupByAlbum(env, [SPLIT()[1]?.path ?? '']);
+    await env.service.sync();
+    expect(await albumKeys(env)).toEqual([
+      ['\0Blue', 1],
+      ['Blue\0Guest', 1],
+      ['\0Court', 1],
+    ]);
+  });
+
+  it('宿主编译不了归并字符串时按内置规则建，之后不反复重建', async () => {
+    const env = await setupMirror(SPLIT(), { grouping: '%album' });
+    env.host.answer('titleformat.evalBatch', hostFailure('INVALID_PARAMS'));
+    await env.service.sync();
+    expect(await albumKeys(env)).toEqual([
+      ['Blue\0Joni', 1],
+      ['Blue\0Guest', 1],
+      ['Court\0Joni', 1],
+    ]);
+    expect(await env.client.status()).toMatchObject({ grouping: '' });
+    const lists = env.host.callsTo('library.createList').length;
+    await env.service.sync();
+    expect(env.host.callsTo('library.createList')).toHaveLength(lists);
+  });
+
+  it('改了归并字符串就整库重建；改回空串也重建，键回到内置规则', async () => {
+    const env = await setupMirror(SPLIT());
+    answerGroupByAlbum(env);
+    await env.service.sync();
+    expect(env.host.callsTo('titleformat.evalBatch')).toHaveLength(0);
+    env.store.set(env.grouping, '%album%');
+    await env.service.sync();
+    expect(await albumKeys(env)).toEqual([
+      ['\0Blue', 2],
+      ['\0Court', 1],
+    ]);
+    env.store.set(env.grouping, '');
+    await env.service.sync();
+    expect(await albumKeys(env)).toEqual([
+      ['Blue\0Joni', 1],
+      ['Blue\0Guest', 1],
+      ['Court\0Joni', 1],
+    ]);
+    expect(env.host.callsTo('library.createList')).toHaveLength(3);
+  });
+
+  it('增量写入的行也带分组串，新加的一首并进同名专辑', async () => {
+    const env = await setupMirror(SPLIT(), { grouping: '%album%' });
+    answerGroupByAlbum(env);
+    await env.service.sync();
+    env.library.edit([trackRow('Blue', 'Four', { albumArtist: 'Another' })]);
+    await env.service.sync();
+    expect(env.host.callsTo('library.getTracks')).toHaveLength(1);
+    expect(await albumKeys(env)).toEqual([
+      ['\0Blue', 3],
+      ['\0Court', 1],
+    ]);
+  });
+
+  it('分组串整批取不到时这一轮报失败，镜像不写入只有部分行归并的结果', async () => {
+    const env = await setupMirror(SPLIT(), { grouping: '%album%' });
+    env.host.answer('titleformat.evalBatch', (params) =>
+      Array.isArray(params.paths) && params.paths.length === 0
+        ? {
+            success: true as const,
+            pattern: '%album%',
+            total: 0,
+            successCount: 0,
+            errorCount: 0,
+            results: [],
+          }
+        : hostFailure('OPERATION_FAILED'),
+    );
+    await env.service.sync();
+    expect(env.store.get(env.service.state).phase).toBe('failed');
+    expect(await env.client.status()).toMatchObject({ ready: false });
   });
 });
 

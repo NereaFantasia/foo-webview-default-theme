@@ -1,4 +1,7 @@
-/* 左边让出卡头的图标列，文字与卡头标题对齐；没有说明行时也是 52 高。图标宽取所在展开卡的 `--settings-icon-size` */
+/*
+ * 左边让出卡头的图标列，文字与卡头标题对齐；没有说明行时也是 52 高。左右缘取所在卡给的 `--settings-row-start`、
+ * `--settings-row-end`：展开卡里右缘让出开合键，与卡头控件对齐
+ */
 .root {
   position: relative;
   box-sizing: border-box;
@@ -7,19 +10,30 @@
   align-items: center;
   column-gap: var(--spacingHorizontalL);
   min-height: 52px;
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL) var(--spacingVerticalS)
-    calc(var(--spacingHorizontalL) * 2 + var(--settings-icon-size));
+  padding: var(--spacingVerticalS) var(--settings-row-end) var(--spacingVerticalS)
+    var(--settings-row-start);
 }
 
 .root:not(:first-child) {
-  border-top: var(--strokeWidthThin) solid var(--line);
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+/* 落在让出的图标列里，不占网格的列 */
+.icon {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(
+    var(--settings-row-start) - var(--spacingHorizontalXL) - var(--settings-icon-size)
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--settings-icon-size);
 }
 
 /* 从属行再缩进一级，标题退到次要文字色 */
 .nested {
-  padding-left: calc(
-    var(--spacingHorizontalL) * 2 + var(--settings-icon-size) + var(--spacingHorizontalXL)
-  );
+  padding-left: calc(var(--settings-row-start) + var(--spacingHorizontalXL));
 }
 
 .nested .title {
@@ -33,10 +47,10 @@
   padding-bottom: var(--spacingVerticalM);
 }
 
+/* 标题取字体本身的行高，说明行紧接在下面，与 WinUI 展开卡里的子行同高 */
 .text {
   display: flex;
   flex-direction: column;
-  gap: var(--spacingVerticalXXS);
   min-width: 0;
 }
 
@@ -58,11 +72,11 @@
 .title {
   color: var(--text-primary);
   font-size: var(--fontSizeBase300);
-  line-height: var(--lineHeightBase300);
+  line-height: normal;
 }
 
 .description {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
@@ -97,4 +111,42 @@
 /* 缩略图组撑满整行，宽度由组自己按列数限 */
 .block .control {
   display: block;
+}
+
+/* 子页的卡列表：每行自成一张卡，卡与卡隔 4，文字从卡的内边距起 */
+.list {
+  --settings-row-start: var(--spacingHorizontalL);
+  --settings-row-end: var(--spacingHorizontalL);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXS);
+  min-width: 0;
+}
+
+.list > .root {
+  min-height: 68px;
+  padding-block: var(--spacingVerticalL);
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-settings-card);
+}
+
+/* 从属行贴在上一张卡下面，底色同展开区；与卡之间只留一条细线 */
+.list > .nested {
+  min-height: 52px;
+  margin-top: calc(-1 * (var(--spacingVerticalXS) + var(--strokeWidthThin)));
+  padding-block: var(--spacingVerticalS);
+  border-radius: 0;
+  background-color: var(--bg-settings-panel);
+}
+
+.list > .root:has(+ .nested) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.list > .nested:not(:has(+ .nested)) {
+  border-end-start-radius: var(--radius-control);
+  border-end-end-radius: var(--radius-control);
 }

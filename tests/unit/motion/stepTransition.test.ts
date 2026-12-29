@@ -18,13 +18,15 @@ describe('换步：新内容进场', () => {
       duration: DURATION_MS.faster,
       easing: CURVE.linear.timing,
     });
-    expect(slide?.keyframes[0]).toEqual({ transform: `translateX(${STEP_DISTANCE_PX}px)` });
+    expect(slide?.keyframes[0]).toEqual({
+      transform: `translateX(${STEP_DISTANCE_PX}px) scale(0.9999)`,
+    });
     expect(slide?.options).toMatchObject({
       duration: DURATION_MS.normal,
       easing: CURVE.decelerateMid.timing,
     });
     expect(stepEnter('back', false)[1]?.keyframes[0]).toEqual({
-      transform: `translateX(${-STEP_DISTANCE_PX}px)`,
+      transform: `translateX(${-STEP_DISTANCE_PX}px) scale(0.9999)`,
     });
   });
 
@@ -47,8 +49,8 @@ describe('换步：底边移动', () => {
       { clipPath: `inset(${OUT} ${OUT} 0px ${OUT})` },
     ]);
     expect(move?.footer.keyframes).toEqual([
-      { transform: 'translateY(-210px)' },
-      { transform: 'none' },
+      { transform: 'translateY(-210px) scale(0.9999)' },
+      { transform: 'scale(0.9999)' },
     ]);
     expect(move?.surface.options).toMatchObject({
       easing: CURVE.pointToPoint.timing,
@@ -61,7 +63,9 @@ describe('换步：底边移动', () => {
     expect(move?.surface.keyframes.at(-1)).toEqual({
       clipPath: `inset(${OUT} ${OUT} 210px ${OUT})`,
     });
-    expect(move?.footer.keyframes.at(-1)).toEqual({ transform: 'translateY(-210px)' });
+    expect(move?.footer.keyframes.at(-1)).toEqual({
+      transform: 'translateY(-210px) scale(0.9999)',
+    });
     expect(move?.footer.options).toMatchObject({ duration: DURATION_MS.fast, fill: 'forwards' });
   });
 });
@@ -70,8 +74,8 @@ describe('插进一块', () => {
   it('后面的兄弟从原位让位 167 ms；这一块等让位播完再 83 ms 淡入', () => {
     const motion = insertMotion(71.6, false);
     expect(motion.following.keyframes).toEqual([
-      { transform: 'translateY(-72px)' },
-      { transform: 'none' },
+      { transform: 'translateY(-72px) scale(0.9999)' },
+      { transform: 'scale(0.9999)' },
     ]);
     expect(motion.following.options).toMatchObject({
       duration: DURATION_MS.fast,

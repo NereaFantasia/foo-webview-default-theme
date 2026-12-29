@@ -5,6 +5,7 @@ import { foldersAnswers } from '../fixtures/foldersLibrary.ts';
 import { hostFailure } from '../fixtures/hostAnswers.ts';
 import { openImmersive } from '../fixtures/immersivePage.ts';
 import { DEFAULT_LISTS } from '../fixtures/sidebarPage.ts';
+import { answerTrackInfo } from '../fixtures/trackInfoAnswers.ts';
 
 test.use({ screenshot: 'off' });
 
@@ -15,12 +16,16 @@ const LIBRARY = libraryAnswers(SAMPLE_ALBUMS);
 const FOLDERS = foldersAnswers();
 const ANSWERS = { library: { ...LIBRARY.library, ...FOLDERS.library } };
 
-async function openBrowse(page: Page, options: { width?: number } = {}) {
+async function openBrowse(
+  page: Page,
+  { trackInfo = false, ...options }: { width?: number; trackInfo?: boolean } = {},
+) {
   let lists: FakePlaylists | undefined;
   const immersive = await openImmersive(page, {
     ...options,
     answers: ANSWERS,
     configure: (host) => {
+      if (trackInfo) answerTrackInfo(host);
       lists = new FakePlaylists(host, DEFAULT_LISTS, (event, payload) => host.emit(event, payload));
       host.answer('window.isFullscreen', {
         success: true,
@@ -45,12 +50,6 @@ async function openBrowse(page: Page, options: { width?: number } = {}) {
   };
 }
 
-/** 指针还停在刚点的键上，它的悬停提示会先吃掉第一下 Esc；挪开等提示收了再按 */
-async function parkPointer(page: Page) {
-  await page.mouse.move(640, 500);
-  await expect(page.getByRole('tooltip')).toHaveCount(0);
-}
-
 test('入口键与 Ctrl+B 都能开关面板；Esc 先收面板，再按一次才离开沉浸', async ({ page }) => {
   const { errors, view, panel, key } = await openBrowse(page);
   await expect(panel).toHaveCount(0);
@@ -64,11 +63,44 @@ test('入口键与 Ctrl+B 都能开关面板；Esc 先收面板，再按一次�
 
   await page.keyboard.press('Control+B');
   await expect(panel).toBeVisible();
-  await parkPointer(page);
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(view).toBeVisible();
 
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('入口键的提示不接走 Esc：点开或按 Ctrl+B 打开，每按一次 Esc 都只退一层', async ({ page }) => {
+  const { errors, view, panel, key } = await openBrowse(page);
+  const tip = page.getByRole('tooltip');
+  // 提示的出现与收起都晚 250 毫秒，等过这一段才能断言它没有出来，或让收起落定
+  const tipDelay = () => page.waitForTimeout(500);
+
+  // 指针一直停在键上
+  await key.click();
+  await expect(panel).toBeVisible();
+  await tipDelay();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await tipDelay();
+  await expect(tip).toHaveCount(0);
+
+  // 指针离开再移上来，提示照常出
+  await page.mouse.move(640, 500);
+  await tipDelay();
+  await key.hover();
+  await expect(tip).toBeVisible();
+  await page.mouse.move(640, 500);
+  await expect(tip).toHaveCount(0);
+
+  // 焦点还在键上，面板收起时又还给它
+  await page.keyboard.press('Control+B');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await tipDelay();
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -106,13 +138,14 @@ test('光标在面板的搜索框里：Esc 先收下拉、再清空，框里没�
 
 test('面板里导航：沉浸与全屏都不退；离开时主窗落在面板停的那一页', async ({ page }) => {
   const { errors, view, panel, nav, calls } = await openBrowse(page);
-  await expect(view.locator('[data-fullscreen="off"]')).toBeVisible();
+  // 视图问到宿主的全屏态之后，F11 才有记账可走
+  await expect.poll(() => calls('window.isFullscreen').length).toBeGreaterThan(0);
   await page.keyboard.press('F11');
   await expect.poll(() => calls('window.enterFullscreen').length).toBe(1);
 
   await page.keyboard.press('Control+B');
   await expect(panel.locator('[data-page="albums"]')).toBeVisible();
-  // 沉浸期间主窗的页面层已卸载，面板里是唯一一份页面实例：页面服务的单例状态靠这一点不冲突
+  // 面板开着时主窗停放的页面已卸载，面板里是唯一一份页面实例：页面服务的单例状态靠这一点不冲突
   await expect(page.locator('[data-page="albums"]')).toHaveCount(1);
   await nav.getByRole('button', { name: '文件夹', exact: true }).click();
   await expect(panel.locator('[data-page="folders"]')).toBeVisible();
@@ -127,6 +160,19 @@ test('面板里导航：沉浸与全屏都不退；离开时主窗落在面板�
   await expect(page.locator('[data-page="folders"]')).toBeVisible();
   await expect(page.locator('[data-page="albums"]')).toHaveCount(0);
   await expect.poll(() => calls('window.exitFullscreen').length).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('面板里打开的单曲页照常读数据', async ({ page }) => {
+  const { errors, view, panel } = await openBrowse(page, { trackInfo: true });
+  await page.keyboard.press('Control+B');
+  await panel.locator('[data-album-tile]').filter({ hasText: 'The Wall' }).click();
+  await panel.locator('[data-dropdown-track]').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '转到单曲', exact: true }).click();
+  await expect(panel.locator('[data-page="song"] [data-info-section="file"]')).toContainText(
+    '19.07 MiB',
+  );
+  await expect(view).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -177,13 +223,18 @@ test('窗口窄到侧边栏收起：面板自动关、入口键不出，宽回�
   expect(errors).toEqual([]);
 });
 
-test('页面窄了折成抽屉的页（文件夹）在面板里：抽屉展开在面板里，看得见', async ({ page }) => {
-  const { errors, panel, nav } = await openBrowse(page);
+test('页面窄了折成抽屉的页（文件夹）在面板里：抽屉展开在面板里，看得见，不盖住后退键', async ({
+  page,
+}) => {
+  // 1280 宽的窗口里这一页刚好放得下两栏，窄一些才折成抽屉
+  const { errors, panel, nav } = await openBrowse(page, { width: 1200 });
   await page.keyboard.press('Control+B');
   await nav.getByRole('button', { name: '文件夹', exact: true }).click();
   const folders = panel.locator('[data-page="folders"]');
   await folders.getByRole('button', { name: '目录', exact: true }).click();
   await expect(panel.locator('[data-library-drawer]')).toBeVisible();
+  // 抽屉从导航行下面开始，开着时导航行的键仍点得到
+  await panel.getByRole('button', { name: /^后退/ }).click({ trial: true });
   expect(errors).toEqual([]);
 });
 
@@ -277,7 +328,7 @@ test('点边距收起面板：随后那一下单击不落到下面的元素上�
   await page.locator('#probe').click();
   expect(await clicks()).toBe(1);
 
-  // 控制层的键点一下既收面板又起作用：右上的 Esc 胶囊离开沉浸
+  // 控制层的键点一下既收面板又起作用：右上的退出键离开沉浸
   await page.keyboard.press('Control+B');
   await expect(panel).toBeVisible();
   await view.getByRole('button', { name: '退出沉浸' }).click();

@@ -24,23 +24,17 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 /** 一首此刻的星级：行里的是取回时的值，页面写过评分之后要问评分服务 */
 export type RatingOf = (track: LibraryTrack) => number;
 
-/** 按列比两首；比不出的留给调用方按原顺序（碟、曲、标题）排，排序因此是稳定的 */
-function compareBy(column: ColumnId, a: LibraryTrack, b: LibraryTrack, ratingOf: RatingOf): number {
-  switch (column) {
-    case 'title':
-      return collator.compare(a.title, b.title);
-    case 'artist':
-      return collator.compare(a.artist, b.artist);
-    case 'rating':
-      return ratingOf(a) - ratingOf(b);
-    case 'duration':
-      return a.duration - b.duration;
-    default:
-      return 0;
-  }
-}
+type Compare = (a: LibraryTrack, b: LibraryTrack, ratingOf: RatingOf) => number;
 
-/** 排序工具里能选的字段，序号列代表专辑顺序（碟、曲、标题）。与列头排序共用同一份 `TableSort` */
+/** 能按列比两首的列；其余列比不出，留给调用方按原顺序（碟、曲、标题）排，排序因此是稳定的 */
+const COMPARE_BY: Partial<Record<ColumnId, Compare>> = {
+  title: (a, b) => collator.compare(a.title, b.title),
+  artist: (a, b) => collator.compare(a.artist, b.artist),
+  rating: (a, b, ratingOf) => ratingOf(a) - ratingOf(b),
+  duration: (a, b) => a.duration - b.duration,
+};
+
+/** 排序工具里能选的字段，序号列代表专辑顺序（碟、曲、标题） */
 export const DETAIL_SORT_FIELDS: readonly ColumnId[] = [
   'number',
   'title',
@@ -53,18 +47,9 @@ export function detailSortField(sort: TableSort | null): ColumnId {
   return sort?.column ?? 'number';
 }
 
-/** 专辑顺序升序是缺省，存成 null，列头不出箭头；其余照给的字段与方向 */
+/** 专辑顺序升序是缺省，存成 null；其余照给的字段与方向 */
 export function detailSort(column: ColumnId, descending: boolean): TableSort | null {
   return column === 'number' && !descending ? null : { column, descending };
-}
-
-/**
- * 详情页的列头排序：点一列按它升序，再点同一列反向。# 是专辑顺序，缺省就是它的升序，所以在缺省时点 #
- * 直接反向；从别的列点回 # 回到缺省。封面、状态列不排
- */
-export function nextDetailSort(now: TableSort | null, column: ColumnId): TableSort | null {
-  const descending = now === null ? column === 'number' : now.column === column && !now.descending;
-  return detailSort(column, descending);
 }
 
 /** 页内查找：不分大小写，按空白拆词，每个词都要出现在标题或艺人里；没有词时不筛 */
@@ -112,7 +97,7 @@ export function buildDetailRows(
     : tracks
         .map((track, at) => ({ track, at }))
         .sort((a, b) => {
-          const order = compareBy(sort.column, a.track, b.track, ratingOf);
+          const order = COMPARE_BY[sort.column]?.(a.track, b.track, ratingOf) ?? 0;
           return (sort.descending ? -order : order) || a.at - b.at;
         })
         .map(({ track }) => track);

@@ -23,10 +23,11 @@ export const SCENE_ELEMENTS = [
   'info',
   'progress',
   'transport',
-  'order',
+  'shuffle',
+  'repeat',
   'volume',
   'more',
-  'tabs',
+  'sidebar-keys',
   'lyrics',
   'queue',
   'history',
@@ -56,7 +57,7 @@ export function allSceneViews(): SceneView[] {
             for (const autoCollapse of [false, true]) {
               views.push(
                 deriveSceneView(
-                  { page, sidebar, mode, browsed: null },
+                  { page, sidebar, mode },
                   { lyrics, sidebarFits, searching: false, autoCollapse },
                   null,
                 ),
@@ -66,18 +67,18 @@ export function allSceneViews(): SceneView[] {
 }
 
 /**
- * 模板这一版式下该有的元素，按页签与侧栏收没收起来。Coverflow 是宿主的模式：模板收到模式里的版式时照常
- * 排自己的（被宿主藏起，页签已收），舞台里的 `coverflow` 与 `info` 由宿主放，模板里不许有 `coverflow`
+ * 模板这一版式下该有的元素，按侧栏的键在不在与侧栏收没收起来。Coverflow 是宿主的模式：模板收到模式里的版式时照常
+ * 排自己的（被宿主藏起，侧栏的键已收），舞台里的 `coverflow` 与 `info` 由宿主放，模板里不许有 `coverflow`
  */
 export function requiredElements(view: SceneView): SceneElementName[] {
   const required: SceneElementName[] = ['cover', 'info', 'progress', 'transport', 'volume', 'more'];
-  if (view.showTabs) required.push('tabs');
+  if (view.showTabs) required.push('sidebar-keys');
   if (!view.centered) required.push(view.page);
   return required;
 }
 
-/** 可有可无的元素：封面窄时模板按列宽收掉播放顺序键，静态渲染量不到列宽，所以有没有都算过 */
-export const OPTIONAL_ELEMENTS: readonly SceneElementName[] = ['order'];
+/** 可有可无的元素：封面窄时模板按列宽收掉乱序键与循环键，静态渲染量不到列宽，所以有没有都算过 */
+export const OPTIONAL_ELEMENTS: readonly SceneElementName[] = ['shuffle', 'repeat'];
 
 /** 静态渲染的结果里，认得的元素标记按 DOM 顺序 */
 export function renderedElements(preset: ContractPreset, view: SceneView): SceneElementName[] {
@@ -92,7 +93,7 @@ export function renderedElements(preset: ContractPreset, view: SceneView): Scene
 }
 
 function describeView(view: SceneView): string {
-  return `${view.mode} ${view.page} 居中${view.centered} 页签${view.showTabs}`;
+  return `${view.mode} ${view.page} 居中${view.centered} 侧栏键${view.showTabs}`;
 }
 
 /** 返回违反契约的描述，空数组是全部通过 */

@@ -1,6 +1,7 @@
 import { QUEUE_LIST_GUID } from '../fixtures/rightCardPage.ts';
 import { expect, test, type Page } from '@playwright/test';
-import { openLargeQueue, queueScroller } from '../fixtures/rightCardPage.ts';
+import { DEFAULT_QUEUE_ROW_HEIGHT as ROW } from '../../src/playback/queue/queueRowHeight.ts';
+import { openLargeQueue, playingAt, queueScroller } from '../fixtures/rightCardPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 
 interface Frame {
@@ -67,44 +68,42 @@ async function finish(page: Page) {
 }
 const track = (index: number) =>
   makeTrack({ path: `file://E:/Music/queue/${index}.flac`, title: `曲目 ${index}` });
+/** 宿主问到当前位置时答的那一行，与换曲事件带的一致 */
+const at = (index: number) => ({
+  playlistGuid: QUEUE_LIST_GUID,
+  success: true as const,
+  found: true as const,
+  playlist: 0,
+  index,
+});
 
 test('慢速换曲全程保留 DOM、滚动高度与阅读锚点，不出现中间空状态', async ({ page }) => {
   const player = await openLargeQueue(page, 5000);
-  await queueScroller(page).evaluate((box) => {
+  await queueScroller(page).evaluate((box, row) => {
     box.style.overflowAnchor = 'none';
-    box.scrollTop = 48 * 2500;
-  });
+    box.scrollTop = row * 2500;
+  }, ROW);
   await expect(page.locator('[data-kind="upnext"]').filter({ hasText: /曲目 2501/ })).toHaveCount(
     1,
   );
   const before = await watch(page);
-  const positions = player.host.hold('playback.getCurrentTrackIndex');
   const pages = player.host.hold('playlist.getTracks');
   player.state.track = track(1);
-  await player.host.emit('playback:trackChanged', player.state.track);
+  player.host.answer('playback.getCurrentTrackIndex', at(1));
+  await player.host.emit('playback:trackChanged', playingAt(player.state.track, 1));
   const body = page.locator('[data-queue-virtual-list]');
   await expect(body).toHaveAttribute('aria-busy', 'true');
+  // 读页扣着的这段时间，滚动高度一直不变
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 350)));
   const heldHeight = await queueScroller(page).evaluate((box) => box.scrollHeight);
   expect(heldHeight).toBe(before.height);
-  // 换曲时队列与换曲方向的推断各读一次当前位置：两次读取都到了，改答新位置后一起放行
-  await expect.poll(() => positions.pending.length).toBe(2);
-  player.host.answer('playback.getCurrentTrackIndex', {
-    playlistGuid: QUEUE_LIST_GUID,
-    success: true,
-    found: true,
-    playlist: 0,
-    index: 1,
-  });
-  positions.release();
-  await expect.poll(() => pages.pending.length).toBeGreaterThan(0);
-  expect(await queueScroller(page).evaluate((box) => box.scrollHeight)).toBe(before.height);
   pages.release();
   await expect(body).toHaveAttribute('aria-busy', 'false');
-  // 「接下来」少了一行，当前曲目前面多出一行（连同它与当前卡之间的 8），两段同时换上。
+  // 「接下来」少了一行，已播多出一行，两段同时换上；正在播的这一行紧接在已播下面，滚动高度不变。
+  await expect(page.locator('[data-queue-earlier]')).toHaveAttribute('data-filled');
   await expect
     .poll(() => queueScroller(page).evaluate((box) => box.scrollHeight))
-    .toBe(before.height + 8);
+    .toBe(before.height);
   await expect
     .poll(() =>
       page
@@ -117,8 +116,8 @@ test('慢速换曲全程保留 DOM、滚动高度与阅读锚点，不出现中�
   expect(
     result.frames.every((frame) => !frame.empty && frame.rows > 0 && frame.width === before.width),
   ).toBe(true);
-  expect(result.frames.every((frame) => frame.height >= before.height - 48)).toBe(true);
-  expect(result.frames.every((frame) => frame.scroll >= before.scroll - 49)).toBe(true);
+  expect(result.frames.every((frame) => frame.height >= before.height - ROW)).toBe(true);
+  expect(result.frames.every((frame) => frame.scroll >= before.scroll - ROW - 1)).toBe(true);
   expect(result.sameNode).toBe(true);
   expect(Math.abs(result.topDelta ?? Infinity)).toBeLessThan(2);
   expect(player.errors).toEqual([]);
@@ -127,25 +126,19 @@ test('慢速换曲全程保留 DOM、滚动高度与阅读锚点，不出现中�
 test('连续换曲只发布最后可信范围，队首 DOM 复用且退场层不撑高滚动区', async ({ page }) => {
   const player = await openLargeQueue(page, 60);
   await watch(page);
-  const positions = player.host.hold('playback.getCurrentTrackIndex');
+  const pages = player.host.hold('playlist.getTracks');
   for (const index of [1, 2, 3]) {
     player.state.track = track(index);
-    await player.host.emit('playback:trackChanged', player.state.track);
+    player.host.answer('playback.getCurrentTrackIndex', at(index));
+    await player.host.emit('playback:trackChanged', playingAt(player.state.track, index));
   }
-  // 每次换曲，队列与换曲方向的推断各读一次当前位置，两次读取按换曲先后排在一起。
-  // 先答最后一次换曲的两次读取，再让前两次换曲的旧应答晚到
-  await expect.poll(() => positions.pending.length).toBe(6);
-  const at = (index: number) => ({
-    playlistGuid: QUEUE_LIST_GUID,
-    success: true as const,
-    found: true as const,
-    playlist: 0,
-    index,
-  });
-  positions.respond(5, at(3));
-  positions.respond(4, at(3));
+  // 正在播的这一行与两段同一份快照：页没读回之前停在换曲之前
+  await expect(page.locator('[data-queue-current]')).toContainText('曲目 0');
+  // 三次换曲读的页都扣着：从最后发出的答起，前两次换曲的旧页晚到
+  for (let index = pages.pending.length - 1; index >= 0; index--) pages.respond(index);
+  pages.release();
+  await expect(page.locator('[data-queue-current]')).toContainText('曲目 3');
   await expect(page.locator('[data-kind="upnext"]').first()).toContainText('曲目 4');
-  for (const index of [1, 1, 2, 2]) positions.respond(0, at(index));
   await expect.poll(() => page.locator('[data-queue-motion-layer]').count()).toBe(0);
   const result = await finish(page);
   expect(result.frames.every((frame) => !frame.empty && frame.rows > 0)).toBe(true);

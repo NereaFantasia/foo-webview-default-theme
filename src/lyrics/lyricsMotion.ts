@@ -174,6 +174,7 @@ export const LYRICS_MOTION_KEY = 'defaultTheme.lyrics.motion';
 export const LYRICS_VIEW_MOTION_KEYS = {
   main: 'defaultTheme.lyrics.mainMotion',
   immersive: 'defaultTheme.lyrics.immersiveMotion',
+  mini: 'defaultTheme.lyrics.miniMotion',
 } as const;
 
 function motionPref(view: LyricsView) {
@@ -187,7 +188,11 @@ function motionPref(view: LyricsView) {
   );
 }
 
-const MOTION_PREFS = { main: motionPref('main'), immersive: motionPref('immersive') };
+const MOTION_PREFS = {
+  main: motionPref('main'),
+  immersive: motionPref('immersive'),
+  mini: motionPref('mini'),
+};
 
 /** 该档实际使用的参数 */
 export function effectiveLyricsMotion(pref: LyricsMotionPref): LyricsMotion {
@@ -227,7 +232,7 @@ export interface LyricsPlacement {
 }
 
 /**
- * 启动歌词动效服务。主视图与沉浸视图分别保存动效，切换预设时保留各自的自定义参数。
+ * 启动歌词动效服务。各视图分别保存动效，切换预设时保留各自的自定义参数。
  * 传入 `placements` 时，各视图的当前行位置取自它，动效档位中的位置不再生效
  */
 export function startLyricsMotion(
@@ -236,7 +241,7 @@ export function startLyricsMotion(
   writer?: Pick<ConfigWriter, 'set'>,
   placements?: Readonly<Record<LyricsView, Atom<LyricsPlacement>>>,
 ): LyricsMotionService {
-  const prefs = startConfigPrefs(store, [MOTION_PREFS.main, MOTION_PREFS.immersive], host, writer);
+  const prefs = startConfigPrefs(store, Object.values(MOTION_PREFS), host, writer);
   const forView = (view: LyricsView) => {
     const pref = atom((get) => parseLyricsMotionPref(get(MOTION_PREFS[view].atom)) ?? DEFAULT_PREF);
     const placement = placements?.[view];
@@ -250,7 +255,11 @@ export function startLyricsMotion(
       }),
     };
   };
-  const views = { main: forView('main'), immersive: forView('immersive') };
+  const views = {
+    main: forView('main'),
+    immersive: forView('immersive'),
+    mini: forView('mini'),
+  };
   return {
     ready: prefs.ready,
     persistence: prefs,
@@ -258,12 +267,15 @@ export function startLyricsMotion(
     motion: views.main.motion,
     views,
     choosePreset(preset, view = 'main') {
-      prefs.set(MOTION_PREFS[view], lyricsMotionConfig({ ...store.get(views[view].pref), preset }));
+      void prefs.set(
+        MOTION_PREFS[view],
+        lyricsMotionConfig({ ...store.get(views[view].pref), preset }),
+      );
     },
     customize(patch, view = 'main') {
       const base = effectiveLyricsMotion(store.get(views[view].pref));
       const custom = parseLyricsMotion({ ...base, ...patch });
-      prefs.set(MOTION_PREFS[view], lyricsMotionConfig({ preset: 'custom', custom }));
+      void prefs.set(MOTION_PREFS[view], lyricsMotionConfig({ preset: 'custom', custom }));
     },
     reset(view) {
       return prefs.set(MOTION_PREFS[view], lyricsMotionConfig(DEFAULT_PREF));

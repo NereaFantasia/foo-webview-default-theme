@@ -1,4 +1,5 @@
 import type { Track } from 'foo-webview-sdk';
+import type { MusicPlatform, MusicQuality } from '../server/musicObjects.ts';
 
 /**
  * 交给 `titleformat.eval` 的式子：编码方式（fb2k 的 `lossless` / `lossy`）与位深，一次取回、以 `|` 分开
@@ -63,4 +64,23 @@ export function formatBadge(
 export function isHiRes(track: Pick<Track, 'sampleRate'>, reading: FormatReading): boolean {
   if (typeof reading === 'string' || reading.lossless !== true) return false;
   return (reading.bits ?? 0) > 16 || track.sampleRate > 48_000;
+}
+
+/**
+ * 文件或在线流的实际档位：无损按 `isHiRes` 分两档，Apple Music 只以 48 kHz 为界，24 位、48 kHz 以内仍是 Lossless；
+ * 有损 320k 或 AAC 240k 以上归入高音质档。还在取或取不到时为 null
+ */
+export function measuredQuality(
+  track: Pick<Track, 'bitrate' | 'sampleRate'> & Partial<Pick<Track, 'codec'>>,
+  reading: FormatReading,
+  platform: MusicPlatform,
+): MusicQuality | null {
+  if (reading === 'pending' || reading === 'failed') return null;
+  if (reading.lossless === true) {
+    const hiRes = platform === 'am' ? track.sampleRate > 48_000 : isHiRes(track, reading);
+    return hiRes ? 'flac24bit' : 'flac';
+  }
+  if (reading.lossless !== false || !(track.bitrate > 0)) return null;
+  const high = track.bitrate >= 320 || (/aac/i.test(track.codec ?? '') && track.bitrate >= 240);
+  return high ? '320k' : '128k';
 }

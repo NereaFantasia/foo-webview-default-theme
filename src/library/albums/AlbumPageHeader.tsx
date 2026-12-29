@@ -1,9 +1,9 @@
-import { Button, Title2, Tooltip, makeStyles } from '@fluentui/react-components';
+import { Button, Title2, makeStyles } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
-  RecordRegular,
   ArrowShuffle20Regular,
   CheckmarkCircle16Regular,
-  Play20Regular,
+  Play20Filled,
   TextNumberListLtr16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -12,12 +12,13 @@ import type { Translate } from '../../i18n/translate.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom, type PluralPick } from '../../i18n/plural.ts';
 import { countRows } from '../../table/rangeSelection.ts';
-import { FilterButton, type FilterSurfaceState } from '../../track/FilterSurface.tsx';
+import { FilterToggle } from '../../track/FilterSurface.tsx';
+import type { FilterSplitState } from '../../nav/split-view/FilterSplit.tsx';
 import { QueryBox, type QueryBoxHandle } from '../../track/QueryBox.tsx';
 import { QueryInvalidNotice } from '../../track/QueryInvalidNotice.tsx';
 import { queryInputText } from '../../track/queryInput.ts';
 import { playStatsAtom } from '../playStats.ts';
-import { albumBrowseAtom, type AlbumBrowseState } from './albumBrowse.ts';
+import { albumFilterStateAtom, type AlbumFilterState } from './albumBrowse.ts';
 import styles from './AlbumPageHeader.module.css';
 import { AlbumViewPanel, SortMenu } from './AlbumPageTools.tsx';
 import { albumListOrdersAtom, albumListKey } from '../album-list/albumList.ts';
@@ -36,10 +37,12 @@ import { libraryTracksAtom } from '../libraryTracks.ts';
 import { batchNameOf, TrackMenu } from '../TrackMenu.tsx';
 import { facetSelectionCount } from './facets.ts';
 import { ListSortMenu } from '../album-list/ListSortMenu.tsx';
+import { AlbumIcon } from '../../kit/albumIcons.ts';
 import { useService } from '../../kit/useService.ts';
 import { albumsKey } from '../albumServices.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
+import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
 
 const useStyles = makeStyles({
   title: { margin: 0, whiteSpace: 'nowrap' },
@@ -47,7 +50,7 @@ const useStyles = makeStyles({
 
 export interface AlbumPageHeaderProps {
   readonly tier: CommandBarTier;
-  readonly surface: FilterSurfaceState;
+  readonly filter: FilterSplitState;
 }
 
 /** 副题里的计数：张数，列表形态再接首数；封面墙多选时接已选几张 */
@@ -65,7 +68,7 @@ interface SubtitleCounts {
 function subtitleOf(
   t: Translate,
   plural: PluralPick,
-  browse: AlbumBrowseState,
+  browse: AlbumFilterState,
   counts: SubtitleCounts,
   truncated: { readonly truncated: boolean; readonly count: number },
 ): ReactNode {
@@ -74,7 +77,7 @@ function subtitleOf(
   const { tracks, selected } = counts;
   return (
     <Metadata>
-      <MetadataItem icon={<RecordRegular />}>
+      <MetadataItem icon={<AlbumIcon />}>
         {t(plural(browse.shown, 'album.countOne', 'album.count'), { count: browse.shown })}
       </MetadataItem>
       {tracks !== null && (
@@ -95,10 +98,10 @@ function subtitleOf(
  * 专辑页页头。标题行左边是标题与副题，右边是播放全部与随机播放，按此刻显示的专辑次序；命令栏左边是专辑名搜索框与
  * 筛选，右边是排序与视图。列表形态的排序是列表形态自己那一份，视图面板按形态换内容
  */
-export function AlbumPageHeader({ tier, surface }: AlbumPageHeaderProps) {
+export function AlbumPageHeader({ tier, filter }: AlbumPageHeaderProps) {
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
-  const browse = useAtomValueRawSync(albumBrowseAtom);
+  const browse = useAtomValueRawSync(albumFilterStateAtom);
   const prefs = useAtomValueRawSync(browserPrefsAtom);
   const list = useAtomValueRawSync(albumsAtom);
   const selectedAlbums = useAtomValueRawSync(albumSelectionAtom).size;
@@ -183,15 +186,16 @@ export function AlbumPageHeader({ tier, surface }: AlbumPageHeaderProps) {
         </div>
         <div className={styles.actions}>
           <Tooltip content={t('album.playAll')} relationship="label">
-            <Button
-              appearance="primary"
-              icon={<Play20Regular />}
+            <PrimaryPlayButton
+              raised
+              shape="circular"
+              icon={<Play20Filled />}
               disabled={!playable}
               onClick={() => void albumList.playAll(prefs.form, false)}
               data-album-play-all
             >
               {narrow ? undefined : t('album.playAll')}
-            </Button>
+            </PrimaryPlayButton>
           </Tooltip>
           <Tooltip content={t('album.shuffleAll')} relationship="label">
             <Button
@@ -213,10 +217,12 @@ export function AlbumPageHeader({ tier, surface }: AlbumPageHeaderProps) {
         search={{ box, active: queryInputText(browse.input) !== '' }}
         selection={selection || undefined}
         find={
-          <FilterButton
-            state={surface}
+          <FilterToggle
+            {...filter.trigger}
+            open={filter.open}
             count={facetSelectionCount(browse.facets)}
             labelled={labels}
+            onClick={() => filter.setOpen(!filter.open)}
           />
         }
         view={

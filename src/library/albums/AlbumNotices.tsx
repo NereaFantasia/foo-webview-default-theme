@@ -1,18 +1,12 @@
-import {
-  Button,
-  MessageBar,
-  MessageBarActions,
-  MessageBarBody,
-  makeStyles,
-  tokens,
-} from '@fluentui/react-components';
-import { Dismiss16Regular } from '@fluentui/react-icons';
+import { makeStyles, tokens } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { albumsAtom } from '../albums.ts';
 import { artistCreditsAtom } from './artistCredits.ts';
 import { libraryTracksAtom } from '../libraryTracks.ts';
 import { playStatsAtom } from '../playStats.ts';
+import { albumPatternsAtom, PATTERN_KINDS } from '../albumPatterns.ts';
+import { patternsInUseAtom } from './albumBrowse.ts';
 import { isStatsField, needsAlbumTracks } from '../album-list/listSort.ts';
 import { albumListKey, listStatsShownAtom } from '../album-list/albumList.ts';
 import { browserPrefsAtom, wallSortAtom } from './browserPrefs.ts';
@@ -20,7 +14,7 @@ import { useService } from '../../kit/useService.ts';
 import { trackActionsKey, trackActionsNoticeAtom } from '../../track/trackActions.ts';
 import { albumsKey } from '../albumServices.ts';
 import { objectOpenerKey } from '../../nav/objectOpener.ts';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 
 const useStyles = makeStyles({
   bar: { margin: `0 ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalS}` },
@@ -40,6 +34,8 @@ export function AlbumNotices() {
   const albumList = useService(albumListKey);
   const listStatsShown = useAtomValueRawSync(listStatsShownAtom);
   const stats = useAtomValueRawSync(playStatsAtom);
+  const patterns = useAtomValueRawSync(albumPatternsAtom);
+  const patternsInUse = useAtomValueRawSync(patternsInUseAtom);
   const statsShown = form === 'wall' ? isStatsField(sort.field) : listStatsShown;
   const notice = useAtomValueRawSync(trackActionsNoticeAtom);
   const objects = useService(objectOpenerKey);
@@ -47,105 +43,93 @@ export function AlbumNotices() {
   const albums = useService(albumsKey);
   const trackActions = useService(trackActionsKey);
   const classes = useStyles();
-  const viewControls = useViewControlStyles();
-  const retry = (
-    <MessageBarActions>
-      <Button
-        className={viewControls.field}
-        size="small"
-        onClick={() => void albums.browse.retry()}
-      >
-        {t('album.retry')}
-      </Button>
-    </MessageBarActions>
-  );
+  const retry = (run: () => void, disabled?: boolean) => ({
+    label: t('album.retry'),
+    run,
+    disabled,
+  });
+  const retryList = retry(() => void albums.browse.retry());
   return (
     <>
       {list.status === 'failed' && (
-        <MessageBar className={classes.bar} intent="error" data-album-notice="read">
-          <MessageBarBody>{t('album.readFailed')}</MessageBarBody>
-          {retry}
-        </MessageBar>
+        <PageNotice
+          className={classes.bar}
+          intent="error"
+          action={retryList}
+          data-album-notice="read"
+        >
+          {t('album.readFailed')}
+        </PageNotice>
       )}
       {statsShown && (stats.probeFailed || stats.readFailed) && (
-        <MessageBar className={classes.bar} intent="error" data-album-notice="stats">
-          <MessageBarBody>
-            {t(
-              stats.probeFailed
-                ? 'query.statsProbeFailed'
-                : stats.generation === tracks.generation && stats.byHandle?.size
-                  ? 'query.statsPartial'
-                  : 'query.statsReadFailed',
-            )}
-          </MessageBarBody>
-          <MessageBarActions>
-            <Button
-              className={viewControls.field}
-              size="small"
-              disabled={stats.loading}
-              onClick={() => {
-                if (stats.probeFailed) void albumList.stats.probe();
-                else if (tracks.status === 'ready')
-                  void albumList.stats.fetch([...tracks.byHandle.values()], tracks.generation);
-                else void albumList.tracks.retry();
-              }}
-            >
-              {t('album.retry')}
-            </Button>
-          </MessageBarActions>
-        </MessageBar>
+        <PageNotice
+          className={classes.bar}
+          intent="error"
+          action={retry(() => {
+            if (stats.probeFailed) void albumList.stats.probe();
+            else if (tracks.status === 'ready')
+              void albumList.stats.fetch([...tracks.byHandle.values()], tracks.generation);
+            else void albumList.tracks.retry();
+          }, stats.loading)}
+          data-album-notice="stats"
+        >
+          {t(
+            stats.probeFailed
+              ? 'query.statsProbeFailed'
+              : stats.generation === tracks.generation && stats.byHandle?.size
+                ? 'query.statsPartial'
+                : 'query.statsReadFailed',
+          )}
+        </PageNotice>
       )}
       {form === 'wall' && needsAlbumTracks(sort.field) && tracks.status === 'failed' && (
-        <MessageBar className={classes.bar} intent="error">
-          <MessageBarBody>{t('albumDetail.readFailed')}</MessageBarBody>
-          <MessageBarActions>
-            <Button
-              className={viewControls.field}
-              size="small"
-              onClick={() => void albumList.tracks.retry()}
-            >
-              {t('album.retry')}
-            </Button>
-          </MessageBarActions>
-        </MessageBar>
+        <PageNotice
+          className={classes.bar}
+          intent="error"
+          action={retry(() => void albumList.tracks.retry())}
+        >
+          {t('albumDetail.readFailed')}
+        </PageNotice>
+      )}
+      {PATTERN_KINDS.some((kind) => patternsInUse[kind] && patterns[kind].status === 'failed') && (
+        <PageNotice
+          className={classes.bar}
+          intent="error"
+          action={retry(() => void albumList.patterns.retry())}
+          data-album-notice="pattern"
+        >
+          {t('album.patternFailed')}
+        </PageNotice>
       )}
       {dimension === 'artist' && credits.status === 'failed' && (
-        <MessageBar className={classes.bar} intent="error" data-album-notice="credits">
-          <MessageBarBody>{t('album.creditsFailed')}</MessageBarBody>
-          {retry}
-        </MessageBar>
+        <PageNotice
+          className={classes.bar}
+          intent="error"
+          action={retryList}
+          data-album-notice="credits"
+        >
+          {t('album.creditsFailed')}
+        </PageNotice>
       )}
       {detailNotice && (
-        <MessageBar className={classes.bar} intent="warning" data-album-notice="detail">
-          <MessageBarBody>{t(detailNotice)}</MessageBarBody>
-          <MessageBarActions
-            containerAction={
-              <Button
-                appearance="transparent"
-                size="small"
-                icon={<Dismiss16Regular />}
-                aria-label={t('album.dismiss')}
-                onClick={objects.dismissNotice}
-              />
-            }
-          />
-        </MessageBar>
+        <PageNotice
+          className={classes.bar}
+          intent="warning"
+          onDismiss={objects.dismissNotice}
+          data-album-notice="detail"
+        >
+          {t(detailNotice)}
+        </PageNotice>
       )}
       {notice && (
-        <MessageBar className={classes.bar} intent="warning" data-album-notice="action">
-          <MessageBarBody>{t(notice)}</MessageBarBody>
-          <MessageBarActions
-            containerAction={
-              <Button
-                appearance="transparent"
-                size="small"
-                icon={<Dismiss16Regular />}
-                aria-label={t('album.dismiss')}
-                onClick={trackActions.dismissNotice}
-              />
-            }
-          />
-        </MessageBar>
+        <PageNotice
+          className={classes.bar}
+          intent="warning"
+          onDismiss={trackActions.dismissNotice}
+          data-album-notice="action"
+        >
+          {t(notice)}
+        </PageNotice>
       )}
     </>
   );

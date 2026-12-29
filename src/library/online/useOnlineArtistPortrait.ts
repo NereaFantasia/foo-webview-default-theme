@@ -2,6 +2,7 @@ import { atom, type Atom } from 'jotai/vanilla';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useState } from 'react';
 import { onlineCoverUrl } from '../../playback/onlineTracks.ts';
+import type { BiographyInput } from '../biography/biographyModel.ts';
 import type { BiographyOnlinePhotoState } from '../biography/online/biographyOnlinePhoto.ts';
 import { usePhotoShape } from '../artists/page/photoShape.ts';
 import type { BiographyMotionState } from '../biography/online/biographyMotion.ts';
@@ -10,6 +11,7 @@ const NO_SOURCE = atom(null);
 const NO_SEARCHING = atom(false);
 const NO_SEEN: Atom<ReadonlySet<string>> = atom(new Set<string>());
 const NO_COLOR = atom<string | null>(null);
+const NO_INPUT = atom<BiographyInput | null>(null);
 const NO_MOTION = atom<BiographyMotionState>({ status: 'idle', url: null });
 const NO_PHOTO = atom<BiographyOnlinePhotoState>({
   photo: null,
@@ -20,6 +22,8 @@ const NO_PHOTO = atom<BiographyOnlinePhotoState>({
 
 /** 头像与头部图用到的简介状态；在线艺人的简介装配满足它 */
 export interface OnlinePortraitSource {
+  /** 简介认定的是哪个来源的哪一位 */
+  readonly input?: Atom<BiographyInput | null>;
   readonly onlinePhoto: { readonly state: Atom<BiographyOnlinePhotoState> };
   readonly hero: { readonly state: Atom<BiographyOnlinePhotoState> };
   /** 有值表示这位艺人的来源给了宽幅图，还在取 */
@@ -47,11 +51,13 @@ const KNOWN_HERO_MAX_MS = 2_000;
  * 宽幅图完成测量后铺满头部；若缺少头像地址且正在检索 Apple 照片，头像位置展示转圈加载
  * `searching` 用于「照片」按钮占位，自进入页面起直至认定、正文与照片加载完成，最长持续 `SEARCH_MAX_MS`
  * `key` 为艺人身份键（`onlineArtistKey`），更换艺人时重置计时
+ * `given` 是列表随艺人资料给出的宽幅图与这位艺人的平台 ID：有它时进页直接按宽幅排版，不等 Apple 艺人页
  */
 export function useOnlineArtistPortrait(
   bio: OnlinePortraitSource | null,
   avatar: string | null,
   key = '',
+  given?: { readonly url: string; readonly id: string },
 ) {
   const searchingNow = useAtomValueRawSync(bio?.searching ?? NO_SEARCHING);
   const [giveUp, setGiveUp] = useState<string | null>(null);
@@ -72,7 +78,18 @@ export function useOnlineArtistPortrait(
   const motion = useAtomValueRawSync(bio?.motion.state ?? NO_MOTION);
   const heroUrl = heroState.photo?.url;
   const heroShape = usePhotoShape(heroUrl);
-  const hero = heroUrl && heroShape !== null && heroShape !== 'failed' ? heroUrl : undefined;
+  const input = useAtomValueRawSync(bio?.input ?? NO_INPUT);
+  // 只在简介认定的就是这位 Apple 艺人时用列表的图：在线内容关着、改用 Last.fm 或手选了别人时不用
+  const early =
+    given && input?.source === 'apple' && input.sourceId === given.id ? given.url : undefined;
+  const earlyShape = usePhotoShape(early);
+  // 艺人页的那张载好后换过去
+  const hero =
+    heroUrl && heroShape !== null && heroShape !== 'failed'
+      ? heroUrl
+      : earlyShape !== null && earlyShape !== 'failed'
+        ? early
+        : undefined;
   const photoShape = usePhotoShape(online.photo?.url);
   const apple =
     online.photo && (photoShape === 'round' || photoShape === 'rect')
@@ -88,7 +105,9 @@ export function useOnlineArtistPortrait(
   // 存在宽幅图且正在加载时，头部先以宽幅占位并铺底色，静帧就绪后淡入，加载失败则回退至头像展示；
   // 曾加载过宽幅图的艺人重新进页时同样等待，避免先展示平台头像再淡出过渡
   const heroPending =
-    (heroExpected || holding) && !hero && heroState.problem === null && heroShape !== 'failed';
+    !hero &&
+    ((!!early && earlyShape === null) ||
+      ((heroExpected || holding) && heroState.problem === null && heroShape !== 'failed'));
   const wide = !!hero || heroPending;
   return {
     shown,

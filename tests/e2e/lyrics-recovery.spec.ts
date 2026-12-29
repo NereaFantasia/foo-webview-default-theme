@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { lyricsRecovery } from '../fixtures/lyricsRecoveryEntry.ts';
 import { openPlayer } from '../fixtures/playerPage.ts';
+import { makeTrack } from '../fixtures/tracks.ts';
 
 test.use({ screenshot: 'off' });
 
@@ -108,32 +109,33 @@ for (const fault of ['load', 'config', 'frame'] as const) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`${scheme}：主界面文字回退、重新读取与时间校正页共用保护`, async ({ page }) => {
+  test(`${scheme}：主界面文字回退、换曲重读与时间校正页共用保护`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    const env = await openPlayer(page);
-    const answer = (text: string) =>
-      env.host.answer('lyrics.get', {
+    const reply = (lyrics: string) =>
+      ({
         success: true,
         available: true,
         source: 'embedded',
         path: '',
-        lyrics: text,
+        lyrics,
         synced: true,
-      });
-    answer(UNREPAIRABLE);
+      }) as const;
+    const env = await openPlayer(page, {
+      configure: (host) => host.answer('lyrics.get', reply(UNREPAIRABLE)),
+    });
     await page.locator('[data-right-card-key="lyrics"]').click();
     const panel = page.locator('[data-lyrics-panel]');
-    await panel.getByRole('button', { name: '重新读取歌词' }).click();
     await expect(panel.locator('[data-lyrics-fallback]')).toContainText('倒序歌词');
     await panel.hover();
-    await panel.getByRole('button', { name: '更多歌词操作' }).click();
+    await panel.getByRole('button', { name: '更多' }).click();
     await page.getByRole('menuitem', { name: '时间校正', exact: true }).click();
     await expect(page.locator('[data-lyrics-timing] [data-lyrics-fallback]')).toContainText(
       '倒序歌词',
     );
     await page.keyboard.press('Alt+ArrowLeft');
-    answer(REPAIRABLE);
-    await panel.getByRole('button', { name: '重新读取歌词' }).click();
+    env.host.answer('lyrics.get', reply(REPAIRABLE));
+    env.state.track = makeTrack({ path: 'file://E:/repairable.flac', title: '可修复的歌词' });
+    await env.host.emit('playback:trackChanged', env.state.track);
     await expect(panel.locator('.amll-lyric-player')).toBeVisible();
     await expect(panel.locator('[data-lyrics-fallback]')).toHaveCount(0);
     expect(env.errors).toEqual([]);

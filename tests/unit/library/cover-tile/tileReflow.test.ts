@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { markPaneShift } from '../../../../src/motion/paneShift.ts';
 import {
   createTileReflow,
   REFLOW_ENTER,
@@ -19,7 +20,7 @@ function element(data: Record<string, string>): FakeElement {
     calls,
     animate(keyframes, options) {
       calls.push({ keyframes, options });
-      return undefined;
+      return { effect: null };
     },
   };
 }
@@ -60,14 +61,40 @@ describe('createTileReflow', () => {
     expect(viewportReads).toBe(1);
     expect(tile.calls).toEqual([
       {
-        keyframes: [{ transform: 'translate(190px, -100px)' }, { transform: 'translate(0, 0)' }],
+        keyframes: [{ translate: '190px -100px' }, { translate: '0px 0px' }],
         options: {
+          id: 'tile-reflow',
           duration: REFLOW_MOVE.duration,
           easing: REFLOW_MOVE.curve.timing,
-          composite: 'add',
         },
       },
     ]);
+  });
+
+  it('上一段还没播完又换列，余下的位移累加进来', () => {
+    const reflow = createTileReflow();
+    const tile: FakeElement = {
+      ...element({ reflowKey: 't:a' }),
+      animate(keyframes, options) {
+        tile.calls.push({ keyframes, options });
+        return { effect: { getComputedTiming: () => ({ progress: 0.75 }) } };
+      },
+    };
+    const elements = () => [tile];
+    reflow.commit(elements, commit(4, [['t:a', { x: 0, y: 0 }]]));
+    reflow.commit(elements, commit(5, [['t:a', { x: 200, y: 0 }]]));
+    reflow.commit(elements, commit(4, [['t:a', { x: 0, y: 0 }]]));
+    expect(tile.calls[1]?.keyframes[0]).toEqual({ translate: '150px 0px' });
+  });
+
+  it('分栏开合期间列数不变、块间距变了也滑过去', () => {
+    const reflow = createTileReflow();
+    const tile = element({ reflowKey: 't:a' });
+    reflow.commit(() => [tile], commit(4, [['t:a', { x: 200, y: 0 }]]));
+    markPaneShift(1000);
+    reflow.commit(() => [tile], commit(4, [['t:a', { x: 210, y: 0 }]]));
+    markPaneShift(0);
+    expect(tile.calls[0]?.keyframes[0]).toEqual({ translate: '-10px 0px' });
   });
 
   it('视口跟着锚定挪了：位移按视口里的位置算；挪得比一屏还远、或刚画出来的原地淡入', () => {
@@ -94,7 +121,7 @@ describe('createTileReflow', () => {
         { scrolled: -250 },
       ),
     );
-    expect(near.calls[0]?.keyframes[0]).toEqual({ transform: 'translate(0px, 50px)' });
+    expect(near.calls[0]?.keyframes[0]).toEqual({ translate: '0px 50px' });
     for (const faded of [far, fresh]) {
       expect(faded.calls).toEqual([
         {
@@ -114,6 +141,6 @@ describe('createTileReflow', () => {
     expect(keys.calls).toEqual([]);
     expect(viewportReads).toBe(0);
     reflow.commit(() => [keys], commit(4, [['t:a', { x: 200, y: 0 }]]));
-    expect(keys.calls[0]?.keyframes[0]).toEqual({ transform: 'translate(-200px, 0px)' });
+    expect(keys.calls[0]?.keyframes[0]).toEqual({ translate: '-200px 0px' });
   });
 });

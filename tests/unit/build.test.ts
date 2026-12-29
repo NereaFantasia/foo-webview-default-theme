@@ -148,3 +148,17 @@ test('沉浸和视频页面不进入启动依赖，仍保留独立的生产入�
   });
   expect(inspected).toBe(true);
 }, 15_000);
+
+test('构建不把 three 缺省的 Draco 解码器文件复制进产物', async () => {
+  const result = await build({
+    ...config,
+    configFile: false,
+    publicDir: false,
+    logLevel: 'silent',
+    build: { ...config.build, write: false, emptyOutDir: false },
+  });
+  const output = Array.isArray(result) ? result[0] : result;
+  if (!output || !('output' in output)) throw new Error('没有生成产物');
+  const draco = output.output.map((entry) => entry.fileName).filter((name) => /draco/i.test(name));
+  expect(draco).toEqual([]);
+}, 15_000);

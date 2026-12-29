@@ -412,6 +412,19 @@ describe('外部改动', () => {
     expect(host.callsTo('rating.get')).toHaveLength(1);
   });
 
+  it('一个文件里有好几首：先登记的那一首当时看不出来，别处登记了同一文件的另一首之后也补读', async () => {
+    const { host, ratings, event } = await setup();
+    const first = { ...CUE, handle: 'cue#0', subsong: 0 };
+    ratings.watch([first], ratings.stamp());
+    event([{ path: CUE.absolutePath, rating: 4 }]);
+    await flush();
+    expect(host.callsTo('rating.get')).toEqual([]);
+    ratings.watch([CUE], ratings.stamp());
+    event([{ path: CUE.absolutePath, rating: 2 }]);
+    await flush();
+    expect(host.callsTo('rating.get')).toHaveLength(2);
+  });
+
   it('一个文件里有好几首：没登记时错过的事件，重新登记时补读；取行晚于事件的不补读', async () => {
     const { host, ratings, event } = await setup();
     const stamp = ratings.stamp();

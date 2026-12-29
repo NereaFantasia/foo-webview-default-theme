@@ -37,7 +37,10 @@ test('浏览、列排序与起播使用当前顺序，节点切换进入历史',
   await env.grid.getByRole('columnheader', { name: '标题', exact: true }).click();
   const titles = env.grid.locator('[role="gridcell"][data-column-id="title"]');
   await expect(titles).toHaveText(['Zebra', 'Amber']);
-  await env.grid.getByText('Zebra', { exact: true }).dblclick();
+  await env.grid
+    .getByRole('row', { name: /Zebra/ })
+    .locator('[data-column-id="duration"]')
+    .dblclick();
   await expect.poll(() => env.host.callsTo('playlist.playTrack').at(-1)?.index).toBe(0);
   expect(env.host.callsTo('library.addToPlaylist').at(-1)?.paths).toEqual([
     FOLDER_TRACKS[0]!.path,
@@ -114,5 +117,53 @@ test('宽窄分栏与拖动，超限节点不伪装为空表', async ({ page }) 
       .callsTo('library.browseTree')
       .filter((call) => call.pathId === 'Huge' && call.includeFiles === true),
   ).toEqual([]);
+  expect(env.errors).toEqual([]);
+});
+
+test('筛选浮层拖开成浮动面板：在外按下不关，× 关闭，再开仍在拖到的位置，双击标题栏回到筛选键下方', async ({
+  page,
+}) => {
+  const env = await openFolders(page);
+  await env.folder('Alpha').click();
+  const toggle = env.view.locator('[data-filter-toggle]');
+  const surface = env.view.locator('[data-filter-surface]');
+  const heading = env.view.getByRole('heading', { level: 1 });
+  const settleSurface = () =>
+    surface.evaluate(async (element) => {
+      await Promise.all(
+        element.getAnimations().map((animation) => animation.finished.catch(() => {})),
+      );
+    });
+  await toggle.click();
+  await heading.click();
+  await expect(surface).toHaveCount(0);
+  await toggle.click();
+  await expect(surface).toHaveAttribute('data-filter-surface', 'popover');
+  await settleSurface();
+  const before = await surface.boundingBox();
+  const handle = await surface.locator('[data-filter-handle]').boundingBox();
+  if (!before || !handle) throw new Error('浮层没有画出来');
+  await page.mouse.move(handle.x + 40, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 160, handle.y + 180, { steps: 6 });
+  await page.mouse.up();
+  await expect(surface).toHaveAttribute('data-filter-surface', 'floating');
+  const floated = (await surface.boundingBox())?.y ?? 0;
+  expect(floated).toBeGreaterThan(before.y + 40);
+  await heading.click();
+  await expect(surface).toBeVisible();
+  await surface.locator('[data-filter-close]').click();
+  await expect(surface).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await expect(surface).toHaveAttribute('data-filter-surface', 'floating');
+  await settleSurface();
+  expect(Math.abs(((await surface.boundingBox())?.y ?? 0) - floated)).toBeLessThan(2);
+  await surface
+    .locator('[data-filter-handle]')
+    .dblclick({ position: { x: 40, y: handle.height / 2 } });
+  await expect(surface).toHaveAttribute('data-filter-surface', 'popover');
+  await settleSurface();
+  expect(Math.abs(((await surface.boundingBox())?.y ?? 0) - before.y)).toBeLessThan(2);
   expect(env.errors).toEqual([]);
 });

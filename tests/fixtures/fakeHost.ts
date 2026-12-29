@@ -1,6 +1,17 @@
-import type { ApiResponseMap, FBEventPayloadMap, NativeFb2k } from 'foo-webview-sdk';
+import type {
+  ApiResponseMap,
+  FBEventPayloadMap,
+  LibraryTrackPartial,
+  NativeFb2k,
+} from 'foo-webview-sdk';
 import { findParamKeyProblem, type ParamKeyProblem } from 'foo-webview-sdk/schema';
-import { defaultAnswers, hostFailure, isRecord, type ConfigValue } from './hostAnswers.ts';
+import {
+  defaultAnswers,
+  hostFailure,
+  isRecord,
+  libraryLists,
+  type ConfigValue,
+} from './hostAnswers.ts';
 
 // 宿主替身的核心：按方法名应答线协议上的调用。单测经 unitHost.ts、e2e 经 pageHost.ts 接到真实的
 // SDK 上，两边共用这里的应答表、调用记录、延迟与扣留。
@@ -23,9 +34,13 @@ export type FakeNative = Pick<NativeFb2k, 'on' | 'off' | 'once'> & {
   invoke(method: string, params?: object): Promise<unknown>;
 };
 
-/** 固定应答，或按参数现算。函数抛错时调用方收到 reject，用来模拟框架级失败。 */
+/**
+ * 固定应答，或按参数现算。函数抛错时调用方收到 reject，用来模拟框架级失败。函数还收到答这次调用的替身，
+ * 要照别的方法此刻的应答来答时用它（如列表照 `library.search` 取整库）
+ */
 export type Answer<M extends HostMethod> =
-  HostResponse<M> | ((params: HostParams) => HostResponse<M> | Promise<HostResponse<M>>);
+  | HostResponse<M>
+  | ((params: HostParams, host?: FakeHost) => HostResponse<M> | Promise<HostResponse<M>>);
 
 type NamespaceOf<M extends string> = M extends `${infer N}.${string}` ? N : never;
 type MemberOf<N extends string, M extends string = HostMethod> = M extends `${N}.${infer K}`
@@ -94,7 +109,24 @@ export class FakeHost {
   constructor(options: FakeHostOptions = {}) {
     this.config = new Map(Object.entries(options.config ?? {}));
     this.answerAll(defaultAnswers(this.config));
+    // 宿主的列表与 `library.search` 读同一个媒体库：没另配列表时，建表照此刻 search 的应答取整行，
+    // search 失败时建表也失败
+    this.answerAll({ library: libraryLists((_query, _sort, library) => library()).answers });
     this.answerAll(options.answers ?? {});
+  }
+
+  /** 按此刻 `library.search` 的应答取某串查询的全部行，不记调用；search 答失败时为 null */
+  async libraryRows(query: string): Promise<LibraryTrackPartial[] | null> {
+    const stored = this.answers.get('library.search');
+    if (!stored) return [];
+    const value = await settle(
+      { answer: stored.answer, delayMs: 0 },
+      { query, limit: 1_000_000 },
+      this,
+    );
+    if (!isRecord(value) || value['success'] === false) return null;
+    const tracks = value['tracks'];
+    return Array.isArray(tracks) ? tracks.filter(isTrackRow) : [];
   }
 
   /** 换掉一个方法的应答；已经在路上的调用仍按收到时的配置答。 */
@@ -156,7 +188,7 @@ export class FakeHost {
     if (parked) {
       return new Promise((resolve, reject) => parked.push({ params: record, resolve, reject }));
     }
-    return settle(stored, record);
+    return settle(stored, record, this);
   }
 
   private answerParked(method: string, call: ParkedCall): void {
@@ -165,7 +197,10 @@ export class FakeHost {
       call.reject(new Error(`替身没有 ${method} 的应答`));
       return;
     }
-    settle({ answer: stored.answer, delayMs: 0 }, call.params).then(call.resolve, call.reject);
+    settle({ answer: stored.answer, delayMs: 0 }, call.params, this).then(
+      call.resolve,
+      call.reject,
+    );
   }
 }
 
@@ -181,9 +216,14 @@ function paramKeyError({ path, reason }: ParamKeyProblem): string {
   }
 }
 
-async function settle(stored: StoredAnswer, params: HostParams): Promise<unknown> {
+/** 曲目行：带 handle 的对象 */
+function isTrackRow(row: unknown): row is LibraryTrackPartial {
+  return isRecord(row) && typeof row['handle'] === 'string';
+}
+
+async function settle(stored: StoredAnswer, params: HostParams, host: FakeHost): Promise<unknown> {
   const { answer, delayMs } = stored;
-  const value: unknown = typeof answer === 'function' ? await answer(params) : answer;
+  const value: unknown = typeof answer === 'function' ? await answer(params, host) : answer;
   if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
   return toWire(value);
 }

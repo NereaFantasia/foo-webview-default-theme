@@ -14,12 +14,3 @@ export function spanText(seconds: number, t: Translate, plural: PluralPick): str
   const minutes = Math.max(1, Math.ceil(seconds / 60));
   return t(plural(minutes, 'span.minutesOne', 'span.minutes'), { count: minutes });
 }
-
-/** 几首曲目的总长，秒；缺时长的按 0 算 */
-export function totalSeconds(tracks: Iterable<{ readonly duration: number }>): number {
-  let sum = 0;
-  for (const track of tracks) {
-    if (Number.isFinite(track.duration) && track.duration > 0) sum += track.duration;
-  }
-  return sum;
-}

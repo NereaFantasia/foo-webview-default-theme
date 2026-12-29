@@ -1,13 +1,20 @@
-import { Button, Tooltip } from '@fluentui/react-components';
+import { Button } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { ArrowClockwise20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { useService } from '../../kit/useService.ts';
+import { objectOpenerKey } from '../../nav/objectOpener.ts';
+import { trackKeyOf } from '../../playback/playbackContract.ts';
+import { playingAudibleAtom, playingTrackKeyAtom } from '../../playback/playingTrack.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { beginTrackDrag } from '../../track/drop/beginTrackDrag.ts';
+import { dropsKey } from '../../track/drop/drops.ts';
 import { TrackArtists } from '../../track/TrackCredits.tsx';
 import { albumDetailKey } from '../album-detail/albumDetail.ts';
 import { SongArt } from '../SongArt.tsx';
+import { dragTracks } from '../trackDrag.ts';
 import { useHomeServices } from './homeContext.ts';
 import { feedLoading } from './homeFeed.ts';
 import { HOME_TRACK_COUNT, homeAgo, type HomeTrack } from './homeModel.ts';
@@ -15,7 +22,7 @@ import { HomeRow } from './HomeRow.tsx';
 import { SkeletonTrackRail } from './HomeSkeleton.tsx';
 import { HomeTrackRail, HomeTrackRow } from './HomeTrackRow.tsx';
 
-/** 重听遗珠的一行：点封面播放这一首，点标题进它的专辑，副标题写上次听是什么时候 */
+/** 重听遗珠的一行：点封面播放这一首，点标题进它的单曲页，副标题写上次听是什么时候 */
 function GemRow({
   item,
   now,
@@ -28,8 +35,12 @@ function GemRow({
   const t = useAtomValueRawSync(translateAtom);
   const locale = useAtomValueRawSync(localeAtom).active;
   const albumDetail = useService(albumDetailKey);
+  const objects = useService(objectOpenerKey);
+  const drops = useService(dropsKey);
   const home = useHomeServices();
   const busy = useAtomValueRawSync(home.busy);
+  const playingKey = useAtomValueRawSync(playingTrackKeyAtom);
+  const audible = useAtomValueRawSync(playingAudibleAtom);
   const { track, playedAt } = item;
   const album = albumDetail.findAlbum(track);
   return (
@@ -42,8 +53,10 @@ function GemRow({
         playedAt > 0 ? t('home.playedAgo', { when: homeAgo(playedAt, now, locale) }) : undefined
       }
       disabled={busy}
+      playing={trackKeyOf(track) !== playingKey ? 'none' : audible ? 'active' : 'paused'}
       onPlay={() => void home.playGem(track, 'forgotten')}
-      onOpen={album ? () => albumDetail.open(album) : undefined}
+      onOpen={() => void objects.open({ kind: 'song', song: track })}
+      onDragStart={(event) => beginTrackDrag(drops, event, dragTracks([track], t, track))}
       onMenu={(at) => onMenu(item, at)}
     />
   );

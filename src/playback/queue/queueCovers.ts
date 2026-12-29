@@ -1,13 +1,21 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import type { TrackArtwork } from '../../covers/trackArtwork.ts';
 import { settle } from '../../host/hostCall.ts';
+import { trackAbilities } from '../../host/trackOrigin.ts';
 import type { Store } from '../../kit/store.ts';
 import { createQueueArtworkPool, type QueueImageIO } from './queueArtworkPool.ts';
 
 export const ROW_COVER_SIZE = 36;
 export const PREVIEW_COVER_SIZE = 288;
 const CACHE_LIMIT = 400;
-const CONCURRENT_IMAGES = 3;
+/**
+ * 同时在取的封面张数，按来源分开算。宿主的缩略图一张张生成，多发的请求滚走了也照样占着它的队列；
+ * 在线曲目的封面从网上取，一张要一两百毫秒，要多张同时取才跟得上快速翻过的盒子
+ */
+const CONCURRENT_IMAGES = { host: 3, online: 16 } as const;
+type ImageSource = keyof typeof CONCURRENT_IMAGES;
+const sourceOf = (path: string): ImageSource =>
+  trackAbilities(path).hostArtwork ? 'host' : 'online';
 /** 专辑的结论（取到的图、确认没有封面）各记多少条，超出从最早的删起 */
 const ALBUM_LIMIT = 2000;
 
@@ -49,7 +57,10 @@ export function startQueueCovers(
   const pool = createQueueArtworkPool(io);
   const active = new Map<string, number>();
   const pending = new Map<string, ImageRequest>();
-  const asking = new Set<string>();
+  /** 正在向宿主或网上要图的，记着各自的来源 */
+  const asking = new Map<string, ImageSource>();
+  const askingFrom = (source: ImageSource) =>
+    [...asking.values()].filter((kind) => kind === source).length;
   /** 同专辑同档尺寸已取到的图 */
   const shared = new Map<string, string>();
   /** 同专辑同档尺寸确认没有封面的：后来的曲目不再等它，各取各的 */
@@ -104,7 +115,7 @@ export function startQueueCovers(
   }
 
   async function ask(key: string, request: ImageRequest) {
-    asking.add(key);
+    asking.set(key, sourceOf(request.path));
     // 专辑已确认没有封面时，这一首是自取：它的图只属于它自己，不能记成整张专辑的
     const own = request.group !== undefined && bare.has(request.group);
     if (request.group && !own) inflight.add(request.group);
@@ -112,9 +123,13 @@ export function startQueueCovers(
       artwork.urlOf(request.path, 'front', { maxSize: request.size }),
     );
     if (disposed) return;
-    const missing = answer?.success === true && !answer.available;
-    const url =
-      answer?.success === true && answer.available ? await pool.load(answer.dataUrl) : null;
+    const loaded =
+      answer?.success === true && answer.available ? await pool.load(answer.dataUrl) : undefined;
+    // 宿主答 available 只表示拼出了地址，不查图是否存在：读这个地址得到 404 时也算没有封面。
+    // 路径拼不出取图地址时宿主答 INVALID_PARAMS，同一首再要结果不变
+    const refused = answer?.success === false && answer.code === 'INVALID_PARAMS';
+    const missing = (answer?.success === true && !answer.available) || refused || loaded === null;
+    const url = loaded ?? null;
     asking.delete(key);
     if (request.group && !own) inflight.delete(request.group);
     if (disposed) return;
@@ -142,7 +157,8 @@ export function startQueueCovers(
         // 同专辑已有一首在取：等它的结论，是共用它的图，还是各取各的
         if (!bare.has(group) && inflight.has(group)) continue;
       }
-      if (asking.size >= CONCURRENT_IMAGES) break;
+      const source = sourceOf(request.path);
+      if (askingFrom(source) >= CONCURRENT_IMAGES[source]) continue;
       pending.delete(key);
       void ask(key, request);
     }

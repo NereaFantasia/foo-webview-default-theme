@@ -16,6 +16,7 @@
 }
 
 .face {
+  position: relative;
   display: block;
   width: 100%;
   min-width: 0;
@@ -36,4 +37,19 @@
 .tile[data-round] .face,
 .tile[data-round] .labels {
   text-align: center;
+  --title-line-align: center;
+}
+
+/* 封面右下角的标识与悬停的「更多」键同位，按钮出现时淡出 */
+.mark {
+  position: absolute;
+  right: var(--spacingHorizontalS);
+  bottom: var(--spacingVerticalS);
+  display: flex;
+  pointer-events: none;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+.mark[data-covered] {
+  opacity: 0;
 }

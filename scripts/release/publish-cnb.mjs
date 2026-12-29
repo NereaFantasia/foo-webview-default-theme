@@ -11,26 +11,26 @@
 // 令牌从环境变量 CNB_TOKEN 读，不写进命令行；--dry-run 只做核对与只读查询，不写入 CNB
 // --probe 使用独立的预发布标签，匿名核对附件后结束，不推根清单，也不设为最新发行版
 
-import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { BUILT_IN_KEYS, ROOT_URL } from '../../src/update/contract.ts';
-import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
-import { sha256, verifyArtifacts } from './artifacts.mjs';
-import { cnbClient, confirmPublic, downloadPublic, planAssets } from './cnb.mjs';
+import { verifyArtifacts } from './artifacts.mjs';
+import {
+  AUTHOR,
+  REMOTE,
+  REPO,
+  checkLiveSerial,
+  cnbClient,
+  cnbGit,
+  confirmPublic,
+  planAssets,
+  pushRoot,
+  syncCheckout,
+} from './cnb.mjs';
 import { verifyPublishedRuntime } from './runtime-verify.mjs';
-import { verifyPublishedComponent } from './ncm-artifacts.mjs';
+import { verifyPublishedComponent } from './component-artifacts.mjs';
 import { verifyPluginArtifacts } from './plugin-artifacts.mjs';
 
-const REPO = 'foo-ui-webview2/default-theme';
-const REMOTE = `https://cnb.cool/${REPO}.git`;
-const AUTHOR = [
-  '-c',
-  'user.name=NereaFantasia',
-  '-c',
-  'user.email=52458173+NereaFantasia@users.noreply.github.com',
-];
 const README = readFileSync(new URL('./cnb-readme.md', import.meta.url), 'utf8');
 
 async function publish() {
@@ -51,22 +51,7 @@ async function publish() {
     throw new Error('探测标签须为 probe- 开头的小写字母、数字和连字符');
   if (!dryRun && !token) throw new Error('缺少环境变量 CNB_TOKEN');
 
-  /** @param {string[]} args @param {{ cwd?: string, auth?: boolean }} [options] */
-  function git(args, { cwd, auth = false } = {}) {
-    const env = { ...process.env };
-    if (auth)
-      Object.assign(env, {
-        GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: 'http.extraHeader',
-        GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`cnb:${token}`).toString('base64')}`,
-      });
-    const result = spawnSync('git', args, { cwd, env, encoding: 'utf8', timeout: 120_000 });
-    if (result.status !== 0)
-      throw new Error(
-        `git ${args[0]} 失败：${(result.stderr || result.stdout).trim().slice(0, 400)}`,
-      );
-    return result.stdout.trim();
-  }
+  const git = cnbGit(token);
   /** @param {string} message */
   function step(message) {
     console.log(`${dryRun ? '[干跑] ' : ''}${message}`);
@@ -84,29 +69,17 @@ async function publish() {
   if ('components' in verified && verified.components) {
     for (const component of Object.values(verified.components))
       await verifyPublishedComponent(component);
-    step('网易云与 lxserver 组件附件匿名核对通过');
+    step(`组件附件匿名核对通过：${Object.keys(verified.components).join('、')}`);
   }
 
   if (values.probe) {
     step(`探测发行版 ${tag}：核对附件后结束，不更新根清单`);
   } else {
-    const remoteBytes = await downloadPublic(ROOT_URL);
-    if (remoteBytes) {
-      const remote = await acceptRoot(
-        INITIAL_TRUST,
-        new TextDecoder().decode(remoteBytes),
-        BUILT_IN_KEYS,
-      );
-      if (remote.kind !== 'accepted') throw new Error(`线上根清单没有通过验签：${remote.kind}`);
-      if (verified.serial !== remote.payload.serial + 1)
-        throw new Error(
-          `新根清单的序号应为线上 ${remote.payload.serial} 加一，生成时要用线上的 manifest.json 作 --previous`,
-        );
-      step(`线上根清单序号 ${remote.payload.serial}`);
-    } else {
-      if (verified.serial !== 1) throw new Error('线上还没有根清单，第一份的序号应为 1');
-      step('线上还没有根清单，这是第一次发布');
-    }
+    step(
+      (await checkLiveSerial(verified.serial))
+        ? `线上根清单序号 ${verified.serial - 1}`
+        : '线上还没有根清单，这是第一次发布',
+    );
   }
 
   const remoteMain = git(['ls-remote', '--heads', REMOTE, 'main']);
@@ -126,17 +99,7 @@ async function publish() {
   step(`要上传的附件：${plan.upload.map((item) => item.name).join('、') || '无'}`);
   if (dryRun) return;
 
-  if (!existsSync(join(checkout, '.git'))) git(['clone', REMOTE, checkout]);
-  if (git(['remote', 'get-url', 'origin'], { cwd: checkout }) !== REMOTE)
-    throw new Error('--checkout 指向的不是 CNB 分发仓库');
-  if (git(['status', '--porcelain'], { cwd: checkout }))
-    throw new Error('CNB 仓库的本地克隆有未提交的改动');
-  if (remoteMain) {
-    git(['fetch', 'origin', 'main'], { cwd: checkout });
-    git(['checkout', '-B', 'main', 'origin/main'], { cwd: checkout });
-  } else {
-    git(['checkout', '-B', 'main'], { cwd: checkout });
-  }
+  syncCheckout(git, checkout, Boolean(remoteMain));
   writeFileSync(join(checkout, 'README.md'), README);
   copyFileSync(new URL('../../LICENSE', import.meta.url), join(checkout, 'LICENSE'));
   git(['add', 'README.md', 'LICENSE'], { cwd: checkout });
@@ -184,22 +147,13 @@ async function publish() {
     return;
   }
 
-  writeFileSync(join(checkout, 'manifest.json'), verified.manifest);
-  git(['add', 'manifest.json'], { cwd: checkout });
-  git([...AUTHOR, 'commit', '-m', `根清单：${verified.tag}，序号 ${verified.serial}`], {
-    cwd: checkout,
-  });
-  git(['push', 'origin', 'main'], { cwd: checkout, auth: true });
-  step('已推送根清单');
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const live = await downloadPublic(ROOT_URL);
-    if (live && sha256(live) === sha256(Buffer.from(verified.manifest, 'utf8'))) {
-      step('线上根清单已更新');
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-  }
-  throw new Error('根清单已推送，但一分钟内线上还读不到新内容；稍后用浏览器打开根清单地址再确认');
+  await pushRoot(
+    git,
+    checkout,
+    verified.manifest,
+    `根清单：${verified.tag}，序号 ${verified.serial}`,
+    step,
+  );
 }
 
 await publish();

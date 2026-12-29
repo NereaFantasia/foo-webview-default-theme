@@ -1,0 +1,36 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalS);
+}
+
+/* 高度固定：查找时列表变短，对话框不跟着跳 */
+.list {
+  height: 320px;
+  overflow-y: auto;
+}
+
+.sizer {
+  position: relative;
+  width: 100%;
+}
+
+/* 高度与 `SendToMenu.tsx` 的 `ROW_HEIGHT` 相同 */
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  height: 320px;
+}

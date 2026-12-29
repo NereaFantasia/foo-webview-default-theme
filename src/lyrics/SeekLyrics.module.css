@@ -99,3 +99,47 @@
   clip-path: inset(50%);
   pointer-events: none;
 }
+
+/* 单独显示正在唱的一句，居中 */
+.current {
+  text-align: center;
+}
+
+/* 占用控制区：叠在控制组所在的格子上，时间在上、歌词居中在下；有副行时主行只留一行。底是被模糊淡化的
+   控制组（外面定），这里不画底 */
+.takeover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: stretch;
+  text-align: center;
+  opacity: 0;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+  pointer-events: none;
+}
+
+.takeover[data-visible] {
+  opacity: 1;
+}
+
+.takeover .time {
+  color: var(--text-secondary);
+}
+
+.takeover .main {
+  display: -webkit-box;
+  max-height: calc(2 * var(--lineHeightBase300));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.takeover[data-sub] .main {
+  max-height: var(--lineHeightBase300);
+  -webkit-line-clamp: 1;
+}
+
+.takeover:not([data-sub]) .sub {
+  display: none;
+}

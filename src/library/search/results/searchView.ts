@@ -1,7 +1,7 @@
 import { choiceCodec, defineLocalPref } from '../../../kit/localPref.ts';
 
 export type SearchView = 'grid' | 'list';
-const SEARCH_VIEWS: readonly SearchView[] = ['grid', 'list'];
+export const SEARCH_VIEWS: readonly SearchView[] = ['grid', 'list'];
 
 /** 搜索结果用网格还是列表，缺省列表。存储不可用时，本次窗口仍保留已选视图 */
 const viewPref = defineLocalPref<SearchView>({

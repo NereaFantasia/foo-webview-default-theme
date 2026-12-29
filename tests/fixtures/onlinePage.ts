@@ -19,6 +19,24 @@ export async function openOnlineHarness(
   return host;
 }
 
+/** 宿主收下「插到队首立即播放」这两步 */
+export function acceptInterject(host: PageHost): void {
+  host.answer('queue.insertNext', {
+    success: true,
+    insertedCount: 1,
+    movedCount: 0,
+    invalidCount: 0,
+    queueCount: 1,
+    contentVersion: '1',
+  });
+  host.answer('queue.playNow', {
+    success: true,
+    playedIndex: 0,
+    queueCount: 0,
+    contentVersion: '2',
+  });
+}
+
 /** 试验页记下的搜索、起播与入队，按发生的先后。 */
 export async function onlineLog(page: Page): Promise<unknown[]> {
   const log: unknown = await page.evaluate(() => Reflect.get(window, '__onlineLog') ?? []);

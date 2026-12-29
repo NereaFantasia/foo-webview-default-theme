@@ -24,6 +24,20 @@ import {
 import type { OnlineFilter } from './useOnlineFilter.ts';
 import styles from './OnlineFilter.module.css';
 
+/** 「显示几首 · 已取到几首」；平台报了总数、又还没取完时写出总数，看得出分面只按取到的算 */
+function resultText(
+  t: (key: MessageKey, values: Readonly<Record<string, string>>) => string,
+  count: number,
+  loaded: number,
+  available: number | null,
+): string {
+  const numbers = new Intl.NumberFormat();
+  const values = { count: numbers.format(count), total: numbers.format(loaded) };
+  return available !== null && available > loaded
+    ? t('online.filterResultOf', { ...values, all: numbers.format(available) })
+    : t('online.filterResult', values);
+}
+
 const FACET_LABELS: Readonly<Record<OnlineFacet, MessageKey>> = {
   artist: 'songs.facetArtist',
   album: 'table.album',
@@ -61,19 +75,18 @@ export function OnlineFilterSurface({
   filtering,
   surface,
   loaded,
+  available,
 }: {
   readonly filtering: OnlineFilter;
   readonly surface: FilterSurfaceState;
   /** 当前已加载的曲目总数，不受检索范围与筛选条件影响 */
   readonly loaded: number;
+  /** 平台报的结果总数，没报时为 null */
+  readonly available: number | null;
 }) {
   const t = useAtomValueRawSync(translateAtom);
   const controls = useViewControlStyles();
-  const numbers = new Intl.NumberFormat();
-  const result = t('online.filterResult', {
-    count: numbers.format(filtering.shown.length),
-    total: numbers.format(loaded),
-  });
+  const result = resultText(t, filtering.shown.length, loaded, available);
   return (
     <div className={styles.surface}>
       <FilterSurface
@@ -151,19 +164,18 @@ export function OnlineFilterConditions({ filtering }: { readonly filtering: Onli
 export function OnlineFilterEmpty({
   filtering,
   loaded,
+  available,
 }: {
   readonly filtering: OnlineFilter;
   readonly loaded: number;
+  readonly available: number | null;
 }) {
   const t = useAtomValueRawSync(translateAtom);
-  const numbers = new Intl.NumberFormat();
   return (
     <div className={styles.empty} data-online-empty="filtered">
       <Search32Regular className={styles.emptyIcon} aria-hidden />
       <Subtitle2>{t('search.filterNoMatch')}</Subtitle2>
-      <Body1 className={styles.detail}>
-        {t('online.filterResult', { count: '0', total: numbers.format(loaded) })}
-      </Body1>
+      <Body1 className={styles.detail}>{resultText(t, 0, loaded, available)}</Body1>
       <Button
         appearance="primary"
         size="small"

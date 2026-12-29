@@ -41,9 +41,9 @@ export function PlaylistViewPanel({
               groups.setEnabled(false);
               return;
             }
-            if (!groups.enabled) groups.setEnabled(true);
             groups.setMode(id);
           }}
+          edit={groups.edit && { label: t('playlistPage.patternEditGroup'), run: groups.edit }}
           fold={{
             disabled: !groups.canCollapse,
             expand: () => groups.expandAll(),

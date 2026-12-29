@@ -3,7 +3,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import type { Translate } from '../../i18n/translate.ts';
-import type { MusicAlbum } from '../../server/musicObjects.ts';
+import type { MusicAlbum, MusicPlatform } from '../../server/musicObjects.ts';
 import { CoverGrid, STANDARD_GRID_SHAPE } from '../cover-tile/CoverGrid.tsx';
 import { OnlineObjectMenu } from '../search/online/OnlineObjectMenu.tsx';
 import { OnlineAlbumTile, refKey } from '../search/online/OnlineTiles.tsx';
@@ -43,10 +43,13 @@ export function tileText(
 /** 专辑墙页的内容：这一节是一张整墙，不写节头，滚动到底续取 */
 export function ArtistReleasePane({
   releases,
+  platform,
   scroller,
   setNotice,
 }: {
   readonly releases: ArtistReleases;
+  /** 艺人所在的平台，取不到专辑时的原因写它 */
+  readonly platform: MusicPlatform;
   /** 页面的滚动区：网格只画视口里的行，末尾的哨兵也看它；还没挂上时是 null */
   readonly scroller: HTMLElement | null;
   readonly setNotice: (notice: MessageKey | null) => void;
@@ -62,6 +65,7 @@ export function ArtistReleasePane({
         failure={state.failure}
         retry={releases.retry}
         title={t('artistAlbums.failed')}
+        platform={platform}
       />
     );
   }
@@ -80,8 +84,13 @@ export function ArtistReleasePane({
             label={t(GRID_LABELS[key])}
             items={albums}
             scroller={scroller}
-            render={(album) => (
-              <OnlineAlbumTile album={album} {...tileText(key, album, t)} {...tileActions(album)} />
+            render={(album, size) => (
+              <OnlineAlbumTile
+                album={album}
+                size={size}
+                {...tileText(key, album, t)}
+                {...tileActions(album)}
+              />
             )}
           />
         </section>

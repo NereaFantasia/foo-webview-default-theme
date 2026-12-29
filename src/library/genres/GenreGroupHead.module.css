@@ -22,8 +22,15 @@
   display: grid;
   place-items: center;
   width: 24px;
-  height: 28px;
+  height: 24px;
   flex-shrink: 0;
+  border-radius: var(--borderRadiusMedium);
+}
+.toggle:hover {
+  background: var(--state-hover);
+}
+.toggle:active {
+  background: var(--state-pressed);
 }
 .link {
   color: var(--colorBrandForeground1);

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { LIBRARY_VIEW_PLAYLIST } from '../../src/playback/libraryView.ts';
 import { makePlaylist } from '../fixtures/fakePlaylists.ts';
 import { hostFailure } from '../fixtures/hostAnswers.ts';
 import { DEFAULT_LISTS, openSidebar, type SidebarPage } from '../fixtures/sidebarPage.ts';
@@ -15,7 +16,7 @@ test('按词筛选保留空词、连续空格、大小写、词序与中文匹�
     makePlaylist(2, '夜间驾驶'),
   ]);
   await nav.getByRole('button', { name: '筛选列表' }).click();
-  const filter = nav.getByRole('textbox', { name: '筛选列表' });
+  const filter = nav.getByRole('searchbox', { name: '筛选列表' });
   await expect(filter).toHaveValue('');
   await expect(entry('Chill Mix')).toBeVisible();
   await expect(nav.locator('[data-playlist-entry]')).toHaveCount(3);
@@ -34,12 +35,35 @@ test('按词筛选保留空词、连续空格、大小写、词序与中文匹�
   expect(errors).toEqual([]);
 });
 
+// 行高就是被测的行为：清单超出可用高度时应当滚动，不能靠压扁固定的两行腾地方
+test('清单超出高度时，「新建」与「所有播放列表」仍和列表行一样高', async ({ page }) => {
+  const names = Array.from({ length: 20 }, (_, index) => `List ${index + 1}`);
+  const { nav, entry, errors } = await openSidebar(
+    page,
+    names.map((name, index) => makePlaylist(index, name, { isActive: index === 0 })),
+  );
+  const row = await entry('List 1').boundingBox();
+  for (const fixed of [
+    nav.locator('[data-playlist-new]'),
+    nav.locator('[aria-disabled="true"]', { hasText: '所有播放列表' }),
+  ]) {
+    expect((await fixed.boundingBox())?.height).toBe(row?.height);
+  }
+  expect(errors).toEqual([]);
+});
+
 async function dragBy(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x, from.y + 3);
   await page.mouse.move(to.x, to.y, { steps: 5 });
 }
+
+/**
+ * 拖到 Road Trip 下半行的视口：落点离滚动区下沿超过一行。贴近下沿时 `scrollAtEdge` 每 100 ms 往下滚一行，
+ * 插入位就取决于松手的早晚
+ */
+const TALL_VIEWPORT = { width: 1280, height: 900 };
 
 async function middleOf(sidebar: SidebarPage, name: string, dy = 0) {
   const box = await sidebar.entry(name).boundingBox();
@@ -105,6 +129,14 @@ test('关闭菜单：退场动画里菜单仍在原处，不先跳到左上角',
   const { entry, errors } = await openSidebar(page);
   await entry('Chill').click({ button: 'right' });
   await expect(menuOf(page).getByRole('menuitem', { name: '清空' })).toBeVisible();
+  // 菜单从指针处弹开，等它停稳再记原处
+  await expect
+    .poll(() =>
+      page
+        .locator('.fui-MenuPopover')
+        .evaluate((node) => node.getAnimations({ subtree: true }).length),
+    )
+    .toBe(0);
   const before = await menuOf(page).boundingBox();
   expect(before).not.toBeNull();
   // 几何本身就是被测行为：按 Esc 之后逐帧记下菜单的左上角，直到它从页面上消失；跟按之前的位置比
@@ -160,7 +192,7 @@ test('行尾的 ⋯、Menu 键与 Shift+F10 开同一份菜单；转为普通列
   expect(errors).toEqual([]);
 });
 
-test('菜单里的「播放」：去那张的地点、切成活动列表，从第一首播', async ({ page }) => {
+test('菜单里的「播放」：去那张的地点、切成活动列表，复制成播放序列从第一首播', async ({ page }) => {
   const { host, lists, entry, playlistPage, errors } = await openSidebar(page);
   const road = lists.guid('Road Trip');
   await entry('Road Trip').click({ button: 'right' });
@@ -168,8 +200,14 @@ test('菜单里的「播放」：去那张的地点、切成活动列表，从�
   await expect(playlistPage('Road Trip')).toBeVisible();
   await expect(entry('Road Trip')).toHaveAttribute('aria-current', 'page');
   await expect
-    .poll(() => host.callsTo('playlist.playTrack'))
-    .toEqual([{ playlistGuid: road, index: 0 }]);
+    .poll(() => host.callsTo('playlist.playTrack').map((call) => call['index']))
+    .toEqual([0]);
+  expect(host.callsTo('playlist.duplicate')).toEqual([
+    { playlistGuid: road, name: LIBRARY_VIEW_PLAYLIST },
+  ]);
+  expect(host.callsTo('playlist.playTrack')[0]?.['playlistGuid']).toBe(
+    lists.guid(LIBRARY_VIEW_PLAYLIST),
+  );
   await expect.poll(() => lists.activeGuid()).toBe(road);
   expect(errors).toEqual([]);
 });
@@ -290,6 +328,12 @@ test('加了锁的普通列表：名字前是锁、整行压暗，照样能点�
   expect(await color('Archive')).not.toBe(await color('Road Trip'));
   await entry('Archive').click();
   await expect(playlistPage('Archive')).toBeVisible();
+  // 改列表内容的命令置灰，悬停时写明原因
+  await entry('Archive').click({ button: 'right' });
+  const clear = menuOf(page).getByRole('menuitem', { name: '清空', exact: true });
+  await expect(clear).toBeDisabled();
+  await clear.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('播放列表已锁定');
   expect(errors).toEqual([]);
 });
 
@@ -367,7 +411,7 @@ test('节头放大镜的筛选：按词收窄、框尾是命中张数，Esc 收�
   const search = nav.getByRole('button', { name: '筛选列表' });
   await expect(search).toHaveAttribute('aria-expanded', 'false');
   await search.click();
-  const filter = nav.getByRole('textbox', { name: '筛选列表' });
+  const filter = nav.getByRole('searchbox', { name: '筛选列表' });
   await expect(filter).toBeFocused();
   await expect(search).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.type('r');
@@ -393,10 +437,12 @@ test('节头放大镜的筛选：按词收窄、框尾是命中张数，Esc 收�
   expect(errors).toEqual([]);
 });
 
-test('放大镜再点一次收起筛选、清掉词；这一节收着时点它先展开再出筛选框', async ({ page }) => {
+test('放大镜再点一次或按清除键收起筛选、清掉词；这一节收着时点它先展开再出筛选框', async ({
+  page,
+}) => {
   const { nav, errors } = await openSidebar(page);
   const search = nav.getByRole('button', { name: '筛选列表' });
-  const filter = nav.getByRole('textbox', { name: '筛选列表' });
+  const filter = nav.getByRole('searchbox', { name: '筛选列表' });
   await search.click();
   await page.keyboard.type('road');
   await expect(nav.locator('[data-playlist-entry]')).toHaveCount(1);
@@ -405,7 +451,15 @@ test('放大镜再点一次收起筛选、清掉词；这一节收着时点它�
   await expect(search).toBeFocused();
   await expect(nav.locator('[data-playlist-entry]')).toHaveCount(4);
 
-  await nav.getByRole('button', { name: '展开或收起「播放列表」' }).click();
+  await search.click();
+  await page.keyboard.type('chill');
+  await expect(nav.locator('[data-playlist-entry]')).toHaveCount(1);
+  await nav.getByRole('button', { name: '清空输入' }).click();
+  await expect(filter).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await expect(nav.locator('[data-playlist-entry]')).toHaveCount(4);
+
+  await nav.getByRole('button', { name: '展开或收起「foobar2000 播放列表」' }).click();
   await expect(nav.locator('[data-playlist-entry]')).toHaveCount(0);
   await search.click();
   await expect(filter).toBeFocused();
@@ -416,6 +470,7 @@ test('放大镜再点一次收起筛选、清掉词；这一节收着时点它�
 test('拖动重排：过阈值才算拖，松手按插入位发整份排列、不当单击；Alt+↓ 下移一位', async ({
   page,
 }) => {
+  await page.setViewportSize(TALL_VIEWPORT);
   const sidebar = await openSidebar(page);
   const { host, entry, albumsPage, errors } = sidebar;
   await dragBy(page, await middleOf(sidebar, 'Default'), await middleOf(sidebar, 'Road Trip', 12));
@@ -546,6 +601,7 @@ test('拖动中按 F2 不进改名，拖动照旧', async ({ page }) => {
 });
 
 test('拖出滚动区再松手：不交出去，也不当单击', async ({ page }) => {
+  await page.setViewportSize(TALL_VIEWPORT);
   const sidebar = await openSidebar(page);
   const { host, entry, albumsPage, errors } = sidebar;
   await dragBy(page, await middleOf(sidebar, 'Default'), await middleOf(sidebar, 'Road Trip', 12));
@@ -634,3 +690,49 @@ test('清单下方的空白处右键：出新建、载入、保存全部，不�
     .toEqual([{ command: '{D94393D4-9DBB-4E5C-BE8C-BE9CA80E214D}' }]);
   expect(errors).toEqual([]);
 });
+
+test('超过 200 张只画视口附近的行：焦点行滚出视口仍在，方向键走到没画出的行，拖动与 Alt+↓ 按清单位置算', async ({
+  page,
+}) => {
+  await page.setViewportSize(TALL_VIEWPORT);
+  const many = Array.from({ length: 300 }, (_, index) =>
+    makePlaylist(index, `List ${index + 1}`, { isActive: index === 0 }),
+  );
+  const sidebar = await openSidebar(page, many);
+  const { host, nav, entry, errors } = sidebar;
+  // 画出的行数就是被测的行为：只画视口附近的一段
+  expect(await nav.locator('[data-playlist-entry]').count()).toBeLessThan(80);
+
+  await entry('List 1').focus();
+  for (let step = 0; step < 40; step += 1) await page.keyboard.press('ArrowDown');
+  await expect(entry('List 41')).toBeFocused();
+
+  const row = await middleOf(sidebar, 'List 41');
+  await page.mouse.move(row.x, row.y);
+  await page.mouse.wheel(0, 20000);
+  await expect(entry('List 300')).toBeVisible();
+  await expect(entry('List 41')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(entry('List 42')).toBeFocused();
+
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect
+    .poll(() => host.callsTo('playlist.reorderPlaylists').at(-1)?.['newOrder'])
+    .toEqual([...range(0, 41), 42, 41, ...range(43, 300)]);
+  // 读回的清单到了再滚：读回时被挪的那一行会滚进视口，先滚就被它拉回来
+  await expect(nav.locator('[data-index="41"]')).toContainText('List 43');
+  await expect(entry('List 42')).toBeFocused();
+
+  await page.mouse.wheel(0, -20000);
+  await expect(entry('List 1')).toBeVisible();
+  await dragBy(page, await middleOf(sidebar, 'List 3'), await middleOf(sidebar, 'List 5', 12));
+  await page.mouse.up();
+  await expect
+    .poll(() => host.callsTo('playlist.reorderPlaylists').at(-1)?.['newOrder'])
+    .toEqual([0, 1, 3, 4, 2, ...range(5, 300)]);
+  expect(errors).toEqual([]);
+});
+
+function range(from: number, to: number): number[] {
+  return Array.from({ length: to - from }, (_, at) => from + at);
+}

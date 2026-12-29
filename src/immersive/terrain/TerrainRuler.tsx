@@ -10,9 +10,9 @@ const percent = (value: number): string => `${(value * 100).toFixed(3)}%`;
  * 基线下面。线用 `--paper-cross`，字是等宽大写、最淡的中性墨，与频谱轴同一套。静态 DOM，不进山脊图的帧循环；
  * 最近那几道山脊以同样的淡墨压在它上面
  */
-export function TerrainRuler() {
+export function TerrainRuler({ className }: { readonly className?: string }) {
   return (
-    <div className={styles.ruler} aria-hidden>
+    <div className={className ? `${styles.ruler} ${className}` : styles.ruler} aria-hidden>
       {TICKS.map((tick) => (
         <span key={tick} className={styles.tick} style={{ left: percent(tick) }} />
       ))}

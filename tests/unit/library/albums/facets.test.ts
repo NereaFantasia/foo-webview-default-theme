@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  albumFacetIndexOf,
   applyFacets,
   decadeOf,
   EMPTY_FACET_SELECTION,
-  FACET_LIMIT,
+  FACET_FIELDS,
   facetOptionsOf,
   facetSelectionCount,
   hasFacetSelection,
   pruneFacetSelection,
   toggleFacet,
+  type FacetSelection,
 } from '../../../../src/library/albums/facets.ts';
+import type { Album } from '../../../../src/host/libraryContract.ts';
+import { linkedCounts } from '../../../../src/track/filter-pane/linkedFacets.ts';
 import { albumRow } from '../../../fixtures/libraryRows.ts';
 
 const albums = [
@@ -19,52 +23,39 @@ const albums = [
   albumRow('D', 'Solo', { genre: '', year: '1965' }),
 ];
 
-describe('facetOptionsOf', () => {
-  it('三列都按专辑行算：数目是张数，多的在前；年代新的在前；没有值的不列', () => {
-    expect(facetOptionsOf(albums)).toEqual({
+const optionsOf = (rows: readonly Album[], picks: FacetSelection = EMPTY_FACET_SELECTION) =>
+  facetOptionsOf(linkedCounts(albumFacetIndexOf(rows), picks, null, FACET_FIELDS));
+
+describe('取值', () => {
+  it('三节都按专辑行算：数目是张数，多的在前；年代新的在前；没有值的不列', () => {
+    expect(optionsOf(albums)).toEqual({
       genre: [
-        { name: 'Jazz', albumCount: 2 },
-        { name: 'Rock', albumCount: 1 },
+        { name: 'Jazz', count: 2 },
+        { name: 'Rock', count: 1 },
       ],
       decade: [
-        { name: '1970s', albumCount: 1 },
-        { name: '1960s', albumCount: 1 },
-        { name: '1950s', albumCount: 1 },
+        { name: '1970s', count: 1 },
+        { name: '1960s', count: 1 },
+        { name: '1950s', count: 1 },
       ],
       albumArtist: [
-        { name: 'Miles', albumCount: 2 },
-        { name: 'Solo', albumCount: 1 },
-        { name: 'Various', albumCount: 1 },
+        { name: 'Miles', count: 2 },
+        { name: 'Solo', count: 1 },
+        { name: 'Various', count: 1 },
       ],
     });
   });
 
   it('album artist 标签在而值为空：按回落到的 artist 列进去', () => {
     const untagged = [albumRow('X', 'Only Artist', { albumArtist: '' })];
-    expect(facetOptionsOf(untagged).albumArtist).toEqual([{ name: 'Only Artist', albumCount: 1 }]);
+    expect(optionsOf(untagged).albumArtist).toEqual([{ name: 'Only Artist', count: 1 }]);
   });
 
-  it('每列最多列 FACET_LIMIT 项', () => {
-    const many = Array.from({ length: FACET_LIMIT + 5 }, (_, at) =>
-      albumRow(`A${at}`, `Artist ${at}`),
-    );
-    expect(facetOptionsOf(many).albumArtist).toHaveLength(FACET_LIMIT);
-  });
-
-  it('已勾的值排在 FACET_LIMIT 之后时接在末尾，勾选不被剔掉；库里没有了才剔', () => {
-    const many = Array.from({ length: FACET_LIMIT + 5 }, (_, at) =>
-      albumRow(`A${at}`, `Artist ${at}`),
-    );
-    const tail = `Artist ${FACET_LIMIT + 4}`;
-    const selection = toggleFacet(EMPTY_FACET_SELECTION, 'albumArtist', tail);
-    const options = facetOptionsOf(many, selection);
-    expect(options.albumArtist).toHaveLength(FACET_LIMIT + 1);
-    expect(options.albumArtist.at(-1)).toEqual({ name: tail, albumCount: 1 });
-    expect(pruneFacetSelection(selection, options)).toBe(selection);
-    const shrunk = many.slice(0, FACET_LIMIT);
-    expect(pruneFacetSelection(selection, facetOptionsOf(shrunk, selection)).albumArtist.size).toBe(
-      0,
-    );
+  it('库里没有的勾选去掉，还在的留着；没有要去掉的时原样答回', () => {
+    const picks = toggleFacet(toggleFacet(EMPTY_FACET_SELECTION, 'genre', 'Jazz'), 'genre', 'Rock');
+    expect(pruneFacetSelection(picks, optionsOf(albums))).toBe(picks);
+    const left = pruneFacetSelection(picks, optionsOf(albums.slice(0, 2)));
+    expect([...left.genre]).toEqual(['Jazz']);
   });
 });
 

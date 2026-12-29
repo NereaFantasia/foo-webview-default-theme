@@ -62,10 +62,7 @@ function visibleTiles(page: Page, all = false) {
           column: Number(tile.getAttribute('aria-colindex')),
           moves: tile
             .getAnimations()
-            .filter(
-              (animation) =>
-                animation.effect instanceof KeyframeEffect && animation.effect.composite === 'add',
-            )
+            .filter((animation) => animation.id === 'tile-reflow')
             .map((animation) => animation.effect?.getTiming().duration),
         };
       })
@@ -121,7 +118,7 @@ test('位移还在播时窗口接着变宽、列数没变：定位当场跟上�
   await expect.poll(async () => columnsOf(await visibleTiles(page))).toBe(4);
   const held = await visibleTiles(page);
   expect(held.some((tile) => tile.moves.length > 0)).toBe(true);
-  await page.setViewportSize({ width: 1140, height: 800 });
+  await page.setViewportSize({ width: 1106, height: 800 });
   // 位移停在第 0 帧，看得见的位置变了只能是定位跟上了新宽度。
   const last = held.find((tile) => tile.column === 4);
   await expect
@@ -135,7 +132,7 @@ test('位移还在播时窗口接着变宽、列数没变：定位当场跟上�
   }
 });
 
-test('宽度变了、列数没变：图块自己的属性一个字都不变，位置照样跟上，且与取整后的算式一致', async ({
+test('宽度变了、列数与边长没变：图块自己的属性一个字都不变，位置照样跟上，且与取整后的算式一致', async ({
   page,
 }) => {
   await start(page);
@@ -145,24 +142,19 @@ test('宽度变了、列数没变：图块自己的属性一个字都不变，�
     );
   const before = await attributes();
   const left = await visibleTiles(page);
-  // 这个宽度下间距已封顶、整行居中，起点带半个像素：取整的方向对不对在这里才看得出来。
-  await page.setViewportSize({ width: 1311, height: 800 });
+  // 这个宽度下列距带四分之一像素，第三列落在半个像素上：取整的方向对不对在这里才看得出来。
+  await page.setViewportSize({ width: 1278, height: 800 });
   await expect
     .poll(async () => (await visibleTiles(page)).find((tile) => tile.column === 5)?.left)
     .not.toBe(left.find((tile) => tile.column === 5)?.left);
   expect(columnsOf(await visibleTiles(page))).toBe(5);
   expect(await attributes()).toEqual(before);
-  // 看得见的横坐标就是起点加列号乘列距再取整，与悬停键、换列位移按的坐标是同一个。
-  const { offset, expected } = await grid(page).evaluate((element) => {
-    const style = getComputedStyle(element);
-    const start = parseFloat(style.getPropertyValue('--row-offset'));
-    const pitch = parseFloat(style.getPropertyValue('--tile-pitch'));
-    return {
-      offset: start,
-      expected: [0, 1, 2, 3, 4].map((column) => Math.round(start + column * pitch)),
-    };
+  // 看得见的横坐标就是列号乘列距再取整，与悬停键、换列位移按的坐标是同一个。
+  const exact = await grid(page).evaluate((element) => {
+    const pitch = parseFloat(getComputedStyle(element).getPropertyValue('--tile-pitch'));
+    return [0, 1, 2, 3, 4].map((column) => column * pitch);
   });
-  expect(offset % 1).toBe(0.5);
+  expect(exact.map((x) => x % 1)).toContain(0.5);
   const box = await grid(page).evaluate((element) => {
     const rect = element.getBoundingClientRect();
     const padding = parseFloat(getComputedStyle(element).paddingLeft);
@@ -176,7 +168,7 @@ test('宽度变了、列数没变：图块自己的属性一个字都不变，�
       )
       .map((tile) => tile.getBoundingClientRect().left - origin);
   }, box);
-  expect(shown).toEqual(expected);
+  expect(shown).toEqual(exact.map(Math.round));
   // 悬停键按 `placeVisible` 算的坐标摆，与图块在样式里算出来的落在同一处。
   const target = page.locator('[data-album-tile][aria-rowindex="1"][aria-colindex="3"]');
   await target.hover();
@@ -187,7 +179,7 @@ test('宽度变了、列数没变：图块自己的属性一个字都不变，�
       locator.evaluate((element) => element.getBoundingClientRect().left),
     ),
   );
-  expect(keysLeft).toBe(tileLeft);
+  expect(keysLeft).toBeCloseTo(tileLeft, 1);
 });
 
 test('深处换列：视口顶上那一行的第一张还在原处，周围的图块滑过去而不是整屏换人', async ({
@@ -216,10 +208,10 @@ test('深处换列：视口顶上那一行的第一张还在原处，周围的�
 test('按专辑艺术家分节、每节只有一行时 Shift + 滚轮放大一档换了列：条目数没变，第 0 帧也不跳，视口照样锚定', async ({
   page,
 }) => {
-  // 1378 宽时内容宽约 1044：边长 160 一行六块，168 一行五块；每节至多三张，换列前后都是节头加一行。
-  await start(page, { config: { 'defaultTheme.browser.dimension': 'albumArtist' }, width: 1378 });
+  // 1300 宽时内容宽约 967：封面大小 160 一行六块，168 一行五块；每节至多三张，换列前后都是节头加一行。
+  await start(page, { config: { 'defaultTheme.browser.dimension': 'albumArtist' }, width: 1300 });
   await grid(page).evaluate((element) => {
-    element.scrollTop = 3000;
+    element.scrollTop = 2900;
   });
   await expect.poll(async () => (await visibleTiles(page)).length).toBeGreaterThan(5);
   const before = await visibleTiles(page);

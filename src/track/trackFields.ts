@@ -1,7 +1,7 @@
 import type { Track } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
-import { settle } from '../host/hostCall.ts';
+import { evalBatchRows } from '../host/evalBatchRows.ts';
 import { onLibraryChanged, trackPathOf, type LibraryEventsFace } from '../host/libraryContract.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
@@ -81,17 +81,17 @@ export function startTrackFields(store: Store, host: TrackFieldsFace = fb): Trac
         for (let at = 0; at < next.paths.length && !disposed && mine === generation; at += BATCH) {
           const paths = next.paths.slice(at, at + BATCH);
           const pattern = next.fields.map((field) => TRACK_FIELD_PATTERNS[field]).join(`$char(31)`);
-          const answer = await settle(() => host.titleformat.evalBatch(pattern, [...paths]));
+          const rows = await evalBatchRows(host, pattern, paths);
           if (disposed || mine !== generation) break;
-          if (!answer || answer.success === false) {
+          if (!rows) {
             // 整批没答上：让这批能被下次画面变化再问，不留成「已问过」
             for (const path of paths)
               for (const field of next.fields) asked.get(path)?.delete(field);
             continue;
           }
-          answer.results.forEach((row, index) => {
+          rows.forEach((row, index) => {
             const path = paths[index];
-            if (path === undefined || !row.success || row.infoAvailable === false) return;
+            if (path === undefined || !row?.success || row.infoAvailable === false) return;
             const parts = (row.result ?? '').split(SEPARATOR);
             // 每次换一个新对象：表格的行按属性比较，原地改了它看不出值到了
             const found: Partial<Record<TrackFieldId, string>> = { ...values.get(path) };

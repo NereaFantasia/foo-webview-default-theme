@@ -1,0 +1,98 @@
+.frame {
+  --info-heading-size: var(--fontSizeBase400);
+  --info-figure-size: 20px;
+  --info-section-gap: var(--spacingVerticalXXXL);
+
+  container: song / inline-size;
+}
+
+/* 读取期间的占位 */
+.waiting {
+  height: 288px;
+  margin-top: var(--spacingVerticalM);
+}
+
+/* 缺省一栏：声音、格式与来源排在歌词前面，两栏的外壳不参与排版 */
+.body {
+  display: flex;
+  flex-direction: column;
+}
+
+.main,
+.side {
+  display: contents;
+}
+
+.body [data-info-section] {
+  order: 1;
+  min-width: 0;
+}
+
+.body :is([data-info-section='sound'], [data-info-section='format'], [data-info-section='source']) {
+  order: 0;
+}
+
+.body [data-info-section='tags'] {
+  order: 2;
+}
+
+/* 宽度不足两栏时，右栏的各节两两并排，避免名称与值相距过远 */
+@container song (min-width: 600px) {
+  .body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    column-gap: calc(var(--spacingHorizontalXXXL) + var(--spacingHorizontalS));
+  }
+
+  .body [data-info-section] {
+    grid-column: 1 / -1;
+  }
+
+  .body
+    :is(
+      [data-info-section='sound'],
+      [data-info-section='format'],
+      [data-info-section='source'],
+      [data-info-section='popularity'],
+      [data-info-section='wiki'],
+      [data-info-section='colors'],
+      [data-info-section='file'],
+      [data-info-section='album'],
+      [data-info-section='release']
+    ) {
+    grid-column: auto;
+  }
+}
+
+/* 有「发行」时声音很高，占右边两行，来源与发行叠在左边 */
+@container song (min-width: 600px) and (max-width: 859.98px) {
+  .body:has([data-info-section='release']) [data-info-section='sound'] {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .body [data-info-section='release'] {
+    order: 0;
+  }
+}
+
+@container song (min-width: 860px) {
+  /* 右栏随内容区加宽，最宽 520：再宽，各行的名称与值相距过远 */
+  .body {
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 38cqi, 520px);
+    column-gap: calc(var(--spacingHorizontalXXXL) + var(--spacingHorizontalXXL));
+  }
+
+  .main,
+  .side {
+    display: block;
+    min-width: 0;
+  }
+
+  /* 两栏的第一节顶边对齐，与页头的间距由页头留 */
+  .main > :first-child,
+  .side > :first-child {
+    margin-top: var(--spacingVerticalM);
+  }
+}

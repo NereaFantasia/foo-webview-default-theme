@@ -11,7 +11,7 @@ import {
   type Modifiers,
 } from '../../kit/keyedSelection.ts';
 import { queueViewAtom } from './queueState.ts';
-import { upNextAtom, type UpNextTrack, type UpNextRow } from './upNext.ts';
+import { upListAtom, type UpNextTrack, type UpNextRow } from './upNext.ts';
 import { useService } from '../../kit/useService.ts';
 import { queueKey } from './queueServices.ts';
 import { activateQueueIndex } from './queueIndexSelection.ts';
@@ -49,6 +49,11 @@ export interface QueueList {
   menuTargets(key: string): Promise<QueueListRow[] | null>;
   /** 「队列」段里选中的几行；没有时为焦点那一行（它在「队列」段时） */
   queuedTargets(): QueueListRow[];
+  /**
+   * 「接下来」里选中的几行，按列表顺序，含还没读到的行；没有时为焦点那一行（它在「接下来」时）。
+   * 来源正在刷新或读取失败时答 null
+   */
+  upNextTargets(): Promise<QueueListRow[] | null>;
   rowOf(key: string): QueueListRow | undefined;
 }
 
@@ -59,7 +64,7 @@ export interface QueueList {
 export function useQueueList(): QueueList {
   const services = useService(queueKey);
   const { entries } = useAtomValueRawSync(queueViewAtom);
-  const upNext = useAtomValueRawSync(upNextAtom);
+  const upNext = useAtomValueRawSync(upListAtom);
   const [stored, setSelection] = useState(() => emptySelection<string>());
   const [focus, setFocus] = useState<{ row: QueueListRow; version: number; offset: number } | null>(
     null,
@@ -190,6 +195,19 @@ export function useQueueList(): QueueList {
       return picked.targets
         .map((target) => byKey.get(target))
         .filter((row): row is QueueListRow => row !== undefined && row.kind === 'queued');
+    },
+    async upNextTargets() {
+      if (upNext.refreshing) return null;
+      const picked = [...nextSelection.selected].filter((offset) => offset < upNext.total);
+      const offsets =
+        picked.length > 0
+          ? picked
+          : focused?.kind === 'upnext'
+            ? [focused.number - queued.length - 1]
+            : [];
+      if (offsets.length === 0) return [];
+      const answer = await services.upNext.readSelection(offsets, upNext.version);
+      return answer?.map(nextRow) ?? null;
     },
     queuedTargets() {
       const picked = orderedSelection(selection, order)

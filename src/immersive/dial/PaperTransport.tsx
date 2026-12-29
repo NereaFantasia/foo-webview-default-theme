@@ -1,17 +1,6 @@
-import {
-  Button,
-  Tooltip,
-  makeStyles,
-  mergeClasses,
-  shorthands,
-  tokens,
-} from '@fluentui/react-components';
-import {
-  Next24Regular,
-  Pause24Filled,
-  Play24Filled,
-  Previous24Regular,
-} from '@fluentui/react-icons';
+import { Button, makeStyles, mergeClasses, shorthands, tokens } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+import { Next24Filled, Pause24Filled, Play24Filled, Previous24Filled } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { atom } from 'jotai/vanilla';
 import { useState, type CSSProperties, type FocusEvent, type ReactElement } from 'react';
@@ -21,6 +10,8 @@ import { playbackConnectedAtom } from '../../playback/playerAtoms.ts';
 import { controlsVisibleAtom } from '../page/immersiveShell.ts';
 import { useViewServices } from '../page/viewServices.ts';
 import styles from './PaperTransport.module.css';
+import { keyHint } from '../../nav/commandRegistry.ts';
+import { PLAY_PAUSE_KEYS } from '../../playback/playPauseCommand.ts';
 
 /** 只随播放态变：`playbackAtom` 每 100 ms 随进度更新一次，整份读会让三颗键跟着重画 */
 const playingAtom = atom((get) => get(playbackAtom).state === 'playing');
@@ -91,6 +82,8 @@ const useStyles = makeStyles({
 
 interface KeyProps {
   readonly label: string;
+  /** 快捷键，写在提示里 */
+  readonly keys?: string | undefined;
   readonly icon: ReactElement;
   readonly className: string;
   readonly iconClassName: string;
@@ -98,9 +91,17 @@ interface KeyProps {
   readonly onClick: () => void;
 }
 
-function TransportKey({ label, icon, className, iconClassName, disabled, onClick }: KeyProps) {
+function TransportKey({
+  label,
+  keys,
+  icon,
+  className,
+  iconClassName,
+  disabled,
+  onClick,
+}: KeyProps) {
   return (
-    <Tooltip content={label} relationship="label">
+    <Tooltip content={label} keys={keys} relationship="label">
       <Button
         shape="circular"
         appearance="transparent"
@@ -181,7 +182,7 @@ export function PaperTransport({
     >
       <TransportKey
         label={t('player.previous')}
-        icon={<Previous24Regular />}
+        icon={<Previous24Filled />}
         className={sideKey}
         iconClassName={classes.sideIcon}
         disabled={disabled}
@@ -189,6 +190,7 @@ export function PaperTransport({
       />
       <TransportKey
         label={playing ? t('player.pause') : t('player.play')}
+        keys={keyHint(PLAY_PAUSE_KEYS)}
         icon={playing ? <Pause24Filled /> : <Play24Filled />}
         className={mergeClasses(classes.play, disabled ? classes.playOff : classes.playLive)}
         iconClassName={classes.playIcon}
@@ -197,7 +199,7 @@ export function PaperTransport({
       />
       <TransportKey
         label={t('player.next')}
-        icon={<Next24Regular />}
+        icon={<Next24Filled />}
         className={sideKey}
         iconClassName={classes.sideIcon}
         disabled={disabled}

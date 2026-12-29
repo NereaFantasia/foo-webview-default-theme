@@ -1,0 +1,227 @@
+/* 视频图块：宽取网格的 --tile-size，画面 16:9；文字区的行高与间距之和要等于 VIDEO_GRID_SHAPE 的 textHeight */
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalS);
+  width: var(--tile-size);
+  min-width: 0;
+}
+
+.frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--bg-hover);
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 悬停预览：那一处的缩略图盖住封面，底边一条主题色的细线指出在全长的哪里。拼图没加载完时透出封面 */
+.shot {
+  position: absolute;
+  inset: 0;
+  animation: shot-in var(--motion-faster) var(--curveLinear);
+}
+
+.scrub {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: var(--strokeWidthThick);
+  background: var(--colorBrandBackground);
+}
+
+@keyframes shot-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shot {
+    animation: none;
+  }
+}
+
+/* 内缘细线与键盘焦点的描边画在盖住画面的一层上：画面按钮是定位元素，框自己的描边会被它盖住 */
+.frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--strokeWidthThin) var(--line);
+  pointer-events: none;
+}
+
+.frame:has(.face:focus-visible)::after {
+  box-shadow: inset 0 0 0 var(--strokeWidthThick) var(--colorStrokeFocus2);
+}
+
+/* 徽章压在画面上，要在任何画面上都读得出：用固定的深色底与白字，不随主题与封面变 */
+.parts,
+.duration {
+  position: absolute;
+  bottom: var(--spacingVerticalS);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  padding: 0 var(--spacingHorizontalXS);
+  border-radius: var(--borderRadiusMedium);
+  background: color-mix(in srgb, var(--colorNeutralBackgroundStatic) 85%, transparent);
+  color: var(--colorNeutralForegroundStaticInverted);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase200);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.parts {
+  left: var(--spacingHorizontalS);
+}
+
+.duration {
+  right: var(--spacingHorizontalS);
+}
+
+/* 头像一列只在有头像时出 */
+.info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--spacingHorizontalS);
+  align-items: start;
+  cursor: pointer;
+}
+
+.info[data-avatar] {
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  column-gap: var(--spacingHorizontalM);
+}
+
+.avatar {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--borderRadiusCircular);
+  object-fit: cover;
+  background: var(--bg-hover);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXS);
+  min-width: 0;
+}
+
+/* 两行截断由 `TruncatedText` 管，这里只定字与高：网格里占满两行，各图块才对齐；横排把行数设成 1 */
+.title {
+  min-height: calc(var(--lineHeightBase300) * var(--video-title-lines, 2));
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase300);
+}
+
+.byline,
+.meta {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.meta {
+  display: flex;
+  gap: var(--spacingHorizontalM);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* 合集标记：行里的小链接，悬停加下划线，与对象链接一致 */
+.series {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  padding: 0;
+  border: none;
+  border-radius: var(--borderRadiusSmall);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.series:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.series:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.seriesIcon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.plays {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+}
+
+.playsIcon {
+  flex: none;
+}
+
+.more {
+  visibility: hidden;
+}
+
+.tile[data-hovered] .more,
+.tile:focus-within .more {
+  visibility: visible;
+}
+
+@media (forced-colors: active) {
+  .parts,
+  .duration {
+    border: var(--strokeWidthThin) solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .scrub {
+    background: Highlight;
+  }
+
+  .series {
+    color: LinkText;
+  }
+}

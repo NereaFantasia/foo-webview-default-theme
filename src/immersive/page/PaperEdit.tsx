@@ -1,45 +1,47 @@
-import { EDIT_BACKGROUND, EDIT_MORE, EDIT_VIEW, EDIT_WAVEFORM } from './editSession.ts';
-import { EditHost, type EditSpec } from './EditHost.tsx';
+import { useAtomValueRawSync } from 'jotai/react';
+import { translateAtom } from '../../i18n/locale.ts';
+import { EDIT_WAVEFORM } from './editSession.ts';
+import { EditHost } from './EditHost.tsx';
+import { BlankLayer } from './EditLayer.tsx';
+import type { EditPage } from './EditPanel.tsx';
+import { SettingsSegment } from './SettingsRows.tsx';
 import {
-  PaperBackgroundSection,
-  PerformanceSection,
-  ViewStyleSection,
+  FullscreenRow,
+  LayoutChoices,
+  PaperRows,
+  PerformanceRows,
   WaveformSection,
 } from './SettingsSections.tsx';
 
-/**
- * 图纸视图的分类：视图（视图样式）、背景（封面底色与山脊图）、波形、其他（性能）；都只有一组，不画组标题
- *
- * 波形在右边的仪表面板里，它的卡片停在左边，压在封面上；其余停在右边。图纸视图没有可描的元素，也没有拖柄
- */
-const PAPER_CATEGORIES: readonly [EditSpec, ...EditSpec[]] = [
-  {
-    id: EDIT_VIEW,
-    label: 'immersive.edit.view',
-    dock: 'end',
-    content: <ViewStyleSection titled={false} />,
-  },
-  {
-    id: EDIT_BACKGROUND,
-    label: 'immersive.settings.background',
-    dock: 'end',
-    content: <PaperBackgroundSection titled={false} />,
-  },
-  {
-    id: EDIT_WAVEFORM,
-    label: 'immersive.edit.waveform',
-    dock: 'start',
-    content: <WaveformSection titled={false} />,
-  },
-  {
-    id: EDIT_MORE,
-    label: 'immersive.settings.more',
-    dock: 'end',
-    content: <PerformanceSection titled={false} />,
-  },
+const PAPER_PAGES: readonly EditPage[] = [
+  { id: EDIT_WAVEFORM, label: 'immersive.edit.waveform', content: <WaveformSection /> },
 ];
 
-/** 图纸视图的设置编辑；图纸没有场景上下文，所以直接放在视图里 */
+function PaperHome() {
+  const t = useAtomValueRawSync(translateAtom);
+  return (
+    <>
+      <LayoutChoices />
+      <SettingsSegment own>
+        <PaperRows />
+      </SettingsSegment>
+      <SettingsSegment title={t('immersive.group.general')}>
+        <FullscreenRow />
+      </SettingsSegment>
+      <SettingsSegment>
+        <PerformanceRows />
+      </SettingsSegment>
+    </>
+  );
+}
+
+/** 图纸视图的设置编辑；图纸没有场景上下文，所以直接放在视图里。画面上没有可描的元素，也没有能拖的线 */
 export function PaperEdit() {
-  return <EditHost categories={PAPER_CATEGORIES} />;
+  return (
+    <EditHost
+      home={<PaperHome />}
+      pages={PAPER_PAGES}
+      layer={({ leaving }) => <BlankLayer leaving={leaving} />}
+    />
+  );
 }

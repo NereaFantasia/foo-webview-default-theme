@@ -4,14 +4,14 @@
   height: 100%;
 }
 
-/* 节头铺满一行；起点与首块左边对齐，由网格经 --row-inset 给。 */
+/* 节头铺满一行，起点与首块左边对齐 */
 .root {
   display: flex;
   align-items: center;
   gap: var(--spacingHorizontalXS);
   width: 100%;
   height: 100%;
-  padding: 0 var(--row-inset);
+  padding: 0;
   border: none;
   border-radius: var(--radius-control);
   background: none;
@@ -28,6 +28,16 @@
 .root:focus-visible {
   outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
   outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+/* 箭头随开合转动；副本里按 data-expanded 画同一个朝向 */
+.chevron {
+  flex: none;
+  transition: transform var(--motion-fast) var(--curveDecelerateMid);
+}
+
+.root[data-expanded='true'] .chevron {
+  transform: rotate(90deg);
 }
 
 .name {

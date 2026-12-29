@@ -1,5 +1,7 @@
-import { Button, Input, Switch, Tooltip, mergeClasses } from '@fluentui/react-components';
-import { Dismiss20Regular, Search20Regular } from '@fluentui/react-icons';
+import { Button, Switch, mergeClasses } from '@fluentui/react-components';
+import { useLyricsPrivacy } from '../../lyrics/useLyricsPrivacy.ts';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+import { ArrowClockwise20Regular, Dismiss20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,9 +10,11 @@ import { useService } from '../../kit/useService.ts';
 import { LyricsCandidateResults } from '../../lyrics/candidates/LyricsCandidateResults.tsx';
 import { LyricsCandidateSkeleton } from '../../lyrics/candidates/LyricsCandidateSkeleton.tsx';
 import { lyricsPrefsKey } from '../../lyrics/lyricsPrefs.ts';
+import { lyricsKey } from '../../lyrics/lyricsService.ts';
 import { useLyricsSearchQuery } from '../../lyrics/useLyricsSearchQuery.ts';
 import { currentTrackAtom } from '../../playback/playback.ts';
 import { playbackConnectedAtom } from '../../playback/playerAtoms.ts';
+import { FindBox } from '../../kit/FindBox.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import styles from './LyricsToolbar.module.css';
 import { usePanelSurface, useToolsStyles } from './toolsStyles.ts';
@@ -34,12 +38,14 @@ export function LyricsToolbarSearch({
   onClose(): void;
 }) {
   const t = useAtomValueRawSync(translateAtom);
+  const privacy = useLyricsPrivacy();
   const classes = useToolsStyles();
   const controls = useViewControlStyles();
   const surface = usePanelSurface();
   const locale = useAtomValueRawSync(localeAtom).active;
   const track = useAtomValueRawSync(currentTrackAtom);
   const prefs = useService(lyricsPrefsKey);
+  const lyrics = useService(lyricsKey);
   const online = useAtomValueRawSync(prefs.pref).enabled;
   const connected = useAtomValueRawSync(playbackConnectedAtom);
   const enabled = active && online && connected;
@@ -64,19 +70,29 @@ export function LyricsToolbarSearch({
           query.submit();
         }}
       >
-        <span className={styles.searchIcon} aria-hidden>
-          <Search20Regular />
-        </span>
-        <Input
-          className={mergeClasses(styles.query, controls.windowField)}
+        <FindBox
+          className={classes.query}
           autoFocus
-          aria-label={t('lyrics.keywords')}
-          placeholder={t('lyrics.keywords')}
+          label={t('lyrics.keywords')}
           value={query.keywords}
-          onChange={(_, data) => query.change(data.value)}
+          onText={(text) => query.change(text)}
           onCompositionStart={() => query.setComposing(true)}
           onCompositionEnd={() => query.setComposing(false)}
         />
+        <Tooltip content={t('lyrics.refresh')} relationship="label">
+          <Button
+            appearance="subtle"
+            shape="rounded"
+            className={mergeClasses(classes.key, controls.icon)}
+            icon={<ArrowClockwise20Regular />}
+            disabledFocusable={!connected || !track}
+            data-lyrics-tool="reload"
+            onClick={() => {
+              lyrics.refresh();
+              onClose();
+            }}
+          />
+        </Tooltip>
         <Tooltip content={t('lyrics.closeSearch')} relationship="label">
           <Button
             appearance="subtle"
@@ -119,7 +135,7 @@ export function LyricsToolbarSearch({
                   onChange={(_, data) => void prefs.setEnabled(data.checked, locale)}
                 />
                 {!online && <p role="status">{t('lyrics.onlineOff')}</p>}
-                {!online && <p id={privacyId}>{t('lyrics.privacy')}</p>}
+                {!online && <p id={privacyId}>{privacy}</p>}
               </div>
             )}
           </div>,

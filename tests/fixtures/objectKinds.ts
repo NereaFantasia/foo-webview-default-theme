@@ -9,6 +9,8 @@ export const READY_KINDS: KindOpeners = {
   folder: ready,
   genre: ready,
   playlist: ready,
+  song: ready,
+  person: ready,
   onlineList: ready,
   onlineAlbums: ready,
 };

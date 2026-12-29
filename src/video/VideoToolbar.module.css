@@ -1,0 +1,65 @@
+/* 工具条能放的范围：整个画面，悬浮胶囊盖住的那一截除外。本层不接指针，只有工具条接 */
+.area {
+  position: absolute;
+  inset: 0 0 var(--player-inset, 0px);
+  pointer-events: none;
+}
+
+/* 底是条栏的亚克力与上沿高光（`useCapsuleBarStyles`），与全窗口的控制条同一份；位置由拖动给出 */
+.bar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+  border-radius: var(--radius-card);
+  color: var(--colorNeutralForeground1);
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.bar[data-vertical] {
+  flex-direction: column;
+}
+
+/* 手柄是一列点阵：横排时在左端竖着，竖排时在顶端横着，图标按 16 的原尺寸画。一直露出；
+   静止取三级前景、悬停取二级，拖动时取强调色，与右侧卡的分栏手柄同一套状态 */
+.handle {
+  display: grid;
+  place-items: center;
+  width: var(--spacingHorizontalL);
+  height: 32px;
+  border-radius: var(--radius-control);
+  color: var(--colorNeutralForeground3);
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+  transition: color var(--motion-faster) var(--curveLinear);
+}
+.handle:hover {
+  color: var(--colorNeutralForeground2);
+}
+.handle[data-dragging] {
+  color: var(--colorCompoundBrandForeground1);
+  cursor: grabbing;
+}
+/* 焦点环用 outline：强制颜色模式会去掉 box-shadow */
+.handle:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+.bar[data-vertical] .handle {
+  width: 32px;
+  height: var(--spacingVerticalL);
+}
+
+/* 系统强制颜色时手柄取系统色；条栏的轮廓线由 `useCapsuleBarStyles` 画 */
+@media (forced-colors: active) {
+  .handle {
+    color: CanvasText;
+  }
+
+  .handle[data-dragging] {
+    color: Highlight;
+  }
+}

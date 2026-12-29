@@ -52,7 +52,7 @@ test('专辑页通过应用装配记录形态偏好的写入代数', async ({ pa
   await expect.poll(() => generation(page, 'defaultTheme.browser.form')).toBeGreaterThan(first);
 });
 
-test('信息中心恢复提醒通过同一持久化入口记代数', async ({ page }) => {
+test('消息中心恢复提醒通过同一持久化入口记代数', async ({ page }) => {
   const key = 'defaultTheme.infoCenter.dismissed';
   const settings = await openSettings(page, {
     config: { [key]: { playcountMissing: HOST_VERSION } },

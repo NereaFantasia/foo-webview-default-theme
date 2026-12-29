@@ -1,22 +1,7 @@
-import { Button, makeStyles, mergeClasses, Spinner, tokens } from '@fluentui/react-components';
-import { useViewControlStyles } from '../../../theme/controlStyles.ts';
+import { Spinner } from '@fluentui/react-components';
 import type { BiographyTranslate } from '../BiographyPanel.tsx';
 import type { AppleCandidate } from './appleMatch.ts';
 import styles from './AppleCandidateList.module.css';
-
-// 候选行比 Fluent 按钮高、字也多：放开默认的最大宽度与固定行高，允许换行
-const useStyles = makeStyles({
-  row: {
-    justifyContent: 'flex-start',
-    width: '100%',
-    maxWidth: 'none',
-    height: 'auto',
-    paddingBlock: tokens.spacingVerticalS,
-    textAlign: 'start',
-    whiteSpace: 'normal',
-    fontWeight: 'inherit',
-  },
-});
 
 function yearsOf(years: AppleCandidate['years']): string {
   if (!years) return '';
@@ -60,8 +45,8 @@ export interface AppleCandidateListProps {
 }
 
 /**
- * 同名候选：一行一位，靠曲风、发行年份范围、专辑数与前几张专辑名认人，有与本地重合的专辑时
- * 行末标出。整行是按钮，点一下选中；认定器给的次序不在这里重排
+ * 同名候选：一行一位，靠曲风、发行年份范围、专辑数与前几张专辑名认人，名单里也有的专辑另起一行。
+ * 整行是按钮，点一下选中；认定器给的次序不在这里重排
  */
 export function AppleCandidateList({
   candidates,
@@ -72,39 +57,45 @@ export function AppleCandidateList({
   matchSource = 'library',
   t,
 }: AppleCandidateListProps) {
-  const classes = useStyles();
-  const viewControls = useViewControlStyles();
+  // 几位都叫同一个名字时，名字帮不上辨认，改用曲风打头
+  const sameName =
+    candidates.length > 1 &&
+    candidates.every((candidate) => candidate.name === candidates[0]?.name);
   return (
     <ul className={styles.list} data-apple-candidates>
       {candidates.map((candidate) => {
-        const detail = [yearsOf(candidate.years), albumsOf(candidate, t)]
-          .filter(Boolean)
-          .join(' · ');
         const matched = overlapOf(candidate, matchSource, t);
+        const lead = (sameName && candidate.genre) || candidate.name;
+        const detail = [
+          lead === candidate.name ? candidate.genre : '',
+          yearsOf(candidate.years),
+          albumsOf(candidate, t),
+        ].filter(Boolean);
         return (
           <li key={candidate.id}>
-            <Button
-              appearance="subtle"
-              className={mergeClasses(classes.row, viewControls.icon)}
+            <button
+              type="button"
+              className={styles.row}
               disabled={disabled || !!busy}
-              icon={busy === candidate.id ? <Spinner size="extra-tiny" /> : undefined}
               data-apple-candidate={candidate.id}
               onClick={() => onPick(candidate.id)}
             >
-              <span className={styles.candidate}>
-                <span className={styles.head}>
-                  <span className={styles.name}>{candidate.name}</span>
-                  {candidate.genre && <span className={styles.meta}>{candidate.genre}</span>}
-                </span>
-                {detail && <span className={styles.meta}>{detail}</span>}
-                {candidate.samples.length > 0 && (
-                  <span className={styles.meta}>{candidate.samples.join(' · ')}</span>
-                )}
-                {matched && <span className={styles.matched}>{matched}</span>}
+              <span className={styles.head}>
+                <span className={styles.lead}>{lead}</span>
+                {detail.map((text) => (
+                  <span key={text}>{text}</span>
+                ))}
+                {busy === candidate.id && <Spinner size="extra-tiny" />}
               </span>
-            </Button>
+              {candidate.samples.length > 0 && (
+                <span className={styles.samples} data-tip={candidate.samples.join('\n')}>
+                  {candidate.samples.join(t('biography.separator'))}
+                </span>
+              )}
+              {matched && <span className={styles.matched}>{matched}</span>}
+            </button>
             {failed === candidate.id && (
-              <span className={styles.meta} role="status">
+              <span className={styles.failed} role="status">
                 {t('biography.prefsFailed')}
               </span>
             )}

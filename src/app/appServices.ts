@@ -2,7 +2,12 @@ import { startServices, type AppServices } from './services.ts';
 import { startColorIntegration } from './colorIntegration.ts';
 import { startBaseAccent } from '../theme/baseAccent.ts';
 import { loadPlayButtonStyle } from '../theme/playButtonStyle.ts';
-import { loadWindowBackground } from '../theme/background/windowBackground.ts';
+import {
+  loadWindowBackground,
+  migrateWindowBackground,
+} from '../theme/background/windowBackground.ts';
+import { loadMainFrame } from '../theme/mainFrame.ts';
+import { startWindowCorners } from '../host/windowCorners.ts';
 import { fontChoiceAtom, loadFontChoice } from '../theme/fontChoice.ts';
 import { loadSurfaceTint } from '../theme/surfaceTint.ts';
 import { startBackgroundImage } from '../theme/background/backgroundImage.ts';
@@ -10,6 +15,7 @@ import { startBrowserDataWriter } from '../kit/browserDataStorage.ts';
 import { installPrefStorage } from '../kit/localPref.ts';
 import { openBrowserPrefStorage } from '../kit/prefStorage.ts';
 import { bindService } from '../kit/serviceKey.ts';
+import { lyricsArchiveKey } from '../lyrics/lyricsArchive.ts';
 import { lyricsIntegrationKey, startLyricsIntegration } from './lyricsIntegration.ts';
 import { startFlowingBackground } from './flowingBackground.ts';
 import { flowingFieldKey } from '../theme/background/flowingField.ts';
@@ -17,9 +23,11 @@ import { atom } from 'jotai/vanilla';
 import { windowShellAtom } from '../host/windowShell.ts';
 import { translateAtom } from '../i18n/locale.ts';
 import { desktopLyricsKey, startDesktopLyrics } from '../lyrics/desktop/desktopLyrics.ts';
-import { currentTrackAtom } from '../playback/playback.ts';
+import { currentTrackAtom, playbackAtom } from '../playback/playback.ts';
+import { audioStreamsKey, startAudioStreams } from '../playback/audioStreams.ts';
 import { accentRampAtom } from '../theme/accentState.ts';
 import { migrateColumnPreferences } from '../table/columns/columnMigration.ts';
+import { migratePlaylistGroupsPrefs } from '../playlist/groups/playlistGroupsPrefs.ts';
 import { fb } from 'foo-webview-sdk/bridge';
 import { migrateLyricsViewPreferences } from '../lyrics/lyricsViewMigration.ts';
 
@@ -37,7 +45,9 @@ export async function startAppServices(): Promise<AppServices> {
       throw new Error('歌词设置迁移失败');
     }
   }
-  const migration = await migrateColumnPreferences(dataWriter);
+  const columns = await migrateColumnPreferences(dataWriter);
+  const background = columns.success ? await migrateWindowBackground(dataWriter) : columns;
+  const migration = background.success ? await migratePlaylistGroupsPrefs(dataWriter) : background;
   const prefs = await openBrowserPrefStorage(
     migration.success
       ? dataWriter
@@ -50,21 +60,24 @@ export async function startAppServices(): Promise<AppServices> {
   const services = startServices(dataWriter, prefs);
   loadPlayButtonStyle(services.store);
   loadWindowBackground(services.store);
+  loadMainFrame(services.store);
+  const windowCorners = startWindowCorners(services.store, fb);
   loadSurfaceTint(services.store);
   loadFontChoice(services.store);
   const backgroundImage = startBackgroundImage(services.store);
   const baseAccent = startBaseAccent(services.store);
   const colors = startColorIntegration(services.store, { artwork: services.artwork });
   const flowing = startFlowingBackground(services.store);
+  const audioStreams = startAudioStreams(services.store, fb, {
+    state: playbackAtom,
+    holdPosition: (position) => services.playback.holdPosition(position),
+  });
   const lyrics = startLyricsIntegration(services);
-  // ponytail: 沉浸视图开着就当它在显示歌词；有的场景没有歌词，要分场景时改看沉浸视图的歌词部件
   const desktopLyrics = startDesktopLyrics(services.store, {
     lyrics: { ...lyrics.service, seek: lyrics.seek },
     track: currentTrackAtom,
     ramp: accentRampAtom,
-    shown: atom(
-      (get) => get(windowShellAtom).active && (get(lyrics.active) || get(lyrics.immersiveActive)),
-    ),
+    shown: atom((get) => get(windowShellAtom).active && get(lyrics.shown)),
     process: atom((get) => {
       const { optimize, maskMode, maskChar } = get(lyrics.display.display);
       return { optimize, maskMode, maskChar };
@@ -78,10 +91,14 @@ export async function startAppServices(): Promise<AppServices> {
     bindings: [
       ...services.bindings,
       bindService(lyricsIntegrationKey, lyrics),
+      bindService(lyricsArchiveKey, lyrics.archive),
       bindService(desktopLyricsKey, desktopLyrics),
       bindService(flowingFieldKey, flowing),
+      bindService(audioStreamsKey, audioStreams),
     ],
     dispose() {
+      windowCorners.dispose();
+      audioStreams.dispose();
       flowing.dispose();
       desktopLyrics.dispose();
       lyrics.dispose();

@@ -25,11 +25,12 @@ export const QueueQueuedRows = memo(function QueueQueuedRows(props: QueueQueuedR
       key={row.key}
       kind={row.kind}
       rowKey={row.key}
-      number={row.number}
       track={row.track}
       selected={props.selected.has(row.key)}
       current={props.tabKey === row.key}
       lifted={props.lifted?.has(row.key) ?? false}
+      movable
+      slot={index}
       edge={index === props.rows.length - 1 ? 'end' : undefined}
       onPointerDown={props.onPointerDown}
       onPlay={props.onPlay}

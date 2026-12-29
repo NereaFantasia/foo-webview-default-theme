@@ -1,13 +1,16 @@
+import { makeStyles } from '@fluentui/react-components';
 import {
   Globe20Regular,
   Headphones20Regular,
   Info20Regular,
   Keyboard20Regular,
   MusicNote220Regular,
+  PictureInPicture20Regular,
   PaintBrush20Regular,
   PlayCircle20Regular,
   Settings20Regular,
   FullScreenMaximize20Regular,
+  Video20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import {
@@ -18,27 +21,44 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactElement,
   type RefCallback,
 } from 'react';
 import type { MessageKey } from '../i18n/en.ts';
 import { translateAtom } from '../i18n/locale.ts';
 import { createSnapshotSlot } from '../nav/navHistory.ts';
+import { finite } from '../kit/jsonRead.ts';
+import { recordOf } from '../kit/localPref.ts';
 import { useElementWidth } from '../kit/useElementWidth.ts';
 import { useService } from '../kit/useService.ts';
 import { usePageSnapshot } from '../nav/usePageSnapshot.ts';
-import { pageTransition } from '../motion/pageTransition.ts';
-import { reducedMotionAtom } from '../motion/reducedMotion.ts';
+import { pluralAtom } from '../i18n/plural.ts';
+import { FindBox } from '../kit/FindBox.tsx';
+import { useViewSwitch } from '../motion/useViewSwitch.ts';
+import { appleMusicKey } from '../playback/appleMusic.ts';
+import { musicSourcesAtom } from '../playback/musicStatus.ts';
 import { AboutSection } from './AboutSection.tsx';
 import { AppearanceSection } from './AppearanceSection.tsx';
 import { ExpanderRegistryContext, createExpanderRegistry } from './expanderMemory.ts';
 import { GeneralSection } from './GeneralSection.tsx';
+import { MiniPlayerSection } from './MiniPlayerSection.tsx';
 import { PlaybackSection } from './PlaybackSection.tsx';
+import { AppleMusicCard } from './AppleMusicCard.tsx';
 import { OnlineMusicSection } from './OnlineMusicSection.tsx';
 import { SettingsGroup, groupTitleId } from './SettingsGroup.tsx';
 import { SettingsNav } from './SettingsNav.tsx';
 import styles from './SettingsPage.module.css';
-import { settingsNavKey, type SettingsSection } from './settingsNav.ts';
+import { SettingsResults } from './SettingsResults.tsx';
+import {
+  SETTINGS_SUBPAGE_LABELS,
+  SETTINGS_SUBPAGES,
+  sectionOf,
+  settingsNavKey,
+  type SettingsSection,
+} from './settingsNav.ts';
+import { searchSettings, type SettingsHit } from './settingsSearch.ts';
+import { useRevealSetting } from './useRevealSetting.ts';
 import { ShortcutsSection } from './ShortcutsSection.tsx';
 import { useFocusReturn } from './useFocusReturn.ts';
 import {
@@ -49,6 +69,7 @@ import {
 import { OnlineSettingsContext } from './onlineSettingsContext.ts';
 import { LyricsSettingsContext } from './lyricsSettingsContext.ts';
 import { ImmersiveSettingsContext } from './immersiveSettingsContext.ts';
+import { VideoSettingsContext } from './videoSettingsContext.ts';
 
 function ImmersiveSection() {
   return useContext(ImmersiveSettingsContext);
@@ -61,6 +82,13 @@ function OnlineSection() {
 function LyricsSection() {
   return useContext(LyricsSettingsContext);
 }
+
+function VideoSection() {
+  return useContext(VideoSettingsContext);
+}
+
+/** 查找框与目录项、侧边栏的搜索框同高 */
+const useStyles = makeStyles({ find: { width: '100%', minWidth: 0, height: '36px' } });
 
 interface GroupSpec {
   readonly id: SettingsSection;
@@ -96,10 +124,22 @@ const GROUPS: readonly GroupSpec[] = [
     content: <ImmersiveSection />,
   },
   {
+    id: 'mini',
+    label: 'player.miniPlayer',
+    icon: <PictureInPicture20Regular />,
+    content: <MiniPlayerSection />,
+  },
+  {
     id: 'lyrics',
     label: 'lyrics.region',
     icon: <MusicNote220Regular />,
     content: <LyricsSection />,
+  },
+  {
+    id: 'video',
+    label: 'place.video',
+    icon: <Video20Regular />,
+    content: <VideoSection />,
   },
   {
     id: 'music',
@@ -123,14 +163,27 @@ const GROUPS: readonly GroupSpec[] = [
 ];
 
 /**
- * 回到这条历史记录时交还的分区、滚动位置与各张展开卡的开合
+ * 回到这条历史记录时交还的滚动位置与各张展开卡的开合；分区与子页由记录的主体交还
  * 开合只随历史记录走，新进设置页仍是各卡自己的缺省
  */
 const SCROLL_SLOT = createSnapshotSlot<{
-  readonly section: SettingsSection;
   readonly top: number;
   readonly open: Readonly<Record<string, boolean>>;
-}>();
+}>({
+  name: 'settings',
+  codec: {
+    encode: (saved) => saved,
+    decode(value) {
+      const { top, open } = recordOf(value);
+      const scroll = finite(top);
+      if (scroll === undefined) return undefined;
+      const flags = Object.entries(recordOf(open)).filter(
+        (item): item is [string, boolean] => typeof item[1] === 'boolean',
+      );
+      return { top: scroll, open: Object.fromEntries(flags) };
+    },
+  },
+});
 
 /**
  * 量一个元素的宽：挂上那一刻先量一次，画出来的第一帧就是对的排法，之后跟着它变
@@ -162,13 +215,35 @@ function useWidth<E extends HTMLElement>(): [number | null, RefCallback<E>] {
 /**
  * 设置页：左边是分区目录，右边是当前分区的设置卡，一列自己滚动；分区名是卡列顶上的大标题。
  * 页面窄时目录收成页顶的分区名，点开选分区。排法只看设置页自己分到的宽度，不看窗口。
+ * 查找框里有字时，卡列换成查找结果；打开一项就切到它所在的分区或子页，展开所在的卡并滚动到它。
  * 改动即时生效并保存，页面上没有确定键
  */
 export function SettingsPage() {
   const t = useAtomValueRawSync(translateAtom);
-  const reduced = useAtomValueRawSync(reducedMotionAtom);
+  const plural = useAtomValueRawSync(pluralAtom);
+  const classes = useStyles();
   const nav = useService(settingsNavKey);
-  const section = useAtomValueRawSync(nav.section);
+  const chosen = useAtomValueRawSync(nav.section);
+  const subpage = useAtomValueRawSync(nav.subpage);
+  const sources = useAtomValueRawSync(musicSourcesAtom);
+  const appleInstalled = useAtomValueRawSync(useService(appleMusicKey).installed);
+  // 没有在线音乐的来源时不列「在线音乐」，上次停在那里的显示第一个分区，记下的分区不改
+  const sourced = useMemo(
+    () => (sources ? GROUPS : GROUPS.filter((group) => group.id !== 'music')),
+    [sources],
+  );
+  // Apple Music 不算来源：只装了它时照样列出这个分区，里面只有它的账号
+  const groups = useMemo(
+    () =>
+      sources || !appleInstalled
+        ? sourced
+        : GROUPS.map((group) =>
+            group.id === 'music' ? { ...group, content: <AppleMusicCard /> } : group,
+          ),
+    [sources, appleInstalled, sourced],
+  );
+  const active = groups.find((group) => group.id === chosen) ?? groups[0];
+  const section = active?.id ?? chosen;
   const landing = useAtomValueRawSync(nav.landing);
   const [pageWidth, page] = useWidth<HTMLElement>();
   const [columnWidth, column] = useWidth<HTMLDivElement>();
@@ -189,57 +264,93 @@ export function SettingsPage() {
     [column],
   );
   const [expanders] = useState(createExpanderRegistry);
-  // 换分区回到顶。写在还原滚动之前：还原的分区与位置同时到，位置要盖过这一次回顶
+  const here = subpage ?? section;
+  // 查找词跟着输入时所在的分区或子页：后退、前进到另一处，或从别处指定了去处时，不再显示结果
+  const [search, setSearch] = useState({ text: '', at: here });
+  const query = landing || search.at !== here ? '' : search.text;
+  const searching = query.trim() !== '';
+  const hits = useMemo(() => searchSettings(query, t, sourced), [query, t, sourced]);
+  const beforeSearch = useRef(0);
+  const reveal = useRevealSetting(motion, scroller);
+
+  // 换分区、进出子页、开始与结束查找都回到顶。写在还原滚动之前：后退、前进时页面与位置同时到，位置要盖过这一次回顶
+  const view = searching ? 'search' : here;
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
-  }, [section]);
-  // 换分区时新内容上移并淡入：与切侧边栏项同一种过渡，旧内容当场换掉；首次挂上由页面自己的进场负责
-  const shown = useRef(section);
-  useLayoutEffect(() => {
-    if (shown.current === section) return;
-    shown.current = section;
-    const element = motion.current;
-    if (!element) return;
-    for (const running of element.getAnimations()) running.cancel();
-    for (const item of pageTransition('refresh', 'forward', reduced).enter) {
-      element.animate(item.keyframes, item.options);
-    }
-  }, [section, reduced]);
+  }, [view]);
+  useViewSwitch(motion, view);
   // 展开卡开合到位之后再落滚动位置：折叠着的卡列矮，先落会被夹短。每次还原换一个新对象，同一个 top 也会重落
   const [scrollTo, setScrollTo] = useState<{ readonly top: number } | null>(null);
   useLayoutEffect(() => {
     if (scrollTo && scroller.current) scroller.current.scrollTop = scrollTo.top;
   }, [scrollTo]);
 
-  // 从别处进来并指定了分区：焦点放到分区标题上，读屏从这里读起
+  // 从别处进来并指定了分区或子页：焦点放到页标题上，读屏从这里读起。指定了卡时展开它、焦点放到卡上
+  const spot = useAtomValueRawSync(nav.spot);
   useEffect(() => {
     if (!landing) return;
-    document.getElementById(groupTitleId(section))?.focus({ preventScroll: true });
+    const title = groupTitleId(section);
+    if (spot) {
+      expanders.restore({ ...expanders.capture(), [`${section}/${t(spot)}`]: true });
+      reveal({ spots: [t(spot)], card: t(spot), fallback: title });
+    } else document.getElementById(title)?.focus({ preventScroll: true });
+    setSearch({ text: '', at: here });
     nav.landed();
-  }, [landing, section, nav]);
+  }, [landing, spot, section, here, nav, expanders, reveal, t]);
 
   usePageSnapshot(
     SCROLL_SLOT,
     {
       capture: () => ({
-        section,
-        top: scroller.current?.scrollTop ?? 0,
+        top: searching ? beforeSearch.current : (scroller.current?.scrollTop ?? 0),
         open: expanders.capture(),
       }),
-      restore: ({ section: saved, top, open }) => {
+      restore: ({ top, open }) => {
         expanders.restore(open);
-        nav.select(saved);
         setScrollTo({ top });
       },
     },
     true,
   );
 
-  const items = GROUPS.map((group) => ({ id: group.id, label: t(group.label), icon: group.icon }));
-  const active = GROUPS.find((group) => group.id === section) ?? GROUPS[0];
+  const items = groups.map((group) => ({ id: group.id, label: t(group.label), icon: group.icon }));
+  const find = (text: string) => {
+    const next = text.trim() !== '';
+    if (next && !searching) beforeSearch.current = scroller.current?.scrollTop ?? 0;
+    if (!next && searching) reveal({ top: beforeSearch.current });
+    setSearch({ text, at: here });
+  };
   const select = (id: string) => {
-    const next = GROUPS.find((group) => group.id === id);
-    if (next) nav.select(next.id);
+    const next = groups.find((group) => group.id === id);
+    if (!next) return;
+    setSearch({ text: '', at: next.id });
+    nav.select(next.id);
+  };
+  const openHit = ({ entry }: SettingsHit) => {
+    const { page: target, card } = entry;
+    if (card) {
+      const key = `${sectionOf(target)}/${t(card)}`;
+      expanders.restore({ ...expanders.capture(), [key]: true });
+    }
+    setSearch({ text: '', at: target });
+    const nextSubpage = SETTINGS_SUBPAGES.find((id) => id === target);
+    if (!nextSubpage) nav.select(sectionOf(target));
+    else if (nextSubpage !== subpage) nav.enter(nextSubpage);
+    reveal({
+      spots: entry.spots.map((key) => t(key)),
+      card: card && t(card),
+      fallback: groupTitleId(sectionOf(target)),
+    });
+  };
+  const findKeys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!searching || event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') find('');
+    else if (event.key === 'Enter' && hits[0]) openHit(hits[0]);
+    else if (event.key === 'ArrowDown') {
+      motion.current?.querySelector<HTMLElement>('[data-settings-results] button')?.focus();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
   };
   return (
     <section
@@ -249,20 +360,44 @@ export function SettingsPage() {
       data-page="settings"
     >
       <h1 className={styles.hidden}>{t('place.settings')}</h1>
+      <div className={styles.hidden} role="status">
+        {hits.length > 0 &&
+          t(plural(hits.length, 'settings.findCountOne', 'settings.findCount'), {
+            count: hits.length,
+          })}
+      </div>
       <div ref={body} className={narrow ? `${styles.body} ${styles.narrow}` : styles.body}>
         <div className={styles.nav}>
-          <SettingsNav items={items} current={section} narrow={narrow} onSelect={select} />
+          <div className={styles.find} data-settings-find>
+            <FindBox
+              className={classes.find}
+              label={t('settings.find')}
+              value={query}
+              onText={find}
+              onKeyDown={findKeys}
+            />
+          </div>
+          <SettingsNav
+            items={items}
+            current={searching && !narrow ? '' : section}
+            narrow={narrow}
+            onSelect={select}
+          />
         </div>
         <div ref={scroller} className={styles.scroller} data-settings-scroller>
           <SettingsLayoutContext value={layout}>
             <ExpanderRegistryContext value={expanders}>
               <div ref={columnRef} className={styles.column}>
-                {active && (
+                {searching && (
+                  <SettingsResults hits={hits} sections={groups} narrow={narrow} onOpen={openHit} />
+                )}
+                {active && !searching && (
                   <SettingsGroup
                     key={active.id}
                     group={active.id}
-                    title={t(active.label)}
-                    titleHidden={narrow}
+                    title={subpage ? t(SETTINGS_SUBPAGE_LABELS[subpage]) : t(active.label)}
+                    parent={subpage ? { label: t(active.label), onSelect: nav.up } : undefined}
+                    titleHidden={narrow && !subpage}
                   >
                     {active.content}
                   </SettingsGroup>

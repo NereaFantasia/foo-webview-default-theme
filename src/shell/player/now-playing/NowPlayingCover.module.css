@@ -7,7 +7,7 @@
 }
 
 .root[data-shape='lcd'] {
-  border-radius: var(--borderRadiusLarge) 0 0 var(--borderRadiusLarge);
+  border-radius: var(--lcd-radius, var(--radius-card)) 0 0 var(--lcd-radius, var(--radius-card));
 }
 
 .root[data-shape='round'] {

@@ -1,0 +1,41 @@
+/* 高 36、圆角 18，1px 的描边画在盒子里面，键离描边内侧四周都是 2、彼此隔 2 */
+.capsule {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  height: 36px;
+  padding: calc(var(--spacingVerticalXXS) + var(--strokeWidthThin))
+    calc(var(--spacingHorizontalXXS) + var(--strokeWidthThin));
+  border-radius: var(--borderRadiusCircular);
+  backdrop-filter: var(--capsule-filter);
+  pointer-events: auto;
+}
+
+/* 圆键：36 × 36 的描边圆，键离描边内侧四周 2。按下时整颗缩（`motion/pressMotion.ts`），常驻图层建在这一圈上，
+   里面的键不另建，图标与外框始终在同一张画好的图里 */
+.ring {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--borderRadiusCircular);
+  backdrop-filter: var(--capsule-filter);
+  pointer-events: auto;
+  will-change: var(--press-layer);
+}
+
+.ring > * {
+  --press-layer: auto;
+}
+
+/* 描边画在阴影里、不占边框；高对比模式下给透明边框，由系统上色 */
+@media (forced-colors: active) {
+  .capsule,
+  .ring {
+    border: var(--strokeWidthThin) solid transparent;
+  }
+}

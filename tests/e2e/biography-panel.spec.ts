@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { biographyHtml, biographyOverviewHtml } from '../fixtures/biographySamples.ts';
 import { installPageHost } from '../fixtures/pageHost.ts';
-import { expandBiographyArticle, openBiographyLink } from '../fixtures/biographyActions.ts';
+import { expandBiographyArticle } from '../fixtures/biographyActions.ts';
 
 async function start(page: Page, body = biographyHtml()) {
   const host = await installPageHost(page);
@@ -29,11 +29,10 @@ async function start(page: Page, body = biographyHtml()) {
 
 async function enable(page: Page) {
   await page.getByRole('switch', { name: '在线艺人简介' }).check();
-  await expect(page.locator('[data-biography-link]')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Last.fm 艺人链接' })).toBeVisible();
 }
 
 async function confirm(page: Page) {
-  await openBiographyLink(page);
   await page.getByRole('button', { name: '确认艺人', exact: true }).click();
 }
 
@@ -84,8 +83,7 @@ test('惰性解析不执行网页脚本、不加载图片，实体与换行按�
   await enable(page);
   await confirm(page);
   const body = page.locator('[data-biography] p');
-  await expect(body.first()).toHaveText('安全 & 正文\n第二行');
-  await expect(body).toHaveCount(2);
+  await expect(body).toHaveText('安全 & 正文\n第二行 第二段');
   expect(await page.evaluate(() => Reflect.get(window, '__bioExecuted'))).toBeUndefined();
   expect(attempted).toEqual([]);
 });
@@ -94,7 +92,6 @@ test('错误域名不能被确认，简繁来源名经手选分别处理', async
   const host = await start(page, biographyHtml('赵咏华'));
   await change(page, 'select', '趙詠華');
   await enable(page);
-  await openBiographyLink(page);
   const field = page.getByRole('textbox', { name: 'Last.fm 艺人链接' });
   await field.fill('https://www.last.fm.evil.example/music/test');
   await confirm(page);
@@ -160,7 +157,7 @@ test('空正文与不认识的页面分开报告，重新选择不会误用其�
   await page.getByRole('button', { name: '刷新简介' }).click();
   await expect(page.getByText('无法解析此来源页面')).toBeVisible();
   await change(page, 'select', 'Other');
-  await expect(page.locator('[data-biography-link]')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Last.fm 艺人链接' })).toBeVisible();
   await expect(page.getByText('无法解析此来源页面')).toHaveCount(0);
 });
 

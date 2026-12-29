@@ -86,8 +86,8 @@ test('模式保留两份草稿，清词不清常用条件，Esc 先关菜单再�
   await expect(songs.box).toHaveValue('massive');
   await songs.view.locator('[data-filter-toggle]').click();
   await page.locator('[data-preset-chips] [data-preset="lossless"]').click();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-filter-surface]')).toHaveCount(0);
+  await songs.view.locator('[data-filter-toggle]').click();
+  await expect(page.locator('[data-filter-pane]')).toHaveCount(0);
   await songs.box.press('Alt+ArrowDown');
   const menu = page.getByRole('menu', { name: '搜索范围' });
   await expect(menu).toBeVisible();
@@ -326,6 +326,7 @@ test('数值条件加入和移除共用条件条，清输入不会清掉条件',
   await page.getByRole('spinbutton').fill('240');
   await page.getByRole('button', { name: '添加条件', exact: true }).last().click();
   await expect(songs.subtitle).toHaveText(/^4 首/);
+  await songs.view.locator('[data-filter-toggle]').click();
   const chip = songs.view.locator('[data-query-condition^="condition:"]');
   await expect(chip).toContainText('时长（秒） · 不少于 240');
   await songs.box.fill('x');
@@ -360,14 +361,15 @@ test('分类选项超过十二项即可搜索，选项减少后仍可清空已�
   await expect(songs.subtitle).toHaveText(/^14 首/);
   await songs.view.locator('[data-filter-toggle]').click();
   const facet = songs.view.locator('[data-facet-column="genre"]');
-  const search = facet.getByRole('textbox');
+  await facet.locator('[data-facet-search]').click();
+  const search = facet.getByRole('searchbox');
   await expect(search).toBeVisible();
   await search.fill('Genre 12');
-  await expect(facet.getByRole('checkbox')).toHaveCount(1);
+  await expect(facet.getByRole('option')).toHaveCount(1);
   await replace(2);
   await expect(songs.subtitle).toHaveText(/^2 首/);
   await expect(search).toBeVisible();
   await search.fill('');
-  await expect(facet.getByRole('checkbox')).toHaveCount(2);
+  await expect(facet.getByRole('option')).toHaveCount(2);
   expect(songs.errors).toEqual([]);
 });

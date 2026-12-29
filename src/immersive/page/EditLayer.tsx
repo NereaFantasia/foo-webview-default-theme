@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent,
   type SVGProps,
   type WheelEvent,
@@ -22,13 +23,14 @@ import {
 import { mergeOptions, withStoredOption, type StoredOptions } from '../scene/presetOptions.ts';
 import { useSceneFrame } from '../scene/sceneContext.ts';
 import { presetOptionsPref } from '../scene/scenePrefs.ts';
-import { chooseEditCategory } from './editSession.ts';
+import { editPointedAtom, openEditPage, pointEditOption } from './editSession.ts';
 import type { EditLayerProps } from './EditHost.tsx';
 import styles from './EditLayer.module.css';
 import { hitTarget, useTargets } from './editTargets.ts';
 import { withoutOptions, writePresetOptions } from './PresetSections.tsx';
+import { useBlankClick } from './useBlankClick.ts';
 
-/** 元素边界框标注标签映射表 */
+/** 画面上能点的元素的名字 */
 const TARGET_LABELS: Readonly<Record<string, MessageKey>> = {
   cover: 'immersive.edit.target.cover',
   capsule: 'immersive.group.capsule',
@@ -37,26 +39,26 @@ const TARGET_LABELS: Readonly<Record<string, MessageKey>> = {
 const NONE: EditHandles = { handles: [], gestures: [] };
 const EMPTY: StoredOptions = {};
 
-/** 标签高度（字号 200 行高加内边距）及与线框间距：上方空间充足时外置呈现 */
-const NAME_HEIGHT = 20;
-const NAME_GAP = 6;
+/** 小签的高，以及它离元素、离握条的间距 */
+const TAG_HEIGHT = 32;
+const TAG_GAP = 8;
+/** 线在窗口这一比例以右时，小签放到线的左边，不压到面板底下 */
+const TAG_FLIP = 0.6;
+/** 元素顶到窗口上缘时，名字写在里面，与顶部的键同一行 */
+const TAG_INSET = { x: 32, y: 20 };
 
 /**
- * 边界线框与标签：`hover` 为非当前分类的悬停元素，显示淡色线框。`current` 为当前分类的选中元素，显示强调色细边框。
- * `name` 为已呈现调节参考线的当前分类元素，仅展示名称标签而不重复绘制边框
- *
- * 边框贴合元素的实际边缘与圆角绘制，线位于元素内侧。贴着或超出窗口边缘的边推到窗外，不绘制半条线
+ * 描框：指针指到的元素带名字，当前内页的元素只描一圈（贴着窗口边的封面不描）。贴合元素的实际边缘与圆角，线在元素内侧；
+ * 贴着或超出窗口边缘的边推到窗外，不画半条线
  */
 function Outline({
   target,
   box,
   label,
-  tone,
 }: {
   readonly target: EditTarget;
   readonly box: Size;
-  readonly label: string;
-  readonly tone: 'hover' | 'current' | 'name';
+  readonly label?: string;
 }) {
   const { rect, radius } = target;
   const left = rect.x <= 0.5 ? -4 : rect.x;
@@ -64,31 +66,40 @@ function Outline({
   const right = rect.x + rect.width >= box.width - 0.5 ? box.width + 4 : rect.x + rect.width;
   const bottom = rect.y + rect.height >= box.height - 0.5 ? box.height + 4 : rect.y + rect.height;
   if (right <= left || bottom <= top) return null;
-  const shownLeft = Math.max(left, 0);
-  const shownTop = Math.max(top, 0);
-  const outside = shownTop >= NAME_HEIGHT + NAME_GAP + 2;
+  const outside = top >= TAG_HEIGHT + TAG_GAP;
   return (
     <>
-      {tone !== 'name' && (
-        <div
-          className={styles.outline}
-          data-tone={tone}
-          style={{ left, top, width: right - left, height: bottom - top, borderRadius: radius }}
-        />
+      <div
+        className={styles.outline}
+        style={{ left, top, width: right - left, height: bottom - top, borderRadius: radius }}
+      />
+      {label && (
+        <span
+          className={styles.tag}
+          style={
+            outside
+              ? { left: Math.max(left, 0), top: top - TAG_HEIGHT - TAG_GAP }
+              : { left: Math.max(left, 0) + TAG_INSET.x, top: Math.max(top, 0) + TAG_INSET.y }
+          }
+        >
+          {label}
+        </span>
       )}
-      <span
-        className={styles.name}
-        data-tone={tone}
-        style={
-          outside
-            ? { left: shownLeft, top: shownTop - NAME_HEIGHT - NAME_GAP }
-            : { left: shownLeft + 8, top: shownTop + 8 }
-        }
-      >
-        {label}
-      </span>
     </>
   );
+}
+
+/** 握条的位置：直线的中点，椭圆弧最外的一点 */
+function gripOf(guide: HandleGuide): Point {
+  if (guide.kind === 'ellipse') return { x: guide.center.x + guide.rx, y: guide.center.y };
+  return { x: (guide.from.x + guide.to.x) / 2, y: (guide.from.y + guide.to.y) / 2 };
+}
+
+/** 线的渐变走向：沿着线，两端淡出。弧按竖向算 */
+function fadeOf(guide: HandleGuide): { readonly from: Point; readonly to: Point } {
+  if (guide.kind === 'line') return guide;
+  const { x, y, height } = guide.clip;
+  return { from: { x, y }, to: { x, y: y + height } };
 }
 
 type GuideEvents = Pick<
@@ -96,22 +107,27 @@ type GuideEvents = Pick<
   'onPointerEnter' | 'onPointerLeave' | 'onPointerDown' | 'onDoubleClick'
 >;
 
-/** 参考线渲染层：支持直线或由 `clip` 裁剪的椭圆弧 */
+/** 一层线：直线，或裁在 `clip` 里的椭圆弧 */
 function Shape({
   guide,
   className,
+  stroke,
   clip,
   events,
 }: {
   readonly guide: HandleGuide;
   readonly className: string;
+  /** 描边用的渐变标识；命中带不给 */
+  readonly stroke?: string;
   readonly clip: string | undefined;
   readonly events?: GuideEvents;
 }) {
+  const paint = stroke && `url(#${stroke})`;
   if (guide.kind === 'line') {
     return (
       <line
         className={className}
+        stroke={paint}
         x1={guide.from.x}
         y1={guide.from.y}
         x2={guide.to.x}
@@ -123,6 +139,7 @@ function Shape({
   return (
     <ellipse
       className={className}
+      stroke={paint}
       cx={guide.center.x}
       cy={guide.center.y}
       rx={guide.rx}
@@ -133,20 +150,63 @@ function Shape({
   );
 }
 
+/** 一条能拖的线：深色垫底、看得见的线、两侧各 6 像素的命中带。前两层用同一走向的渐变，两端淡出 */
+function Guide({
+  id,
+  guide,
+  events,
+}: {
+  readonly id: string;
+  readonly guide: HandleGuide;
+  readonly events: GuideEvents;
+}) {
+  const { from, to } = fadeOf(guide);
+  const clip = guide.kind === 'ellipse' ? `${id}-clip` : undefined;
+  const fade = (name: string, className: string | undefined) => (
+    <linearGradient
+      id={`${id}-${name}`}
+      className={className}
+      gradientUnits="userSpaceOnUse"
+      x1={from.x}
+      y1={from.y}
+      x2={to.x}
+      y2={to.y}
+    >
+      <stop offset="0" stopOpacity="0" />
+      <stop offset="0.3" />
+      <stop offset="0.7" />
+      <stop offset="1" stopOpacity="0" />
+    </linearGradient>
+  );
+  return (
+    <g>
+      {fade('halo', styles.haloFade)}
+      {fade('line', styles.lineFade)}
+      {guide.kind === 'ellipse' && (
+        <clipPath id={clip}>
+          <rect {...guide.clip} />
+        </clipPath>
+      )}
+      <Shape guide={guide} className={styles.halo} stroke={`${id}-halo`} clip={clip} />
+      <Shape guide={guide} className={styles.stroke} stroke={`${id}-line`} clip={clip} />
+      <Shape guide={guide} className={styles.hit} clip={clip} events={events} />
+    </g>
+  );
+}
+
 /**
- * 预设配置可视化编辑图层：接管指针交互，绘制元素边界框、交互式调节参考线与数值悬浮读数
+ * 设置编辑时盖在预设画面上的一层：接管指针，画出能点的元素与当前内页能拖的线
  *
- * 指针悬停至可编辑元素时显示淡色线框与标签，点击切换到以它为目标的第一个分类。当前分类元素显示标签，
- * 其可调整的维度与边距通过几何参考线呈现（`PresetEntry.handles`）。参考线平时呈虚线，悬停或拖拽时转为强调色实线，
- * 光标自动切换为水平或垂直调整指示。参考线两侧各 6 像素均为有效拖拽响应区，调整值按步长量化并约束在取值区间内，并在发生变更时持久化
- * 双击参考线重置为默认值。在手势目标区域可直接拖拽或滚轮滚动调节（如满幅封面的取景偏移与画面缩放）
+ * 指到元素时描框写名，点一下进入第一个以它为目标的内页；当前内页的目标就是它时不动。线由预设声明
+ * （`PresetEntry.handles`），平时是两端渐隐的细线，中段带握条；指到或拖动时换成强调色，旁边写项名与值，
+ * 面板里对应的一行同时亮起，反过来指到那一行时线也亮。值按步长取整、夹在范围里，变了才写存档；双击线回到缺省。
+ * 手势目标（满幅封面）上可以直接拖着取景、滚轮缩放。点在元素与线以外等于「完成」
  *
- * 拖动调整期间隐藏配置卡片以避让视图，仅保留当前调节参考线与指针旁的数值读数，参考线、边框与文本标签底下都垫一圈淡的深色，亮色封面上也清晰可辨
- * 所有几何参考线集成于单一 SVG 视图中，可视线段与触控响应区域几何参数严格对齐
- * 本图层不获取键盘焦点，对屏幕阅读器隐藏：所有参数均可在配置卡片中通过表单控件无障碍调节
+ * 拖动时面板让位，画面上只留正在拖的那条线与它的值，取景时一条线也不留。
+ * 这一层不接键盘焦点，对读屏隐藏：同样的值都能在面板里调
  */
 export function EditLayer({
-  categories,
+  pages,
   current,
   onDragging,
   leaving,
@@ -169,27 +229,30 @@ export function EditLayer({
     () => preset.handles?.({ box, centered, values, targets }) ?? NONE,
     [preset, box, centered, values, targets],
   );
-  const handles = plan.handles.filter((handle) => handle.group === current.id);
-  const gesture = plan.gestures.find((candidate) => candidate.group === current.id);
+  const handles = plan.handles.filter((handle) => handle.group === current?.id);
+  const gesture = plan.gestures.find((candidate) => candidate.group === current?.id);
   const [hover, setHover] = useState<string | null>(null);
-  /** 指针当前停留的参考线标识。拖拽中的参考线单独跟踪，拖拽过程中指针移出参考线仍保持捕获 */
-  const [over, setOver] = useState<string | null>(null);
+  // 指着的项记在编辑状态里，与面板的行共用；拖动时线另记一份，指针移出去仍算拖着它
+  const pointed = useAtomValueRawSync(editPointedAtom);
+  const [over, setOver] = useState(false);
   const [held, setHeld] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  /** 取景与缩放没有线，值写在指针旁 */
   const [readout, setReadout] = useState<{ readonly text: string; readonly at: Point } | null>(
     null,
   );
 
   const items = preset.panel.flatMap((group) => group.items);
-  const describe = (next: Readonly<Record<string, number>>) =>
+  const describe = (next: Readonly<Record<string, unknown>>) =>
     Object.entries(next)
       .map(([key, value]) => {
         const item = items.find((candidate) => candidate.key === key);
-        return item ? `${t(item.label)} ${value}${item.unit ?? ''}` : '';
+        return item ? `${t(item.label)} ${String(value)}${item.unit ?? ''}` : '';
       })
       .filter(Boolean)
       .join(' · ');
 
-  /** 按步长取整、约束到有效区间后写入存储。返回取整后的值，读数使用它 */
+  /** 按步长取整、夹到范围里再写存档，返回取整后的值 */
   const write = (raw: Readonly<Record<string, number>>): Record<string, number> => {
     const latest = store.get(presetOptionsPref.atom)[preset.id] ?? EMPTY;
     let next = latest;
@@ -208,7 +271,7 @@ export function EditLayer({
     return { x: event.clientX - (origin?.left ?? 0), y: event.clientY - (origin?.top ?? 0) };
   };
 
-  /** 启动指针拖拽交互：`key` 为当前调节的参考线标识，自由手势交互时不指定标识 */
+  /** 开始拖动。`key` 是正在拖的线，取景时给 null */
   const track = (
     event: PointerEvent<Element>,
     apply: (point: Point) => Readonly<Record<string, number>>,
@@ -220,12 +283,14 @@ export function EditLayer({
     const element = event.currentTarget;
     element.setPointerCapture(event.pointerId);
     onDragging(true);
+    setDragging(true);
     setHeld(key);
-    // 拖拽目标可能为 SVG 图元（Element 类型），手动收窄类型以获取指针坐标
+    // 拖的可能是 SVG 图元（Element 类型），事件收窄后才取得到指针坐标
     const move = (next: Event) => {
       if (!(next instanceof MouseEvent)) return;
       const point = toScene(next);
-      setReadout({ text: describe(write(apply(point))), at: point });
+      const settled = write(apply(point));
+      if (key === null) setReadout({ text: describe(settled), at: point });
     };
     const end = () => {
       element.removeEventListener('pointermove', move);
@@ -233,6 +298,7 @@ export function EditLayer({
       element.removeEventListener('pointercancel', end);
       element.removeEventListener('lostpointercapture', end);
       onDragging(false);
+      setDragging(false);
       setHeld(null);
       setReadout(null);
     };
@@ -250,8 +316,16 @@ export function EditLayer({
       track(event, (point) => captured.drag({ x: point.x - start.x, y: point.y - start.y }), null);
       return;
     }
-    const category = categories.find((candidate) => hit !== null && candidate.target === hit);
-    if (category) chooseEditCategory(store, category.id);
+    if (hit === null || hit === current?.target) return;
+    const page = pages.find((candidate) => candidate.target === hit);
+    if (page) openEditPage(store, page.id);
+  };
+
+  const onBlank = useBlankClick(!leaving);
+  const onClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    // 线是这一层的子元素，点在线上不算空白
+    if (event.target !== event.currentTarget) return;
+    if (hitTarget(targets, toScene(event)) === null) onBlank(event);
   };
 
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
@@ -261,19 +335,26 @@ export function EditLayer({
   };
 
   const eventsOf = (handle: EditHandle): GuideEvents => ({
-    onPointerEnter: () => setOver(handle.key),
-    onPointerLeave: () => setOver((last) => (last === handle.key ? null : last)),
+    onPointerEnter: () => {
+      setOver(true);
+      pointEditOption(store, handle.key, true);
+    },
+    onPointerLeave: () => {
+      setOver(false);
+      pointEditOption(store, handle.key, false);
+    },
     onPointerDown: (event) =>
       track(event, (point) => ({ [handle.key]: handle.value(point) }), handle.key),
     onDoubleClick: () => writePresetOptions(store, preset, withoutOptions(stored, [handle.key])),
   });
 
-  const dragging = readout !== null;
-  const active = held ?? over;
-  // 拖动时只绘制正在拖动的那条线。取景时一条也不绘制
+  const active = held ?? pointed;
+  // 拖动时只画正在拖的那条线，取景时一条也不画
   const shown = dragging ? handles.filter((handle) => handle.key === held) : handles;
-  const selected = current.target ? targets[current.target] : undefined;
-  const hovered = hover && hover !== current.target && !over ? targets[hover] : undefined;
+  const lit = shown.find((handle) => handle.key === active);
+  const grip = lit?.guides[0] && gripOf(lit.guides[0]);
+  const selected = current?.target ? targets[current.target] : undefined;
+  const hovered = hover && hover !== current?.target && !over ? targets[hover] : undefined;
   const busy = quiet || dragging;
   return (
     <div
@@ -286,22 +367,17 @@ export function EditLayer({
       onPointerMove={(event) => setHover(hitTarget(targets, toScene(event)))}
       onPointerLeave={() => setHover(null)}
       onPointerDown={onPointerDown}
+      onClick={onClick}
       onWheel={onWheel}
     >
-      {!busy && selected && current.target && (
-        <Outline
-          target={selected}
-          box={box}
-          label={t(TARGET_LABELS[current.target] ?? 'immersive.settings')}
-          tone={handles.length > 0 ? 'name' : 'current'}
-        />
+      {!busy && selected && selected.rect.x > 0 && selected.rect.y > 0 && (
+        <Outline target={selected} box={box} />
       )}
       {!busy && hovered && hover && (
         <Outline
           target={hovered}
           box={box}
           label={t(TARGET_LABELS[hover] ?? 'immersive.settings')}
-          tone="hover"
         />
       )}
       {!quiet && (
@@ -313,41 +389,68 @@ export function EditLayer({
               data-axis={handle.axis}
               data-active={active === handle.key || undefined}
             >
-              {handle.guides.map((guide, index) => {
-                const clip =
-                  guide.kind === 'ellipse' ? `edit-clip-${handle.key}-${index}` : undefined;
-                return (
-                  <g key={index}>
-                    {guide.kind === 'ellipse' && clip && (
-                      <clipPath id={clip}>
-                        <rect
-                          x={guide.clip.x}
-                          y={guide.clip.y}
-                          width={guide.clip.width}
-                          height={guide.clip.height}
-                        />
-                      </clipPath>
-                    )}
-                    <Shape guide={guide} className={styles.halo} clip={clip} />
-                    <Shape guide={guide} className={styles.stroke} clip={clip} />
-                    <Shape
-                      guide={guide}
-                      className={styles.hit}
-                      clip={clip}
-                      events={eventsOf(handle)}
-                    />
-                  </g>
-                );
-              })}
+              {handle.guides.map((guide, index) => (
+                <Guide
+                  key={index}
+                  id={`edit-${handle.key}-${index}`}
+                  guide={guide}
+                  events={eventsOf(handle)}
+                />
+              ))}
             </g>
           ))}
         </svg>
       )}
+      {!quiet &&
+        shown.flatMap((handle) =>
+          handle.guides.map((guide, index) => {
+            if (guide.kind === 'line' && guide.bare) return null;
+            const at = gripOf(guide);
+            return (
+              <span
+                key={`${handle.key}-${index}`}
+                className={styles.grip}
+                data-axis={handle.axis}
+                data-active={active === handle.key || undefined}
+                style={{ left: at.x, top: at.y }}
+              />
+            );
+          }),
+        )}
+      {!quiet && lit && grip && (
+        <span
+          className={styles.tag}
+          data-beside={
+            lit.axis === 'y' ? 'above' : grip.x > box.width * TAG_FLIP ? 'before' : 'after'
+          }
+          style={{ left: grip.x, top: grip.y }}
+        >
+          {describe({ [lit.key]: values[lit.key] })}
+        </span>
+      )}
       {readout && (
-        <span className={styles.readout} style={{ left: readout.at.x, top: readout.at.y }}>
+        <span
+          className={styles.tag}
+          data-beside="pointer"
+          style={{ left: readout.at.x, top: readout.at.y }}
+        >
           {readout.text}
         </span>
       )}
     </div>
+  );
+}
+
+/** 图纸的编辑层：没有能点的元素，点哪里都等于「完成」 */
+export function BlankLayer({ leaving }: Pick<EditLayerProps, 'leaving'>) {
+  const onBlank = useBlankClick(!leaving);
+  return (
+    <div
+      className={styles.layer}
+      aria-hidden
+      data-edit-layer
+      data-leaving={leaving || undefined}
+      onClick={onBlank}
+    />
   );
 }

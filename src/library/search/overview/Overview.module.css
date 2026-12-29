@@ -1,0 +1,111 @@
+.zone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXL);
+  min-width: 0;
+  container: result-zone / inline-size;
+}
+.zone ~ .zone {
+  margin-top: var(--spacingVerticalXXL);
+  padding-top: var(--spacingVerticalXXL);
+  border-top: var(--strokeWidthThin) solid var(--line);
+}
+.zoneHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacingVerticalXXS) var(--spacingHorizontalM);
+  /* 区标题离它的第一节比节与节之间近 */
+  margin-bottom: calc(var(--spacingVerticalS) * -1);
+}
+.zoneHead h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  margin: 0;
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+.mark {
+  display: flex;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--text-secondary);
+}
+.mark img {
+  width: 20px;
+  height: 20px;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  border: 0;
+  border-radius: var(--borderRadiusMedium);
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.link svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+.link:hover svg {
+  color: var(--colorNeutralForeground1);
+}
+.link:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: 2px;
+}
+.counts {
+  display: flex;
+  gap: var(--spacingHorizontalM);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  font-variant-numeric: tabular-nums;
+}
+/* 上下排的断点同 `Overview.tsx` 的 `STACKED_WIDTH` */
+.split {
+  display: grid;
+  grid-template-columns: 336px minmax(0, 1fr);
+  column-gap: var(--spacingHorizontalXXL);
+}
+.split > * {
+  min-width: 0;
+}
+.split[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 宽窗：左栏一排放得下四位艺人，最佳匹配的卡片改成横排 */
+@container result-zone (min-width: 1700px) {
+  .split:not([data-single]) {
+    grid-template-columns: 500px minmax(0, 1fr);
+  }
+}
+@container result-zone (max-width: 760px) {
+  .split:not([data-single]) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--spacingVerticalXXL);
+  }
+}
+.section {
+  min-width: 0;
+}
+.zone section > header {
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase400);
+}
+.zone section > header h2 {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.faces {
+  display: grid;
+}

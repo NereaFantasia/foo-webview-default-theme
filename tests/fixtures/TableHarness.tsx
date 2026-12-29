@@ -278,13 +278,14 @@ export function TableHarness({ services, scenario }: TableHarnessProps) {
   useEffect(() => startupOverlay.dismiss(), []);
   const table = useMemo(
     () => ({
+      drops: services.drops,
       ratings: services.ratings,
       playingKey: playingTrackKeyAtom,
       audible: playingAudibleAtom,
       trackKey: trackKeyOf,
       PlayingMark,
     }),
-    [services.ratings],
+    [services.drops, services.ratings],
   );
   const [columns] = useState(() => {
     const offered: ColumnId[] = HARNESS_COLUMNS.filter((id) => scenario.cover || id !== 'cover');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readNcmComponentState } from '../../../src/server/ncmComponent.ts';
+import { readMusicComponents, readNcmComponentState } from '../../../src/server/ncmComponent.ts';
 
 const PACKAGE = {
   version: '4.41.1',
@@ -32,4 +32,23 @@ describe('网易云组件状态读取', () => {
   ])('拒绝不合法的状态 %#', (patch) => {
     expect(readNcmComponentState({ ...STATE, ...patch })).toBeNull();
   });
+});
+
+describe('各来源包的状态', () => {
+  const installed = { ...STATE, phase: 'installed', received: 0 };
+
+  it('带上正在用的版本与新版本的状态', () => {
+    const entry = { name: 'ncm', ...installed, installed: '1.0.0', update: STATE };
+    expect(readMusicComponents([entry])).toEqual([entry]);
+    expect(readMusicComponents([{ name: 'ncm', ...installed }])).toEqual([
+      { name: 'ncm', ...installed, installed: null, update: null },
+    ]);
+  });
+
+  it.each([{ installed: 1 }, { update: { ...STATE, phase: 'loaded' } }, { name: 'NCM' }])(
+    '有一项不合法时整份不收 %#',
+    (patch) => {
+      expect(readMusicComponents([{ name: 'ncm', ...installed, ...patch }])).toBeNull();
+    },
+  );
 });

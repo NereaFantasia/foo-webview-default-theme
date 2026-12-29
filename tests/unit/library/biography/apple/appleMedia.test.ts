@@ -3,7 +3,6 @@ import {
   appleImageBase,
   appleImageUrl,
   appleLogoUrl,
-  appleVideoUrl,
   readAppleClipFromPage,
   readAppleLogo,
   readApplePhoto,
@@ -40,13 +39,6 @@ describe('Apple 图片与视频地址', () => {
   it('按显示尺寸拼出取图地址', () => {
     expect(appleImageUrl(THUMB, 600, 600, 'jpg')).toBe(`${THUMB}/600x600bb.jpg`);
     expect(appleImageUrl(THUMB, 600, 196, 'png', 'bb')).toBe(`${THUMB}/600x196bb.png`);
-  });
-
-  it('视频只认 mvod.itunes.apple.com 的 HLS 主列表', () => {
-    expect(appleVideoUrl(HLS)).toBe(HLS);
-    expect(appleVideoUrl(HLS.replace('mvod.itunes.apple.com', 'example.com'))).toBeNull();
-    expect(appleVideoUrl(HLS.replace('.m3u8', '.mp4'))).toBeNull();
-    expect(appleVideoUrl(`${HLS}?token=1`)).toBeNull();
   });
 
   it('艺术字图片的尺寸可以是数字或数字串，读不出尺寸的整项不要', () => {

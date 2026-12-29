@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RELEASE_SORT,
   findReleases,
+  identityAlbumsOf,
   isFeatured,
   kindOptions,
   layoutReleases,
   mergeReleases,
   naturalRelease,
+  ownReleases,
   releaseGroup,
   sortReleases,
   versionOptions,
@@ -14,6 +16,7 @@ import {
   withVersions,
   type ReleaseKind,
 } from '../../../../src/library/online/artistReleases.ts';
+import type { ArtistAlbumsState } from '../../../../src/library/online/artistAlbums.ts';
 import type { MusicAlbum, MusicAlbumSubType } from '../../../../src/server/musicObjects.ts';
 import { artistAlbumCatalog } from '../../../fixtures/artistAlbums.ts';
 import { musicAlbum } from '../../../fixtures/music.ts';
@@ -121,6 +124,45 @@ describe('艺人专辑的分组', () => {
     expect(layout.featured).toHaveLength(3);
     expect(layout.singles).toHaveLength(10);
     expect(layout.albums).toHaveLength(15);
+  });
+});
+
+describe('身份认定用的专辑名单', () => {
+  const state = (patch: Partial<ArtistAlbumsState>): ArtistAlbumsState => ({
+    phase: 'ready',
+    failure: null,
+    albums: [],
+    total: null,
+    cursor: null,
+    truncated: false,
+    paused: false,
+    loadingMore: false,
+    moreFailed: false,
+    ...patch,
+  });
+
+  it('首页还没取回时是 null，认定等着；首页取失败时是空表，按没有专辑认定', () => {
+    expect(identityAlbumsOf(undefined, SELF)).toBeNull();
+    expect(identityAlbumsOf(state({ phase: 'loading' }), SELF)).toBeNull();
+    expect(
+      identityAlbumsOf(state({ phase: 'failed', failure: 'backend-unavailable' }), SELF),
+    ).toEqual([]);
+  });
+
+  it('只含自己的专辑、合集、单曲与 EP，客串的不算；年份读不出是 null，曲数没给记 0', () => {
+    const albums = [
+      own('1', { title: 'Own', releaseDate: '2005-11-11', trackCount: 12 }),
+      own('2', { title: 'Single', kind: 'single', releaseDate: null, trackCount: null }),
+      musicAlbum('3', {
+        title: 'Guest',
+        artists: [...OTHER, { ref: SELF, name: 'Nujabes' }],
+      }),
+    ];
+    expect(titles(ownReleases(albums, SELF))).toEqual(['Own', 'Single']);
+    expect(identityAlbumsOf(state({ albums }), SELF)).toEqual([
+      { name: 'Own', year: 2005, trackCount: 12 },
+      { name: 'Single', year: null, trackCount: 0 },
+    ]);
   });
 });
 

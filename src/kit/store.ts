@@ -1,4 +1,4 @@
 import type { createStore } from 'jotai/vanilla';
 
-/** 整页只有一个 Jotai store：服务把状态写进它，组件经 jotai 的 `Provider` 从同一份里读 */
+/** Jotai 的 store。各服务写入状态，组件经 `Provider` 读取，两者应使用同一个实例 */
 export type Store = ReturnType<typeof createStore>;

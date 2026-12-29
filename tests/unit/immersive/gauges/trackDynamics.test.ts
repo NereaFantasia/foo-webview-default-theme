@@ -1,16 +1,23 @@
 import { atom } from 'jotai/vanilla';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { entries, resetEventLog } from '../../../../src/diagnostics/eventLog.ts';
-import { PcmUnavailableError } from '../../../../src/immersive/analysis/trackAnalysis.ts';
+import {
+  PcmUnavailableError,
+  type ResultCache,
+} from '../../../../src/immersive/analysis/trackAnalysis.ts';
 import {
   measureTrack,
-  segmentSeconds,
+  resolveDynamics,
   startTrackDynamics,
   trackDynamicsAtom,
+} from '../../../../src/immersive/gauges/trackDynamics.ts';
+import type { TrackDynamics } from '../../../../src/immersive/gauges/pcmMeasure.ts';
+import {
+  segmentSeconds,
   type DynamicsTrack,
   type PcmPlanes,
   type PlanesSource,
-} from '../../../../src/immersive/gauges/trackDynamics.ts';
+} from '../../../../src/immersive/gauges/pcmRun.ts';
 import { flush, startPlayingTrack } from '../../../fixtures/playingTrack.ts';
 import { makeTrack } from '../../../fixtures/tracks.ts';
 
@@ -66,6 +73,36 @@ const TRACK: DynamicsTrack = {
   sampleRate: RATE,
   channels: 2,
 };
+
+const SAVED: TrackDynamics = {
+  dynamicRange: 9,
+  integrated: -11,
+  loudnessRange: 6,
+  silence: { lead: 0, tail: 1 },
+  effectiveBits: 16,
+  ceiling: 20000,
+  twin: true,
+  truePeak: 0.4,
+  clips: 3,
+};
+
+describe('resolveDynamics', () => {
+  test('存过的直接用、不解码；没存过时解码并存下，取不到时不存', async () => {
+    const { signal } = new AbortController();
+    const saved: TrackDynamics[] = [];
+    const cache = (value: TrackDynamics | null): ResultCache<TrackDynamics> => ({
+      open: async () => ({ value, save: (next) => void saved.push(next) }),
+    });
+    const fake = fakeSource();
+    expect(await resolveDynamics(TRACK, fake.source, cache(SAVED), signal)).toBe(SAVED);
+    expect(fake.ranges).toEqual([]);
+    const measured = await resolveDynamics(TRACK, fake.source, cache(null), signal);
+    expect(measured?.integrated).toBeCloseTo(-23, 0);
+    expect(saved).toEqual([measured]);
+    expect(await resolveDynamics(TRACK, async () => null, cache(null), signal)).toBeNull();
+    expect(saved).toHaveLength(1);
+  });
+});
 
 describe('measureTrack', () => {
   test('段长：3 s 的整数倍、不超过 30 s、一段不超过 16 MiB；报未知时取上限', () => {
@@ -152,11 +189,11 @@ describe('measureTrack', () => {
 const A = makeTrack({ path: 'file://E:/Music/a.flac', duration: 70, sampleRate: RATE });
 const B = makeTrack({ path: 'file://E:/Music/b.flac', duration: 10, sampleRate: RATE });
 
-async function setup(source: PlanesSource | null) {
+async function setup(source: PlanesSource | null, cache?: ResultCache<TrackDynamics>) {
   const player = await startPlayingTrack();
   player.play(A);
   const active = atom(true);
-  const service = startTrackDynamics(player.store, { source, pause: now, active });
+  const service = startTrackDynamics(player.store, { source, pause: now, active, cache });
   onTestFinished(() => service.dispose());
   return {
     ...player,
@@ -224,6 +261,28 @@ describe('startTrackDynamics', () => {
   test('没有来源是 unavailable', async () => {
     const { model } = await setup(null);
     expect(model()).toStrictEqual({ status: 'unavailable', result: null });
+  });
+
+  test('给了缓存：存着就不解码；没存过算完存下', async () => {
+    const saved: TrackDynamics[] = [];
+    const cache: ResultCache<TrackDynamics> = {
+      open: async (track) => ({
+        value: track.handle === A.handle ? SAVED : null,
+        save: (value) => saved.push(value),
+      }),
+    };
+    const fake = fakeSource();
+    const { play, model } = await setup(fake.source, cache);
+    await flush();
+    expect(model()).toStrictEqual({
+      status: 'ready',
+      result: SAVED,
+    });
+    expect(fake.ranges).toHaveLength(0);
+    play(B);
+    await vi.waitFor(() => expect(model().status).toBe('ready'));
+    expect(saved).toStrictEqual([model().result]);
+    expect(fake.ranges.length).toBeGreaterThan(0);
   });
 
   test('释放：中止在途的解码，结果丢掉', async () => {

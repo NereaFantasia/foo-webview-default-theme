@@ -3,14 +3,15 @@ import {
   MenuButton,
   Option,
   PopoverTrigger,
-  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from './Tooltip.tsx';
 import {
   ChevronDownUp16Regular,
   ChevronUpDown16Regular,
+  Edit16Regular,
   Grid20Regular,
   LineHorizontal320Regular,
   LineHorizontal420Regular,
@@ -18,7 +19,7 @@ import {
   List20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import type { ReactElement, ReactNode } from 'react';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { Popover } from '../motion/Surfaces.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
@@ -45,7 +46,8 @@ const useStyles = makeStyles({
     display: 'grid',
     rowGap: tokens.spacingVerticalM,
     boxSizing: 'border-box',
-    width: '300px',
+    // 三项带图标的分段按英文最长的一项（Comfortable）放得下来定
+    width: '320px',
     maxWidth: 'calc(100vw - 32px)',
     padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalM} ${tokens.spacingVerticalS}`,
   },
@@ -70,7 +72,18 @@ const useStyles = makeStyles({
     columnGap: tokens.spacingHorizontalXS,
     '& > button': { minWidth: 0 },
   },
+  withEdit: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: tokens.spacingHorizontalXS,
+  },
 });
+
+/** 面板的表面：宽度、留白与各节的间隔。「视图」以外的显示设置面板也用它 */
+export function ViewPanelSurface(props: ComponentProps<typeof PopoverSurface>) {
+  const classes = useStyles();
+  return <PopoverSurface {...props} className={classes.surface} />;
+}
 
 export interface ViewPanelProps {
   /** 宽档键上带「视图」二字；其余档只留图标 */
@@ -90,7 +103,6 @@ export function ViewPanel({ labelled, form, buttonAttributes, children }: ViewPa
   const t = useAtomValueRawSync(translateAtom);
   const controls = useViewControlStyles();
   const command = useCommandButtonStyles();
-  const classes = useStyles();
   return (
     <Popover positioning="below-end" trapFocus>
       <PopoverTrigger disableButtonEnhancement>
@@ -107,9 +119,7 @@ export function ViewPanel({ labelled, form, buttonAttributes, children }: ViewPa
           </MenuButton>
         </Tooltip>
       </PopoverTrigger>
-      <PopoverSurface className={classes.surface} aria-label={t('query.view')}>
-        {children}
-      </PopoverSurface>
+      <ViewPanelSurface aria-label={t('query.view')}>{children}</ViewPanelSurface>
     </Popover>
   );
 }
@@ -147,6 +157,8 @@ export interface ViewGroupingProps<T extends string> {
   readonly order?: { readonly descending: boolean; onChange(descending: boolean): void };
   /** 分组此刻不起作用（如页面在筛选态、只列命中）：依据下拉与展开、折叠都置灰，设置原样留着 */
   readonly disabled?: boolean;
+  /** 下拉右侧的编辑键，打开当前依据的设置；`label` 是它的无障碍名称与提示 */
+  readonly edit?: { readonly label: string; run(): void };
 }
 
 /** 分组或分节先后的升序、降序两段，与排序方向无关 */
@@ -183,32 +195,51 @@ export function ViewGrouping<T extends string>({
   fold,
   order,
   disabled = false,
+  edit,
 }: ViewGroupingProps<T>) {
   const t = useAtomValueRawSync(translateAtom);
   const classes = useStyles();
   const controls = useViewControlStyles();
   const current = options.find((option) => option.value === value);
+  const dropdown = (
+    <ScrollDropdown
+      inlinePopup
+      aria-label={label}
+      className={controls.field}
+      value={current?.label ?? ''}
+      selectedOptions={[value]}
+      disabled={disabled}
+      onOptionSelect={(_, data) => {
+        const next = options.find((option) => option.value === data.optionValue);
+        if (next) onChange(next.value);
+      }}
+      data-view-grouping
+    >
+      {options.map((option) => (
+        <Option key={option.value} value={option.value}>
+          {option.label}
+        </Option>
+      ))}
+    </ScrollDropdown>
+  );
   return (
     <ViewSection label={label}>
-      <ScrollDropdown
-        inlinePopup
-        aria-label={label}
-        className={controls.field}
-        value={current?.label ?? ''}
-        selectedOptions={[value]}
-        disabled={disabled}
-        onOptionSelect={(_, data) => {
-          const next = options.find((option) => option.value === data.optionValue);
-          if (next) onChange(next.value);
-        }}
-        data-view-grouping
-      >
-        {options.map((option) => (
-          <Option key={option.value} value={option.value}>
-            {option.label}
-          </Option>
-        ))}
-      </ScrollDropdown>
+      {edit ? (
+        <div className={classes.withEdit}>
+          {dropdown}
+          <Tooltip content={edit.label} relationship="label">
+            <Button
+              className={controls.field}
+              icon={<Edit16Regular />}
+              disabled={disabled}
+              onClick={edit.run}
+              data-view-grouping-edit
+            />
+          </Tooltip>
+        </div>
+      ) : (
+        dropdown
+      )}
       {order && <ViewDirection descending={order.descending} onChange={order.onChange} />}
       {fold && (
         <div className={classes.fold}>

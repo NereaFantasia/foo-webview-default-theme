@@ -25,7 +25,6 @@ export function FontCard() {
     <SettingsExpander
       icon={<TextFont20Regular />}
       title={t('settings.fonts')}
-      defaultOpen={false}
       feedback={<LocalSaveNotice keys={[FONT_CHOICE_KEY]} />}
     >
       <SettingsRow title={t('settings.fontInterface')} field>

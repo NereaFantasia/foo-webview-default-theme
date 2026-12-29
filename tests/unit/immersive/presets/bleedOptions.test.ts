@@ -14,7 +14,7 @@ import { PRESETS } from '../../../../src/immersive/presets/presets.ts';
 // 预设 2 的可调项：声明、缺省、存档合并与面板声明要对得上
 
 describe('预设 2 的可调项', () => {
-  it('没有存档就是全缺省，缺省就是 nereal 定稿的版式与外观', () => {
+  it('没有存档就是全缺省，缺省与版式、封面各自的缺省一致', () => {
     const options = bleedOptionsOf(undefined);
     expect(layoutOptionsOf(options)).toEqual(DEFAULT_LAYOUT_OPTIONS);
     expect(lookOf(options)).toEqual(DEFAULT_BLEED_LOOK);
@@ -31,7 +31,7 @@ describe('预设 2 的可调项', () => {
       capsuleOpen: true,
     });
     expect(options.coverWidth).toBe(64);
-    expect(options.blur).toBe(7);
+    expect(options.blur).toBe(BLEED_SCHEMA.blur.default);
     expect(options.feather).toBe(true);
     expect(options.capsuleOpen).toBe(true);
   });

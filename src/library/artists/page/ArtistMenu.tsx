@@ -1,34 +1,57 @@
+import {
+  Add16Regular,
+  ArrowShuffle16Regular,
+  Collections16Regular,
+  Copy16Regular,
+  EyeOff16Regular,
+  Info16Regular,
+  Library16Regular,
+  Merge16Regular,
+  MusicNote216Regular,
+  Next16Regular,
+  Person16Regular,
+  Play16Regular,
+  Rename16Regular,
+  TextBulletListTree16Regular,
+} from '@fluentui/react-icons';
 import { fb } from 'foo-webview-sdk/bridge';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { translateAtom } from '../../../i18n/locale.ts';
+import { playNextBlockedAtom } from '../../../playback/playSequence.ts';
 import { ContextMenu } from '../../../kit/context-menu/ContextMenu.tsx';
 import type {
   ContextMenuEntry,
   ContextMenuCommand,
 } from '../../../kit/context-menu/contextMenuItems.ts';
 import { readSendTargets, type SendTarget } from '../../../track/trackListActions.ts';
+import { divider, sendToItems } from '../../../track/trackMenuEntries.ts';
+import { useSendToMore } from '../../../track/SendToMenu.tsx';
 import { useArtists } from '../artistsContext.ts';
 import { artistQuery } from '../artistActions.ts';
 import { isCompilation } from '../artistNames.ts';
+import type { ArtistBasis } from '../artistPrefs.ts';
 
 export interface ArtistMenuProps {
   readonly names: readonly string[];
   readonly at: { readonly x: number; readonly y: number };
   onClose(): void;
   onAbout(): void;
-  onRename(names: readonly string[], target: string): void;
+  onRename(names: readonly string[], target: string, basis: ArtistBasis): void;
 }
 export function ArtistMenu(props: ArtistMenuProps) {
   const services = useArtists();
   const t = useAtomValueRawSync(translateAtom);
+  const playNextBlocked = useAtomValueRawSync(playNextBlockedAtom);
   const catalog = useAtomValueRawSync(services.catalog.state);
   const all = useAtomValueRawSync(services.catalog.all);
+  const basis = useAtomValueRawSync(services.catalog.basisOf)(props.names);
   const marked = useAtomValueRawSync(services.tidy.compilations);
   const busy = useAtomValueRawSync(services.actions.busy);
   const biography = useAtomValueRawSync(services.biography.service.state);
   const [targets, setTargets] = useState<readonly SendTarget[]>([]);
+  const openSendTo = useSendToMore();
   const [tracks, setTracks] = useState<readonly LibraryTrack[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -47,7 +70,7 @@ export function ArtistMenu(props: ArtistMenuProps) {
     };
   }, [props.names, services]);
   const exactAlbumField =
-    catalog.basis !== 'albumArtist' ||
+    basis !== 'albumArtist' ||
     (tracks !== null &&
       tracks.every(
         (track) => (track.albumArtists.length ? track.albumArtists : track.artists).length <= 1,
@@ -55,7 +78,7 @@ export function ArtistMenu(props: ArtistMenuProps) {
   const query = exactAlbumField
     ? artistQuery(
         props.names,
-        catalog.basis,
+        basis,
         all.map((row) => row.name),
       )
     : null;
@@ -65,11 +88,19 @@ export function ArtistMenu(props: ArtistMenuProps) {
   const command = (
     id: string,
     label: string,
+    icon: ReactElement,
     onSelect: () => void,
     disabled = false,
     reason?: string,
-  ): ContextMenuCommand => ({ kind: 'command', id, label, onSelect, disabled, reason });
+  ): ContextMenuCommand => ({ kind: 'command', id, label, icon, onSelect, disabled, reason });
   const issue = catalog.issues.get(first)?.find((issue) => issue.kind === 'duplicate');
+  const sending = {
+    sendTo: (target: SendTarget) => void services.actions.send(props.names, target),
+    sendToNew: () => void services.actions.send(props.names),
+  };
+  const single = props.names.length === 1;
+  const compilation = isCompilation(first, marked);
+  const unsupported = query === null ? t('artists.queryUnsupported') : undefined;
   const items: ContextMenuEntry[] = [
     ...(!tracks
       ? [
@@ -83,113 +114,124 @@ export function ArtistMenu(props: ArtistMenuProps) {
     command(
       'play',
       t('artists.play'),
-      () => {
-        void services.actions.play(props.names, false, tracks ?? undefined);
-      },
+      <Play16Regular />,
+      () => void services.actions.play(props.names, false, tracks ?? undefined),
       !available,
     ),
     command(
       'shuffle',
       t('artists.shuffle'),
-      () => {
-        void services.actions.play(props.names, true, tracks ?? undefined);
-      },
+      <ArrowShuffle16Regular />,
+      () => void services.actions.play(props.names, true, tracks ?? undefined),
       !available,
     ),
     command(
       'next',
       t('album.playNext'),
-      () => {
-        void services.actions.queue(props.names, true);
-      },
-      !available,
+      <Next16Regular />,
+      () => void services.actions.queue(props.names, true),
+      !available || playNextBlocked,
+      playNextBlocked ? t('context.playNextShuffled') : undefined,
     ),
     command(
       'queue',
       t('album.enqueue'),
-      () => {
-        void services.actions.queue(props.names, false);
-      },
+      <Add16Regular />,
+      () => void services.actions.queue(props.names, false),
       !available,
     ),
+    divider('play-divider'),
     {
       kind: 'submenu',
       id: 'send',
       label: t('artists.send'),
+      icon: <TextBulletListTree16Regular />,
       disabled: !available,
-      items: [
-        ...targets.map((target) =>
-          command(
-            target.guid,
-            target.name,
-            () => {
-              void services.actions.send(props.names, target);
-            },
-            target.locked,
-          ),
-        ),
-        command('new', t('artists.newPlaylist'), () => {
-          void services.actions.send(props.names);
-        }),
-      ],
+      items: sendToItems(t, targets, sending, () => openSendTo(targets, sending.sendTo)),
     },
     command(
       'autoplaylist',
       t('artists.autoplaylist'),
+      <Library16Regular />,
       () => {
         if (query) void services.actions.autoplaylist(props.names, query);
       },
       query === null,
-      query === null ? t('artists.queryUnsupported') : undefined,
+      unsupported,
     ),
+    divider('keep-divider'),
     command(
       'songs',
       t('artists.openSongs'),
+      <MusicNote216Regular />,
       () => {
         if (query) services.actions.openSongs(query);
       },
       query === null,
-      query === null ? t('artists.queryUnsupported') : undefined,
+      unsupported,
     ),
-    { kind: 'separator', id: 'identity' },
+    ...(single && biography.document
+      ? [command('about', t('artists.about'), <Person16Regular />, props.onAbout)]
+      : []),
+    divider('go-to-divider'),
+    ...(props.names.every(Boolean)
+      ? [
+          command(
+            'rename',
+            t(single ? 'artists.rename' : 'artists.merge'),
+            single ? <Rename16Regular /> : <Merge16Regular />,
+            () =>
+              props.onRename(
+                props.names,
+                issue?.kind === 'duplicate' ? issue.target : first,
+                basis,
+              ),
+            !available,
+          ),
+        ]
+      : []),
+    ...(single && first
+      ? [
+          command(
+            'compilation',
+            t(compilation ? 'artists.unmarkCompilation' : 'artists.markCompilation'),
+            <Collections16Regular />,
+            () => services.tidy.mark(first, !compilation),
+            isCompilation(first),
+          ),
+        ]
+      : []),
+    ...(props.names.some((name) => catalog.issues.has(name))
+      ? [
+          command('ignore', t('artists.ignore'), <EyeOff16Regular />, () =>
+            services.tidy.ignore(props.names),
+          ),
+        ]
+      : []),
+    divider('page-divider'),
+    command(
+      'copy',
+      t('artists.copy'),
+      <Copy16Regular />,
+      () => void services.actions.copy(props.names),
+    ),
+    ...(props.names.every(Boolean)
+      ? [
+          command(
+            'properties',
+            t('artists.properties'),
+            <Info16Regular />,
+            () => {
+              if (tracks) void services.writes.properties(tracks);
+            },
+            !available,
+          ),
+        ]
+      : []),
   ];
-  if (props.names.length === 1 && biography.document)
-    items.push(command('about', t('artists.about'), props.onAbout));
-  if (props.names.length === 1 && first)
-    items.push(
-      command(
-        'compilation',
-        t(isCompilation(first, marked) ? 'artists.unmarkCompilation' : 'artists.markCompilation'),
-        () => services.tidy.mark(first, !isCompilation(first, marked)),
-        isCompilation(first),
-      ),
-    );
-  if (props.names.every(Boolean))
-    items.push(
-      command(
-        'rename',
-        t(props.names.length > 1 ? 'artists.merge' : 'artists.rename'),
-        () => props.onRename(props.names, issue?.kind === 'duplicate' ? issue.target : first),
-        !available,
-      ),
-      command(
-        'properties',
-        t('artists.properties'),
-        () => {
-          if (tracks) void services.writes.properties(tracks);
-        },
-        !available,
-      ),
-    );
-  if (props.names.some((name) => catalog.issues.has(name)))
-    items.push(command('ignore', t('artists.ignore'), () => services.tidy.ignore(props.names)));
-  items.push(
-    command('copy', t('artists.copy'), () => {
-      void services.actions.copy(props.names);
-    }),
-  );
   return (
     <ContextMenu
+      modal
       at={props.at}
       targetKey={JSON.stringify(props.names)}
       title={name}

@@ -1,7 +1,8 @@
 import { atom, createStore } from 'jotai/vanilla';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startMusicClient } from '../../../src/playback/musicClient.ts';
 import {
+  allOnlineTracks,
   onlineListKey,
   startOnlineLists,
   type OnlineList,
@@ -20,12 +21,18 @@ interface Call {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup() {
+/** `holdSaved` 时读存档的请求收进 `saved` 由用例应答，否则当即答没有存档 */
+function setup({ holdSaved = false }: { holdSaved?: boolean } = {}) {
   const calls: Call[] = [];
+  const saved: Call[] = [];
   const client = startMusicClient({
-    request: (_path, body, options) =>
+    request: (path, body, options) =>
       new Promise((resolve, reject) => {
-        calls.push({
+        if (path === '/music/list-saved' && !holdSaved) {
+          resolve({ protocol: 1, success: true, data: null });
+          return;
+        }
+        (path === '/music/list-saved' ? saved : calls).push({
           body: { ...(body as Record<string, unknown>) },
           signal: options?.signal,
           answer: (data) => resolve({ protocol: 1, success: true, data }),
@@ -50,7 +57,7 @@ function setup() {
     client.dispose();
   });
   const stateOf = (list: OnlineList) => store.get(lists.lists).get(onlineListKey(list));
-  return { calls, store, port, lists, stateOf };
+  return { calls, saved, client, store, port, lists, stateOf };
 }
 
 const album = (id: string): OnlineList => ({ kind: 'album', ref: { platform: 'wy', id } });
@@ -64,6 +71,35 @@ const page = (owner: unknown, ids: string[], nextCursor: string | null, total: n
 });
 
 describe('在线列表数据', () => {
+  it('要求核对的页面：手上那份过了一分钟时先照旧显示，再取第一页，变了才换上', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { calls, lists, stateOf } = setup();
+    const owner = musicPlaylist('9');
+    const ids = () => stateOf(playlist)?.items.map((item) => item.ref.id);
+    const open = () => lists.want(playlist, true)();
+    open();
+    calls[0]?.answer(page(owner, ['1', '2'], null, 2));
+    await settle();
+    open();
+    expect(calls).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 60_000);
+    lists.want(playlist)();
+    expect(calls).toHaveLength(1);
+    open();
+    expect(calls).toHaveLength(2);
+    expect(ids()).toEqual(['1', '2']);
+    calls[1]?.answer(page(owner, ['3', '1', '2'], null, 3));
+    await settle();
+    expect(ids()).toEqual(['3', '1', '2']);
+    vi.setSystemTime(Date.now() + 60_000);
+    open();
+    calls[2]?.fail('upstream-unavailable');
+    await settle();
+    expect(stateOf(playlist)?.phase).toBe('ready');
+    expect(ids()).toEqual(['3', '1', '2']);
+  });
+
   it('几处同时要同一张只取一次，放手后留着，回来不重取', async () => {
     const { calls, lists, stateOf } = setup();
     const first = lists.want(album('5'));
@@ -111,6 +147,68 @@ describe('在线列表数据', () => {
     expect(stateOf(album('5'))).toMatchObject({ phase: 'loading', failure: null });
   });
 
+  it('存档先到时先显示；第一页与开头、总数都相同时留着已显示的各页与游标，只换列表本身', async () => {
+    const { calls, saved, lists, stateOf } = setup({ holdSaved: true });
+    lists.want(playlist);
+    saved[0]?.answer([
+      page(musicPlaylist('9'), ['1', '2'], '2', 5),
+      page(musicPlaylist('9'), ['3', '4'], '4', 5),
+    ]);
+    await settle();
+    expect(stateOf(playlist)).toMatchObject({ phase: 'ready', cursor: '4', total: 5 });
+    calls[0]?.answer(page(musicPlaylist('9', { title: '改名' }), ['1', '2'], '2', 5));
+    await settle();
+    expect(stateOf(playlist)?.items.map((track) => track.ref.id)).toEqual(['1', '2', '3', '4']);
+    expect(stateOf(playlist)).toMatchObject({ cursor: '4', owner: { title: '改名' } });
+  });
+
+  it('第一页的 revision 与存档不同时换成第一页，即使开头与总数相同', async () => {
+    const { calls, saved, lists, stateOf } = setup({ holdSaved: true });
+    lists.want(playlist);
+    saved[0]?.answer([
+      page(musicPlaylist('9', { revision: 'a' }), ['1', '2'], '2', 5),
+      page(musicPlaylist('9', { revision: 'a' }), ['3', '4'], '4', 5),
+    ]);
+    await settle();
+    expect(stateOf(playlist)?.items).toHaveLength(4);
+    calls[0]?.answer(page(musicPlaylist('9', { revision: 'b' }), ['1', '2'], '2', 5));
+    await settle();
+    expect(stateOf(playlist)?.items.map((track) => track.ref.id)).toEqual(['1', '2']);
+    expect(stateOf(playlist)).toMatchObject({ cursor: '2', owner: { revision: 'b' } });
+  });
+
+  it('第一页与存档不同时换成第一页，在途的续页作废；存档晚于第一页到时不用', async () => {
+    const { calls, saved, lists, stateOf } = setup({ holdSaved: true });
+    lists.want(playlist);
+    saved[0]?.answer([page(musicPlaylist('9'), ['1', '2'], '2', 4)]);
+    await settle();
+    const more = lists.more(playlist);
+    calls[0]?.answer(page(musicPlaylist('9'), ['0', '1'], '2', 5));
+    await settle();
+    calls[1]?.answer(page(musicPlaylist('9'), ['3', '4'], null, 4));
+    await more;
+    expect(stateOf(playlist)?.items.map((track) => track.ref.id)).toEqual(['0', '1']);
+    expect(stateOf(playlist)).toMatchObject({ total: 5, loadingMore: false });
+
+    lists.want(album('5'));
+    calls[2]?.answer(page(musicAlbum('5'), ['1'], null, 1));
+    await settle();
+    saved[1]?.answer([page(musicAlbum('5'), ['9'], null, 1)]);
+    await settle();
+    expect(stateOf(album('5'))?.items.map((track) => track.ref.id)).toEqual(['1']);
+  });
+
+  it('第一页取不到时存档照常留着', async () => {
+    const { calls, saved, lists, stateOf } = setup({ holdSaved: true });
+    lists.want(album('5'));
+    saved[0]?.answer([page(musicAlbum('5'), ['1', '2'], null, 2)]);
+    await settle();
+    calls[0]?.fail('timeout');
+    await settle();
+    expect(stateOf(album('5'))).toMatchObject({ phase: 'ready', failure: null });
+    expect(stateOf(album('5'))?.items).toHaveLength(2);
+  });
+
   it('歌单续页接在后面、按身份去重，取到最后一页就停；续页失败可重试', async () => {
     const { calls, lists, stateOf } = setup();
     lists.want(playlist);
@@ -129,6 +227,69 @@ describe('在线列表数据', () => {
     expect(stateOf(playlist)).toMatchObject({ cursor: null, moreFailed: false });
     await lists.more(playlist);
     expect(calls).toHaveLength(3);
+  });
+
+  it('要封面时只读手上的列表与存档，不向平台请求；没有存档、读不出时答 null', async () => {
+    const { calls, saved, lists } = setup({ holdSaved: true });
+    const cover = 'https://example.test/9.jpg';
+    const stored = lists.cover(playlist);
+    saved[0]?.answer([page(musicPlaylist('9', { cover }), ['1'], null, 1)]);
+    await expect(stored).resolves.toBe(cover);
+    const missing = lists.cover(playlist);
+    saved[1]?.answer(null);
+    await expect(missing).resolves.toBeNull();
+    const unreachable = lists.cover(playlist);
+    saved[2]?.unreachable();
+    await expect(unreachable).resolves.toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('读到过的封面下一次不等读取就能给出；读不到了就不再给', async () => {
+    const { saved, lists } = setup({ holdSaved: true });
+    const cover = 'https://example.test/9.jpg';
+    expect(lists.lastCover(playlist)).toBeUndefined();
+    const first = lists.cover(playlist);
+    saved[0]?.answer([page(musicPlaylist('9', { cover }), ['1'], null, 1)]);
+    await first;
+    expect(lists.lastCover(playlist)).toBe(cover);
+    const gone = lists.cover(playlist);
+    saved[1]?.answer(null);
+    await gone;
+    expect(lists.lastCover(playlist)).toBeUndefined();
+  });
+
+  it('整张起播时从头取到尾、按身份去重；后面某页取不到时答已取到的，第一页取不到时失败', async () => {
+    const { calls, client } = setup();
+    const all = allOnlineTracks(client, playlist, 10);
+    calls[0]?.answer(page(musicPlaylist('9'), ['1', '2'], '2', null));
+    await settle();
+    calls[1]?.answer(page(musicPlaylist('9'), ['2', '3'], '4', null));
+    await settle();
+    calls[2]?.fail('timeout');
+    expect((await all).map((track) => track.ref.id)).toEqual(['1', '2', '3']);
+    expect(calls.map((call) => call.body['cursor'])).toEqual([null, '2', '4']);
+    const failing = allOnlineTracks(client, playlist, 10);
+    calls[3]?.fail('upstream-unavailable');
+    await expect(failing).rejects.toThrow();
+  });
+
+  it('不给上限时必须取全，后面某页取不到就失败', async () => {
+    const { calls, client } = setup();
+    const all = allOnlineTracks(client, playlist);
+    calls[0]?.answer(page(musicPlaylist('9'), ['1', '2'], '2', null));
+    await settle();
+    calls[1]?.fail('timeout');
+    await expect(all).rejects.toThrow();
+  });
+
+  it('整张起播至多取到上限，够了就不再取下一页', async () => {
+    const { calls, client } = setup();
+    const all = allOnlineTracks(client, playlist, 3);
+    calls[0]?.answer(page(musicPlaylist('9'), ['1', '2'], '2', null));
+    await settle();
+    calls[1]?.answer(page(musicPlaylist('9'), ['3', '4'], '4', null));
+    expect((await all).map((track) => track.ref.id)).toEqual(['1', '2', '3']);
+    expect(calls).toHaveLength(2);
   });
 
   it('对象菜单要曲目：手上有就直接给，没有取第一页，取不到答 null', async () => {

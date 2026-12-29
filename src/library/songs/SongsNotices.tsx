@@ -1,8 +1,7 @@
-import { Button, MessageBar, MessageBarActions, MessageBarBody } from '@fluentui/react-components';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 import { songsActionsNoticeAtom } from './songsActions.ts';
 import styles from './SongsPage.module.css';
 import type { SongsPageModel } from './useSongsPage.ts';
@@ -12,24 +11,29 @@ import { songsKey } from './songsServices.ts';
 import { albumListKey } from '../album-list/albumList.ts';
 import { objectOpenerKey } from '../../nav/objectOpener.ts';
 
-interface NoticeProps {
+/** 读取失败带「重试」；命令没办成可关闭 */
+function Notice({
+  kind,
+  text,
+  retry,
+  onDismiss,
+}: {
   readonly kind: string;
   readonly text: MessageKey;
-  readonly action: { readonly label: MessageKey; readonly run: () => void };
-}
-
-function Notice({ kind, text, action }: NoticeProps) {
+  readonly retry?: () => void;
+  readonly onDismiss?: () => void;
+}) {
   const t = useAtomValueRawSync(translateAtom);
-  const viewControls = useViewControlStyles();
   return (
-    <MessageBar className={styles.notice} intent="error" data-songs-notice={kind}>
-      <MessageBarBody>{t(text)}</MessageBarBody>
-      <MessageBarActions>
-        <Button className={viewControls.field} size="small" onClick={action.run}>
-          {t(action.label)}
-        </Button>
-      </MessageBarActions>
-    </MessageBar>
+    <PageNotice
+      className={styles.notice}
+      intent={retry ? 'error' : 'warning'}
+      action={retry && { label: t('album.retry'), run: retry }}
+      onDismiss={onDismiss}
+      data-songs-notice={kind}
+    >
+      {t(text)}
+    </PageNotice>
   );
 }
 
@@ -51,43 +55,23 @@ export function SongsNotices({ model }: { readonly model: SongsPageModel }) {
         <Notice
           kind="library"
           text="songs.readFailed"
-          action={{ label: 'album.retry', run: () => void albumList.tracks.retry() }}
+          retry={() => void albumList.tracks.retry()}
         />
       )}
       {model.rows.status === 'failed' && (
-        <Notice
-          kind="rows"
-          text="songs.readFailed"
-          action={{ label: 'album.retry', run: () => void songs.rows.retry() }}
-        />
+        <Notice kind="rows" text="songs.readFailed" retry={() => void songs.rows.retry()} />
       )}
       {model.stats.failed && (
-        <Notice
-          kind="stats"
-          text={model.stats.failed}
-          action={{ label: 'album.retry', run: model.stats.retry }}
-        />
+        <Notice kind="stats" text={model.stats.failed} retry={model.stats.retry} />
       )}
       {notice && (
-        <Notice
-          kind="command"
-          text={notice}
-          action={{ label: 'album.dismiss', run: () => songs.actions.dismissNotice() }}
-        />
+        <Notice kind="command" text={notice} onDismiss={() => songs.actions.dismissNotice()} />
       )}
       {menuNotice && (
-        <Notice
-          kind="menu"
-          text={menuNotice}
-          action={{ label: 'album.dismiss', run: trackActions.dismissNotice }}
-        />
+        <Notice kind="menu" text={menuNotice} onDismiss={trackActions.dismissNotice} />
       )}
       {detailNotice && (
-        <Notice
-          kind="detail"
-          text={detailNotice}
-          action={{ label: 'album.dismiss', run: objects.dismissNotice }}
-        />
+        <Notice kind="detail" text={detailNotice} onDismiss={objects.dismissNotice} />
       )}
     </>
   );

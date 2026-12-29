@@ -287,6 +287,60 @@ describe('在线主图生命周期', () => {
     expect(gallery).toHaveBeenCalledTimes(3);
   });
 
+  it('相册里个别照片取不到时只略过这一张，照片区不报错', async () => {
+    const store = createStore();
+    const cache = createBiographyPhotoCache();
+    const broken = {
+      ...TAISHI_PHOTO,
+      url: TAISHI_PHOTO.url.replace(
+        '70bdc305cb8e9bc44837393a48202ca6',
+        '1234567890abcdef1234567890abcdef',
+      ),
+      pageUrl: TAISHI_PHOTO.pageUrl.replace(
+        '70bdc305cb8e9bc44837393a48202ca6',
+        '1234567890abcdef1234567890abcdef',
+      ),
+    };
+    const gallery = vi.fn(async (): Promise<LastfmGalleryResult> => ({
+      ok: true,
+      photos: [TAISHI_PHOTO, broken],
+      store: true,
+      expiresAt: Date.now() + 60_000,
+    }));
+    const redirected: LastfmPhotoResult = {
+      ok: false,
+      problem: 'network',
+      retryAt: Date.now() + 30_000,
+      detail: 'Redirect not allowed',
+    };
+    const fetch = vi.fn<BiographyPhotoFetch>(async (photo) =>
+      photo.pageUrl === broken.pageUrl ? redirected : success(),
+    );
+    const service = startBiographyOnlinePhoto(
+      store,
+      {
+        source: atom<LastfmPhoto | null>(null),
+        artist: atom<string | null>('Taishi'),
+        cache,
+        probe: vi.fn(async () => new Uint8ClampedArray([1, 2, 3, 255])),
+        active: atom(true),
+        ready: atom(true),
+      },
+      fetch,
+      gallery,
+    );
+    onTestFinished(service.dispose);
+    await tick();
+    expect(store.get(service.state)).toMatchObject({
+      loading: false,
+      problem: null,
+      problemDetail: null,
+    });
+    expect(store.get(service.state).photos?.map((item) => item.sourceUrl)).toEqual([
+      TAISHI_PHOTO.pageUrl,
+    ]);
+  });
+
   it('限流约束手动刷新和下一位艺人，缺图不会循环请求', async () => {
     const env = setup();
     env.fetch.mockResolvedValueOnce({

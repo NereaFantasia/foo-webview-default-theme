@@ -59,7 +59,7 @@ export function ObjectLink({ to, children, className, title, tabIndex, origin }:
   const styles = useObjectLinkStyles();
   if (!to || opener.availability(to) !== 'ready') {
     return (
-      <span className={className} title={title}>
+      <span className={className} data-tip={title}>
         {children}
       </span>
     );
@@ -70,7 +70,7 @@ export function ObjectLink({ to, children, className, title, tabIndex, origin }:
       as="span"
       appearance="subtle"
       className={mergeClasses(styles.link, className)}
-      title={title}
+      data-tip={title}
       tabIndex={tabIndex}
       aria-current={opener.isHere(to) ? 'page' : undefined}
       onClick={(event) => {

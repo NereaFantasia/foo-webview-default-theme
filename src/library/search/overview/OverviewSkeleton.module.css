@@ -1,0 +1,71 @@
+/* 各件的外框与间距照读到后的版式，换成真内容时位置不动 */
+.row {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  min-width: 0;
+  gap: var(--spacingHorizontalM);
+}
+.row > :first-child {
+  flex: none;
+}
+.lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--spacingVerticalS);
+}
+.tracks {
+  display: grid;
+  column-gap: var(--spacingHorizontalXL);
+}
+.best {
+  --best-art: 116px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 208px;
+  border-radius: var(--radius-card);
+  padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+  background: var(--bg-settings-card);
+  box-shadow: inset 0 0 0 var(--strokeWidthThin) var(--line-subtle);
+}
+.best > .lines {
+  flex: none;
+}
+.face {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXS);
+}
+.name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+}
+@container result-zone (min-width: 1700px) {
+  .best {
+    --best-art: 176px;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--spacingHorizontalXL);
+  }
+  .best > .lines {
+    flex: 1;
+  }
+}
+@container result-zone (max-width: 760px) {
+  .best {
+    --best-art: 96px;
+    flex-direction: row;
+    align-items: center;
+    height: 128px;
+    gap: var(--spacingHorizontalL);
+  }
+  .best > .lines {
+    flex: 1;
+  }
+}

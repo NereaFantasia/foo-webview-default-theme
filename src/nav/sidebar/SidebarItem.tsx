@@ -1,4 +1,5 @@
-import { mergeClasses, NavItem, Tooltip } from '@fluentui/react-components';
+import { mergeClasses, NavItem } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { MouseEvent, PointerEvent, ReactElement, ReactNode } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -16,14 +17,15 @@ export interface SidebarItemProps {
   readonly ready?: boolean;
   /** 压暗但照样能点，锁定的列表用 */
   readonly muted?: boolean;
-  /** 图标态：只画图标，名字放进悬停提示，也当这一项的无障碍名 */
+  /** 侧边栏的固定导航项与设置目录：高 36、图标 24，展开态与图标态里位置相同 */
+  readonly large?: boolean;
+  /** 图标态：只画图标，名字放进悬停提示，也当这一项的无障碍名。总是固定导航项的尺寸 */
   readonly compact?: boolean;
   /** 图标右上角的小圆点：这一项底下有东西，比如队列不空、有列表在播 */
   readonly dot?: boolean;
   /** 行尾的东西，播放列表是曲目数 */
   readonly end?: ReactNode;
   readonly className?: string;
-  readonly title?: string;
   /** 单击或回车；`event.detail` 是连击的第几下，键盘触发时为 0 */
   onSelect(event: MouseEvent<HTMLElement>): void;
   onPointerDown?(event: PointerEvent<HTMLElement>): void;
@@ -42,6 +44,7 @@ export function SidebarItem({
   selected,
   ready = true,
   muted = false,
+  large = false,
   compact = false,
   dot = false,
   end,
@@ -51,6 +54,7 @@ export function SidebarItem({
 }: SidebarItemProps) {
   const t = useAtomValueRawSync(translateAtom);
   const classes = useSidebarItemStyles();
+  const big = large || compact;
   const item = (
     <NavItem
       {...rest}
@@ -62,7 +66,7 @@ export function SidebarItem({
             {dot && <span className={styles.dot} data-sidebar-dot aria-hidden />}
           </>
         ),
-        className: mergeClasses(classes.icon, compact && classes.compactIcon),
+        className: mergeClasses(classes.icon, big && classes.largeIcon),
       }}
       aria-disabled={ready ? undefined : true}
       className={mergeClasses(
@@ -70,6 +74,7 @@ export function SidebarItem({
         selected && classes.selected,
         !ready && classes.soon,
         muted && classes.muted,
+        big && classes.large,
         compact && classes.compact,
         className,
       )}
@@ -84,7 +89,11 @@ export function SidebarItem({
         data-nav-indicator={value}
         aria-hidden
       />
-      {!compact && <span className={styles.label}>{label}</span>}
+      {!compact && (
+        <span className={styles.label} data-tip={label}>
+          {label}
+        </span>
+      )}
       {!compact && end !== undefined && <span className={styles.end}>{end}</span>}
     </NavItem>
   );

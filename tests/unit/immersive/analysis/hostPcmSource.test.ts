@@ -48,13 +48,13 @@ function fakePcm(options: { channels?: number; start?: number; copyFails?: boole
   return { pcm, audio, views, log };
 }
 
-function fakeHost(answer: () => Promise<DecodedPcm>) {
+function fakeHost(answer: PcmHost['audio']['decodePcm']) {
   const calls: Call[] = [];
   const host: PcmHost = {
     audio: {
       decodePcm: (path, options) => {
         calls.push({ path, options });
-        return answer();
+        return answer(path, options);
       },
     },
   };
@@ -111,7 +111,7 @@ describe('hostPcmSource', () => {
   ] as const)(
     '在线曲目选 %s：通知后端留这首 %s，向宿主解码 %s',
     async (mode, notified, decoded) => {
-      const { host, calls } = fakeHost(async () => fakePcm().pcm);
+      const { host, calls } = fakeHost(async () => fakePcm({ start: RANGE.start }).pcm);
       const held: string[] = [];
       const access = {
         mode: () => mode,
@@ -130,8 +130,29 @@ describe('hostPcmSource', () => {
     },
   );
 
+  test('打不开的在线曲目解码得到的是静音：算失败并释放，不当成这首歌的结果', async () => {
+    const piece = fakePcm();
+    const { host } = fakeHost(async () => piece.pcm);
+    const range = { start: 0, end: 30 };
+    const { signal } = new AbortController();
+    await expect(createHostPcmSource(host)(ONLINE, range, signal)).rejects.toThrow();
+    expect(piece.log).toStrictEqual(['release']);
+    await expect(createHostFullRatePcm(host)(ONLINE, range, signal)).rejects.toThrow();
+  });
+
+  test('截断片段不能写进响度缓存，失败时释放原缓冲', async () => {
+    const piece = fakePcm({ start: 30 });
+    const { host } = fakeHost(async () => ({ ...piece.pcm, truncated: true }));
+    const path = 'http://127.0.0.1:5140/music/stream/am/42.m4a?q=flac&rg=1';
+    const source = createHostFullRatePcm(host, { mode: () => 'segments' });
+    await expect(
+      source({ path, handle: path, dynamicsKey: 'version' }, RANGE, new AbortController().signal),
+    ).rejects.toThrow('完整的音频片段');
+    expect(piece.log).toEqual(['release']);
+  });
+
   test('没给选择时按缺省预载；本地曲目不通知后端', async () => {
-    const { host } = fakeHost(async () => fakePcm().pcm);
+    const { host } = fakeHost(async () => fakePcm({ start: RANGE.start }).pcm);
     const held: string[] = [];
     const hold = async (path: string) => {
       held.push(path);
@@ -142,7 +163,53 @@ describe('hostPcmSource', () => {
     expect(held).toStrictEqual([ONLINE_PATH]);
   });
 
-  test('宿主答 NOT_SUPPORTED 转成 PcmUnavailableError；别的失败与中止原样抛出', async () => {
+  test.each(['segments', 'hold'] as const)(
+    '在线曲目选 %s：重采样失败后按原采样率取同一段和后续段，下一首仍优先重采样',
+    async (mode) => {
+      const signal = new AbortController().signal;
+      const first = fakePcm({ start: 29.5 });
+      const second = fakePcm({ start: 59.5 });
+      const { host, calls } = fakeHost(async (path, options) => {
+        if (path === ONLINE_PATH && options?.sampleRate !== undefined) {
+          throw new PcmDecodeError('NOT_SUPPORTED', 'resampling failed', 'pcm_1');
+        }
+        if (path !== ONLINE_PATH) return fakePcm().pcm;
+        return options?.start === 30 ? first.pcm : second.pcm;
+      });
+      const held: string[] = [];
+      const read = createHostPcmSource(host, {
+        mode: () => mode,
+        hold: async (path) => void held.push(path),
+      });
+      const next = { start: 60, end: 90 };
+      expect(await read(ONLINE, RANGE, signal)).toEqual({ audio: first.audio, start: 29.5 });
+      expect(await read(ONLINE, next, signal)).toEqual({ audio: second.audio, start: 59.5 });
+      expect(first.log).toEqual(['copy', 'release']);
+      expect(second.log).toEqual(['copy', 'release']);
+      expect(held).toEqual(mode === 'hold' ? [ONLINE_PATH, ONLINE_PATH] : []);
+      await read(CUE, RANGE, signal);
+      expect(calls.map((call) => call.options)).toEqual([
+        { ...RANGE, sampleRate: ANALYSIS_SAMPLE_RATE, mono: true, signal },
+        { ...RANGE, mono: true, signal },
+        { ...next, mono: true, signal },
+        { ...RANGE, sampleRate: ANALYSIS_SAMPLE_RATE, mono: true, signal },
+      ]);
+    },
+  );
+
+  test('重采样失败时已切歌，不再发起原采样率解码', async () => {
+    const controller = new AbortController();
+    const { host, calls } = fakeHost(async () => {
+      controller.abort();
+      throw new PcmDecodeError('NOT_SUPPORTED', 'resampling failed', 'pcm_1');
+    });
+    await expect(createHostPcmSource(host)(CUE, RANGE, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  test('宿主接单前答 NOT_SUPPORTED 转成 PcmUnavailableError，其他失败与中止原样抛出', async () => {
     const signal = new AbortController().signal;
     const refused = fakeHost(async () => {
       throw new PcmDecodeError('NOT_SUPPORTED', 'shared buffers are not available');

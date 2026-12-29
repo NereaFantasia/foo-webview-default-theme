@@ -1,22 +1,4 @@
-/* 空态在可用区域里居中，正文限宽 360 */
-.root {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  max-width: 360px;
-  margin: 0 auto;
-  padding: var(--spacingVerticalXXXL) var(--spacingHorizontalXXL);
-  gap: var(--spacingVerticalM);
-  text-align: center;
-}
-.icon {
-  display: flex;
-  color: var(--text-muted);
-}
-.icon svg {
-  width: 36px;
-  height: 36px;
-}
+/* 在线音乐空状态里的附加内容：下载进度与说明 */
 .detail {
   color: var(--colorNeutralForeground2);
 }

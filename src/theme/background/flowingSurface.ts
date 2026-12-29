@@ -1,3 +1,4 @@
+import { fetchImage } from '../../host/fetchImage.ts';
 import { DURATION_MS } from '../../motion/timing.ts';
 import type { CoverProfile, CoverTone } from '../coverPalette.ts';
 import type { ColorScheme } from '../themes.ts';
@@ -248,7 +249,7 @@ export function createFlowingSurface(
   }
   async function load(url: string, controller: AbortController) {
     try {
-      const response = await fetch(url, { signal: controller.signal });
+      const response = await fetchImage(url, controller.signal);
       if (!response.ok) throw new Error('背景封面读取失败');
       const bitmap = await createImageBitmap(await response.blob(), {
         resizeWidth: 512,

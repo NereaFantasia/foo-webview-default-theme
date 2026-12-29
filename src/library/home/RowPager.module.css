@@ -1,0 +1,88 @@
+.pager {
+  display: flex;
+  flex: none;
+  gap: var(--spacingHorizontalS);
+  margin-inline-start: auto;
+}
+
+.slot {
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+
+.face {
+  display: block;
+  transition:
+    opacity var(--motion-faster) linear,
+    scale var(--motion-fast) var(--curveDecelerateMid);
+}
+
+/* 刚翻回第一页时指针还在键上，先置灰，移开才隐去 */
+.face[data-first]:not(:hover, :has(:focus-visible)) {
+  --press-layer: auto;
+  pointer-events: none;
+}
+.slot[data-pager-ruler] .face,
+.face[data-first]:not(:hover, :has(:focus-visible)) {
+  opacity: 0;
+  scale: 0.6;
+}
+
+.ruler {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: calc(
+    var(--shown) * (var(--strokeWidthThick) + var(--spacingHorizontalXS)) -
+      var(--spacingHorizontalXS)
+  );
+  margin: auto;
+  overflow: hidden;
+  opacity: 0;
+  scale: 0.7 1;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-faster) linear,
+    scale var(--motion-fast) var(--curveDecelerateMid);
+}
+.slot[data-pager-ruler] .ruler {
+  opacity: 1;
+  scale: 1;
+}
+
+/* 页数多于露出的刻度时整条平移，一格是一根刻度加一个间距 */
+.ticks {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  height: 100%;
+  transform: translateX(
+    calc(var(--from) * -1 * (var(--strokeWidthThick) + var(--spacingHorizontalXS)))
+  );
+  transition: transform var(--motion-normal) var(--curveDecelerateMid);
+}
+.ticks i {
+  flex: none;
+  width: var(--strokeWidthThick);
+  height: 6px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--text-secondary);
+  opacity: 0.55;
+  transition:
+    height var(--motion-normal) var(--curveDecelerateMid),
+    opacity var(--motion-faster) linear;
+}
+.ticks i[data-current] {
+  height: 16px;
+  background: var(--text-primary);
+  opacity: 1;
+}
+
+@media (forced-colors: active) {
+  .ticks i {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

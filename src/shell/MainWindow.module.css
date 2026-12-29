@@ -1,13 +1,60 @@
 /* 标题栏与底部通栏按内容高，播放栏不在底部时最后一行是空的；侧边栏的列宽随形态变，写在行内
-   内容区左右留 16，底部随播放栏收紧，容纳阴影的柔化尾部；分栏握柄骑在主内容卡的边线上。 */
+   内容区左右与底部的留白随主视图外框，底部随播放栏收紧，容纳阴影的柔化尾部；分栏握柄骑在主内容卡的边线上。 */
 .root {
   --content-bottom-gap: var(--spacingVerticalL);
+  --frame-radius: var(--radius-card);
+  --frame-gutter: var(--spacingHorizontalL);
+  --frame-stroke: var(--strokeWidthThin);
+  --frame-shadow: var(--reading-shadow);
+  /* 侧边栏到内容卡的间隔，侧边栏与标题栏按它把图标摆到窗口左缘与内容卡之间的正中 */
+  --sidebar-gap: var(--frame-gutter);
+  /* 未提亮的第二级文字色；外壳文字保底时，淡化文字取这一色 */
+  --shell-text-2: var(--colorNeutralForeground2);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   min-width: 0;
   min-height: 0;
+  /* 阅读面伸到窗口外的部分不计入整页的可滚动范围，移动焦点时整页不会被横向推开 */
+  overflow: clip;
   background: var(--bg-app);
+}
+
+/* 播放栏在内容卡里：内容卡没有边框，底朝两侧羽化（见 `.card` 的 `--feather-*`），侧边栏与停靠的右侧卡直接露出窗口背景
+   三列之间隔 8（`PANEL_GAP`）。`--side-panel-gap` 是右侧卡的内容离工具条的距离，在 `RightCardDock.module.css` 里取用
+   标题栏的 ⋯ 与侧边栏图标对齐，侧边栏离窗口左缘多出的 8 折算进 `--sidebar-gap` */
+.root[data-panels] {
+  --frame-gutter: var(--spacingHorizontalS);
+  --content-bottom-gap: 0px;
+  --sidebar-gap: calc(2 * var(--spacingHorizontalS));
+  --side-panel-gap: var(--spacingVerticalS);
+  /* 分栏手柄落在两列的间隔正中，握条收成短的一截 */
+  --splitter-shift: calc(var(--spacingHorizontalS) / 2);
+  --splitter-grip-width: 4px;
+  --splitter-grip-height: 40px;
+}
+
+/* 主视图通顶的宽窗（`PlayerShell.fullHeight`）：内容卡贴住窗口顶边，标题栏叠在上方，右侧卡没有停靠时也贴住右边，
+   窗口三键因此总贴着窗口右上角。`--nav-top` 是第一行的键离窗口顶边的距离，侧边栏自成一面时它离窗口边已有 8，多留 4。
+   右侧卡让出窗口三键，顶边与页面内容的起始线（`--nav-inset`）齐平，两边的标题在同一条线上 */
+.root[data-full-height] {
+  position: relative;
+  grid-template-rows: minmax(0, 1fr) auto;
+  --nav-top: var(--spacingVerticalM);
+  --docked-card-top: calc(36px + var(--nav-top) - var(--strokeWidthThin));
+  /* 窗口三键比停靠的右侧卡顶边低出的一截（`TitleBar.module.css` 的高度），卡里靠右的键要让开它 */
+  --docked-card-clear: var(--nav-top);
+}
+
+.root[data-full-height][data-panels] {
+  --nav-top: var(--spacingVerticalL);
+}
+
+/* 46 是窗口三键每个的宽。收起中的右侧卡留在原位，不随内容区贴边右移 */
+.root[data-full-height]:not([data-docked]) {
+  --nav-end-inset: calc(3 * 46px + var(--spacingHorizontalL));
+  --veil-corner: 50%;
+  --leaving-card-inset: var(--frame-gutter);
 }
 
 /* 换形态时裁掉移出的内容，但为上下阴影留出绘制余量；窗口边界仍由全局裁剪
@@ -25,11 +72,13 @@
 }
 
 .body[data-panel-nav] {
-  --panel-top: calc(var(--spacingVerticalM) + 36px + var(--spacingVerticalS));
+  --panel-top: calc(var(--nav-top, var(--spacingVerticalM)) + 36px + var(--spacingVerticalS));
 }
 
 .body[data-panel-player] {
-  --panel-bottom: calc(64px + var(--spacingVerticalL) + var(--spacingVerticalS));
+  --panel-bottom: calc(
+    var(--capsule-height, 64px) + var(--spacingVerticalL) + var(--spacingVerticalS)
+  );
 }
 
 .body[data-panel-compact] {
@@ -49,9 +98,42 @@
   overflow: hidden;
 }
 
+.root[data-panels] .sidebar {
+  padding: 0 0 var(--content-bottom-gap) var(--spacingHorizontalS);
+}
+
+/* 透明边框占去 1，左右内边距按它补齐，图标的中线与图标态同在离窗格左缘 30 处 */
+.root[data-panels] .pane {
+  --sidebar-gap: calc(-2 * var(--strokeWidthThin));
+  box-sizing: border-box;
+  padding: var(--spacingVerticalS) var(--spacingHorizontalXS) 0 0;
+  border: var(--strokeWidthThin) solid transparent;
+}
+
+.root[data-panels] .pane[data-sidebar-rail] {
+  --sidebar-gap: 0px;
+  padding-inline: 0;
+}
+
+/* 标题栏叠在侧边栏上方：第一行与导航行、窗口三键同在一条中线上；整个窗格退出拖动 */
+.root[data-full-height] .pane {
+  box-sizing: border-box;
+  padding-top: var(--nav-top);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.root[data-full-height][data-panels] .sidebar {
+  padding-top: var(--spacingVerticalS);
+}
+
+.root[data-full-height][data-panels] .pane {
+  padding-top: calc(var(--nav-top) - var(--spacingVerticalS) - var(--strokeWidthThin));
+}
+
 /* 内容区左右的留白；停靠的右侧卡要伸进右边这一段时按它算 */
 .content {
-  --content-gutter: var(--spacingHorizontalL);
+  --content-gutter: var(--frame-gutter);
   position: relative;
   grid-column: 2;
   display: grid;
@@ -60,53 +142,200 @@
   padding: 0 var(--content-gutter) var(--content-bottom-gap);
 }
 
+.root[data-full-height]:not([data-docked]) .content {
+  padding-right: 0;
+}
+
 .root[data-bottom-player] {
   --content-bottom-gap: var(--spacingVerticalS);
 }
 
+/* 主视图外框（`theme/mainFrame.ts`）。圆角与窗口的三种圆角同档；底部留白随左右留白分三档，播放栏在底部时减半 */
+.root[data-frame-radius='none'] {
+  --frame-radius: var(--borderRadiusNone);
+}
+
+.root[data-frame-radius='small'] {
+  --frame-radius: var(--borderRadiusMedium);
+}
+
+.root[data-frame-stroke='off'] {
+  --frame-stroke: 0px;
+}
+
+.root[data-frame-shadow='none'] {
+  --frame-shadow: none;
+}
+
+.root[data-frame-shadow='deep'] {
+  --frame-shadow: var(--shadow16);
+}
+
+.root[data-frame-gutter='compact'] {
+  --frame-gutter: var(--spacingHorizontalS);
+  --content-bottom-gap: var(--spacingVerticalS);
+}
+
+.root[data-frame-gutter='compact'][data-bottom-player] {
+  --content-bottom-gap: var(--spacingVerticalXS);
+}
+
+.root[data-frame-gutter='roomy'] {
+  --frame-gutter: var(--spacingHorizontalXXL);
+  --content-bottom-gap: var(--spacingVerticalXXL);
+}
+
+.root[data-frame-gutter='roomy'][data-bottom-player] {
+  --content-bottom-gap: var(--spacingVerticalM);
+}
+
+/* 外壳文字保底（`shellTextGuardAtom`）：封面或图片做背景、遮罩调得很低时，直接压在背景上的几块区域里文字各提一级，
+   空评分星改用文字色。内容卡、胶囊与导航行有自己的底，不在此列；不可用状态的文字不变 */
+.root[data-text-guard] :is([data-titlebar], .sidebar, [data-form='docked']),
+.root[data-text-guard] > [data-player-bar] {
+  --colorNeutralForeground2: var(--colorNeutralForeground1);
+  --colorNeutralForeground3: var(--colorNeutralForeground1);
+  --colorNeutralForeground4: var(--shell-text-2);
+  --text-secondary: var(--colorNeutralForeground1);
+  --text-muted: var(--shell-text-2);
+  --rating-empty-color: var(--colorNeutralForeground1);
+}
+
 /* 悬浮控件按卡片定位。整页滚动时首部空间随内容滚走，固定工具栏保持原位；尾部空间放进滚动内容
-   卡片自成一层，播放栏与导航键的层级不越过窄窗的侧边栏浮层。 */
+   卡片自成一层，播放栏与导航键的层级不越过窄窗的侧边栏浮层。卡片自己不裁剪：分栏开合时阅读面的边会移到卡外，
+   页面由中央区裁剪 */
 .card {
   --player-inset: 0px;
-  --nav-inset: 0px;
+  /* 导航行的下缘；严重问题的横幅在它下面，占的高度由 `InfoBanner.tsx` 写进 `--banner-inset` */
+  --nav-bottom: 0px;
+  --nav-inset: calc(var(--nav-bottom) + var(--banner-inset, 0px));
   position: relative;
   isolation: isolate;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
   border: var(--strokeWidthThin) solid transparent;
-  border-radius: var(--radius-card);
-  box-shadow: var(--reading-shadow);
 }
 
-/* 没有导航行（播放栏在底部）时整张卡给页面；页面自己的上内边距 16，再加 4，页头离卡片上缘 20
+/* 装胶囊的一层，与卡片一样大：分栏开合时移动它，胶囊换版式时动画不中断。只有胶囊自己接指针 */
+.capsule {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+
+:where(.capsule) > * {
+  pointer-events: auto;
+}
+
+/* 贴着窗口的边不画边线、不留圆角：阅读面在这几边伸到窗口外。`--page-*` 给铺满整张卡的页面 */
+.root[data-full-height] .card {
+  --frame-bleed: calc(-1 * var(--spacingVerticalXXL)) 0 0;
+  --page-inset: 0 var(--frame-stroke) var(--frame-stroke);
+  --page-corners: 0 0 var(--frame-radius) var(--frame-radius);
+  border-top-width: 0;
+}
+
+.root[data-full-height]:not([data-docked]) .card {
+  --frame-bleed: calc(-1 * var(--spacingVerticalXXL)) calc(-1 * var(--spacingHorizontalXXL)) 0 0;
+  --page-inset: 0 0 var(--frame-stroke) var(--frame-stroke);
+  --page-corners: 0 0 0 var(--frame-radius);
+  border-right-width: 0;
+}
+
+/* 播放栏在内容卡里时卡没有边框：阅读面的两侧各羽化 `--feather` 宽的一段，从卡外 16 处开始，到卡内 24 处全实，
+   那里是页面内容的起始线。旁边没有别的列的一侧，羽化段推到窗口外
+   阅读面自身向两侧伸出 600，超过两侧最宽的列，左右边缘总在窗口外：缩放不是整数时，带遮罩的边缘落在半个像素上会画出一条亮线
+   铺满卡片的页面背景（`DetailFrame.module.css`）与导航行后面的底色（`CentralView.module.css`）两端各伸出 `--page-bleed`，
+   用 `--feather-mask`，羽化段与阅读面的重合。两侧同样用叠了噪点的图，道理见 `ReadingSurface.module.css` */
+.root[data-panels] .card {
+  --feather: 40px;
+  --feather-ramp:
+    transparent,
+    color-mix(in srgb, var(--colorNeutralForeground1) 6%, transparent) calc(0.2 * var(--feather)),
+    color-mix(in srgb, var(--colorNeutralForeground1) 16%, transparent) calc(0.3 * var(--feather)),
+    color-mix(in srgb, var(--colorNeutralForeground1) 32%, transparent) calc(0.4 * var(--feather)),
+    color-mix(in srgb, var(--colorNeutralForeground1) 50%, transparent) calc(0.5 * var(--feather)),
+    color-mix(in srgb, var(--colorNeutralForeground1) 68%, transparent) calc(0.6 * var(--feather)),
+    color-mix(in srgb, var(--colorNeutralForeground1) 84%, transparent) calc(0.7 * var(--feather)),
+    color-mix(in srgb, var(--colorNeutralForeground1) 94%, transparent) calc(0.8 * var(--feather)),
+    var(--colorNeutralForeground1) var(--feather);
+  --feather-off: linear-gradient(var(--colorNeutralForeground1) 0 0);
+  --feather-top: linear-gradient(to bottom, var(--feather-ramp));
+  --page-top-mask: var(--feather-top);
+  --feather-near: calc(600px - var(--spacingHorizontalL));
+  --feather-far: calc(600px - var(--feather) - var(--spacingHorizontalS));
+  /* 羽化段的起点离阅读面左缘、右缘的距离 */
+  --feather-start-at: var(--feather-near);
+  --feather-end-at: var(--feather-near);
+  --page-bleed: var(--spacingHorizontalL);
+  --mask-start-at: calc(var(--feather-start-at) - var(--feather-near));
+  --mask-end-at: calc(var(--feather-end-at) - var(--feather-near));
+  --feather-mask:
+    var(--feather-top) intersect,
+    linear-gradient(var(--colorNeutralForeground1) 0 0)
+      calc(var(--mask-start-at) + 1.05 * var(--feather)) 0 /
+      calc(100% - var(--mask-start-at) - var(--mask-end-at) - 2.1 * var(--feather)) 100% no-repeat,
+    url('/feather-start.png') var(--mask-start-at) 0 / calc(1.1 * var(--feather)) 256px repeat-y,
+    url('/feather-end.png') calc(100% - var(--mask-end-at)) 0 / calc(1.1 * var(--feather)) 256px
+      repeat-y;
+  --frame-bleed: calc(-1 * var(--spacingHorizontalL)) -600px 0;
+  --frame-radius: 0px;
+  --frame-stroke: 0px;
+  --page-corners: 0px;
+}
+
+/* 窄窗里标题栏在卡的上方，上边同样羽化；主视图通顶时不羽化 */
+.root[data-panels][data-full-height] .card {
+  --feather-top: var(--feather-off);
+  --page-top-mask: none;
+  --frame-bleed: 0 -600px;
+}
+
+.root[data-panels] .body[data-sidebar='none'] .card {
+  --feather-start-at: var(--feather-far);
+}
+
+.root[data-panels]:not([data-docked]) .card {
+  --feather-end-at: var(--feather-far);
+}
+
+/* 没有导航行（窄窗的底栏形态）时整张卡给页面；页面自己的上内边距 16，再加 4，页头离卡片上缘 20
    这 4 由中央区的各层自己带，见 CentralView */
 .card:not([data-with-nav-row]) {
   --layer-top-gap: var(--spacingVerticalXS);
 }
 
 .card[data-with-nav-row] {
-  --nav-inset: calc(36px + var(--spacingVerticalM));
-  --header-background-scroll: 0;
+  --nav-bottom: calc(36px + var(--nav-top, var(--spacingVerticalM)));
   /* 导航行两侧胶囊从卡片边缘起占的宽度，含与中间内容之间的间隔；页头条要和胶囊同一排时，
      标题与操作键落在这两段之间。数字对应 NavRow.module.css：左边后退前进 91、侧边栏键 36，
-     右边四个入口 172 */
+     右边四个入口 172，有消息时左侧再多一颗圆键 */
+  --nav-notice-reserve: 0px;
   --nav-start-reserve: calc(
     var(--spacingHorizontalXXL) + 91px + var(--spacingHorizontalS) + 36px +
       var(--spacingHorizontalM)
   );
-  --nav-end-reserve: calc(var(--spacingHorizontalXXL) + 172px + var(--spacingHorizontalM));
+  --nav-end-reserve: calc(
+    var(--spacingHorizontalXXL) + 172px + var(--nav-notice-reserve) + var(--spacingHorizontalM)
+  );
+}
+
+.card[data-with-nav-row]:has([data-pane-anchor='end'] [data-info-center-trigger]) {
+  --nav-notice-reserve: calc(36px + var(--spacingHorizontalS));
 }
 
 /* 窗口窄于 481 时右边只剩队列键与收着其余三页的菜单键，两个键 88 宽 */
 @media (max-width: 480px) {
   .card[data-with-nav-row] {
-    --nav-end-reserve: calc(var(--spacingHorizontalXXL) + 88px + var(--spacingHorizontalM));
+    --nav-end-reserve: calc(
+      var(--spacingHorizontalXXL) + 88px + var(--nav-notice-reserve) + var(--spacingHorizontalM)
+    );
   }
 }
 
 .card[data-capsule] {
-  --player-inset: calc(64px + var(--spacingVerticalL));
+  --player-inset: calc(var(--capsule-height, 64px) + var(--spacingVerticalL));
 }

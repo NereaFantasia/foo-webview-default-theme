@@ -1,7 +1,14 @@
 import metadata from '../../package.json' with { type: 'json' };
+import { coverStatsText } from '../diagnostics/coverStats.ts';
 import { reportText } from '../diagnostics/eventLog.ts';
+import { musicStatsText } from '../diagnostics/musicStats.ts';
 import { diagnosticText, type Diagnostics } from '../host/hostInfo.ts';
-import type { MusicStatus, MusicStreamFailure } from '../server/musicProtocol.ts';
+import { serviceKey } from '../kit/serviceKey.ts';
+import {
+  statusSource,
+  type MusicStatus,
+  type MusicStreamFailure,
+} from '../server/musicProtocol.ts';
 
 /** 主题自己的版本号，与 package.json 的 `version` 是同一个数 */
 export const THEME_VERSION = metadata.version;
@@ -36,15 +43,27 @@ export function windowStateText(snapshot: WindowSnapshot): string {
 }
 
 /**
- * 「复制运行日志」放进剪贴板的文字：版本信息、可选的现状行，再加内存里的日志。还没读到宿主版本时
- * （启动失败页）头里只有主题版本与浏览器标识
+ * 「复制运行日志」放进剪贴板的文字：版本信息、可选的现状行、本次运行的封面加载计数、`sections` 各行，再加
+ * 内存里的日志。还没读到宿主版本时（启动失败页）头里只有主题版本与浏览器标识；没加载过封面时不写计数
  */
-export function runtimeLogReport(diagnostics: Diagnostics | null, state?: string): string {
+export function runtimeLogReport(
+  diagnostics: Diagnostics | null,
+  state?: string,
+  sections: readonly string[] = [],
+): string {
   const head = diagnostics
     ? versionReport(diagnostics)
     : `foo-webview-default-theme ${THEME_VERSION}\nuser agent: ${navigator.userAgent}`;
-  return reportText(state ? `${head}\n${state}` : head);
+  return reportText([head, state, coverStatsText(), ...sections].filter(Boolean).join('\n'));
 }
+
+/** 运行日志报告里要读别的业务的几行（媒体库、fb2k 的封面设置、后端输出），由 `app/` 装配 */
+export interface RuntimeReportSources {
+  /** 复制时现取；读不到的部分写明读不到，不拒绝 */
+  sections(): Promise<readonly string[]>;
+}
+
+export const runtimeReportKey = serviceKey<RuntimeReportSources>('runtimeReport');
 
 /** 关于页「在线音乐服务」此刻读到的状态 */
 export interface MusicServiceSnapshot {
@@ -58,6 +77,8 @@ export interface MusicServiceSnapshot {
   readonly ncmVersion: string | null;
   /** 页面载入以来最后一次播放失败 */
   readonly lastFailure: MusicStreamFailure | null;
+  /** 页面留着的最近几次播放失败，按平台与错误码计次 */
+  readonly failures?: readonly MusicStreamFailure[];
 }
 
 /**
@@ -73,16 +94,46 @@ export function musicServiceReport(snapshot: MusicServiceSnapshot): string {
   ];
   if (music) {
     const component = ncmVersion ? `${music.ncm} ${ncmVersion}` : music.ncm;
-    const account = music.account ? 'signed in' : 'signed out';
+    const account = statusSource(music, 'wy')?.account ? 'signed in' : 'signed out';
     lines.push(`netease: ${component}, ${account}, unblock ${music.unblock ? 'on' : 'off'}`);
     if (music.lx !== 'unconfigured') {
-      const platforms = music.platforms.filter((platform) => platform !== 'wy');
+      const platforms = music.sources
+        .filter((source) => source.module === 'lxserver' && !source.unavailable)
+        .map((source) => source.platform);
       lines.push(`lxserver: ${music.lx}, platforms ${platforms.join(' ') || 'none'}`);
+    }
+    for (const source of music.sources) {
+      if (source.module === 'ncm' || source.module === 'lxserver') continue;
+      const signed = source.account ? 'signed in' : 'signed out';
+      lines.push(`${source.module}: ${source.platform}, ${signed}`);
     }
   }
   if (lastFailure) {
     const { ref, code, at } = lastFailure;
     lines.push(`last failure: ${ref.platform}:${ref.id} ${code} ${new Date(at).toISOString()}`);
   }
+  const counts = new Map<string, number>();
+  for (const { ref, code } of snapshot.failures ?? []) {
+    const key = `${ref.platform}:${code}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  if (counts.size > 0)
+    lines.push(
+      `stream failures: ${[...counts].map(([key, n]) => `${key}=${String(n)}`).join(' ')}`,
+    );
+  const requests = musicStatsText();
+  if (requests) lines.push(requests);
   return lines.join('\n');
+}
+
+/**
+ * 卸载对话框里出哪几个勾选框：`favorites` 是这个包所提供平台的收藏数，有收藏时出「同时删除收藏」；
+ * 托管的 lxserver 有导入的音源时出「同时删除导入的音源」
+ */
+export function uninstallChoices(
+  component: string,
+  favorites: number,
+  sources: number,
+): { readonly favorites: boolean; readonly sources: boolean } {
+  return { favorites: favorites > 0, sources: component === 'lxserver' && sources > 0 };
 }

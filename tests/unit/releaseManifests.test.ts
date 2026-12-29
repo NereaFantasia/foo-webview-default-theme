@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   candidateOf,
   downloadUrl,
+  nextModulesPayload,
+  nextPackagePayload,
   nextRootPayload,
+  packageFile,
   releaseManifest,
 } from '../../scripts/release/manifests.mjs';
 import { publishedKey, rootSigner, signRoot } from '../fixtures/rootSigning.ts';
@@ -128,5 +131,105 @@ describe('发行清单与根清单', () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('不是主题内置的公钥');
     expect(existsSync(join(work, 'out'))).toBe(false);
+  });
+
+  it('首装包的 package 记地址、字节数与小写哈希；空包不收', () => {
+    const bytes = new TextEncoder().encode('首装包');
+    expect(packageFile('0.4.1', bytes)).toEqual({
+      url: 'https://cnb.cool/foo-ui-webview2/default-theme/-/releases/download/v0.4.1/foo-webview-default-theme-0.4.1.zip',
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    expect(() => packageFile('0.4.1', new Uint8Array())).toThrow('64 MiB');
+  });
+});
+
+describe('给已发布的候选补 package', () => {
+  const file = (version: string) => packageFile(version, new TextEncoder().encode(version));
+  const live = JSON.stringify({
+    format: 1,
+    serial: 10,
+    minUpdater: 1,
+    channels: {
+      stable: [
+        candidateOf(releaseManifest(input('0.4.1')), SHA),
+        candidateOf(releaseManifest(input('0.4.0')), 'b'.repeat(64)),
+      ],
+    },
+    revoked: [],
+    changelog: { url: downloadUrl('0.4.1', 'changelog.json'), size: 10, sha256: SHA },
+    plugins: [
+      {
+        version: '2.3.0',
+        arch: 'x64',
+        url: 'https://cnb.example.test/plugin.json',
+        size: 10,
+        sha256: SHA,
+      },
+    ],
+  });
+
+  it('只给指定候选加 package、序号加一，主题客户端读到的内容不变', () => {
+    const next = nextPackagePayload(live, '0.4.1', file('0.4.1'));
+    const before = JSON.parse(live);
+    before.serial = 11;
+    before.channels.stable[0].package = file('0.4.1');
+    expect(next).toBe(JSON.stringify(before));
+    const [old, now] = [readRootPayload(live), readRootPayload(next)];
+    if (old.kind !== 'ok' || now.kind !== 'ok') throw new Error('根清单读不懂');
+    expect({ ...now.payload, serial: 10 }).toEqual(old.payload);
+  });
+
+  it('候选不存在、已有 package、地址不是这一版的首装包或底稿不是紧凑 JSON 时拒绝', () => {
+    expect(() => nextPackagePayload(live, '0.3.0', file('0.3.0'))).toThrow('没有可用的 0.3.0');
+    const filled = nextPackagePayload(live, '0.4.1', file('0.4.1'));
+    expect(() => nextPackagePayload(filled, '0.4.1', file('0.4.1'))).toThrow('已经有 package');
+    expect(() => nextPackagePayload(live, '0.4.0', file('0.4.1'))).toThrow('地址');
+    expect(() =>
+      nextPackagePayload(JSON.stringify(JSON.parse(live), null, 2), '0.4.1', file('0.4.1')),
+    ).toThrow('紧凑');
+  });
+});
+
+describe('更新模块目录', () => {
+  const module = (name: string, version: string, protocol = 1) => ({
+    format: 1,
+    name,
+    version,
+    protocol,
+    platforms: ['tx'],
+    url: `https://cnb.example.test/${name}-${version}.zip`,
+    size: 10,
+    sha256: SHA,
+    unpackedSize: 20,
+    licenses: ['MIT'],
+  });
+  const live = nextRootPayload(null, candidateOf(releaseManifest(input('0.5.0')), SHA));
+  const modulesOf = (payload: string) => JSON.parse(payload).modules;
+
+  it('加进目录或换成新版本，序号加一，其余内容不变；协议版本不同的并存', () => {
+    const first = nextModulesPayload(live, [module('qq', '0.1.0'), module('ncm', '1.0.0')]);
+    expect(modulesOf(first)).toEqual([module('ncm', '1.0.0'), module('qq', '0.1.0')]);
+    expect({ ...JSON.parse(first), serial: 1, modules: undefined }).toEqual(JSON.parse(live));
+    const second = nextModulesPayload(first, [module('qq', '0.1.1'), module('ncm', '2.0.0', 2)]);
+    expect(JSON.parse(second).serial).toBe(3);
+    expect(modulesOf(second)).toEqual([
+      module('ncm', '1.0.0'),
+      module('ncm', '2.0.0', 2),
+      module('qq', '0.1.1'),
+    ]);
+  });
+
+  it('之后发布主题时目录留着', () => {
+    const listed = nextModulesPayload(live, [module('qq', '0.1.0')]);
+    const released = nextRootPayload(listed, candidateOf(releaseManifest(input('0.5.1')), SHA));
+    expect(modulesOf(released)).toEqual([module('qq', '0.1.0')]);
+  });
+
+  it('版本不高于目录里的、描述读不懂时拒绝', () => {
+    const listed = nextModulesPayload(live, [module('qq', '0.1.1')]);
+    for (const version of ['0.1.1', '0.1.0'])
+      expect(() => nextModulesPayload(listed, [module('qq', version)])).toThrow('不高于');
+    expect(() => nextModulesPayload(live, [{ name: 'qq' }])).toThrow('读不懂');
   });
 });

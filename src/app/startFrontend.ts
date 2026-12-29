@@ -4,6 +4,8 @@ import { createStore } from 'jotai/vanilla';
 import { recordError } from '../diagnostics/globalErrors.ts';
 import { startWindowMode, windowModeAtom } from '../host/windowMode.ts';
 import { BUILTIN_MESSAGES, createTranslate, resolveBuiltin } from '../i18n/translate.ts';
+import { watchMenuShift } from '../kit/menuShift.ts';
+import { preventHostContextMenu } from '../kit/swallowContextMenu.ts';
 import { StartupNotice, type StartupNoticeState } from './StartupNotice.tsx';
 import { startupOverlay } from './startupOverlay.ts';
 import type { AppServices } from './services.ts';
@@ -23,17 +25,38 @@ function CommittedRoot({
 }
 
 /**
- * 先确认运行方式，再加载业务和偏好；面板不会创建写入助手或播放等业务服务
+ * 先确认运行方式，再启动业务服务、读取偏好；面板不会创建写入助手或播放等业务服务
  * 等待期间由页面里的等待层显示当前步骤，界面挂上或进入说明页时收起
  */
 export function startFrontend(container: HTMLElement) {
+  // 确认窗口模式要等宿主应答，等待期间先取界面与服务装配的代码，这些代码只在独立窗口与预览模式下使用。
+  // 两支模块因此在确认之前求值，顶层不能注册监听或调用宿主
+  const appModules = Promise.all([import('../App.tsx'), import('./appServices.ts')]);
+  // 加载失败由 launch 处理；面板模式与说明页不使用这份结果，不报未处理的拒绝
+  appModules.catch(() => {});
   const store = createStore();
+  // 右键只出主题自己的菜单。原生菜单里的重新加载界面仍可按 F5，开发者工具在宿主开启时按 F12
+  const releaseMenu = preventHostContextMenu();
+  const releaseShift = watchMenuShift();
   const mode = startWindowMode(store, undefined, import.meta.env.DEV);
-  const root = createRoot(container);
+  const root = createRoot(container, {
+    // 组件抛出的错误没有被接住时，React 会卸掉整个界面。换成说明页，否则窗口一直是空白
+    onUncaughtError(error) {
+      reportError(error);
+      if (crashed || disposed) return;
+      crashed = true;
+      services?.resume.abandon();
+      // React 正在提交卸载，等它结束再渲染
+      setTimeout(() => {
+        if (!disposed) notice('crashed');
+      });
+    },
+  });
   const t = createTranslate(BUILTIN_MESSAGES[resolveBuiltin(navigator.language)], {});
   let disposed = false;
   let starting = false;
   let startFailed = false;
+  let crashed = false;
   let panelAcknowledged = false;
   let panelFailed = false;
   let services: AppServices | undefined;
@@ -63,7 +86,7 @@ export function startFrontend(container: HTMLElement) {
           state,
           onCommitted: state === 'panel' ? () => void acknowledgePanel() : undefined,
           onRetry: () => {
-            if (startFailed || panelFailed) location.reload();
+            if (startFailed || panelFailed || crashed) location.reload();
             else void mode.retry();
           },
         }),
@@ -76,10 +99,7 @@ export function startFrontend(container: HTMLElement) {
     starting = true;
     startupOverlay.show(t('startup.loadingUi'));
     try {
-      const [{ App }, { startAppServices }] = await Promise.all([
-        import('../App.tsx'),
-        import('./appServices.ts'),
-      ]);
+      const [{ App }, { startAppServices }] = await appModules;
       if (disposed) return;
       startupOverlay.show(t('startup.loadingPrefs'));
       services = await startAppServices();
@@ -123,6 +143,8 @@ export function startFrontend(container: HTMLElement) {
       disposed = true;
       off();
       mode.dispose();
+      releaseMenu();
+      releaseShift();
       root.unmount();
       services?.dispose();
     },

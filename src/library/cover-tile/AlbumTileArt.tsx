@@ -1,8 +1,8 @@
-import { Record48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { ComponentType, ReactNode } from 'react';
 import { useCoverLoad } from '../../covers/useCoverLoad.ts';
 import type { Album } from '../../host/libraryContract.ts';
+import { AlbumIcon48 } from '../../kit/albumIcons.ts';
 import { useService } from '../../kit/useService.ts';
 import { albumCoversVersionAtom, type AlbumCoversService } from '../albumCovers.ts';
 import { albumsKey } from '../albumServices.ts';
@@ -18,12 +18,15 @@ import { TileArt } from './TileArt.tsx';
 export function AlbumTileArt({
   album,
   selected,
+  focused,
   covers: given,
-  placeholder = Record48Regular,
+  placeholder = AlbumIcon48,
   children,
 }: {
   readonly album: Album;
   readonly selected?: boolean;
+  /** 同 `TileArt` 的 `focused` */
+  readonly focused?: boolean;
   readonly covers?: AlbumCoversService;
   readonly placeholder?: ComponentType<{ className?: string }>;
   readonly children?: ReactNode;
@@ -46,6 +49,7 @@ export function AlbumTileArt({
       onLoad={image.onLoad}
       onError={image.onError}
       selected={selected}
+      focused={focused}
     >
       {children}
     </TileArt>

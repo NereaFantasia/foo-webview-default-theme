@@ -1,6 +1,7 @@
 import type { Store } from '../kit/store.ts';
 import type { ServiceKey } from '../kit/serviceKey.ts';
 import { startAlbumDetail, albumDetailKey } from '../library/album-detail/albumDetail.ts';
+import { personKind } from '../library/search/personKind.ts';
 import type { NavHistoryService } from '../nav/navHistory.ts';
 import { startObjectOpener, objectOpenerKey, type ObjectOpener } from '../nav/objectOpener.ts';
 import { folderKind } from '../library/folders/folderKind.ts';
@@ -52,6 +53,9 @@ export function startObjectOpeners(
         playlist: playlistKind(store, deps.playlists),
         // 合作客串艺人可能未入媒体库艺人清单，采用乐观可用策略，缺损状态由艺人页展示
         artist: { availability: () => 'ready' },
+        // 不在媒体库里的文件也有单曲页，读不出时由页面写明
+        song: { availability: () => 'ready' },
+        person: personKind({ history: deps.history, open: (ref) => objects.open(ref) }),
         onlineList: { availability: () => 'ready' },
         onlineAlbums: { availability: () => 'ready' },
       },

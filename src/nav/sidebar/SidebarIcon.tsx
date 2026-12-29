@@ -1,24 +1,28 @@
 import {
+  ArrowDownload20Regular,
   Clock20Regular,
+  CompassNorthwest20Regular,
   Folder20Regular,
   Grid20Regular,
   Guitar20Regular,
   Heart20Regular,
   Home20Regular,
-  Library20Regular,
   Mic20Regular,
   MusicNote120Regular,
   Settings20Regular,
   Video20Regular,
 } from '@fluentui/react-icons';
+import { AlbumIcon20 } from '../../kit/albumIcons.ts';
 import type { SidebarItemId } from './sidebarNav.ts';
 
 const ICONS = {
   home: Home20Regular,
+  discover: CompassNorthwest20Regular,
   favorites: Heart20Regular,
+  downloads: ArrowDownload20Regular,
   recent: Clock20Regular,
   artists: Mic20Regular,
-  albums: Library20Regular,
+  albums: AlbumIcon20,
   songs: MusicNote120Regular,
   genres: Guitar20Regular,
   folders: Folder20Regular,

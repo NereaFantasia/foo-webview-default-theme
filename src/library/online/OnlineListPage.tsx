@@ -1,68 +1,90 @@
 import { Spinner } from '@fluentui/react-components';
+import { Search48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { EmptyState } from '../../kit/EmptyState.tsx';
 import { CoverTheme } from '../../covers/CoverTheme.tsx';
+import { motionCoverOnAtom } from '../../covers/motionCover.ts';
 import type { MessageKey } from '../../i18n/en.ts';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
+import { choice, finite, textOrNull } from '../../kit/jsonRead.ts';
+import { recordOf } from '../../kit/localPref.ts';
 import { useService } from '../../kit/useService.ts';
-import { createSnapshotSlot } from '../../nav/navHistory.ts';
+import { createSnapshotSlot, readSnapshot } from '../../nav/navHistory.ts';
 import { readOnlineListSubject, type OnlineListSubject, type PageProps } from '../../nav/places.ts';
-import { usePageSnapshot } from '../../nav/usePageSnapshot.ts';
+import { PageEntryContext, usePageSnapshot } from '../../nav/usePageSnapshot.ts';
 import { musicStatusKey } from '../../playback/musicStatus.ts';
-import { onlineListKey, onlineListsKey } from '../../playback/onlineLists.ts';
+import { onlineListKey, onlineListsKey, ownerCover } from '../../playback/onlineLists.ts';
 import { onlineCoverUrl, onlineKey } from '../../playback/onlineTracks.ts';
 import { playingOnlineKeyAtom } from '../../playback/playback.ts';
 import { playbackKey } from '../../playback/playbackContract.ts';
 import { playbackSourceAtom } from '../../playback/playbackSource.ts';
 import type { MusicListKind } from '../../server/musicProtocol.ts';
+import { platformName } from '../../playback/musicPlatforms.ts';
 import type { MusicTrack } from '../../server/musicObjects.ts';
+import { discTrackText, trackNumberText } from '../../table/cellText.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
+import { DETAIL_TRACK_HEIGHT, DETAIL_TRACK_HEIGHT_COVER } from '../detail/DetailTrackLine.tsx';
 import { DetailFrame } from '../detail/DetailFrame.tsx';
 import { DetailTools } from '../detail/DetailTools.tsx';
 import { playbackPausedAtom } from '../playingAlbum.ts';
 import { SearchResultList } from '../search/SearchResultList.tsx';
-import { ONLINE_COLUMN_LABELS, type OnlineTrackSort } from '../search/online/onlineColumns.ts';
 import {
-  blockedTrack,
-  OnlineTrackHeader,
-  OnlineTrackRow,
-  useUnblock,
-} from '../search/online/OnlineItems.tsx';
+  ONLINE_COLUMN_LABELS,
+  ONLINE_TRACK_LAYOUTS,
+  type OnlineTrackSort,
+} from '../search/online/onlineColumns.ts';
+import { useBlockedTrack, useUnblock } from '../search/online/OnlineItems.tsx';
 import { OnlineObjectMenu, objectTargetOf } from '../search/online/OnlineObjectMenu.tsx';
 import { onlineListSource, onlinePlayKey } from '../search/online/onlinePlay.ts';
 import { OnlineMore } from '../search/online/OnlineMore.tsx';
 import { OnlineTrackMenu } from '../search/online/OnlineTrackMenu.tsx';
+import { usePreviewOnlineTrack } from '../search/online/usePreviewOnlineTrack.ts';
+import { OnlineAlbumTail } from './OnlineAlbumTail.tsx';
+import { OnlineListTrackRow } from './OnlineListTrackRow.tsx';
 import { OnlineArtistPage } from './OnlineArtistPage.tsx';
-import { OnlineListHeader, ownerCover, ownerName } from './OnlineListHeader.tsx';
+import { OnlineListHeader, ownerCredit, ownerMotion, ownerName } from './OnlineListHeader.tsx';
 import { OnlineFailureView, OnlineNotice } from './OnlineListStatus.tsx';
 import {
-  nextOnlineSort,
+  allInstrumental,
+  commonQuality,
+  discCountOf,
+  discGroups,
+  discPositions,
   onlineListRows,
   onlineSort,
   onlineSortFields,
   shuffled,
+  totalSeconds,
   type OnlineSortField,
 } from './onlineListRows.ts';
 import styles from './OnlineListPage.module.css';
+import { usePlayMv } from '../search/online/usePlayMv.ts';
+import { usePartlySaved } from '../../track/useAppleLibrary.ts';
 
 const ORDER_LABELS = {
   album: 'albumDetail.albumOrder',
   playlist: 'onlineList.order.playlist',
   artist: 'onlineList.order.artist',
+  daily: 'onlineList.order.daily',
 } as const satisfies Record<MusicListKind, MessageKey>;
 const MISSING = {
   album: 'onlineList.missing.album',
   playlist: 'onlineList.missing.playlist',
   artist: 'onlineList.missing.artist',
+  daily: 'onlineList.missing.daily',
 } as const satisfies Record<MusicListKind, MessageKey>;
 const FAILED = {
   album: 'onlineList.failed.album',
   playlist: 'onlineList.failed.playlist',
   artist: 'onlineList.failed.artist',
+  daily: 'onlineList.failed.daily',
 } as const satisfies Record<MusicListKind, MessageKey>;
-const TRACK_CELL = { width: null, height: 40, stretch: true } as const;
+const COVER_CELL = { width: null, height: DETAIL_TRACK_HEIGHT_COVER, stretch: true } as const;
+const PLAIN_CELL = { width: null, height: DETAIL_TRACK_HEIGHT, stretch: true } as const;
 const NO_TRACKS: readonly MusicTrack[] = [];
 const keyOfTrack = (track: MusicTrack) => track.ref.id;
+const playingKeyOf = (track: MusicTrack) => onlineKey(track.ref);
 const playsOnEnter = () => true;
 
 interface ListSnapshot {
@@ -73,7 +95,36 @@ interface ListSnapshot {
   /** 离开时已取到的曲目数：歌单的缓存被丢掉时，回来先补到这么多再恢复滚动 */
   readonly loaded: number;
 }
-const SLOT = createSnapshotSlot<ListSnapshot>();
+
+/** 读回一份排序；`null` 是列表本来的顺序，认不出的列答 undefined */
+function readSort(value: unknown): OnlineTrackSort | null | undefined {
+  if (value === null) return null;
+  const { column, descending } = recordOf(value);
+  const known = choice(ONLINE_TRACK_LAYOUTS.localFavorites, column);
+  return known && typeof descending === 'boolean' ? { column: known, descending } : undefined;
+}
+
+const SLOT = createSnapshotSlot<ListSnapshot>({
+  name: 'onlineList',
+  codec: {
+    encode: (saved) => saved,
+    decode(value) {
+      const saved = recordOf(value);
+      const top = finite(saved.top);
+      const loaded = finite(saved.loaded);
+      const active = textOrNull(saved.active);
+      const sort = readSort(saved.sort);
+      const { query } = saved;
+      return top !== undefined &&
+        loaded !== undefined &&
+        active !== undefined &&
+        sort !== undefined &&
+        typeof query === 'string'
+        ? { top, loaded, active, sort, query }
+        : undefined;
+    },
+  },
+});
 
 /**
  * 在线列表页：在线专辑、歌单（含榜单）与艺人的热门曲目共用。页头照本地专辑详情页，工具行的查找与排序只作用于
@@ -96,6 +147,7 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
   const playback = useService(playbackKey);
   const status = useService(musicStatusKey);
   const unblock = useUnblock();
+  const blocked = useBlockedTrack(unblock);
   const state = useAtomValueRawSync(lists.lists).get(onlineListKey(list));
   const playing = useAtomValueRawSync(playingOnlineKeyAtom);
   const source = useAtomValueRawSync(playbackSourceAtom);
@@ -110,17 +162,45 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState<string | null>(null);
   const [notice, setNotice] = useState<MessageKey | null>(null);
+  const playMv = usePlayMv(setNotice);
+  const preview = usePreviewOnlineTrack();
   const [trackMenu, setTrackMenu] = useState<{
     readonly at: TablePoint;
     readonly tracks: readonly MusicTrack[];
   } | null>(null);
   const [objectMenu, setObjectMenu] = useState<TablePoint | null>(null);
   const [restoring, setRestoring] = useState<ListSnapshot | null>(null);
+  // 带进来的那一首只在第一次进来时定位，后退、前进回来按快照
+  const entry = useContext(PageEntryContext);
+  const [focus, setFocus] = useState(() =>
+    entry && readSnapshot(SLOT, entry) ? null : (list.focus ?? null),
+  );
+  const [reveal, setReveal] = useState<string | null>(null);
 
-  const owner = state?.owner ?? null;
+  const loaded = state?.owner ?? null;
+  // 每日推荐的名字由界面按语言写，不用包给的
+  const owner =
+    loaded && list.kind === 'daily'
+      ? { ...loaded, title: t('onlineList.kind.daily'), description: null }
+      : loaded;
   const items = state?.items ?? NO_TRACKS;
   const ready = state?.phase === 'ready';
-  const layout = list.kind === 'album' ? 'album' : 'list';
+  const isAlbum = list.kind === 'album';
+  // 专辑与多 P 视频的各首同属一件作品：封面与页头相同，一次取全，共同的音质写到页头。
+  // 其余列表分页取，共同的音质会随取到的曲目变
+  const whole = isAlbum || (owner !== null && 'cover' in owner && owner.video !== undefined);
+  const quality = useMemo(() => (whole ? commonQuality(items) : null), [whole, items]);
+  const seconds = useMemo(() => (whole ? totalSeconds(items) : null), [whole, items]);
+  // 整张都是纯音乐时页头写一次、行里不标；还有没取到的页时不能下这个结论
+  const instrumental = useMemo(
+    () => state?.cursor === null && allInstrumental(items),
+    [state?.cursor, items],
+  );
+  const partly = usePartlySaved(items, list.library === true);
+  const showAlbum = useMemo(
+    () => !isAlbum && items.some((track) => track.album !== null),
+    [isAlbum, items],
+  );
   const collator = useMemo(
     () => new Intl.Collator(locale, { numeric: true, sensitivity: 'base' }),
     [locale],
@@ -129,27 +209,36 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
     () => onlineListRows(items, query, sort, collator),
     [items, query, sort, collator],
   );
-  const numbers = useMemo(
-    () => new Map(items.map((track, index) => [track, String(index + 1)])),
-    [items],
-  );
+  const positions = useMemo(() => discPositions(items), [items]);
+  const discCount = useMemo(() => (isAlbum ? discCountOf(items) : 1), [isAlbum, items]);
+  // 与本地专辑页相同：按专辑顺序时分碟，按别的字段排时平铺，序号写成「碟.曲」
+  const byDisc = discCount > 1 && (sort === null || sort.column === 'number');
+  const numberOf = (track: MusicTrack) => {
+    const trackNumber = positions.get(track) ?? 0;
+    return discCount > 1 && !byDisc
+      ? discTrackText({ trackNumber, discNumber: track.disc ?? 1 }, discCount)
+      : trackNumberText({ trackNumber });
+  };
+  // 只有一首的专辑，标热门没有意义
+  const popular = items.length > 1 ? state?.about?.popular : undefined;
   const playedHere = (() => {
     if (!playing || !source || source.kind !== onlineListSource(list).kind) return false;
     const from = readOnlineListSubject(source.subject);
     return from?.ref.platform === list.ref.platform && from.ref.id === list.ref.id;
   })();
-  const cover = owner ? ownerCover(owner) : null;
+  // 动态封面与静态封面可能不是同一张图：播放动态封面时，页面的颜色跟着它走
+  const motionOn = useAtomValueRawSync(motionCoverOnAtom);
+  const frame = owner && motionOn ? ownerMotion(owner)?.frame : null;
+  const cover = frame ?? (owner ? ownerCover(owner) : null);
 
-  // 起播来源写此刻的名字：进来时带的名字可能是搜索结果里的旧写法
-  const start = (tracks: readonly MusicTrack[], index: number) => {
+  // 起播来源写此刻的名字：进来时带的名字可能是搜索结果里的旧写法。来源不带要定位的曲目
+  const start = (tracks: readonly MusicTrack[], index: number): unknown => {
     setNotice(null);
-    const named = { ...list, title: owner ? ownerName(owner) : list.title };
-    void player.play(tracks, index, onlineListSource(named)).then((ok) => {
+    const named = { kind: list.kind, ref: list.ref, title: owner ? ownerName(owner) : list.title };
+    return player.play(tracks, index, onlineListSource(named)).then((ok) => {
       if (!ok) setNotice('songs.playFailed');
     });
   };
-  const queue = (tracks: readonly MusicTrack[], next: boolean) =>
-    void player.queue(tracks, next).then((ok) => setNotice(ok ? null : 'online.queueFailed'));
 
   usePageSnapshot(
     SLOT,
@@ -181,10 +270,45 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
     scroller.scrollTop = restoring.top;
   }, [restoring, state, scroller, lists, list]);
 
+  // 要定位的那一首还没取到就接着取下一页，取到最后一页或续页失败为止
+  useEffect(() => {
+    if (!focus || state?.phase !== 'ready') return;
+    if (state.items.some((track) => track.ref.id === focus)) {
+      setActive(focus);
+      setReveal(focus);
+      setFocus(null);
+    } else if (state.cursor === null || state.moreFailed) setFocus(null);
+    else if (!state.loadingMore) void lists.more(list);
+  }, [focus, state, lists, list]);
+
+  const headings = byDisc
+    ? new Map(
+        [...discGroups(rows)].map(([disc, tracks]) => [
+          keyOfTrack(tracks[0]),
+          <div
+            key={disc}
+            className={styles.disc}
+            data-online-disc={disc}
+            onDoubleClick={() => start(rows, rows.indexOf(tracks[0]))}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setTrackMenu({ at: { x: event.clientX, y: event.clientY }, tracks });
+            }}
+          >
+            {t('albumDetail.disc', { disc })}
+          </div>,
+        ]),
+      )
+    : undefined;
+
   const failure = state?.phase === 'failed' ? state.failure : null;
   const retry = () => lists.retry(list);
   const sortField: OnlineSortField =
-    sort && sort.column !== 'cover' && sort.column !== 'menu' && sort.column !== 'favorite'
+    sort &&
+    sort.column !== 'cover' &&
+    sort.column !== 'menu' &&
+    sort.column !== 'favorite' &&
+    sort.column !== 'platform'
       ? sort.column
       : 'number';
   const orderLabel = t(ORDER_LABELS[list.kind]);
@@ -200,21 +324,26 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
             <>
               <OnlineListHeader
                 owner={owner}
+                about={state?.about ?? null}
+                daily={list.kind === 'daily'}
                 loaded={items.length}
+                quality={quality}
+                seconds={seconds}
+                instrumental={instrumental}
+                saved={partly?.saved ?? null}
                 narrow={narrow === true}
                 playing={playedHere}
                 paused={paused}
                 usable={items.length > 0}
                 onPlay={() => (playedHere ? void playback.playOrPause() : start(items, 0))}
                 onShuffle={() => start(shuffled(items), 0)}
-                onQueue={() => queue(items, false)}
                 onMenu={setObjectMenu}
               />
               {notice && <OnlineNotice notice={notice} onDismiss={() => setNotice(null)} />}
               <DetailTools
                 query={query}
                 onQuery={setQuery}
-                fields={onlineSortFields(layout)}
+                fields={onlineSortFields(isAlbum ? 'album' : 'list')}
                 field={sortField}
                 descending={sort?.descending ?? false}
                 sorted={sort !== null}
@@ -229,7 +358,8 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
               failure={failure}
               retry={retry}
               title={t(FAILED[list.kind])}
-              missing={t(MISSING[list.kind])}
+              missing={t(MISSING[list.kind], { platform: platformName(t, list.ref.platform) })}
+              platform={list.ref.platform}
             />
           ) : (
             <Spinner className={styles.spinner} aria-label={t('album.loading')} />
@@ -246,11 +376,18 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
                 else start(picked, 0);
               }}
               onQueued={(ok) => setNotice(ok ? null : 'online.queueFailed')}
+              library={list.library}
             />
             <OnlineObjectMenu
               menu={
                 owner && objectMenu
-                  ? { at: objectMenu, target: { ...objectTargetOf(owner), tracks: items } }
+                  ? {
+                      at: objectMenu,
+                      target:
+                        list.kind === 'daily'
+                          ? { list: { ...list, title: ownerName(owner) }, tracks: items }
+                          : { ...objectTargetOf(owner), tracks: items },
+                    }
                   : null
               }
               here
@@ -267,42 +404,50 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
             <SearchResultList
               items={rows}
               keyOf={keyOfTrack}
-              cell={TRACK_CELL}
+              cell={whole ? PLAIN_CELL : COVER_CELL}
               playsOnEnter={playsOnEnter}
-              renderItem={(track, props) => (
-                <OnlineTrackRow
-                  {...props}
-                  track={track}
-                  layout={layout}
-                  number={numbers.get(track) ?? ''}
-                  playing={onlineKey(track.ref) === playing}
-                  paused={paused}
-                  unblock={unblock}
-                />
-              )}
+              renderItem={(track, props) => {
+                const current = onlineKey(track.ref) === playing;
+                return (
+                  <OnlineListTrackRow
+                    {...props}
+                    track={track}
+                    number={numberOf(track)}
+                    popular={popular?.includes(track.ref.id) ?? false}
+                    playing={current ? (paused ? 'paused' : 'active') : 'none'}
+                    unblock={unblock}
+                    headCredit={ownerCredit(owner)}
+                    showCover={!whole}
+                    showAlbum={showAlbum}
+                    showQuality={quality === null}
+                    markInstrumental={!instrumental}
+                    inAlbum={isAlbum}
+                    notSaved={partly?.missing.has(track.ref.id) ?? false}
+                    onPlayMv={playMv}
+                  />
+                );
+              }}
+              headings={headings}
               label={t('albumDetail.table')}
               view="online-list"
               scroller={scroller}
               active={active}
+              reveal={reveal}
               onActive={setActive}
+              onLand={preview}
               onActivate={(track) => {
-                if (!blockedTrack(track, unblock)) start(rows, rows.indexOf(track));
+                if (!blocked(track)) start(rows, rows.indexOf(track));
               }}
               onMenu={(_, at, picked) => setTrackMenu({ at, tracks: picked })}
               onAll={async () => rows}
-              header={
-                <OnlineTrackHeader
-                  layout={layout}
-                  sort={sort}
-                  orderLabel={orderLabel}
-                  onSort={(column) => setSort((now) => nextOnlineSort(now, column))}
-                />
-              }
+              locate={{ playing: playing ?? '', playingKeyOf }}
             />
             {rows.length === 0 && query.trim() !== '' && (
-              <p className={styles.empty} data-online-list-no-matches>
-                {t('albumDetail.noMatches')}
-              </p>
+              <EmptyState
+                data-online-list-no-matches
+                icon={<Search48Regular />}
+                title={t('albumDetail.noMatches')}
+              />
             )}
             {state && (
               <OnlineMore
@@ -312,6 +457,9 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
                 scroller={scroller}
                 onMore={() => void lists.more(list)}
               />
+            )}
+            {state?.about && 'releaseDate' in owner && (
+              <OnlineAlbumTail album={owner} about={state.about} setNotice={setNotice} />
             )}
           </>
         )}

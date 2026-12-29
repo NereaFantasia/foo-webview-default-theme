@@ -35,9 +35,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect.poll(() => color(local)).not.toBe(base);
     const accent = await color(local);
     const glow = page.locator('#color-test [data-cover-glow]');
-    await expect(glow.locator('img')).toHaveAttribute('data-ready', 'true');
-    const bloom = glow.locator(':scope > div').first();
-    await expect(bloom).toHaveCSS('opacity', scheme === 'dark' ? '1' : '0.33');
+    const light = glow.locator('[style*="radial-gradient"]');
+    await expect(light).toHaveCount(1);
+    const colored = await light.getAttribute('style');
     await expect(glow).toHaveCSS('height', '300px');
     await expect(glow).toHaveCSS('pointer-events', 'none');
     expect(await color(global)).toBe(base);
@@ -77,14 +77,13 @@ for (const scheme of ['light', 'dark'] as const) {
         .evaluate((element) => getComputedStyle(element).color),
     ).not.toBe(await color(play));
     await page.getByRole('textbox', { name: '封面地址' }).fill(images[1]!);
-    await expect(glow.locator('img')).toHaveAttribute('src', images[1]!);
-    await expect(glow.locator('img')).toHaveAttribute('data-ready', 'true');
-    await expect.poll(() => color(local)).toBe(base);
-    await expect.poll(() => color(portal)).toBe(base);
+    await expect.poll(() => light.last().getAttribute('style')).not.toBe(colored);
+    // 灰色封面用中性灰，三个通道相同
+    await expect.poll(async () => new Set((await color(local)).match(/\d+/g)).size).toBe(1);
+    expect(await color(portal)).toBe(await color(local));
     await page.getByRole('textbox', { name: '封面地址' }).fill('');
     await expect(glow).toHaveCount(1);
-    await expect(glow.locator('img')).toHaveCount(0);
+    await expect(light).toHaveCount(0);
     await expect.poll(() => color(local)).toBe(base);
-    await expect(bloom).toHaveCSS('background-color', base);
   });
 }

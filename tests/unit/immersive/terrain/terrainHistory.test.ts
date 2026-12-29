@@ -1,6 +1,6 @@
 import { createStore } from 'jotai/vanilla';
 import { expect, test } from 'vitest';
-import type { BinsFrame } from '../../../../src/immersive/spectrum/spectrumBins.ts';
+import type { BinsFrame } from '../../../../src/playback/spectrum/spectrumBins.ts';
 import { TERRAIN_ROWS } from '../../../../src/immersive/terrain/terrain.ts';
 import {
   startTerrainHistory,

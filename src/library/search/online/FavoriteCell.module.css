@@ -15,11 +15,28 @@
     background-color var(--motion-faster) var(--curveLinear);
 }
 
-.cell:hover:not(:disabled) {
+/* 两个键并排；放在曲目表固定宽的收藏列里时向左伸出 */
+.pair {
+  display: flex;
+  flex: none;
+  justify-self: end;
+}
+
+/* 媒体库状态还没问到时占着键的位置 */
+.blank {
+  width: 24px;
+}
+
+/* 已添加的勾只表示状态 */
+.cell[role='img'] {
+  cursor: default;
+}
+
+.cell:hover:not(:disabled, [role='img']) {
   background-color: var(--state-hover);
 }
 
-.cell:active:not(:disabled) {
+.cell:active:not(:disabled, [role='img']) {
   background-color: var(--state-pressed);
 }
 
@@ -28,12 +45,16 @@
   opacity: 0.4;
 }
 
-/* 收藏了常驻实心；没收藏的只在行悬停、选中或键盘停在这一行时出空心，收藏页里（`data-always`）空心也常显 */
-.cell[data-favorite] {
+/* 收藏了的实心与资料库的勾常驻；空心与加号只在行悬停、选中或键盘停在这一行时出，
+   收藏页里（`data-always`）空心与加号也常显 */
+.cell[data-favorite]:not([data-star]) {
   color: var(--colorPaletteRedForeground1);
 }
 
 [role='option']:not(:hover, [data-selected], [data-focused])
-  .cell:not([data-favorite], [data-always]) {
+  .cell:not([data-favorite], [data-always], [role='img']) {
+  /* 没露出时不占图层，见 `global.css` */
+  --press-layer: auto;
+
   opacity: 0;
 }

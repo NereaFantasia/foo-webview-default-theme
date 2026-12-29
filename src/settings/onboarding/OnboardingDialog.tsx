@@ -1,5 +1,5 @@
 import { Button, DialogSurface, DialogTitle, makeStyles, tokens } from '@fluentui/react-components';
-import { useAtomValueRawSync } from 'jotai/react';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -8,26 +8,29 @@ import { useService } from '../../kit/useService.ts';
 import { Dialog } from '../../motion/Surfaces.tsx';
 import { useStepMotion } from '../../motion/useStepMotion.ts';
 import { BACK_BUTTON, BACK_KEYS, FORWARD_BUTTON, FORWARD_KEYS } from '../../nav/navCommands.ts';
+import { SEARCH_KEYS } from '../../nav/searchKeys.ts';
 import { useCommand } from '../../nav/useCommand.ts';
+import { idlePlayerBarAtom } from '../../playback/playerAtoms.ts';
 import { useLanguageChoice } from '../LanguageCard.tsx';
 import { SettingsSelect } from '../SettingsSelect.tsx';
 import { CARD_FIELD_MIN_WIDTH, SettingsLayoutContext } from '../useSettingsLayout.ts';
 import { ONBOARDING_STEPS, onboardingKey, type OnboardingStep } from './onboarding.ts';
 import styles from './OnboardingDialog.module.css';
-import { AppearanceStep, LibraryStep, TrayStep, UpdateStep } from './OnboardingSteps.tsx';
+import { AppearanceStep, LibraryStep, OnlineStep, SystemStep } from './OnboardingSteps.tsx';
+import { useViewControlStyles } from '../../theme/controlStyles.ts';
 
 const TITLES: Readonly<Record<OnboardingStep, MessageKey>> = {
   library: 'onboarding.titleLibrary',
   appearance: 'onboarding.titleAppearance',
-  tray: 'onboarding.titleTray',
-  update: 'onboarding.titleUpdate',
+  system: 'onboarding.titleSystem',
+  online: 'onboarding.titleOnline',
 };
 
 const BODIES: Readonly<Record<OnboardingStep, () => ReactElement>> = {
   library: LibraryStep,
   appearance: AppearanceStep,
-  tray: TrayStep,
-  update: UpdateStep,
+  system: SystemStep,
+  online: OnlineStep,
 };
 
 /** 最高一步的设计高度。对话框的顶边按它居中算出后固定，换步时只有底边伸缩，不上下跳 */
@@ -93,7 +96,17 @@ function useBlockedKeys(open: boolean, skip: () => void) {
     keys: FORWARD_KEYS,
     buttons: [FORWARD_BUTTON],
   });
-  useCommand({ ...block, id: 'onboarding.block.search', keys: [{ key: 'f', ctrl: true }] });
+  useCommand({ ...block, id: 'onboarding.block.search', keys: SEARCH_KEYS });
+}
+
+/** 第一次启动没有当前曲目，播放栏本来不出；引导开着时画出空的一条，选播放栏位置时背后就有变化 */
+function useIdlePlayerBar(open: boolean) {
+  const store = useStore();
+  useEffect(() => {
+    if (!open) return;
+    store.set(idlePlayerBarAtom, true);
+    return () => store.set(idlePlayerBarAtom, false);
+  }, [open, store]);
 }
 
 /** 换步与打开时把焦点放到标题上，读屏念出这一步的标题与步数 */
@@ -110,6 +123,7 @@ function useTitleFocus(open: boolean, step: OnboardingStep) {
  * 的全局键，免得背后的外壳换了地点；窗口重新获得焦点时重读一次媒体库，从首选项回来就看得到结果
  */
 export function OnboardingDialog() {
+  const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
   const onboarding = useService(onboardingKey);
   const library = useAtomValueRawSync(onboarding.library);
@@ -129,6 +143,7 @@ export function OnboardingDialog() {
   useStepMotion({ surface, page, footer }, step, direction, open);
 
   useBlockedKeys(open, () => void onboarding.finish('skipped'));
+  useIdlePlayerBar(open);
 
   useEffect(() => {
     if (!open) return;
@@ -194,7 +209,9 @@ export function OnboardingDialog() {
               )}
               <div className={styles.actions}>
                 {index > 0 && (
-                  <Button onClick={() => onboarding.back()}>{t('onboarding.back')}</Button>
+                  <Button className={controls.field} onClick={() => onboarding.back()}>
+                    {t('onboarding.back')}
+                  </Button>
                 )}
                 {last ? (
                   <Button appearance="primary" onClick={() => void onboarding.finish('completed')}>
@@ -202,6 +219,7 @@ export function OnboardingDialog() {
                   </Button>
                 ) : (
                   <Button
+                    className={nextPrimary ? undefined : controls.field}
                     appearance={nextPrimary ? 'primary' : 'secondary'}
                     onClick={() => onboarding.next()}
                   >

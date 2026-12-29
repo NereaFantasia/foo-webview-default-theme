@@ -1,9 +1,11 @@
 import { Switch } from '@fluentui/react-components';
 import {
+  Blur20Regular,
   Color20Regular,
   DarkTheme20Regular,
   Image20Regular,
   Sparkle20Regular,
+  Star20Regular,
   ZoomIn20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
@@ -25,10 +27,11 @@ import {
 } from '../theme/colorScheme.ts';
 import { SettingsCard } from './SettingsCard.tsx';
 import { PlayerBarCard } from './PlayerBarCard.tsx';
+import { MainFrameCard } from './MainFrameCard.tsx';
 import { SettingsExpander } from './SettingsExpander.tsx';
 import { SettingsSubheading } from './SettingsSubheading.tsx';
 import { SettingsRow } from './SettingsRow.tsx';
-import { SettingsChoice } from './SettingsChoice.tsx';
+import { SettingsChoice, type SettingsChoiceOption } from './SettingsChoice.tsx';
 import { SettingsSelect } from './SettingsSelect.tsx';
 import { ColorModeThumb } from './thumbnails/ColorModeThumb.tsx';
 import { AccentExpander, useAccentSourceName } from './AccentExpander.tsx';
@@ -36,6 +39,16 @@ import { BackdropExpander } from './BackdropExpander.tsx';
 import { FontCard } from './FontCard.tsx';
 import { chooseSurfaceTint, surfaceTintAtom, SURFACE_TINT_KEY } from '../theme/surfaceTint.ts';
 import { LocalSaveNotice } from './SettingsSaveNotice.tsx';
+import {
+  choosePlayerBarDisplay,
+  PLAYER_BAR_DISPLAY_KEY,
+  playerBarDisplayAtom,
+} from '../theme/playerBarDisplay.ts';
+import {
+  CAPSULE_BLUR_STORAGE_KEY,
+  capsuleBlurAtom,
+  chooseCapsuleBlur,
+} from '../theme/playerBarStyle.ts';
 import { useService } from '../kit/useService.ts';
 import {
   windowZoomAtom,
@@ -131,6 +144,54 @@ function MotionCard() {
   );
 }
 
+/** 评分星的开关。它管的不止播放栏，所以自成一张卡，说明行写出管到的几处 */
+function RatingCard() {
+  const t = useAtomValueRawSync(translateAtom);
+  const on = useAtomValueRawSync(playerBarDisplayAtom).rating;
+  const store = useStore();
+  return (
+    <SettingsCard
+      icon={<Star20Regular />}
+      title={t('settings.showRating')}
+      description={t('settings.showRatingDetail')}
+      feedback={<LocalSaveNotice keys={[PLAYER_BAR_DISPLAY_KEY]} />}
+    >
+      {({ labelId, descriptionId }) => (
+        <Switch
+          checked={on}
+          aria-labelledby={labelId}
+          aria-describedby={descriptionId}
+          onChange={(_, data) => choosePlayerBarDisplay(store, 'rating', data.checked)}
+        />
+      )}
+    </SettingsCard>
+  );
+}
+
+/** 悬浮控件的背景模糊。它管的不止播放栏，所以自成一张卡，不随播放栏位置增减，说明行写出管到的几处 */
+function FloatingBlurCard() {
+  const t = useAtomValueRawSync(translateAtom);
+  const on = useAtomValueRawSync(capsuleBlurAtom);
+  const store = useStore();
+  return (
+    <SettingsCard
+      icon={<Blur20Regular />}
+      title={t('settings.capsuleBlur')}
+      description={t('settings.capsuleBlurDetail')}
+      feedback={<LocalSaveNotice keys={[CAPSULE_BLUR_STORAGE_KEY]} />}
+    >
+      {({ labelId, descriptionId }) => (
+        <Switch
+          checked={on}
+          aria-labelledby={labelId}
+          aria-describedby={descriptionId}
+          onChange={(_, data) => chooseCapsuleBlur(store, data.checked)}
+        />
+      )}
+    </SettingsCard>
+  );
+}
+
 /** 动图封面的开关；动效被减弱时它不起作用，说明行直接写出来 */
 function AnimatedCoverCard() {
   const t = useAtomValueRawSync(translateAtom);
@@ -162,11 +223,22 @@ const MODE_LABELS: Readonly<Record<ColorMode, MessageKey>> = {
   dark: 'settings.colorModeDark',
 };
 
+/** 颜色模式的缩略图单选项；设置页与新人引导共用 */
+export function useColorModeOptions(): readonly SettingsChoiceOption<ColorMode>[] {
+  const t = useAtomValueRawSync(translateAtom);
+  return COLOR_MODES.map((value) => ({
+    value,
+    label: t(MODE_LABELS[value]),
+    preview: <ColorModeThumb mode={value} />,
+  }));
+}
+
 /** 深浅模式。跟随系统时说明行写出此刻实际是哪一档；手选了一档就不必再写 */
-export function ColorModeCard() {
+function ColorModeCard() {
   const t = useAtomValueRawSync(translateAtom);
   const mode = useAtomValueRawSync(colorModeAtom);
   const scheme = useAtomValueRawSync(colorSchemeAtom);
+  const options = useColorModeOptions();
   const store = useStore();
   return (
     <SettingsCard
@@ -181,11 +253,7 @@ export function ColorModeCard() {
       {(ids) => (
         <SettingsChoice
           {...ids}
-          options={COLOR_MODES.map((value) => ({
-            value,
-            label: t(MODE_LABELS[value]),
-            preview: <ColorModeThumb mode={value} />,
-          }))}
+          options={options}
           value={mode}
           onChange={(value) => chooseColorMode(store, value)}
         />
@@ -227,7 +295,6 @@ function SurfaceTintCard() {
     <SettingsExpander
       icon={<Color20Regular />}
       title={t('settings.surfaceTint')}
-      defaultOpen={false}
       feedback={<LocalSaveNotice keys={[SURFACE_TINT_KEY]} />}
     >
       <SettingsRow title={t('settings.menuTint')}>
@@ -264,6 +331,9 @@ export function AppearanceSection() {
       <SurfaceTintCard />
       <SettingsSubheading>{t('settings.subInterface')}</SettingsSubheading>
       <PlayerBarCard />
+      <RatingCard />
+      <FloatingBlurCard />
+      <MainFrameCard />
       <MotionCard />
       <AnimatedCoverCard />
       <FontCard />

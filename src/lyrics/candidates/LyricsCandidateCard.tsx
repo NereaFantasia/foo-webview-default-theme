@@ -1,8 +1,7 @@
-import { Button, Tooltip } from '@fluentui/react-components';
+import { Button } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
-  RecordRegular,
   ChevronRight16Regular,
-  Globe16Regular,
   Info16Regular,
   MicRegular,
   SoundWaveCircle16Regular,
@@ -11,9 +10,11 @@ import {
 import { useAtomValueRawSync } from 'jotai/react';
 import type { RefObject } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
+import { AlbumIcon } from '../../kit/albumIcons.ts';
 import { ReadingSurface } from '../../theme/ReadingSurface.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { lyricsCandidateId } from '../lyricsSearchSession.ts';
+import { LyricsSourceIcon } from '../LyricsSourceIcon.tsx';
 import type { LyricsCandidate } from '../online/lyricsSource.ts';
 import { LyricsCandidateCover } from './LyricsCandidateCover.tsx';
 import {
@@ -88,7 +89,7 @@ export function LyricsCandidateCard({
         )}
         {candidate.album && (
           <span className={styles.field}>
-            <RecordRegular aria-label={t('trackInfo.album')} />
+            <AlbumIcon aria-label={t('trackInfo.album')} />
             <span>{candidate.album}</span>
           </span>
         )}
@@ -96,7 +97,9 @@ export function LyricsCandidateCard({
       <div className={styles.footer}>
         <div className={styles.metadata}>
           <span className={styles.field}>
-            <Globe16Regular aria-label={t('lyrics.sourceLabel')} />
+            <span className={styles.source} role="img" aria-label={t('lyrics.sourceLabel')}>
+              <LyricsSourceIcon source={candidate.source} />
+            </span>
             <span>{t(`lyrics.source.${candidate.source}`)}</span>
           </span>
           {candidate.content ? (

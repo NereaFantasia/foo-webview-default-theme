@@ -1,17 +1,13 @@
-import {
-  Button,
-  MessageBar,
-  MessageBarActions,
-  MessageBarBody,
-  Tag,
-} from '@fluentui/react-components';
-import { RecordRegular, MicSparkle16Regular } from '@fluentui/react-icons';
+import { Mic16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { CoverTheme } from '../../covers/CoverTheme.tsx';
 import type { MessageKey } from '../../i18n/en.ts';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
+import { AlbumIcon16 } from '../../kit/albumIcons.ts';
+import { finite } from '../../kit/jsonRead.ts';
+import { recordOf } from '../../kit/localPref.ts';
 import { useService } from '../../kit/useService.ts';
 import { createSnapshotSlot } from '../../nav/navHistory.ts';
 import {
@@ -22,16 +18,20 @@ import {
 } from '../../nav/places.ts';
 import { usePageSnapshot } from '../../nav/usePageSnapshot.ts';
 import { musicStatusKey } from '../../playback/musicStatus.ts';
-import { onlineListKey, onlineListsKey } from '../../playback/onlineLists.ts';
+import { onlineListKey, onlineListsKey, ownerCover } from '../../playback/onlineLists.ts';
 import { onlineCoverUrl } from '../../playback/onlineTracks.ts';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 import { DetailFrame } from '../detail/DetailFrame.tsx';
-import { useDetailHeaderStyles } from '../detail/DetailHeader.tsx';
+import { DetailChips } from '../detail/DetailChips.tsx';
 import { ArtistReleasePane } from './ArtistReleasePane.tsx';
 import { ArtistReleaseTools } from './ArtistTools.tsx';
 import { DEFAULT_RELEASE_SORT, RELEASE_SORT_FIELDS, type ReleaseSort } from './artistReleases.ts';
-import { ownerCover } from './OnlineListHeader.tsx';
-import { useArtistReleases, type ArtistSnapshot, type ReleaseFocus } from './useArtistReleases.ts';
+import {
+  RELEASE_VIEW_CODEC,
+  useArtistReleases,
+  type ArtistSnapshot,
+  type ReleaseFocus,
+} from './useArtistReleases.ts';
 import styles from './OnlineAlbumsPage.module.css';
 
 const TITLES = {
@@ -47,7 +47,25 @@ interface WallSnapshot {
   readonly loaded: number;
   readonly releases: ArtistSnapshot;
 }
-const SLOT = createSnapshotSlot<WallSnapshot>();
+const SLOT = createSnapshotSlot<WallSnapshot>({
+  name: 'onlineAlbums',
+  codec: {
+    encode: ({ top, loaded, releases }) => ({
+      top,
+      loaded,
+      view: RELEASE_VIEW_CODEC.encode(releases.view),
+    }),
+    decode(value) {
+      const saved = recordOf(value);
+      const top = finite(saved.top);
+      const loaded = finite(saved.loaded);
+      const view = RELEASE_VIEW_CODEC.decode(saved.view);
+      return top !== undefined && loaded !== undefined && view
+        ? { top, loaded, releases: { view } }
+        : undefined;
+    },
+  },
+});
 
 /** 历史记录中的排序字段未识别时回退至默认排序 */
 function sortOf(sort: OnlineAlbumsSubject['sort']): ReleaseSort {
@@ -72,8 +90,6 @@ function OnlineAlbums({ wall }: { readonly wall: OnlineAlbumsSubject }) {
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const { active: locale } = useAtomValueRawSync(localeAtom);
-  const viewControls = useViewControlStyles();
-  const chips = useDetailHeaderStyles();
   const lists = useService(onlineListsKey);
   const status = useService(musicStatusKey);
   useEffect(() => status.refresh(), [status]);
@@ -134,45 +150,29 @@ function OnlineAlbums({ wall }: { readonly wall: OnlineAlbumsSubject }) {
           <>
             <header className={styles.head} data-album-wall-head>
               <h1 className={styles.title}>{t(TITLES[wall.section])}</h1>
-              <div className={styles.facts}>
-                <Tag
-                  size="small"
-                  shape="circular"
-                  icon={{ children: <MicSparkle16Regular />, className: chips.chipIcon }}
-                  className={chips.chip}
-                  primaryText={{ className: chips.chipText }}
-                >
-                  {wall.name}
-                </Tag>
-                <Tag
-                  size="small"
-                  shape="circular"
-                  icon={{ children: <RecordRegular />, className: chips.chipIcon }}
-                  className={chips.chip}
-                  primaryText={{ className: chips.chipText }}
-                  data-album-wall-count
-                >
-                  {complete
-                    ? t(plural(releases.count, 'artistAlbums.countOne', 'artistAlbums.count'), {
-                        count: releases.count,
-                      })
-                    : t('artistAlbums.loaded', { count: releases.count })}
-                </Tag>
-              </div>
+              <DetailChips
+                chips={[
+                  { text: wall.name, icon: <Mic16Regular /> },
+                  {
+                    icon: <AlbumIcon16 />,
+                    text: complete
+                      ? t(plural(releases.count, 'artistAlbums.countOne', 'artistAlbums.count'), {
+                          count: releases.count,
+                        })
+                      : t('artistAlbums.loaded', { count: releases.count }),
+                  },
+                ]}
+              />
             </header>
             {notice && (
-              <MessageBar className={styles.notice} intent="warning" data-album-wall-notice>
-                <MessageBarBody>{t(notice)}</MessageBarBody>
-                <MessageBarActions>
-                  <Button
-                    className={viewControls.field}
-                    size="small"
-                    onClick={() => setNotice(null)}
-                  >
-                    {t('album.dismiss')}
-                  </Button>
-                </MessageBarActions>
-              </MessageBar>
+              <PageNotice
+                className={styles.notice}
+                intent="warning"
+                onDismiss={() => setNotice(null)}
+                data-album-wall-notice
+              >
+                {t(notice)}
+              </PageNotice>
             )}
             <ArtistReleaseTools releases={releases} />
           </>
@@ -180,7 +180,12 @@ function OnlineAlbums({ wall }: { readonly wall: OnlineAlbumsSubject }) {
         onScroller={setScroller}
         onNarrow={setNarrow}
       >
-        <ArtistReleasePane releases={releases} scroller={scroller} setNotice={setNotice} />
+        <ArtistReleasePane
+          releases={releases}
+          platform={wall.ref.platform}
+          scroller={scroller}
+          setNotice={setNotice}
+        />
       </DetailFrame>
     </CoverTheme>
   );

@@ -1,0 +1,78 @@
+/* 歌词本铺满舞台并覆盖三维画面。播放栏是排在舞台之后的兄弟元素，显示在歌词本上方，不会压暗 */
+.booklet {
+  position: absolute;
+  inset: 0;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+}
+
+.booklet[data-zoomed] {
+  cursor: grab;
+}
+
+.booklet[data-dragging] {
+  cursor: grabbing;
+}
+
+/* 将背后的三维舞台压暗 58%。不透明度由歌词本按取出进度逐帧设置，虚化设置在舞台的 canvas 上 */
+.dim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--colorNeutralForeground1Static) 58%, transparent);
+}
+
+/* 与曲目表所在的层采用相同的透视，原点在舞台中心，因此可以直接使用盒盖内页的变换作为起点 */
+.flight {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 小册子按落地时的大小排版，`--q` 是落地时每毫米的像素数。落地时的大小与落影均与版面中的页相同 */
+.flyer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(120 * var(--q));
+  height: calc(120 * var(--q));
+  margin: calc(-60 * var(--q)) 0 0 calc(-60 * var(--q));
+  transform-style: preserve-3d;
+  --press-layer: auto;
+}
+
+.flyer > * {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  background: var(--colorNeutralForegroundStaticInverted);
+  box-shadow: var(--shadow64);
+}
+
+/* 背面显示落地后的版面，纸底与落影由各页自行绘制 */
+.flyer > [data-back] {
+  transform: rotateY(180deg);
+  background: none;
+  box-shadow: none;
+}
+
+/* 分页器位于版面下方，水平居中 */
+.pager {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+}
+
+/* 小地图位于右下角。播放栏在歌词本取出期间隐藏，因此不预留空间 */
+.minimap {
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+}
+
+/* 分页器与顶栏、播放栏一起在闲置时隐藏，其中有键盘焦点时除外 */
+:global([data-idle]) .pager:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}

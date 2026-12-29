@@ -47,6 +47,14 @@ function isLookFields(value: unknown): value is LookFields {
   );
 }
 
+/**
+ * 与满幅封面搭配时的锋线姿态：前两项为两个谐波在画面正中的相位，第三项为纵向偏移，以画面高度为 1。
+ * 锋线由画面底部偏右处升向右缘，封面羽化处是一整块平缓的亮面；锋线若穿过羽化处，封面看起来像被切开
+ */
+const BESIDE_COVER = [-Math.PI / 2, -Math.PI / 2, -0.12] as const;
+
+const TAU = 2 * Math.PI;
+
 /** TitaniumHost 扩展接口契约：提供底层渲染器实例访问能力 */
 export interface TitaniumHost extends BackdropRenderer {
   getRenderer(): unknown;
@@ -57,7 +65,8 @@ export interface TitaniumHost extends BackdropRenderer {
  *
  * 维持进出沉浸视图期间的构图连续性：颗粒分布在退出时记录并在重新进入时还原；
  * 色序与锋线姿态在同一张封面复用时保持几何直接就位，颜色执行常规淡入过渡；
- * 封面切换后交由底层渲染器重新随机生成姿态
+ * 封面切换后交由底层渲染器重新随机生成姿态。
+ * 与满幅封面搭配期间锋线固定在 `BESIDE_COVER`，换封面时不变
  */
 export function createTitaniumBackdrop(
   make: () => TitaniumHost,
@@ -73,6 +82,23 @@ export function createTitaniumBackdrop(
   }
   // 正在换的封面要放回的构图；上游在换封面的后半段（图加载完之后）才调这两个掷骰子的方法
   let pending: TitaniumLook | null = null;
+  let requested = '';
+  let settled = '';
+  let beside = false;
+  /** 将锋线移到 `BESIDE_COVER`，每个相位取较近的一侧；`snap` 为真时直接到位 */
+  const settleBeside = (snap: boolean): void => {
+    const now = [...fields.crestMotion];
+    const target = BESIDE_COVER.map((value, index) => {
+      if (index === 2) return value;
+      const from = now[index] ?? 0;
+      const gap = value - (fields.seed[index] ?? 0) - from;
+      return from + gap - TAU * Math.round(gap / TAU);
+    });
+    fields.crestFrom.set(snap ? target : now);
+    fields.crestTo.set(target);
+    if (snap) fields.crestMotion.set(target);
+    fields.crestShiftElapsed = snap ? Number.POSITIVE_INFINITY : 0;
+  };
   const rollPalette = fields.rollPaletteOrder.bind(fields);
   const rollCrest = fields.rollCrestTarget.bind(fields);
   fields.rollPaletteOrder = () => {
@@ -85,6 +111,10 @@ export function createTitaniumBackdrop(
     pending = null;
   };
   fields.rollCrestTarget = () => {
+    if (beside) {
+      settleBeside(settled === '');
+      return;
+    }
     if (!pending) {
       rollCrest();
       return;
@@ -94,8 +124,6 @@ export function createTitaniumBackdrop(
     }
     fields.crestShiftElapsed = Number.POSITIVE_INFINITY;
   };
-  let requested = '';
-  let settled = '';
   return {
     getElement: () => host.getElement(),
     setAlbum(source) {
@@ -115,6 +143,13 @@ export function createTitaniumBackdrop(
     setOptions: (patch) => host.setOptions(patch),
     setStaticMode: (enable) => host.setStaticMode(enable),
     setHasLyric: (has) => host.setHasLyric(has),
+    setRegions(regions) {
+      const next = regions.some((one) => one.role === 'bleed');
+      if (next === beside) return;
+      beside = next;
+      // 首张封面尚未到达时，由随后的 `rollCrestTarget` 直接放到位
+      if (beside && settled !== '') settleBeside(false);
+    },
     dispose() {
       if (settled !== '') {
         memory.look = {

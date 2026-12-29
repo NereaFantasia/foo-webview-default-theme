@@ -1,0 +1,6 @@
+/* 标题栏里打开的菜单盖住标题栏的那一截落在宿主的拖动区里，按下会拖动窗口，要退出拖动区。
+   makeStyles 的类型里没有 app-region，只能写在这里 */
+.over-titlebar {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}

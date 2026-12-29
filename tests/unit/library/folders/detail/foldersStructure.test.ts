@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  foldersGroupKeys,
   foldersItems,
   foldersStructure,
 } from '../../../../../src/library/folders/detail/foldersStructure.ts';
@@ -28,6 +29,14 @@ it('直属曲目与嵌套目录各自排序，折叠不改变完整播放集合'
     FOLDER_TRACKS[0]!.handle,
   ]);
   expect(result.tracks).toHaveLength(2);
+});
+it('全部折叠只剩各级组头，清空折叠集合后曲目行都回来', () => {
+  const alpha = foldersDirectory(folderDirectory('Alpha', 2, true));
+  const result = foldersStructure([alpha], FOLDER_TRACKS.slice(0, 2), null);
+  const kinds = (collapsed: ReadonlySet<string>) =>
+    foldersItems(result, collapsed, 0, 40).map((item) => item.kind);
+  expect(kinds(new Set())).toEqual(['group', 'row', 'group', 'row']);
+  expect(kinds(new Set(foldersGroupKeys(result.groups)))).toEqual(['group', 'group']);
 });
 it('父子选择去重，但同一文件的 subsong 与不同父目录的同名子目录保留', () => {
   const alpha = foldersDirectory(folderDirectory('Alpha', 3, true));

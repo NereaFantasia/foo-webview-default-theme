@@ -11,6 +11,7 @@ import { playlistRowOf } from '../../../../src/playlist/playlistRow.ts';
 import { startPlaylistRows } from '../../../../src/playlist/playlistRows.ts';
 import { startPlaylists } from '../../../../src/playback/playlists.ts';
 import { FakePlaylists, guidOf, makePlaylist, makeRow } from '../../../fixtures/fakePlaylists.ts';
+import { hostFailure } from '../../../fixtures/hostAnswers.ts';
 import { installFakeHost, type UnitHost } from '../../../fixtures/unitHost.ts';
 import { hostArtwork } from '../../../fixtures/trackArtwork.ts';
 
@@ -37,13 +38,8 @@ function tracksIn(groups: readonly (readonly string[])[]): PlaylistTrack[] {
   return out;
 }
 
-async function setup(host: UnitHost, groups: readonly (readonly string[])[]) {
-  const lists = new FakePlaylists(
-    host,
-    [makePlaylist(0, 'Main', { isActive: true })],
-    (event, payload) => host.emit(event, payload),
-  );
-  lists.setTracks(MAIN, tracksIn(groups));
+/** 地址里带着路径与请求尺寸 */
+function answerArtwork(host: UnitHost): void {
   host.answer('artwork.getFb2kUrlByPath', (params) => ({
     success: true,
     available: true,
@@ -51,6 +47,16 @@ async function setup(host: UnitHost, groups: readonly (readonly string[])[]) {
     path: String(params['path']),
     dataUrl: `fb2k://artwork/${String(params['path'])}?size=${String(params['maxSize'])}`,
   }));
+}
+
+async function setup(host: UnitHost, groups: readonly (readonly string[])[]) {
+  const lists = new FakePlaylists(
+    host,
+    [makePlaylist(0, 'Main', { isActive: true })],
+    (event, payload) => host.emit(event, payload),
+  );
+  lists.setTracks(MAIN, tracksIn(groups));
+  answerArtwork(host);
   const store = createStore();
   const playlists = startPlaylists(store, host.fb);
   const rows = startPlaylistRows(store, { stamp: () => 0, refetch: atom(0) }, host.fb);
@@ -196,6 +202,27 @@ describe('startPlaylistCovers', () => {
     expect((await settled(1))?.urls).toStrictEqual([
       'fb2k://artwork/file://E:/Music/a/03.flac?size=256',
     ]);
+  });
+
+  it('宿主答取地址失败时记缺图，之后重画不再请求', async () => {
+    const host = installFakeHost();
+    const { settled } = await setup(host, [['A', 'A']]);
+    host.answer('artwork.getFb2kUrlByPath', hostFailure('INVALID_PARAMS'));
+    expect(await settled(0)).toMatchObject({ status: 'missing' });
+    expect(await settled(0)).toMatchObject({ status: 'missing' });
+    expect(artCalls(host)).toHaveLength(1);
+  });
+
+  it('取地址超时不记缺图，下次画到时再取', async () => {
+    const host = installFakeHost();
+    const { settled } = await setup(host, [['A', 'A']]);
+    host.answer('artwork.getFb2kUrlByPath', () => {
+      throw new Error('宿主调用超时');
+    });
+    expect(await settled(0)).toBeUndefined();
+    answerArtwork(host);
+    await wait(10);
+    expect(await settled(0)).toMatchObject({ status: 'ready' });
   });
 
   it('封面列关着时一张都不取；同一组只取一次', async () => {

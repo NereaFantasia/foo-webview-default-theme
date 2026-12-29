@@ -1,3 +1,4 @@
+import { FadeImage } from '../../kit/FadeImage.tsx';
 import type { BackgroundTile } from '../windowBackgroundChoice.ts';
 import styles from './BackgroundThumb.module.css';
 import art from './background-art.webp';
@@ -91,7 +92,7 @@ function Skeleton() {
 /** 背景缩略底图层，以 16:10 比例铺满容器 */
 function Backdrop({ src, name, dim = false }: { src: string; name: string; dim?: boolean }) {
   return (
-    <img
+    <FadeImage
       className={dim ? `${styles.backdrop} ${styles.dim}` : styles.backdrop}
       src={src}
       alt=""

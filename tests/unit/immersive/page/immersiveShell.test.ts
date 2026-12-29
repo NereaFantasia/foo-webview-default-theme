@@ -5,6 +5,7 @@ import {
   controlsVisibleAtom,
   hostFullscreenAtom,
   IDLE_HIDE_MS,
+  immersiveOwnsFullscreen,
   startImmersiveShell,
   type ImmersiveShell,
 } from '../../../../src/immersive/page/immersiveShell.ts';
@@ -257,6 +258,23 @@ describe('进入与离开', () => {
     expect(calls()).toStrictEqual([]);
   });
 
+  test('刚进视图、宿主还没答是否全屏时按 F11，等到答复后照样进全屏', async () => {
+    const { host, calls } = fakeHost();
+    const store = createStore();
+    const history = startNavHistory(store, { id: 'albums' });
+    history.navigate(NOW_PLAYING);
+    const shell = startImmersiveShell(store, {
+      history,
+      host: host.fb,
+      fullscreenOnEnter: () => false,
+    });
+    expect(fullscreenOf(store)).toBeNull();
+    await shell.toggleFullscreen();
+    expect(calls()).toStrictEqual(['window.enterFullscreen']);
+    expect(fullscreenOf(store)).toBe(true);
+    shell.dispose();
+  });
+
   test('进入时全屏：发一次 enterFullscreen；Esc 离开时先退全屏再后退，一次两样都退', async () => {
     const { host, calls } = fakeHost();
     const { store, shell, place } = await mount(host, { fullscreen: true });
@@ -270,6 +288,30 @@ describe('进入与离开', () => {
     await flush();
     expect(calls()).toStrictEqual(['window.enterFullscreen', 'window.exitFullscreen']);
   });
+
+  test.each([true, false])(
+    '刷新后接着开的视图不再请求全屏；全屏是刷新前它进的（%s）才在离开时退出',
+    async (owned) => {
+      const { host, calls } = fakeHost({ fullscreenAtStart: true });
+      const store = createStore();
+      const history = startNavHistory(store, { id: 'albums' });
+      history.navigate(NOW_PLAYING);
+      const shell = startImmersiveShell(store, {
+        history,
+        host: host.fb,
+        fullscreenOnEnter: () => true,
+        resumed: { fullscreenOwned: owned },
+      });
+      await flush();
+      expect(calls()).toStrictEqual([]);
+      expect(immersiveOwnsFullscreen()).toBe(owned);
+      shell.leave();
+      await flush();
+      expect(calls()).toStrictEqual(owned ? ['window.exitFullscreen'] : []);
+      expect(store.get(historyAtom).place.id).toBe('albums');
+      expect(immersiveOwnsFullscreen()).toBe(false);
+    },
+  );
 
   test('后退退不回去（前面的记录都被上限挤掉了）：去起始地点', async () => {
     const { host } = fakeHost();

@@ -25,6 +25,10 @@ describe('fetchCoverProbe', () => {
     expect(host.cancelled()).toBe(true);
   });
 
+  it('403 判宿主拒绝读取，与一时取不到分开', async () => {
+    await expect(fetchCoverProbe(answering(403).request)('u')).resolves.toBe('denied');
+  });
+
   it('503、500 与 200 都算一时取不到', async () => {
     for (const status of [503, 500, 200]) {
       await expect(fetchCoverProbe(answering(status).request)('u')).resolves.toBe('transient');

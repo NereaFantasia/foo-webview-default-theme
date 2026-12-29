@@ -1,11 +1,12 @@
 import { atom, createStore } from 'jotai/vanilla';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
+  ALBUM_GROUPING_PREF_KEY,
   LIBRARY_MIRROR_PREF_KEY,
   startLibraryMirror,
 } from '../../../../src/library/mirror/libraryMirror.ts';
 import { createMemoryConfigWriter } from '../../../fixtures/dataWriter.ts';
-import type { ConfigValue } from '../../../fixtures/hostAnswers.ts';
+import { hostFailure, type ConfigValue } from '../../../fixtures/hostAnswers.ts';
 import { installFakeHost } from '../../../fixtures/unitHost.ts';
 
 afterEach(() => {
@@ -110,6 +111,20 @@ describe('开关', () => {
     await mirror.setEnabled(true);
     await mirror.albums();
     expect(request).toHaveBeenCalled();
+  });
+});
+
+describe('归并字符串', () => {
+  it('改了立即生效并写进 config；写不进时新串照样生效，答假', async () => {
+    const { host, store, mirror } = setup({ port: 5000 });
+    await mirror.ready;
+    expect(store.get(mirror.grouping)).toBe('');
+    expect(await mirror.setGrouping('[%album%]')).toBe(true);
+    expect(store.get(mirror.grouping)).toBe('[%album%]');
+    expect(host.config.get(ALBUM_GROUPING_PREF_KEY)).toEqual({ version: 1, pattern: '[%album%]' });
+    host.answer('config.set', hostFailure('OPERATION_FAILED'));
+    expect(await mirror.setGrouping('')).toBe(false);
+    expect(store.get(mirror.grouping)).toBe('');
   });
 });
 

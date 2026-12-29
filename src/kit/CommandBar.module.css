@@ -32,7 +32,7 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.bar[data-tier='medium']:not([data-command-bar='selection']) .tools {
+.bar[data-tier='medium']:not([data-command-bar='selection']):has(> .search) .tools {
   flex: none;
 }
 .bar[data-command-bar='selection'] .spacer {

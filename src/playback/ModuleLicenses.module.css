@@ -1,0 +1,26 @@
+.reveal {
+  width: fit-content;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  cursor: pointer;
+}
+
+.reveal:hover {
+  color: var(--text-primary);
+}
+
+.licenses {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--spacingVerticalXS) var(--spacingHorizontalM);
+  margin: var(--spacingVerticalXS) 0 0;
+  text-align: start;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.licenses dd {
+  margin: 0;
+}

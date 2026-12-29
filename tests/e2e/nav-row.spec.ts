@@ -2,19 +2,39 @@ import { expect, test } from '@playwright/test';
 import { choosePlayerBar } from '../fixtures/playerPage.ts';
 import { openSidebar } from '../fixtures/sidebarPage.ts';
 
-// 内容卡顶部的导航行，只有播放栏在标题栏时才有：后退、前进与侧边栏键照旧可用，歌词置灰，
-// 页面切换的动效不带着它动，窗口跨档时它不重挂、焦点留在原处。播放栏在底部或是胶囊时这几个键在标题栏，
-// 见 titlebar.spec.ts
+// 内容卡顶部的导航行：后退、前进与侧边栏键照旧可用，页面切换的动效不带着它动，窗口跨档时它不重挂、焦点留在原处。
+// 只有播放栏在底部的窄窗没有这一行，那时这几个键在标题栏，见 titlebar.spec.ts
 
 test.beforeEach(({ page }) => choosePlayerBar(page, 'titlebar'));
 
-test('胶囊形态没有导航行：后退、前进、侧边栏键与歌词、队列都在标题栏', async ({ page }) => {
+test('主视图通顶的宽窗：主菜单、后退、侧边栏键与播放队列都在导航行，标题栏里只剩窗口三键', async ({
+  page,
+}) => {
   await choosePlayerBar(page, 'capsule');
   const { errors } = await openSidebar(page);
-  await expect(page.locator('[data-nav-row]')).toHaveCount(0);
-  await expect(page.locator('header [data-nav="back"]')).toBeVisible();
-  await expect(page.locator('header [data-sidebar-key]')).toBeVisible();
-  await expect(page.locator('header').getByRole('button', { name: '播放队列' })).toBeVisible();
+  const navRow = page.locator('[data-nav-row]');
+  await expect(navRow.getByRole('button', { name: '主菜单' })).toBeVisible();
+  await expect(navRow.locator('[data-nav="back"]')).toBeVisible();
+  await expect(navRow.locator('[data-sidebar-key]')).toBeVisible();
+  await expect(navRow.getByRole('button', { name: '播放队列' })).toBeVisible();
+  await expect(page.locator('[data-titlebar] [data-nav]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('主菜单圆键展开成菜单：打开时键让位，关掉后键与焦点都还原', async ({ page }) => {
+  await choosePlayerBar(page, 'capsule');
+  const { errors } = await openSidebar(page);
+  const key = page.locator('[data-nav-row]').getByRole('button', { name: '主菜单' });
+  const menu = page.locator('.fui-MenuPopover');
+  const shown = () =>
+    key.evaluate((node) => getComputedStyle(node.closest('[data-key-shell]') ?? node).opacity);
+  await key.click();
+  await expect(menu.getByRole('menuitem', { name: '重新加载界面' })).toBeVisible();
+  await expect.poll(shown).toBe('0');
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect.poll(shown).toBe('1');
+  await expect(key).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -94,6 +114,26 @@ test('换页时只有导航行下面的页面在动，导航行不在任何一�
   expect(errors).toEqual([]);
 });
 
+test('换过页之后，整页滚动的页面仍随滚动把滚到导航行下面的内容变糊', async ({ page }) => {
+  const { entry, playlistPage, errors } = await openSidebar(page);
+  // 页面所在那一层上跟着滚动走的动画
+  const following = () =>
+    page.locator('[data-page-scrolls-header]').evaluate((scroller) => {
+      const layers = document.getAnimations().filter(({ effect, timeline }) => {
+        if (!(effect instanceof KeyframeEffect) || effect.pseudoElement) return false;
+        return timeline !== document.timeline && effect.target?.contains(scroller);
+      });
+      return layers.length;
+    });
+  await page.locator('aside').getByRole('button', { name: '首页' }).click();
+  await expect.poll(following).toBe(1);
+  await entry('Road Trip').click();
+  await expect(playlistPage('Road Trip')).toBeVisible();
+  await page.locator('[data-nav="back"]').click();
+  await expect.poll(following).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test('窗口跨档时导航行不重挂：焦点在侧边栏键、后退键上的，跨过去还在原处', async ({ page }) => {
   const { entry, playlistPage, errors } = await openSidebar(page);
   const navRow = page.locator('[data-nav-row]');
@@ -102,7 +142,7 @@ test('窗口跨档时导航行不重挂：焦点在侧边栏键、后退键上�
   const key = page.locator('[data-sidebar-key]');
   await key.focus();
   await page.setViewportSize({ width: 900, height: 800 });
-  await expect(key).toHaveAccessibleName('展开侧边栏');
+  await expect(key).toHaveAccessibleName('隐藏侧边栏');
   await expect(key).toBeFocused();
   const back = navRow.locator('[data-nav="back"]');
   await back.focus();

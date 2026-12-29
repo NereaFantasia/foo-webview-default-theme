@@ -54,6 +54,20 @@ describe('进度位置缓动', () => {
     expect(env.frames.size).toBe(0);
   });
 
+  it('画面另由动画推进过，缓动从记下的位置接续；缓动播放中不被改位', () => {
+    const env = setup();
+    env.motion.place(0.5);
+    env.update({ fraction: 0.8, intent: { sequence: 1, kind: 'key' } });
+    expect(env.motion.moving).toBe(true);
+    env.motion.place(0.1);
+    expect(env.shown()).toBe(0.5);
+    env.at(80);
+    expect(env.shown()).toBeGreaterThan(0.5);
+    env.at(167);
+    expect(env.shown()).toBe(0.8);
+    expect(env.motion.moving).toBe(false);
+  });
+
   it.each(['click', 'key', 'return'] as const)('%s 从现有画面缓动到目标', (kind) => {
     const env = setup();
     env.update({ fraction: 0.8, intent: { sequence: 1, kind } });

@@ -2,6 +2,7 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../../host/hostCall.ts';
 import type { Store } from '../../kit/store.ts';
+import { exclusive } from '../libraryView.ts';
 import type { QueueEntry, QueueStateService } from './queueState.ts';
 import {
   applyTransition,
@@ -12,19 +13,38 @@ import {
   type QueueShape,
   type QueueTransitionFace,
 } from './queueTransition.ts';
+import { upListAtom } from './upNext.ts';
+import {
+  clearRows,
+  moveRows,
+  redoEdit,
+  removeRows,
+  shiftRows,
+  undoEdit,
+  type SequenceEdit,
+  type SequenceRow,
+  type UpNextEditFace,
+} from './upNextEdits.ts';
 
-export interface QueueActionsFace extends QueueTransitionFace {
-  queue: QueueTransitionFace['queue'] & Pick<typeof fb.queue, 'clear' | 'moveToTop' | 'playNow'>;
+export interface QueueActionsFace extends QueueTransitionFace, UpNextEditFace {
+  queue: QueueTransitionFace['queue'] & Pick<typeof fb.queue, 'moveToTop' | 'playNow'>;
 }
 
-/** 撤销那一步的状态，菜单与按键据此置灰；`cleared` 是刚清空了几首，轻提示用，提示收起后清掉 */
+/** 刚从「接下来」移除了几首：轻提示写清几首、带「撤销」，提示收起后清掉 */
+export interface QueueUndoNotice {
+  readonly count: number;
+}
+
+/** 撤销那一步的状态，菜单与按键据此置灰 */
 export interface QueueUndoState {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
-  readonly cleared: number | null;
+  /** 那一步改的是插播队列还是「接下来」（播放序列）；没有可撤销的为 null */
+  readonly scope: 'queue' | 'upnext' | null;
+  readonly notice: QueueUndoNotice | null;
 }
 
-const IDLE: QueueUndoState = { canUndo: false, canRedo: false, cleared: null };
+const IDLE: QueueUndoState = { canUndo: false, canRedo: false, scope: null, notice: null };
 const undoAtom = atom<QueueUndoState>(IDLE);
 
 export const queueUndoAtom: Atom<QueueUndoState> = atom((get) => get(undoAtom));
@@ -36,22 +56,40 @@ export interface QueueActions {
   remove(keys: readonly string[]): Promise<boolean>;
   /** 只留这一首 */
   keepOnly(key: string): Promise<boolean>;
-  clear(): Promise<boolean>;
   /** 把这几首（按队列里的先后）挪到 `before` 那一首前面；`before` 为 null 挪到队尾 */
   move(keys: readonly string[], before: string | null): Promise<boolean>;
   /** 这几首各往前（-1）或往后（1）挪一位，挨着的一起走 */
   shift(keys: readonly string[], delta: -1 | 1): Promise<boolean>;
+  /** 从播放序列删掉「接下来」的这几行 */
+  removeUpNext(guid: string, rows: readonly SequenceRow[]): Promise<boolean>;
+  /** 从播放序列删掉「接下来」的全部曲目；列出的是整个队列时，留下正在播放的那一首 */
+  clearUpNext(): Promise<boolean>;
+  /** 把「接下来」的这几行按原来的先后挪成一块，放到 `before` 那一行前面；`before` 为 null 放到末尾 */
+  moveUpNext(guid: string, rows: readonly SequenceRow[], before: number | null): Promise<boolean>;
+  /** 「接下来」的这几行各往前或往后挪一位；往前不越过 `floor`（「接下来」第一行的行号） */
+  shiftUpNext(
+    guid: string,
+    rows: readonly SequenceRow[],
+    delta: -1 | 1,
+    floor: number,
+  ): Promise<boolean>;
   undo(): Promise<boolean>;
   redo(): Promise<boolean>;
-  dismissCleared(): void;
+  dismissNotice(): void;
 }
 
-/** 只记一步：改动前后各一份队列的样子，撤销时从 `after` 回到 `before`，重做反过来 */
-interface Step {
-  readonly before: QueueShape;
-  readonly after: QueueShape;
-  readonly undone: boolean;
-}
+/**
+ * 只记一步，插播队列与「接下来」共用。插播队列记改动前后各一份队列的样子，撤销时从 `after` 回到 `before`，
+ * 重做反过来；「接下来」记播放序列上的那一步改动
+ */
+type Step =
+  | {
+      readonly kind: 'queue';
+      readonly before: QueueShape;
+      readonly after: QueueShape;
+      readonly undone: boolean;
+    }
+  | { readonly kind: 'upnext'; readonly edit: SequenceEdit; readonly undone: boolean };
 
 /** 按新顺序重排时的下标表：新顺序里每一条在此刻队列里的下标 */
 function reorder(entries: readonly QueueEntry[], next: readonly QueueEntry[]): number[] | null {
@@ -65,6 +103,8 @@ function reorder(entries: readonly QueueEntry[], next: readonly QueueEntry[]): n
  *
  * 撤销只记最近一步（移除、清空、调顺序、移到队首）。撤销前现读：此刻的队列得是那一步之后的样子、最多从队首
  * 又播掉了几首，否则说明队列在别处被改过，这一步作废。期间播掉的不放回，补回的条目不带列表位置
+ *
+ * 「接下来」的改动改的是播放序列，带内容版本改，与起播共用专用列表的那把锁；撤销时列表版本已变（别处改过）同样作废
  */
 export function createQueueActions(
   store: Store,
@@ -75,18 +115,36 @@ export function createQueueActions(
   let step: Step | null = null;
   const ok = (answer: { success?: unknown } | null) => answer?.success === true;
 
-  const publish = (cleared: number | null = store.get(undoAtom).cleared) => {
+  const publish = (notice: QueueUndoNotice | null = store.get(undoAtom).notice) => {
     store.set(undoAtom, {
       canUndo: step !== null && !step.undone,
       canRedo: step !== null && step.undone,
-      cleared,
+      scope: step?.kind ?? null,
+      notice,
     });
   };
 
-  const record = (before: QueueShape, after: QueueShape, cleared: number | null = null) => {
-    step = { before, after, undone: false };
-    publish(cleared);
+  const record = (before: QueueShape, after: QueueShape) => {
+    step = { kind: 'queue', before, after, undone: false };
+    publish(null);
   };
+
+  /** 改「接下来」：在专用列表的锁里跑，改成了记这一步；专用列表正忙（起播、换址）时不改，答 false */
+  async function editUpNext(
+    run: () => Promise<SequenceEdit | true | null>,
+    notice: QueueUndoNotice | null = null,
+  ): Promise<boolean> {
+    const done = await exclusive(store, async () => {
+      const edit = await run();
+      if (edit === null) return false;
+      if (edit !== true) {
+        step = { kind: 'upnext', edit, undone: false };
+        publish(notice);
+      }
+      return true;
+    });
+    return done === true;
+  }
 
   /** 现读，并把这几行对成下标；读不到答 null */
   async function locate(keys: readonly string[]) {
@@ -112,6 +170,17 @@ export function createQueueActions(
   async function travel(undo: boolean): Promise<boolean> {
     const current = step;
     if (!current || current.undone !== !undo) return false;
+    if (current.kind === 'upnext') {
+      const done = await exclusive(store, async () => {
+        const next = await (undo ? undoEdit : redoEdit)(host, current.edit);
+        if (next === null) return false;
+        // 播放序列在别处改过：这一步作废，与插播队列一样不算失败
+        step = next === 'stale' ? null : { kind: 'upnext', edit: next, undone: undo };
+        publish(null);
+        return true;
+      });
+      return done === true;
+    }
     const entries = await state.refresh();
     if (!entries) return false;
     const now = shapeOf(entries);
@@ -127,8 +196,8 @@ export function createQueueActions(
     if (!(await applyTransition(host, planTransition(now, target)))) return false;
     // 两端都记扣掉已播放曲目后的序列，否则下一次撤销或重做会把它们放回
     step = undo
-      ? { before: target, after: now, undone: true }
-      : { before: now, after: target, undone: false };
+      ? { kind: 'queue', before: target, after: now, undone: true }
+      : { kind: 'queue', before: now, after: target, undone: false };
     publish(null);
     return true;
   }
@@ -176,14 +245,6 @@ export function createQueueActions(
       const others = entries.filter((entry) => entry.key !== key);
       return others.length === 0 || remove(others.map((entry) => entry.key));
     },
-    async clear() {
-      const entries = await state.refresh();
-      if (!entries) return false;
-      if (entries.length === 0) return true;
-      if (!ok(await settle(() => host.queue.clear()))) return false;
-      record(shapeOf(entries), [], entries.length);
-      return true;
-    },
     async move(keys, before) {
       const found = await locate(keys);
       if (!found || found.hits.length === 0) return false;
@@ -220,10 +281,23 @@ export function createQueueActions(
       }
       return rearrange(found.entries, next);
     },
+    removeUpNext: (guid, rows) =>
+      editUpNext(() => removeRows(host, guid, rows), { count: rows.length }),
+    async clearUpNext() {
+      const { list, total, sourceCount, whole } = store.get(upListAtom);
+      if (!list) return false;
+      const keep = whole?.playing ?? null;
+      const span = { from: whole ? 0 : sourceCount - total, total: sourceCount, keep };
+      const count = keep === null ? total : total - 1;
+      return editUpNext(() => clearRows(host, list.guid, span), { count });
+    },
+    moveUpNext: (guid, rows, before) => editUpNext(() => moveRows(host, guid, rows, before)),
+    shiftUpNext: (guid, rows, delta, floor) =>
+      editUpNext(() => shiftRows(host, guid, rows, delta, floor)),
     undo: () => travel(true),
     redo: () => travel(false),
-    dismissCleared() {
-      if (store.get(undoAtom).cleared !== null) publish(null);
+    dismissNotice() {
+      if (store.get(undoAtom).notice !== null) publish(null);
     },
   };
 
@@ -241,11 +315,14 @@ export function createQueueActions(
     moveToTop: serial(direct.moveToTop),
     remove: serial(direct.remove),
     keepOnly: serial(direct.keepOnly),
-    clear: serial(direct.clear),
     move: serial(direct.move),
     shift: serial(direct.shift),
+    removeUpNext: serial(direct.removeUpNext),
+    clearUpNext: serial(direct.clearUpNext),
+    moveUpNext: serial(direct.moveUpNext),
+    shiftUpNext: serial(direct.shiftUpNext),
     undo: serial(direct.undo),
     redo: serial(direct.redo),
-    dismissCleared: direct.dismissCleared,
+    dismissNotice: direct.dismissNotice,
   };
 }

@@ -1,15 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { countCover, resetCoverStats } from '../../../src/diagnostics/coverStats.ts';
 import { log, resetEventLog } from '../../../src/diagnostics/eventLog.ts';
+import { countMusicFailure, resetMusicStats } from '../../../src/diagnostics/musicStats.ts';
 import {
   LICENSE_URL,
   musicServiceReport,
   runtimeLogReport,
   THEME_VERSION,
+  uninstallChoices,
   versionReport,
   windowStateText,
 } from '../../../src/settings/about.ts';
-import type { MusicStatus } from '../../../src/server/musicProtocol.ts';
+import { onlineEn } from '../../../src/i18n/onlineEn.ts';
+import { onlineZhCN } from '../../../src/i18n/onlineZhCN.ts';
+import type { UninstallStep } from '../../../src/playback/musicUninstall.ts';
+import type { MusicStatus, MusicStreamFailure } from '../../../src/server/musicProtocol.ts';
+import { musicStatusSources } from '../../fixtures/music.ts';
+import { MUSIC_UNINSTALL_STEPS } from '../../../src/server/musicUninstall.ts';
 import { isRecord } from '../../fixtures/hostAnswers.ts';
 
 describe('about', () => {
@@ -30,7 +38,7 @@ describe('about', () => {
           is64bit: false,
           isPortable: false,
           pluginName: 'foo_ui_webview2',
-          pluginVersion: '2.2.0',
+          pluginVersion: '2.4.0',
         }),
       ).toMatch(/^foo-webview-default-theme 0\.1\.1\n/);
     } finally {
@@ -47,7 +55,7 @@ describe('about', () => {
       is64bit: true,
       isPortable: false,
       pluginName: 'foo_ui_webview2',
-      pluginVersion: '2.2.0',
+      pluginVersion: '2.4.0',
     };
     const full = runtimeLogReport(diagnostics);
     expect(full.startsWith(versionReport(diagnostics))).toBe(true);
@@ -88,6 +96,19 @@ describe('about', () => {
     resetEventLog();
   });
 
+  it('加载过封面时，封面计数一行跟在现状行后面，装配给的各行再在它后面', () => {
+    resetEventLog();
+    resetCoverStats();
+    countCover('denied');
+    const lines = runtimeLogReport(null, '[state] viewport=1x1@1', [
+      '[library] a',
+      '[backend log] b',
+    ]).split('\n');
+    expect(lines[3]).toMatch(/^\[covers\] loaded=0 error=0 missing=0 denied=1 /);
+    expect(lines.slice(4, 7)).toEqual(['[library] a', '[backend log] b', '']);
+    resetCoverStats();
+  });
+
   it('许可全文的网址是 https', () => {
     expect(new URL(LICENSE_URL).protocol).toBe('https:');
   });
@@ -98,23 +119,23 @@ describe('about', () => {
       is64bit: false,
       isPortable: false,
       pluginName: 'foo_ui_webview2',
-      pluginVersion: '2.2.0',
+      pluginVersion: '2.4.0',
     });
     expect(report.split('\n')).toEqual([
       `foo-webview-default-theme ${THEME_VERSION}`,
       'foobar2000 v2.25 (32-bit)',
-      'foo_ui_webview2 2.2.0',
+      'foo_ui_webview2 2.4.0',
     ]);
   });
 
   it('在线音乐服务复制的文字：后端、网易云、配了才有的 lxserver 与最近一次失败，不含地址、昵称与令牌', () => {
     const music: MusicStatus = {
       platforms: ['wy', 'tx', 'kw'],
+      sources: musicStatusSources(['wy', 'tx', 'kw'], { nickname: '某人', vip: true }),
       ncm: 'loaded',
       lx: 'ready',
       lxServer: { url: 'http://192.168.1.2:9527', username: 'lxuser', hasToken: true },
       lxHosted: false,
-      account: { nickname: '某人' },
       unblock: false,
     };
     const report = musicServiceReport({
@@ -136,6 +157,26 @@ describe('about', () => {
       'last failure: wy:64317 membership-required 2026-10-18T12:00:00.000Z',
     ]);
     expect(report).not.toMatch(/192\.168|某人|lxuser/);
+    // 来源包提供的平台各占一行，写包名、平台与登录与否，不写昵称
+    const [netease, qq] = musicStatusSources(['wy', 'tx'], { nickname: '某人', vip: true });
+    const packaged = musicServiceReport({
+      port: 52817,
+      health: null,
+      music: {
+        ...music,
+        platforms: ['wy', 'tx'],
+        sources: [netease, { ...qq, module: 'qq', account: { nickname: '某人', vip: false } }],
+        lx: 'unconfigured',
+        lxServer: null,
+      },
+      ncmVersion: null,
+      lastFailure: null,
+    });
+    expect(packaged.split('\n').slice(1)).toEqual([
+      'netease: loaded, signed in, unblock off',
+      'qq: tx, signed in',
+    ]);
+    expect(packaged).not.toMatch(/某人/);
     expect(
       musicServiceReport({
         port: null,
@@ -149,10 +190,62 @@ describe('about', () => {
       musicServiceReport({
         port: 52817,
         health: null,
-        music: { ...music, lx: 'unconfigured', lxServer: null, account: null, ncm: 'missing' },
+        music: {
+          ...music,
+          lx: 'unconfigured',
+          lxServer: null,
+          sources: musicStatusSources(['wy']),
+          ncm: 'missing',
+        },
         ncmVersion: null,
         lastFailure: null,
       }).split('\n'),
     ).toEqual(['backend: connected 127.0.0.1:52817', 'netease: missing, signed out, unblock off']);
+  });
+
+  it('在线音乐服务的复制文本按平台与错误码统计播放失败，再写页面请求的失败次数', () => {
+    resetMusicStats();
+    countMusicFailure('search', 'wy', 'timeout');
+    type Platform = MusicStreamFailure['ref']['platform'];
+    const failure = (platform: Platform, code: MusicStreamFailure['code'], seq: number) => ({
+      seq,
+      ref: { platform, id: String(seq) },
+      code,
+      at: 0,
+    });
+    const lines = musicServiceReport({
+      port: null,
+      health: null,
+      music: null,
+      ncmVersion: null,
+      lastFailure: null,
+      failures: [
+        failure('wy', 'unplayable', 1),
+        failure('kg', 'track-missing', 2),
+        failure('wy', 'unplayable', 3),
+      ],
+    }).split('\n');
+    expect(lines.slice(1)).toEqual([
+      'stream failures: wy:unplayable=2 kg:track-missing=1',
+      'request failures: search:wy:timeout=1',
+    ]);
+    resetMusicStats();
+  });
+});
+
+describe('卸载对话框', () => {
+  it('包提供的平台上有收藏时才问要不要删收藏，lxserver 有导入的音源时才问要不要删音源', () => {
+    expect(uninstallChoices('ncm', 3, 2)).toEqual({ favorites: true, sources: false });
+    expect(uninstallChoices('qq', 0, 2)).toEqual({ favorites: false, sources: false });
+    expect(uninstallChoices('lxserver', 3, 2)).toEqual({ favorites: true, sources: true });
+    expect(uninstallChoices('lxserver', 0, 0)).toEqual({ favorites: false, sources: false });
+  });
+
+  it('停在哪一步就写哪一步的原因，各步的原因互不相同', () => {
+    const steps: readonly UninstallStep[] = ['queue', ...MUSIC_UNINSTALL_STEPS, 'restart'];
+    for (const pack of [onlineZhCN, onlineEn]) {
+      const texts = steps.map((step) => pack[`online.uninstallFailed.${step}`]);
+      expect(new Set(texts).size).toBe(steps.length);
+    }
   });
 });

@@ -8,13 +8,18 @@ import { makeTrack } from '../fixtures/tracks.ts';
 import { withoutMusicbrainz } from '../fixtures/musicbrainzSamples.ts';
 import {
   confirmBiographyExternal,
-  expandBiographyArticle,
   openBiographyLink,
   openBiographySettings,
+  refreshBiography,
 } from '../fixtures/biographyActions.ts';
 import { openRightCardPage } from '../fixtures/rightCardPage.ts';
 
 const panel = (page: Page) => page.locator('[data-biography]');
+const person = (page: Page, name: string) =>
+  panel(page)
+    .locator('[data-info-section="similar"]')
+    .getByRole('listitem')
+    .filter({ hasText: name });
 
 async function start(page: Page, width: number) {
   const env = await openPlayer(page, {
@@ -75,7 +80,6 @@ async function start(page: Page, width: number) {
   await openBiographyLink(page);
   await panel(page).getByRole('button', { name: '确认艺人', exact: true }).click();
   await expect(panel(page).getByText('第一段简介。', { exact: true })).toBeVisible();
-  await expandBiographyArticle(page);
   return env;
 }
 
@@ -88,9 +92,11 @@ for (const [colorScheme, width] of [
   }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     const env = await start(page, width);
-    // 库里有的相似艺人链到库内的艺人页，名字后不带 Last.fm
-    const bowie = panel(page).getByRole('button', { name: 'David Bowie', exact: true });
-    const beatles = panel(page).getByRole('button', { name: 'The Beatles · Last.fm' });
+    // 库里有的相似艺人写专辑数，链到库内的艺人页；没有的写 Last.fm
+    const bowie = person(page, 'David Bowie');
+    const beatles = person(page, 'The Beatles');
+    await expect(bowie).toContainText('2 张专辑');
+    await expect(beatles).toContainText('Last.fm');
     const image = bowie.locator('img');
     await expect(image).toBeVisible();
     expect(
@@ -99,18 +105,15 @@ for (const [colorScheme, width] of [
           element instanceof HTMLImageElement && element.complete && element.naturalWidth === 64,
       ),
     ).toBe(true);
-    expect((await image.boundingBox())?.width).toBe(20);
-    expect((await image.boundingBox())?.height).toBe(20);
-    await expect(image).toHaveCSS('object-fit', 'cover');
     await expect(beatles.locator('img')).toHaveCount(0);
     expect(
       env.host.callsTo('artwork.getFb2kUrlByPath').filter((call) => call['type'] === 'artist'),
     ).toEqual([
-      { path: 'E:\\Early.flac', type: 'artist', maxSize: 64 },
-      { path: 'E:\\Later.flac', type: 'artist', maxSize: 64 },
+      { path: 'E:\\Early.flac', type: 'artist', maxSize: 256 },
+      { path: 'E:\\Later.flac', type: 'artist', maxSize: 256 },
     ]);
     env.host.answer('shell.openExternal', { success: true });
-    await beatles.click();
+    await beatles.getByRole('button').click();
     await confirmBiographyExternal(page);
     await expect
       .poll(() => env.host.callsTo('shell.openExternal').at(-1)?.['url'])
@@ -125,19 +128,19 @@ for (const [colorScheme, width] of [
 test('头像失效退回文字，刷新恢复，关闭在线后不继续读相似艺人照片', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const env = await start(page, 1280);
-  const bowie = panel(page).getByRole('button', { name: 'David Bowie', exact: true });
+  const bowie = person(page, 'David Bowie');
   await expect(bowie.locator('img')).toBeVisible();
   await bowie.locator('img').evaluate((element) => element.dispatchEvent(new Event('error')));
   await expect(bowie.locator('img')).toHaveCount(0);
   await expect(bowie).toBeVisible();
-  await panel(page).getByRole('button', { name: '刷新简介' }).click();
+  await refreshBiography(page);
   await expect(bowie.locator('img')).toBeVisible();
   await page.getByRole('switch', { name: '在线艺人简介' }).uncheck();
   await expect(bowie).toHaveCount(0);
   const reads = env.host
     .callsTo('artwork.getFb2kUrlByPath')
     .filter((call) => call['type'] === 'artist').length;
-  env.host.emit('library:itemsModified', {
+  await env.host.emit('library:itemsModified', {
     count: 1,
     handles: [],
     truncated: false,

@@ -1,0 +1,37 @@
+/* 盖住整个窗口但不接指针：落点按指针下面的元素认 */
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--zIndexMessages, 3000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  max-width: min(480px, 80%);
+  padding: var(--spacingVerticalM) var(--spacingHorizontalL);
+  border: var(--strokeWidthThin) solid var(--colorNeutralStrokeAlpha);
+  border-radius: var(--borderRadiusXLarge);
+  background-color: var(--bg-panel-overlay);
+  box-shadow: var(--shadow16);
+  color: var(--colorNeutralForeground1);
+  animation: arrive var(--motion-faster) var(--curveLinear);
+}
+
+.text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}

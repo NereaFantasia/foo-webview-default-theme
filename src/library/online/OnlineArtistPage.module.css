@@ -60,14 +60,8 @@
   padding: var(--spacingVerticalXXXL) 0;
 }
 
-/* 简介块与平台统计一行 */
 .about {
   display: grid;
   gap: var(--spacingVerticalM);
   min-width: 0;
-}
-.facts {
-  min-width: 0;
-  color: var(--text-secondary);
-  font-size: var(--fontSizeBase200);
 }

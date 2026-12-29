@@ -1,9 +1,23 @@
-/* 各层叠在同一个网格格子里；切换时的位移与缩放在这里裁掉，不撑出滚动条 */
+/* 切换时的位移与缩放在这里裁掉，不撑出滚动条；圆角随主视图外框。页面背景可以伸出 `--page-bleed` */
 .root {
   display: grid;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: var(--page-bleed, 0px);
+  border-radius: var(--page-corners, max(0px, var(--frame-radius, 0px) - var(--strokeWidthThin)));
+}
+
+/* 分栏开合时页面从新框之外移入，见 `paneShift.ts`。只放开左右：上下照裁，渐进模糊不漫到卡片上缘以上 */
+.root[data-pane-loose] {
+  overflow-x: visible;
+}
+
+/* 各层叠在同一个网格格子里 */
+.stack {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
 }
 
 .layer {
@@ -16,9 +30,125 @@
   z-index: 1;
 }
 
+/* 进详情页时页头分层：封面随整页出现，名字、信息与动作键依次淡入，间隔递减，在整页落稳之前结束。时间从换页起算，
+   含新页晚起步的 `ENTER_LAG_MS`。只淡入，不另加位移：位移由整页的落位承担。淡入期间各键照常接收点击 */
+.layer[data-staged] [data-enter-parts] > * {
+  animation: enter-part var(--motion-fast) var(--curveLinear) backwards;
+  animation-delay: var(--enter-step, 90ms);
+}
+
+.layer[data-staged] [data-enter-parts] > [data-enter-step='facts'] {
+  --enter-step: 110ms;
+}
+
+.layer[data-staged] [data-enter-parts] > [data-enter-step='keys'] {
+  --enter-step: 125ms;
+}
+
+@keyframes enter-part {
+  from {
+    opacity: 0;
+  }
+}
+
 /* 整页滚动时，首部空间放进页面自己的滚动内容；固定工具栏的页面保持原位 */
 .layer:has([data-page-scrolls-header]) {
   padding-top: var(--layer-top-gap, 0px);
+  /* 主视图的上边羽化时（窄窗的悬浮栏形态），滚上去的内容跟着渐隐，不在标题栏下沿被切断 */
+  mask-image: var(--page-top-mask, none);
+}
+
+/* 滚到导航行下面的内容渐进模糊（滤镜在 `PageBlurFilters.tsx`），页面滚过头 64 时分四级加深。滤镜只作用于页面内容，
+   不碰阅读面的底，系统材质照常透上来。停在页首时也挂着不改变画面的 0 级：有滤镜的层是背景根，里面的毛玻璃取不到
+   层外的画面，时有时无会让键的底色跳变
+   层里的毛玻璃叠在真实的底上，不另垫 `--blur-bed` */
+[data-top-blur] .layer:has([data-page-scrolls-header]) {
+  --blur-bed: initial;
+  --top-tint: 0%;
+  filter: url('#page-blur-0');
+}
+
+/* 导航行后面的底色，从上缘往下减到没有，页面滚过头 64 时淡入。有渐进模糊时只留右上角的：窗口三键落在主视图里时
+   给 `--veil-corner`，三键没有自己的底，深浅相反的封面滚上来会盖过它们
+   高到导航行下方 48，与详情页吸顶列头的上沿齐平；向上多画 64，模糊后上缘不变淡 */
+[data-with-nav-row] .layer:has([data-page-scrolls-header]) {
+  position: relative;
+}
+
+[data-with-nav-row] .layer:has([data-page-scrolls-header])::after {
+  position: absolute;
+  z-index: 1;
+  inset: -64px calc(-1 * var(--page-bleed, 0px)) auto;
+  height: calc(64px + var(--nav-inset) + var(--spacingVerticalXXXL) + var(--spacingVerticalL));
+  opacity: 0;
+  background:
+    linear-gradient(
+      to left,
+      color-mix(in srgb, var(--bg-pane) var(--veil-corner, 0%), transparent)
+        var(--nav-end-inset, 0px),
+      transparent calc(var(--nav-end-inset, 0px) + 160px)
+    ),
+    color-mix(in srgb, var(--bg-pane) var(--top-tint, 78%), transparent);
+  mask:
+    linear-gradient(
+        to bottom,
+        var(--colorNeutralForeground1) 64px,
+        color-mix(in srgb, var(--colorNeutralForeground1) 50%, transparent) 75%,
+        transparent
+      )
+      intersect,
+    var(--feather-mask, linear-gradient(var(--colorNeutralForeground1) 0 0));
+  pointer-events: none;
+  content: '';
+}
+
+/* 时间线由页面的滚动容器给，作用域是各自的一层，新旧两层同在时互不影响 */
+@supports (animation-timeline: scroll()) {
+  .layer:has([data-page-scrolls-header]) {
+    timeline-scope: --page-scroll;
+  }
+
+  [data-top-blur] .layer:has([data-page-scrolls-header]) {
+    animation: page-blur linear both;
+    animation-duration: auto;
+    animation-timeline: --page-scroll;
+    animation-range: 0px 64px;
+  }
+
+  [data-with-nav-row] .layer:has([data-page-scrolls-header])::after {
+    animation: top-tint linear both;
+    animation-duration: auto;
+    animation-timeline: --page-scroll;
+    animation-range: 0px 64px;
+  }
+}
+
+@keyframes top-tint {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes page-blur {
+  0% {
+    filter: url('#page-blur-0');
+  }
+
+  25% {
+    filter: url('#page-blur-1');
+  }
+
+  50% {
+    filter: url('#page-blur-2');
+  }
+
+  75% {
+    filter: url('#page-blur-3');
+  }
+
+  100% {
+    filter: url('#page-blur-4');
+  }
 }
 
 /* 带封面光晕的页面让光晕铺到卡片上缘。留白按层算：新旧两层同在卡里时各管各的，

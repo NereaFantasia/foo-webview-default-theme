@@ -84,6 +84,7 @@ export function playlistRow(index: number, name: string, extra: Partial<Playlist
     isActive: false,
     isPlaying: false,
     isLocked: false,
+    canReorder: extra.isLocked !== true,
     isAutoplaylist: false,
     ...extra,
   };

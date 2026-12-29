@@ -4,6 +4,7 @@ import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../../host/hostCall.ts';
 import type { Store } from '../../kit/store.ts';
 import type { QueryFill } from '../libraryQueryFill.ts';
+import { albumGroupsAtom } from '../../host/libraryContract.ts';
 import { libraryTracksAtom, TRACK_LIMIT } from '../libraryTracks.ts';
 import { genresCatalogAtom } from './genresCatalog.ts';
 import { arrangeGenreTracks, GENRES_SORT } from './genresGroups.ts';
@@ -86,7 +87,8 @@ export function startGenresRows(store: Store, host: GenresRowsFace = fb): Genres
       update({ status: catalog.status === 'failed' ? 'failed' : 'loading', fill: null });
       return;
     }
-    const entry = genreEntryOf(catalog.entries, target);
+    const groups = store.get(albumGroupsAtom);
+    const entry = genreEntryOf(catalog.entries, target, groups);
     if (!entry) {
       update({ status: 'ready', tracks: [], fill: null });
       return;
@@ -109,7 +111,7 @@ export function startGenresRows(store: Store, host: GenresRowsFace = fb): Genres
     const [mode, ordering, reverseGroups] = [group, sort, groupDescending];
     const rearranged = (ordering?.descending ?? false) || (mode !== 'none' && reverseGroups);
     const arrange = (rows: readonly LibraryTrack[]) =>
-      arrangeGenreTracks(rows, mode, ordering, reverseGroups);
+      arrangeGenreTracks(rows, mode, ordering, reverseGroups, groups);
     const fill: QueryFill = {
       query,
       sort: ordering ? GROUP_PREFIX[mode] + trackSortPattern(ordering.column) : GENRES_SORT[mode],

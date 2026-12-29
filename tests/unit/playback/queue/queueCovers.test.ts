@@ -97,6 +97,26 @@ describe('可见队列封面', () => {
     await settle();
     expect(store.get(queueCoverUrlsAtom).size).toBe(0);
   });
+
+  // 宿主不查图是否存在就给地址；没有封面的曲目要记成没有，CD 盒才按素色纸印书脊，不一直等
+  it('给了地址却读出没有这张图、或路径取不了图，都记成没有封面', async () => {
+    const { host, io, store, service } = setup();
+    vi.mocked(io.read).mockResolvedValueOnce(null);
+    service.watch('a', 512);
+    await settle();
+    expect(store.get(queueCoverUrlsAtom).has(queueCoverKey('a', 512))).toBe(true);
+    expect(store.get(queueCoverUrlsAtom).get(queueCoverKey('a', 512))).toBeNull();
+    host.answer('artwork.getFb2kUrlByPath', () => ({
+      success: false,
+      error: '拼不出取图地址',
+      code: 'INVALID_PARAMS',
+    }));
+    service.watch('b', 512);
+    await settle();
+    expect(store.get(queueCoverUrlsAtom).has(queueCoverKey('b', 512))).toBe(true);
+    expect(store.get(queueCoverUrlsAtom).get(queueCoverKey('b', 512))).toBeNull();
+    service.dispose();
+  });
 });
 
 describe('同专辑共用', () => {

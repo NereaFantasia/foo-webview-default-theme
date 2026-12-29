@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openStoreDatabase, sizedTable } from '../storeDatabase.ts';
 import {
   readMusicTrack,
   type MusicPlatform,
@@ -37,17 +37,12 @@ function readRow(
  * 数据库不可用或文件锁冲突时自动降级为内存临时库
  */
 export function openTrackStore(path: string, limitBytes = STORE_BYTES) {
-  let db: DatabaseSync;
-  try {
-    db = new DatabaseSync(path);
-    // 设置并发写锁等待超时，避免瞬时冲突直接报错
-    db.exec('PRAGMA busy_timeout = 2000');
-  } catch {
-    db = new DatabaseSync(':memory:');
-  }
-  db.exec(`CREATE TABLE IF NOT EXISTS tracks (
-    key TEXT PRIMARY KEY, data TEXT, fetched INTEGER NOT NULL, used INTEGER NOT NULL)`);
-  db.exec('CREATE INDEX IF NOT EXISTS tracks_used ON tracks (used)');
+  const db = openStoreDatabase(
+    path,
+    `CREATE TABLE IF NOT EXISTS tracks (
+    key TEXT PRIMARY KEY, data TEXT, fetched INTEGER NOT NULL, used INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS tracks_used ON tracks (used)`,
+  );
   const select = db.prepare(
     'SELECT key, data, fetched FROM tracks WHERE key IN (SELECT value FROM json_each(?))',
   );
@@ -58,10 +53,13 @@ export function openTrackStore(path: string, limitBytes = STORE_BYTES) {
     `INSERT INTO tracks (key, data, fetched, used) VALUES (?, ?, ?, ?) ON CONFLICT (key)
      DO UPDATE SET data = excluded.data, fetched = excluded.fetched, used = excluded.used`,
   );
-  // 按访问时间倒序计算累计字节大小，删除超出配额的历史记录
-  const trim = db.prepare(`DELETE FROM tracks WHERE key IN (SELECT key FROM (
-    SELECT key, SUM(LENGTH(key) + IFNULL(LENGTH(data), 0)) OVER (ORDER BY used DESC, key) AS total
-    FROM tracks) WHERE total > ?)`);
+  const table = sizedTable(db, {
+    table: 'tracks',
+    key: 'key',
+    size: 'LENGTH(key) + IFNULL(LENGTH(data), 0)',
+    order: 'used DESC, key',
+    limit: limitBytes,
+  });
   const keyOf = (platform: MusicPlatform, id: string) => `${platform}:${id}`;
 
   return {
@@ -87,9 +85,13 @@ export function openTrackStore(path: string, limitBytes = STORE_BYTES) {
       try {
         db.exec('BEGIN');
         try {
-          for (const [id, track] of entries)
-            upsert.run(keyOf(platform, id), track && JSON.stringify(track), now, now);
-          trim.run(limitBytes);
+          const written: string[] = [];
+          for (const [id, track] of entries) {
+            const key = keyOf(platform, id);
+            upsert.run(key, track && JSON.stringify(track), now, now);
+            written.push(key);
+          }
+          table.trim(written);
           db.exec('COMMIT');
         } catch (error) {
           db.exec('ROLLBACK');
@@ -106,6 +108,17 @@ export function openTrackStore(path: string, limitBytes = STORE_BYTES) {
       } catch {
         // 忽略重置失败
       }
+    },
+    /** 条数与字节数；读不出时抛出 */
+    stats: () => table.stats(),
+    /** 删掉全部行；删不掉时抛出 */
+    clear: () => table.clear(),
+    /** 删掉这些平台的全部行；失败时抛出，由卸载报告 */
+    remove(platforms: readonly MusicPlatform[]): void {
+      db.prepare(
+        `DELETE FROM tracks WHERE substr(key, 1, instr(key, ':') - 1)
+         IN (SELECT value FROM json_each(?))`,
+      ).run(JSON.stringify(platforms));
     },
     close(): void {
       db.close();

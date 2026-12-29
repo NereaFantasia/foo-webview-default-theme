@@ -86,6 +86,7 @@ describe('背景可调项的存档', () => {
       isolation: {},
       mesh: {},
       flow: {},
+      glitter: {},
     });
     expect(backdropFlowSpeed(store.get(backdropOptionsAtom))).toBe(100);
   });
@@ -103,6 +104,7 @@ describe('背景可调项的存档', () => {
       isolation: {},
       mesh: {},
       flow: {},
+      glitter: {},
     });
     loadBackdropPrefs(store, memoryStorage({ [OPTIONS_KEY]: '{broken' }).storage);
     expect(store.get(backdropOptionsAtom)).toEqual({
@@ -110,6 +112,7 @@ describe('背景可调项的存档', () => {
       isolation: {},
       mesh: {},
       flow: {},
+      glitter: {},
     });
   });
 

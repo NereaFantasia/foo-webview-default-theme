@@ -69,7 +69,7 @@ test('封面墙在胶囊出现后更新键盘定位的底部遮挡范围', async
   await host.emit('playback:trackChanged', PLAYING_TRACK);
   const capsule = page.locator('[data-player-capsule]');
   await expect(capsule).toBeVisible();
-  await expect(wall).toHaveCSS('padding-bottom', '96px');
+  await expect(wall).toHaveCSS('padding-bottom', '104px');
   await wall.press('End');
   const last = wall.locator('[data-album-tile]').filter({ hasText: 'Album 089' });
   await expect(last).toBeVisible();
@@ -131,7 +131,8 @@ for (const scenario of [
     expect((await box(intro)).y).toBeCloseTo(initialIntro.y - 160, 0);
     expect((await box(intro)).y).toBeLessThan(navBox.bottom);
     expect(await box(navigation)).toEqual(navBox);
-    expect(await box(glow)).toEqual(initialGlow);
+    // 光从封面背后透出来，随页头滚走
+    expect((await box(glow)).y).toBeCloseTo(initialGlow.y - 160, 0);
     const middleIsPage = await navigation.evaluate((element) => {
       const rect = element.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 12);
@@ -141,7 +142,6 @@ for (const scenario of [
     await scroller.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
-    expect(await box(glow)).toEqual(initialGlow);
     await scroller.evaluate((element) => {
       element.scrollTop = 0;
     });
@@ -205,10 +205,14 @@ for (const width of [1280, 900]) {
     await expect(capsule).toBeVisible();
     const scroller = playlist.grid.locator('> div[tabindex="-1"]');
     const viewport = scroller.locator('[role="rowgroup"] > [role="none"]');
-    // 滚动区一直延伸到页面底边，尾部空间在它自己的 padding-bottom 里：胶囊高 64 加离底 16，再加表格的 16
-    expect((await box(playlist.view)).bottom - (await box(scroller)).bottom).toBeLessThanOrEqual(1);
+    // 滚动区连同它下面的横向滚动条一直延伸到页面底边，尾部空间在滚动区自己的 padding-bottom 里：
+    // 胶囊高（矩形 72、药丸 64）加离底 16，再加表格的 16
+    const horizontal = playlist.grid.locator('[data-table-horizontal]');
+    expect((await box(playlist.view)).bottom - (await box(horizontal)).bottom).toBeLessThanOrEqual(
+      1,
+    );
     expect(await scroller.evaluate((element) => getComputedStyle(element).paddingBottom)).toBe(
-      '96px',
+      width === 1280 ? '104px' : '96px',
     );
     const capsuleBox = await box(capsule);
     expect((await box(viewport)).bottom).toBeGreaterThanOrEqual(capsuleBox.bottom);

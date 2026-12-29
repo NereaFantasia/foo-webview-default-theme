@@ -1,5 +1,5 @@
 import { MenuItem } from '@fluentui/react-components';
-import { PictureInPicture20Regular } from '@fluentui/react-icons';
+import { PictureInPicture16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { miniWindowAtom, miniWindowKey } from '../../host/miniWindow.ts';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -12,7 +12,7 @@ export function MiniPlayerMenuItem() {
   const { busy } = useAtomValueRawSync(miniWindowAtom);
   return (
     <MenuItem
-      icon={<PictureInPicture20Regular />}
+      icon={<PictureInPicture16Regular />}
       disabled={busy}
       onClick={() => void mini.enter()}
     >

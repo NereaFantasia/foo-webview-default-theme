@@ -46,7 +46,7 @@ describe('预设 1「分栏」的结构契约', () => {
     await flush();
     const actions = createSceneActions(env.store, (update) => update());
     const scene = deriveSceneView(
-      { page: 'lyrics', sidebar: 'open', mode: 'none', browsed: null },
+      { page: 'lyrics', sidebar: 'open', mode: 'none' },
       { lyrics: 'present', sidebarFits: true, searching: false },
       null,
     );

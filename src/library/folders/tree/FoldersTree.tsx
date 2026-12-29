@@ -209,7 +209,9 @@ export function FoldersTree({ scroll, handle, onMenu, onPlay, active }: FoldersT
               className={styles.row}
               data-focused={focus === node.key}
               data-folder-row={node.key}
-              title={node.absolutePath}
+              data-press-menu
+              data-tip={node.absolutePath}
+              aria-description={node.absolutePath}
               style={{
                 top: row.start,
                 paddingInlineStart: `calc(var(--spacingHorizontalS) + var(--spacingHorizontalXXL) * ${level - 1})`,

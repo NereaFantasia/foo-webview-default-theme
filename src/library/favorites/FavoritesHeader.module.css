@@ -34,19 +34,12 @@
   gap: var(--spacingHorizontalXS);
 }
 
-/* 页签、一条竖线、命令栏同一行 */
+/* 页签与命令栏同一行 */
 .toolRow {
   display: flex;
   align-items: center;
   gap: var(--spacingHorizontalS);
   min-width: 0;
-}
-
-.rule {
-  flex: none;
-  width: var(--strokeWidthThin);
-  height: 20px;
-  background: var(--line);
 }
 
 .bar {
@@ -70,4 +63,62 @@
   color: var(--text-primary);
   font-size: var(--fontSizeBase300);
   white-space: nowrap;
+}
+
+/* 资料库里一类的标题：前半是回首页的键，用次要文字色，与分类名之间一个向右的箭头 */
+.crumbs {
+  display: inline-flex;
+  align-items: center;
+}
+
+.parent,
+.category {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.parent {
+  color: var(--text-secondary);
+}
+
+.parent:hover {
+  color: var(--text-primary);
+}
+
+.parent:focus-visible,
+.category:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.separator {
+  flex: none;
+  margin-inline: var(--spacingHorizontalS);
+  color: var(--text-secondary);
+}
+
+.category {
+  gap: var(--spacingHorizontalS);
+}
+
+.category svg {
+  color: var(--text-secondary);
+}
+
+.category:hover svg {
+  color: var(--text-primary);
+}
+
+.count {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightRegular);
+  font-variant-numeric: tabular-nums;
 }

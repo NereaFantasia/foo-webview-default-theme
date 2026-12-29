@@ -1,0 +1,127 @@
+.form {
+  margin-top: var(--spacingVerticalXS);
+}
+
+/* 分栏与阅读时相同，进入编辑后各字段大致留在原处 */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--spacingVerticalM) var(--spacingHorizontalXXL);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXS);
+  min-width: 0;
+}
+
+.field[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  margin-inline-end: auto;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 移到这一格或键盘走到时才露出，见 `global.css` 的 `--press-layer` */
+.keys {
+  display: flex;
+  flex: none;
+}
+
+@media (hover: hover) {
+  .field:not(:hover, :focus-within) .keys {
+    --press-layer: auto;
+
+    opacity: 0;
+  }
+}
+
+/* 改过的字段：名称变亮，后面加一点强调色 */
+.field[data-changed] .name {
+  color: var(--text-primary);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.field[data-changed] .name::after {
+  content: ' •';
+  color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingVerticalS) var(--spacingHorizontalM);
+  margin-top: var(--spacingVerticalL);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+}
+
+.buttons {
+  margin-inline-start: auto;
+}
+
+.review {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.review :is(th, td) {
+  padding: var(--spacingVerticalS) var(--spacingHorizontalS) var(--spacingVerticalS) 0;
+  vertical-align: top;
+  font-weight: var(--fontWeightRegular);
+  text-align: start;
+}
+
+.review th {
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+}
+
+.review th:first-child {
+  width: 28%;
+}
+
+.review tbody tr {
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.review td:nth-child(2) {
+  color: var(--text-secondary);
+}
+
+.value,
+.none {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.none {
+  color: var(--text-muted);
+}

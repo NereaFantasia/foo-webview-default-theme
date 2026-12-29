@@ -1,16 +1,23 @@
+import { ArrowSync16Regular, Copy16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Track } from 'foo-webview-sdk';
+import { trackAbilities } from '../host/trackOrigin.ts';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
+import { briefNoticeAtom } from '../kit/briefNotice.ts';
 import type { ContextMenuPoint } from '../kit/context-menu/contextMenuGeometry.ts';
+import { onlinePlayKey } from '../library/search/online/onlinePlay.ts';
+import { OnlineTrackMenu } from '../library/search/online/OnlineTrackMenu.tsx';
+import { onlineSongSource } from '../library/song/onlineSongSession.ts';
 import { TrackMenu } from '../library/TrackMenu.tsx';
 import type { AppServices } from './services.ts';
 import { RightCardInformationContext } from '../shell/right-card/rightCardContext.ts';
+import { shownPageOf } from '../shell/right-card/rightCard.ts';
 import { TrackInfoPanel } from '../shell/track-info/TrackInfoPanel.tsx';
-import { TrackInfoToolbar } from '../shell/track-info/TrackInfoToolbar.tsx';
 import { TrackInfoArtwork } from '../shell/track-info/TrackInfoArtwork.tsx';
 import { createTrackInfoTarget } from '../shell/track-info/trackInfoTarget.ts';
-import { infoTitle } from '../shell/track-info/trackInfoModel.ts';
+import { infoTitle } from '../track/info/trackInfoModel.ts';
+import { useObjectOpener } from '../nav/ObjectLink.tsx';
 import { TablePreviewContext } from '../table/tableContext.ts';
 import type { TableTrack } from '../table/tableItems.ts';
 import {
@@ -20,57 +27,117 @@ import {
 } from './trackInfoIntegration.ts';
 import { useService } from '../kit/useService.ts';
 import { albumListKey } from '../library/album-list/albumList.ts';
+import { listenHistoryKey } from '../playback/listenHistory.ts';
+import { musicClientKey } from '../playback/musicClient.ts';
+import { onlineInfoOf, onlineTracksAtom } from '../playback/onlineTracks.ts';
+import type { MessageKey } from '../i18n/en.ts';
+import type { MusicTrack } from '../server/musicObjects.ts';
+import type { TrackMenuItem } from '../track/trackMenuEntries.ts';
+import { analysisCacheKey } from '../server/analysisCache.ts';
+import { sharedAnalysisKey } from './sharedAnalysis.ts';
 
-function Information({ integration }: { readonly integration: TrackInfoIntegration }) {
+function Information({
+  integration,
+  rightCard,
+}: {
+  readonly integration: TrackInfoIntegration;
+  readonly rightCard: AppServices['rightCard'];
+}) {
   const t = useAtomValueRawSync(translateAtom);
   const locale = useAtomValueRawSync(localeAtom).active;
   const store = useStore();
+  const opener = useObjectOpener();
   const albumList = useService(albumListKey);
-  useAtomValueRawSync(integration.target.track);
-  const [menu, setMenu] = useState<{ handle: string; at: ContextMenuPoint } | null>(null);
+  const track = useAtomValueRawSync(integration.target.track);
+  const { copying } = useAtomValueRawSync(integration.service.state);
+  const player = useService(onlinePlayKey);
+  // 在线曲目带着平台上的记录，开在线曲目的菜单；`online` 为 null 的开曲目菜单
+  const [menu, setMenu] = useState<{
+    readonly handle: string;
+    readonly at: ContextMenuPoint;
+    readonly online: MusicTrack | null;
+  } | null>(null);
   const openMenu = (track: Track, at: ContextMenuPoint) => {
-    const { rating } = store.get(integration.service.state);
-    void albumList.menu.prepare([
-      {
-        ...track,
-        index: 0,
-        title: infoTitle(track),
-        rating: rating.status === 'ready' ? rating.value.rating : track.rating,
-      },
-    ]);
-    setMenu({ handle: track.handle, at });
+    const online = onlineInfoOf(track.path, store.get(onlineTracksAtom)) ?? null;
+    if (!online) {
+      const { rating } = store.get(integration.service.state);
+      void albumList.menu.prepare([
+        {
+          ...track,
+          index: 0,
+          title: infoTitle(track),
+          rating: rating.status === 'ready' ? rating.value.rating : track.rating,
+        },
+      ]);
+    }
+    setMenu({ handle: track.handle, at, online });
+  };
+  const notify = useCallback((text: MessageKey) => store.set(briefNoticeAtom, { text }), [store]);
+  const isCurrent = () => store.get(integration.target.track)?.handle === menu?.handle;
+  const copyAll: TrackMenuItem = {
+    kind: 'command',
+    id: 'copy-info',
+    label: t('trackInfo.copyAll'),
+    icon: <Copy16Regular />,
+    disabled: copying,
+    onSelect: () => void integration.service.copyAll(t, locale),
   };
   return (
     <>
       <TrackInfoPanel
         service={integration.service}
         target={integration.target}
+        sound={integration.sound}
         t={t}
         locale={locale}
-        renderCover={(track, expanded) => <TrackInfoArtwork track={track} expanded={expanded} />}
+        renderCover={(track) => <TrackInfoArtwork track={track} />}
         onTrackMenu={openMenu}
+        onOpenSong={(song) => {
+          // 单曲页与信息页的内容大半相同，收起右侧卡，把宽度让给单曲页
+          void rightCard.recall.openAside(() => opener.open(song));
+        }}
       />
-      {menu && (
+      {menu?.online && (
+        <OnlineTrackMenu
+          menu={{ at: menu.at, tracks: [menu.online] }}
+          onClose={() => setMenu(null)}
+          isCurrent={isCurrent}
+          extra={[copyAll]}
+          onPlay={(tracks) => {
+            const [picked] = tracks;
+            if (picked)
+              void player.play(tracks, 0, onlineSongSource(picked)).then((ok) => {
+                if (!ok) notify('songs.playFailed');
+              });
+          }}
+          onQueued={(ok) => {
+            if (!ok) notify('online.queueFailed');
+          }}
+          onFailed={notify}
+        />
+      )}
+      {menu && !menu.online && (
         <TrackMenu
           at={menu.at}
           onClose={() => setMenu(null)}
-          isCurrent={() => store.get(integration.target.track)?.handle === menu.handle}
+          isCurrent={isCurrent}
+          extra={[
+            copyAll,
+            ...(track && trackAbilities(track.path).opensLocally
+              ? [
+                  {
+                    kind: 'command' as const,
+                    id: 'reread-info',
+                    label: t('trackInfo.refresh'),
+                    icon: <ArrowSync16Regular />,
+                    onSelect: () => integration.service.refresh(),
+                  },
+                ]
+              : []),
+          ]}
         />
       )}
     </>
-  );
-}
-
-function InformationToolbar({ integration }: { readonly integration: TrackInfoIntegration }) {
-  const t = useAtomValueRawSync(translateAtom);
-  const locale = useAtomValueRawSync(localeAtom).active;
-  return (
-    <TrackInfoToolbar
-      service={integration.service}
-      target={integration.target}
-      t={t}
-      locale={locale}
-    />
   );
 }
 
@@ -82,6 +149,10 @@ export function TrackInfoRoot({
   readonly children: ReactNode;
 }) {
   const { store, rightCard } = services;
+  const music = useService(musicClientKey);
+  const listens = useService(listenHistoryKey);
+  const analysis = useService(sharedAnalysisKey);
+  const cache = useService(analysisCacheKey);
   const replaying = useRef(false);
   const remembered = useMemo(() => new Map<string, Track>(), []);
   const remember = useCallback(
@@ -100,8 +171,7 @@ export function TrackInfoRoot({
   const target = useMemo(
     () =>
       createTrackInfoTarget(store, rightCard.deps.current, (source, track) => {
-        const view = store.get(rightCard.card.view);
-        if (replaying.current || view.form === 'none' || view.prefs.page !== 'info') return;
+        if (replaying.current || shownPageOf(store.get(rightCard.card.view)) !== 'info') return;
         const subject = source === 'preview' && track ? remember(track) : 'playing';
         rightCard.card.history.navigate({ id: 'info', subject });
       }),
@@ -131,21 +201,17 @@ export function TrackInfoRoot({
   const [integration, setIntegration] = useState<TrackInfoIntegration | null>(null);
   const select = useCallback((row: TableTrack) => target.select(infoTrackFromRow(row)), [target]);
   useEffect(() => {
-    const next = startTrackInfoIntegration({ store, rightCard }, target);
+    const next = startTrackInfoIntegration(
+      { store, rightCard, music, listens, sound: { analysis, cache } },
+      target,
+    );
     setIntegration(next);
     return () => next.dispose();
-  }, [store, rightCard, target]);
+  }, [store, rightCard, music, listens, analysis, cache, target]);
   return (
     <TablePreviewContext value={select}>
       <RightCardInformationContext
-        value={
-          integration
-            ? {
-                content: <Information integration={integration} />,
-                toolbar: <InformationToolbar integration={integration} />,
-              }
-            : null
-        }
+        value={integration && <Information integration={integration} rightCard={rightCard} />}
       >
         {children}
       </RightCardInformationContext>

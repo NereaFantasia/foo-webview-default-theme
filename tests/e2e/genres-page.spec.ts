@@ -11,7 +11,7 @@ test('多值分别归类，逗号单值保持完整；筛选、排序与整理�
   const sort = env.view.locator('aside [data-sort-menu]');
   await sort.click();
   await page.locator('[data-sort-field="tracks"]').click();
-  await expect(sort).toHaveText('曲目数');
+  await expect(sort).toHaveAccessibleName('排序：曲目数，降序');
   // 换到曲目数时从多的起，不沿用名称的升序
   await expect(env.list.getByRole('row').nth(0)).toContainText('Hip-Hop');
   await expect(env.list.getByRole('row').nth(1)).toContainText('Trip-Hop');
@@ -21,9 +21,12 @@ test('多值分别归类，逗号单值保持完整；筛选、排序与整理�
   await sort.click();
   await page.getByRole('menuitemradio', { name: '降序', exact: true }).click();
   await expect(env.list.getByRole('row').last()).toContainText('未填写流派');
-  await env.view.getByRole('textbox', { name: '筛选流派' }).fill('trip');
+  await env.view.getByRole('searchbox', { name: '筛选流派' }).fill('trip');
   await expect(env.list.getByRole('row')).toHaveCount(1);
-  await env.view.getByRole('textbox', { name: '筛选流派' }).fill('');
+  // 筛选框里有字时出清除键，点了清空并恢复全部
+  await env.view.getByRole('button', { name: '清空输入', exact: true }).click();
+  await expect(env.view.getByRole('searchbox', { name: '筛选流派' })).toHaveValue('');
+  await expect(env.list.getByRole('row')).not.toHaveCount(1);
   await env.view.getByRole('tab', { name: '需要整理' }).click();
   await expect(env.list.getByRole('row')).toHaveCount(1);
   await expect(env.genre('Rock, Soul')).toContainText('单个标签值包含多个流派');
@@ -48,12 +51,13 @@ test('两层分组折叠以后按原查询行号起播，封面右键是专辑�
   await expect
     .poll(() => env.host.callsTo('playlist.playTrack'))
     .toEqual([expect.objectContaining({ index: 3 })]);
-  expect(
-    env.host
-      .callsTo('library.query')
-      .filter((call) => Array.isArray(call['fields']) && call['fields'].includes('path'))[0],
-  ).toMatchObject({ query: 'genre IS "Hip-Hop"', sort: GENRES_SORT.albumDisc });
-  expect(env.host.callsTo('library.addToPlaylist')).toHaveLength(1);
+  const made = env.host.callsTo('library.createList').filter((call) => call['query'] !== 'ALL');
+  expect(made[0]).toMatchObject({
+    query: 'genre IS "Hip-Hop"',
+    sort: GENRES_SORT.albumDisc,
+  });
+  expect(env.host.callsTo('library.addListToPlaylist')).toHaveLength(1);
+  expect(env.host.callsTo('library.addToPlaylist')).toEqual([]);
   expect(env.host.callsTo('playlist.convertToAutoplaylist')).toEqual([]);
   await env.grid.getByRole('button', { name: '打开专辑：Donuts' }).click({ button: 'right' });
   await expect(page.locator('[data-album-menu]')).toBeVisible();
@@ -96,7 +100,7 @@ test('在歌曲页打开清掉旧筛选，后退恢复流派主体与分组折�
   await env.view.locator('[data-genres-view]').click();
   await page.locator('[data-action="collapse"]').click();
   await page.keyboard.press('Escape');
-  await env.view.locator('header:has(h2)').getByRole('button', { name: '流派选项' }).click();
+  await env.view.locator('header:has(h2)').getByRole('button', { name: '更多' }).click();
   await page.getByRole('menuitem', { name: '在歌曲页打开' }).click();
   await expect(songs.locator('input[data-query-input]')).toHaveValue('');
   await expect(songs.locator('[data-query-condition="genre:Trip-Hop"]')).toBeVisible();
@@ -111,7 +115,7 @@ test('在歌曲页打开清掉旧筛选，后退恢复流派主体与分组折�
 test('未填写流派进入歌曲页是缺值查询，不能变成全库', async ({ page }) => {
   const env = await openGenres(page);
   await env.genre('未填写流派').click();
-  await env.view.locator('header:has(h2)').getByRole('button', { name: '流派选项' }).click();
+  await env.view.locator('header:has(h2)').getByRole('button', { name: '更多' }).click();
   await page.getByRole('menuitem', { name: '在歌曲页打开' }).click();
   await expect(page.locator('[data-songs-subtitle]')).toContainText('1 首');
   expect(env.host.callsTo('library.query').at(-1)?.['query']).toBe('NOT genre PRESENT');
@@ -121,7 +125,7 @@ test('未填写流派进入歌曲页是缺值查询，不能变成全库', async
 test('筛掉左栏焦点后键盘菜单不能操作已隐藏的流派', async ({ page }) => {
   const env = await openGenres(page);
   await env.genre('Hip-Hop').click();
-  await env.view.getByRole('textbox', { name: '筛选流派' }).fill('rock');
+  await env.view.getByRole('searchbox', { name: '筛选流派' }).fill('rock');
   await expect(env.list.getByRole('row')).toHaveCount(1);
   await env.list.focus();
   await page.keyboard.press('Shift+F10');
@@ -136,14 +140,14 @@ test('窄窗抽屉键盘选择后关闭，重开保留筛选和左栏焦点', as
   const env = await openGenres(page);
   await env.view.getByRole('button', { name: '流派列表', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: '流派列表' });
-  await drawer.getByRole('textbox', { name: '筛选流派' }).fill('hop');
+  await drawer.getByRole('searchbox', { name: '筛选流派' }).fill('hop');
   await drawer.getByRole('grid', { name: '流派' }).focus();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await expect(env.view.getByRole('heading', { level: 2 })).toHaveText('Trip-Hop');
   await expect(drawer).not.toBeVisible();
   await env.view.getByRole('button', { name: '流派列表', exact: true }).click();
-  await expect(drawer.getByRole('textbox', { name: '筛选流派' })).toHaveValue('hop');
+  await expect(drawer.getByRole('searchbox', { name: '筛选流派' })).toHaveValue('hop');
   await expect(drawer.locator('[data-genre-name="Trip-Hop"]')).toHaveAttribute(
     'data-focused',
     'true',
@@ -160,7 +164,7 @@ test('窄窗保留详情，拉宽再缩到 390 后往返仍能操作', async ({ 
   await env.genre('Trip-Hop').click();
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(env.view.getByRole('heading', { level: 2 })).toHaveText('Trip-Hop');
-  await env.view.locator('header:has(h2)').getByRole('button', { name: '流派选项' }).click();
+  await env.view.locator('header:has(h2)').getByRole('button', { name: '更多' }).click();
   await page.getByRole('menuitem', { name: '在歌曲页打开' }).click();
   await expect(page.locator('[data-songs-subtitle]')).toContainText('3 首');
   await expect(page.locator('[data-page="genres"]')).toHaveCount(0);
@@ -175,7 +179,7 @@ test('流派曲目筛选并进查询：在歌曲页打开带上条件，后退�
   const titles = env.grid.locator('[data-column-id="title"][role="gridcell"]');
   await box.fill('feather');
   await expect(titles).toHaveText(['Feather']);
-  await env.view.locator('header:has(h2)').getByRole('button', { name: '流派选项' }).click();
+  await env.view.locator('header:has(h2)').getByRole('button', { name: '更多' }).click();
   await page.getByRole('menuitem', { name: '在歌曲页打开' }).click();
   await expect(page.locator('[data-songs-subtitle]')).toContainText('1 首');
   expect(env.host.callsTo('library.query').at(-1)?.['query']).toContain('(genre IS "Hip-Hop") AND');

@@ -1,6 +1,6 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
-import { settle } from '../../host/hostCall.ts';
+import { evalBatchRows } from '../../host/evalBatchRows.ts';
 import {
   FORMAT_PATTERN,
   kiloHertz,
@@ -45,13 +45,13 @@ export async function readAlbumFacts(
 ): Promise<AlbumFacts> {
   const leaders = discLeaders(tracks);
   if (leaders.length === 0) return NO_FACTS;
-  const answer = await settle(() => host.titleformat.evalBatch(PATTERN, leaders.map(trackPathOf)));
-  if (!answer || answer.success === false) return NO_FACTS;
+  const rows = await evalBatchRows(host, PATTERN, leaders.map(trackPathOf));
+  if (!rows) return NO_FACTS;
   let format: FormatDetail | null = null;
   const discTitles = new Map<number, string>();
-  answer.results.forEach((row, at) => {
+  rows.forEach((row, at) => {
     const leader = leaders[at];
-    if (!leader || !row.success || row.result === undefined) return;
+    if (!leader || !row?.success || row.result === undefined) return;
     const [encoding = '', bits = '', ...rest] = row.result.split('|');
     if (at === 0) format = parseFormatDetail(`${encoding}|${bits}`);
     const title = rest.join('|').trim();

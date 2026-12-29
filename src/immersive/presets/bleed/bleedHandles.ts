@@ -14,9 +14,9 @@ import { BLEED_SCHEMA } from './bleedOptions.ts';
  * 满幅封面在设置编辑里的拖柄与手势：线的位置全由版式（`bleedLayoutOf`）与羽化几何（`featherShapes`）算出，
  * 与预设自己排版用的是同一套公式，改版式时线跟着对
  *
- * 布局组：封面右缘（封面宽度）、右栏左缘（右栏起点，只在不居中时）、底部边距（横跨胶囊底与右栏列底的一条线），
- * 在封面上按住拖是取景、滚轮是封面缩放。遮罩组：羽化起点与终点两道椭圆弧（羽化开着时）、压暗带的上沿。
- * 胶囊组：胶囊左右两条竖边，宽度两端对称。封面左移、浓度、模糊强度、压暗强度、两个开关只在卡片里调
+ * 布局组：封面右缘（封面宽度）、右栏左缘（右栏起点，只在不居中时）、底部边距（胶囊底与右栏列底各一段），
+ * 在封面上按住拖是取景、滚轮是封面缩放。遮罩组：羽化起点与终点两道椭圆弧（羽化开着且不居中时，居中时左右两缘对称羽化，没有起点）、压暗带的上沿。
+ * 胶囊组：胶囊左右两条竖边，宽度两端对称。封面左移、浓度、模糊强度、压暗强度、两个开关只在面板里调
  */
 
 const LAYOUT = 'immersive.group.layout';
@@ -78,11 +78,25 @@ export function bleedHandles({ box, centered, values, targets }: HandleInput): E
     group: LAYOUT,
     key: 'capsuleBottom',
     axis: 'y',
-    guides: [line({ x: 0, y: bottom }, { x: width, y: bottom })],
+    // 居中时右栏收着，只有胶囊底的一段
+    guides: [
+      line(
+        { x: layout.capsuleLeft, y: bottom },
+        { x: layout.capsuleLeft + layout.capsuleWidth, y: bottom },
+      ),
+      ...(centered
+        ? []
+        : [
+            {
+              ...line({ x: layout.sideLeft, y: bottom }, { x: width, y: bottom }),
+              bare: true,
+            } as const,
+          ]),
+    ],
     value: (point) => height - point.y,
   });
 
-  if (values['feather'] !== false) {
+  if (values['feather'] !== false && !centered) {
     const start = read('featherStart');
     const shape = featherShapes(start, read('featherWidth')).sharp;
     const ring = (percent: number) =>

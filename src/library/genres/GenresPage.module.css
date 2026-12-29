@@ -14,8 +14,8 @@
 }
 .header h1 {
   margin: 0;
-  font-size: var(--fontSizeBase500);
-  line-height: var(--lineHeightBase500);
+  font-size: var(--fontSizeHero700);
+  line-height: var(--lineHeightHero700);
   font-weight: var(--fontWeightSemibold);
 }
 .header span {
@@ -27,12 +27,14 @@
   min-width: 0;
   min-height: 0;
 }
+/* 整栏停在悬浮播放栏上方，行与滚动条不从栏的四周露出 */
 .browser {
   display: flex;
   flex-shrink: 0;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  padding-bottom: var(--player-inset, 0px);
 }
 .empty {
   flex: 1;
@@ -42,10 +44,7 @@
   color: var(--colorNeutralForeground3);
 }
 .notice {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalM);
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL);
+  margin: 0 var(--spacingHorizontalL) var(--spacingVerticalS);
 }
 .hint {
   margin: 0;

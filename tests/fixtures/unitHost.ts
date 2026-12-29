@@ -62,8 +62,9 @@ export class UnitHost extends FakeHost {
   /** 宿主到了：放上原生桥，`isAvailable()` 转真，`ready()` 完成。之前的订阅不会补上，与 SDK 一致。 */
   connect(): void {
     if (this.available) return;
+    // 除了原生桥，只给页面订阅窗口尺寸用的监听接口（菜单的可用范围）；事件不会来
     Object.defineProperty(globalThis, 'window', {
-      value: { fb2k: this.native },
+      value: { fb2k: this.native, addEventListener() {}, removeEventListener() {} },
       configurable: true,
       writable: true,
     });

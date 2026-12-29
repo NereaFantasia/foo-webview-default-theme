@@ -7,7 +7,8 @@ import { musicAlbum, musicTrack } from '../../../tests/fixtures/music.ts';
 import { startFavoritesStore } from '../../music/favoritesStore.ts';
 
 const ROOTS: string[] = [];
-const FILE = 'music-favorites.v1.json';
+const V1 = 'music-favorites.v1.json';
+const V2 = 'music-favorites.v2.json';
 
 afterEach(async () => {
   for (const root of ROOTS.splice(0)) await rm(root, { recursive: true, force: true });
@@ -34,7 +35,46 @@ describe('本地收藏', () => {
     expect(stamps.map((stamp) => stamp.ref.id)).toEqual(['1', '2']);
     const reopened = await startFavoritesStore(root);
     expect(reopened.keys().track.map(([, id]) => id)).toEqual(['2', '1']);
-    expect(JSON.parse(await readFile(join(root, FILE), 'utf8'))).toMatchObject({ schema: 1 });
+    expect(JSON.parse(await readFile(join(root, V2), 'utf8'))).toMatchObject({ schema: 2 });
+  });
+
+  it('没有 v2 时从 v1 读；第一次写入时连同改动写成 v2，v1 原样留给旧版本，之后只认 v2', async () => {
+    const root = await directory();
+    const v1 = JSON.stringify({
+      schema: 1,
+      entries: [{ kind: 'track', item: musicTrack('1'), addedAt: 1 }],
+    });
+    await writeFile(join(root, V1), v1);
+    const store = await startFavoritesStore(root, clock());
+    expect(store.keys().track.map(([, id]) => id)).toEqual(['1']);
+    // B 站是 v1 的旧版本认不出的平台
+    const bili = musicTrack('BV1PPYk6jEQr_41871804935', {
+      ref: { platform: 'bl', id: 'BV1PPYk6jEQr_41871804935' },
+    });
+    await store.add('track', [bili]);
+    expect(await readFile(join(root, V1), 'utf8')).toBe(v1);
+    await writeFile(join(root, V1), JSON.stringify({ schema: 1, entries: [] }));
+    const reopened = await startFavoritesStore(root);
+    expect(reopened.keys().track).toEqual([
+      ['bl', 'BV1PPYk6jEQr_41871804935', 1000],
+      ['wy', '1', 1],
+    ]);
+  });
+
+  it('v2 读不出来时报设置不可用，不退回 v1，两个文件都不动', async () => {
+    const root = await directory();
+    const v1 = JSON.stringify({
+      schema: 1,
+      entries: [{ kind: 'track', item: musicTrack('1'), addedAt: 1 }],
+    });
+    await writeFile(join(root, V1), v1);
+    await writeFile(join(root, V2), '{broken');
+    const store = await startFavoritesStore(root);
+    await expect(store.add('track', [musicTrack('2')])).rejects.toMatchObject({
+      code: 'settings-unavailable',
+    });
+    expect(await readFile(join(root, V1), 'utf8')).toBe(v1);
+    expect(await readFile(join(root, V2), 'utf8')).toBe('{broken');
   });
 
   it('收藏时间新到旧；同一类里同一引用只一条，再收只换快照、不动收藏时间', async () => {
@@ -119,7 +159,7 @@ describe('本地收藏', () => {
       item: musicTrack(String(index + 1)),
       addedAt: index,
     }));
-    await writeFile(join(root, FILE), JSON.stringify({ schema: 1, entries }));
+    await writeFile(join(root, V1), JSON.stringify({ schema: 1, entries }));
     const full = await startFavoritesStore(root, clock());
     await expect(full.add('track', [musicTrack('extra')])).rejects.toMatchObject({
       code: 'favorites-full',
@@ -139,7 +179,7 @@ describe('本地收藏', () => {
       JSON.stringify({ schema: 1, entries: [{ ...good, addedAt: -1 }] }),
       JSON.stringify({ schema: 1, entries: [{ ...good, kind: 'radio' }] }),
     ]) {
-      await writeFile(join(root, FILE), text);
+      await writeFile(join(root, V1), text);
       const store = await startFavoritesStore(root);
       expect(() => store.keys()).toThrowError(
         expect.objectContaining({ code: 'settings-unavailable' }),
@@ -150,7 +190,7 @@ describe('本地收藏', () => {
       await expect(store.remove('track', [{ platform: 'wy', id: '1' }])).rejects.toMatchObject({
         code: 'settings-unavailable',
       });
-      expect(await readFile(join(root, FILE), 'utf8')).toBe(text);
+      expect(await readFile(join(root, V1), 'utf8')).toBe(text);
     }
   });
 
@@ -158,8 +198,8 @@ describe('本地收藏', () => {
     const root = await directory();
     const store = await startFavoritesStore(root, clock());
     await store.add('track', [musicTrack('1')]);
-    await rm(join(root, FILE));
-    await mkdir(join(root, FILE));
+    await rm(join(root, V2));
+    await mkdir(join(root, V2));
     await expect(store.add('track', [musicTrack('2')])).rejects.toMatchObject({
       code: 'settings-unavailable',
     });

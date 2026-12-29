@@ -38,17 +38,20 @@ export function RightCardSplitter({ dock }: RightCardSplitterProps) {
     if (event.button !== 0 || finish.current) return;
     const element = event.currentTarget;
     const pointerId = event.pointerId;
-    const right = dock.current?.getBoundingClientRect().right ?? 0;
-    const bounds = element.getBoundingClientRect();
-    // 握柄中心就是主内容卡右缘；保留抓取偏移，右侧卡受布局压窄时仍从实际宽度起拖
-    const offset = event.clientX - (bounds.left + bounds.width / 2);
+    const bounds = dock.current?.getBoundingClientRect();
+    const right = bounds?.right ?? 0;
+    // 版式里握柄这一列从主内容卡右缘开始；保留抓取偏移，右侧卡受布局压窄时仍从实际宽度起拖
+    const edge = (bounds?.left ?? 0) + element.offsetLeft;
+    const offset = event.clientX - edge;
     const rest = store.get(card.view).prefs.width;
     event.preventDefault();
     element.setPointerCapture(pointerId);
     const move = (moved: globalThis.PointerEvent) => {
+      if (moved.pointerId !== pointerId) return;
       card.setWidth(right - moved.clientX + offset - GUTTER);
     };
-    const end = () => {
+    const end = (ended?: globalThis.PointerEvent) => {
+      if (ended && ended.pointerId !== pointerId) return;
       element.removeEventListener('pointermove', move);
       element.removeEventListener('pointerup', end);
       element.removeEventListener('pointercancel', end);
@@ -96,6 +99,7 @@ export function RightCardSplitter({ dock }: RightCardSplitterProps) {
       aria-valuemin={RIGHT_CARD_WIDTH.min}
       aria-valuemax={RIGHT_CARD_WIDTH.max}
       dragging={dragging}
+      anchor="end"
       onPointerDown={press}
       onDoubleClick={() => card.setWidth(RIGHT_CARD_WIDTH.initial)}
     />

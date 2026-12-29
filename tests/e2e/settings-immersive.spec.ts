@@ -60,12 +60,19 @@ test('所选视图样式自己的项才显示：图纸是视图背景展开卡�
   const settings = await openSettings(page, {}, '沉浸视图');
   // 缺省是图纸。视图背景属于「背景与性能」一节，排在视图样式自己的项之后
   await expectOption(page, '视图样式', '图纸');
-  await expectOrder(settings, ['视图样式', '进入时全屏', '波形显示方式', '视图背景', '性能']);
+  await expectOrder(settings, [
+    '视图样式',
+    '进入时全屏',
+    '波形显示方式',
+    '视图背景',
+    '在线曲目的整轨分析',
+    '性能',
+  ]);
   await settings.expand('视图背景');
   await expect(settings.select('封面底色')).toBeVisible();
   await expect(page.getByRole('switch', { name: '背景山脊图', exact: true })).toBeVisible();
   await expect(settings.card('进入时显示的页签')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /前往歌词设置/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '歌词外观', exact: true })).toHaveCount(0);
 
   // 改成歌词：图纸的项收起，歌词的项出来；视图背景变成一组缩略图单选，叫法不变
   await chooseScene(page, settings, '歌词');
@@ -75,6 +82,7 @@ test('所选视图样式自己的项才显示：图纸是视图背景展开卡�
     '进入时显示的页签',
     '歌词外观',
     '视图背景',
+    '在线曲目的整轨分析',
     '性能',
   ]);
   await expectOption(page, '视图背景', '网格渐变');
@@ -124,11 +132,14 @@ test('沉浸视图组里没有叫「背景」的项：与歌词组里桌面歌�
   }
 });
 
-test('歌词外观一张卡：跳到「歌词」那一组，焦点落在它的标题上', async ({ page }) => {
+test('歌词外观是导航卡：进「歌词」分区的沉浸视图歌词子页，焦点落在页标题上', async ({ page }) => {
   const settings = await openSettings(page, {}, '沉浸视图');
   await chooseScene(page, settings, '歌词');
-  await page.getByRole('button', { name: /前往歌词设置/ }).click();
-  await expect(page.locator('#settings-lyrics h2')).toBeFocused();
+  await page.getByRole('button', { name: '歌词外观', exact: true }).click();
+  const title = page.locator('#settings-lyrics h2');
+  await expect(title).toBeFocused();
+  await expect(title).toContainText('沉浸视图歌词');
+  await expect(page.getByRole('spinbutton', { name: '歌词缩放 (%)' })).toBeVisible();
   expect(settings.errors).toEqual([]);
 });
 

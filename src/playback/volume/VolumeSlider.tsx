@@ -1,4 +1,5 @@
-import { Button, Tooltip, makeStyles, mergeClasses } from '@fluentui/react-components';
+import { Button, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -6,7 +7,7 @@ import { useCommand } from '../../nav/useCommand.ts';
 import { roleVar } from '../../theme/roles.ts';
 import { volumeDbAtom } from '../playback.ts';
 import { playbackConnectedAtom, playbackMutedAtom } from '../playerAtoms.ts';
-import { VOLUME_ICONS, VOLUME_ICONS_LARGE } from '../playerIcons.ts';
+import { VOLUME_ICONS, VOLUME_ICONS_BAR } from '../playerIcons.ts';
 import {
   stepBase,
   steppedPosition,
@@ -16,24 +17,40 @@ import {
   type VolumeSender,
 } from './volumeControl.ts';
 import { clamp, dbOf, positionOf, type VolumeScale } from '../volumeScale.ts';
-import { useVolumePreview } from './useVolumePreview.ts';
+import { useVolumePreview, VOLUME_TIP_DELAY_MS } from './useVolumePreview.ts';
 import styles from './VolumeSlider.module.css';
 import { createWheelStepper, type WheelInput } from './wheelSteps.ts';
 import { useService } from '../../kit/useService.ts';
 import { playbackKey } from '../playbackContract.ts';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { ENABLED_CONTROL, useViewControlStyles } from '../../theme/controlStyles.ts';
 
-// 静音键：面板里与图标列同宽 16，浮层里 24（图标 16 居中，与设备行的图标对齐），底部通栏里是 36 的键、图标 20
+const NO_FILL = { backgroundColor: 'transparent' };
+
+// 静音键：面板里与图标列同宽 16，浮层里 24（图标 16 居中，与设备行的图标对齐），播放栏里图标 18
 const useStyles = makeStyles({
   mute: { padding: '0', color: roleVar('text-secondary') },
   panel: { minWidth: '16px', width: '16px', height: '16px' },
   flyout: { minWidth: '24px', width: '24px', height: '24px' },
-  bar: { minWidth: '36px', width: '36px', height: '36px' },
+  // 悬停与按下的底由整件画（`VolumeSlider.module.css`），键上不再叠一层
+  bar: {
+    minWidth: '30px',
+    width: '30px',
+    height: '100%',
+    '& .fui-Button__icon': { scale: '0.9' },
+    '@media (forced-colors: none)': {
+      [ENABLED_CONTROL]: {
+        ':hover': NO_FILL,
+        ':active': NO_FILL,
+        ':hover:active,:active:focus-visible': NO_FILL,
+      },
+    },
+  },
+  bright: { color: tokens.colorNeutralForeground2 },
 });
 
 /**
  * 三种样子。`panel`、`flyout` 的根就是外面给的那一行网格（`className`），静音键、滑条与数值依次落进图标列、
- * 滑条列、数值列，与同一处的设备行同一套列（`VolumeStack`）。`bar` 自成一排：36 的静音键、隔 6、96 宽的轨道
+ * 滑条列、数值列，与同一处的设备行同一套列（`VolumeStack`）。`bar` 用在播放栏里，静音键与轨道合成 36 高的一件
  */
 export type VolumeSliderVariant = 'panel' | 'flyout' | 'bar';
 
@@ -48,6 +65,8 @@ export interface VolumeSliderProps {
   readonly scale: VolumeScale;
   /** 浮层里在滑条右边写出音量数值（0–100）；轨道上的滑块面板里 12、浮层里 16，通栏里不画 */
   readonly variant: VolumeSliderVariant;
+  /** 只对 `bar` 有效：静音键的颜色提亮，与旁边大档的键一致（`usePlayerKeyStyles`） */
+  readonly large?: boolean;
   /** 挂在根上；`panel`、`flyout` 用它把根排成外面那一行的网格 */
   readonly className?: string;
   /** 写在滑条和静音键上的属性，宿主用它找键、交接焦点 */
@@ -69,6 +88,7 @@ export function VolumeSlider({
   sender,
   scale,
   variant,
+  large = false,
   className,
   keyAttributes,
   onDragChange,
@@ -105,9 +125,7 @@ export function VolumeSlider({
   }, [draft]);
 
   const position = draft?.value ?? hostPosition;
-  const Icon = (variant === 'bar' ? VOLUME_ICONS_LARGE : VOLUME_ICONS)[
-    volumeLevel(position, muted)
-  ];
+  const Icon = (variant === 'bar' ? VOLUME_ICONS_BAR : VOLUME_ICONS)[volumeLevel(position, muted)];
 
   const step = (steps: number) => {
     const base = positionOf(stepBase(sender, volumeDb), scale);
@@ -208,7 +226,12 @@ export function VolumeSlider({
       <Tooltip content={muted ? t('player.unmute') : t('player.mute')} relationship="label">
         <Button
           appearance="subtle"
-          className={mergeClasses(classes.mute, classes[variant], viewControls.plain)}
+          className={mergeClasses(
+            viewControls.plain,
+            classes.mute,
+            classes[variant],
+            variant === 'bar' && large && classes.bright,
+          )}
           icon={<Icon />}
           disabled={!connected}
           aria-pressed={muted}
@@ -221,6 +244,7 @@ export function VolumeSlider({
         <Tooltip
           content={String(dragging ? shown : (preview ?? shown))}
           relationship="inaccessible"
+          showDelay={VOLUME_TIP_DELAY_MS}
           visible={tip || dragging || preview !== null}
           onVisibleChange={(_, data) => setTip(data.visible)}
         >

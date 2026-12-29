@@ -5,7 +5,6 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
-  ProgressBar,
 } from '@fluentui/react-components';
 import { Dialog } from '../../../motion/Surfaces.tsx';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -15,9 +14,12 @@ import { useCommand } from '../../../nav/useCommand.ts';
 import { foldersTrashAtom } from './foldersTrash.ts';
 import styles from './FoldersTrashDialog.module.css';
 import { useService } from '../../../kit/useService.ts';
+import { ProgressBar } from '../../../kit/ProgressBar.tsx';
 import { foldersKey } from '../foldersServices.ts';
+import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 
 export function FoldersTrashDialog() {
+  const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
   const folders = useService(foldersKey);
   const state = useAtomValueRawSync(foldersTrashAtom);
@@ -81,7 +83,8 @@ export function FoldersTrashDialog() {
               </Button>
             )}
             <Button
-              autoFocus
+              className={controls.field}
+              data-dialog-focus
               disabled={running && state.stopping}
               onClick={running ? folders.trash.cancel : folders.trash.dismiss}
             >

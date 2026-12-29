@@ -6,6 +6,7 @@ import {
   collapseWithoutLyricsPref,
   loadScenePrefs,
   presetOptionsPref,
+  sidePairPref,
   startPagePref,
   toolbarCollapsedPref,
 } from '../../../../src/immersive/scene/scenePrefs.ts';
@@ -39,6 +40,17 @@ describe('新场景的偏好', () => {
     loadScenePrefs(next, storage);
     expect(next.get(startPagePref.atom)).toBe('history');
     expect(next.get(presetOptionsPref.atom)).toEqual({ split: { align: 'center' } });
+  });
+
+  it('侧栏同时显示歌词与队列：缺省分开，改了写回，下次启动读得到', () => {
+    const { storage } = fakeStorage();
+    const store = createStore();
+    loadScenePrefs(store, storage);
+    expect(store.get(sidePairPref.atom)).toBe(false);
+    sidePairPref.set(store, true, storage);
+    const next = createStore();
+    loadScenePrefs(next, storage);
+    expect(next.get(sidePairPref.atom)).toBe(true);
   });
 
   it('起始页签认不出时回缺省', () => {

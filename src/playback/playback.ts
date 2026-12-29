@@ -3,6 +3,7 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { hostCommand, settle } from '../host/hostCall.ts';
 import { waitForHost } from '../host/waitForHost.ts';
+import { log } from '../diagnostics/eventLog.ts';
 import type { Store } from '../kit/store.ts';
 import {
   trackKeyOf,
@@ -12,8 +13,10 @@ import {
 } from './playbackContract.ts';
 import { bindPlaybackEvents } from './playbackEvents.ts';
 import { isOrderName, type OrderName } from './playbackOrder.ts';
+import { playWhenResumed } from './resumePoint.ts';
 import { readOnlineAddress } from '../server/onlineAddress.ts';
 import {
+  onlineInfoOf,
   onlineKey,
   onlineTracksAtom,
   withOnlineTrack,
@@ -28,14 +31,20 @@ import { noteSkip } from './skipIntent.ts';
 const SETTLE_MS = 3000;
 /** 判定进度有效推进的前置阈值（秒）：对齐帧边界时回报位置可能略微超前 */
 const SETTLE_LEAD = 0.25;
+/** 播放中位置停住多久算停顿，毫秒。宿主约 100 毫秒报一次位置 */
+const STALL_MS = 200;
+/** 在线曲目从宿主开始打开到报换曲超过这么久时记进运行日志，毫秒 */
+const SLOW_START_MS = 3000;
 
 const INITIAL: PlaybackState = {
   status: 'connecting',
   state: 'stopped',
   canSeek: false,
   resuming: false,
+  stalled: false,
   track: null,
   trackGeneration: 0,
+  opened: 0,
   position: 0,
   duration: 0,
   volume: 0,
@@ -85,9 +94,25 @@ export function startPlayback(
   // 宿主原始曲目信息，以及由网络流媒体解析得到的元数据（`streamTrack.ts`）
   let tagged: Track | null = null;
   let stream: StreamTrack | null = null;
-  // 换地址续播的暂留状态（`holdPosition`）：记录固定位置、目标曲目及可 seek 属性；`settling` 阶段已完成跳转
-  let hold: { key: string; position: number; canSeek: boolean; settling: boolean } | null = null;
+  // 换地址续播的暂留状态（`holdPosition`）：记录固定位置、目标曲目及可 seek 属性；`settling` 阶段已完成跳转，
+  // `reopened` 是宿主已重开这一首
+  let hold: {
+    key: string;
+    position: number;
+    canSeek: boolean;
+    settling: boolean;
+    reopened: boolean;
+  } | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  // 判停顿用：宿主位置最近一次变动后的值与时刻。`waiting` 是开始播放后位置还没走过；
+  // 开始播放时 `position` 为 null，下一次报位置时定基准
+  let still: { position: number | null; at: number; waiting: boolean } = {
+    position: null,
+    at: Date.now(),
+    waiting: false,
+  };
+  // 宿主最近一次派发 starting 的时刻，trackChanged 时清空；这次换曲没有 starting 时为 null
+  let openingAt: number | null = null;
   // 停止状态回核不参与常规代次递增，避免紧随其后的 stateChanged 误作废读取结果
   const transit = createStopTransit(
     async () => {
@@ -109,14 +134,39 @@ export function startPlayback(
   };
 
   const update = (patch: Partial<PlaybackState>) => {
-    if (!disposed) store.set(stateAtom, { ...store.get(stateAtom), ...patch });
+    if (disposed) return;
+    const current = store.get(stateAtom);
+    const next = { ...current, ...patch };
+    if (next.state === current.state) {
+      store.set(stateAtom, next);
+      return;
+    }
+    // 状态一变就重新计时：开始或继续播放时，只有开始播放后位置还没走过才算停顿
+    still = { ...still, at: Date.now() };
+    store.set(stateAtom, { ...next, stalled: next.state === 'playing' && still.waiting });
   };
+
+  /** 按宿主报来的位置重判停顿；不带位置时按当前状态重判 */
+  function judgeStall(position?: number): void {
+    const now = Date.now();
+    if (position !== undefined && position !== still.position)
+      still = { position, at: now, waiting: still.waiting && still.position === null };
+    const current = store.get(stateAtom);
+    const stalled = current.state === 'playing' && (still.waiting || now - still.at >= STALL_MS);
+    if (stalled !== current.stalled) update({ stalled });
+  }
+
   /** 合并在线展示元数据与电台曲目信息，生成供界面渲染的曲目对象 */
   const display = (track: Track) =>
     withStreamTrack(withOnlineTrack(track, store.get(onlineTracksAtom)), stream, trackKeyOf(track));
-  // 在线元数据异步到达后重新合并视图，不视为切歌事件
+  // 在线元数据异步到达后重新合并视图，不视为切歌事件。只在当前这首自己的那条变了时换曲目对象：
+  // 队列里别的曲目的信息陆续到达时，跟着当前曲目的界面不重画
+  let infos = store.get(onlineTracksAtom);
   const offOnline = store.sub(onlineTracksAtom, () => {
-    if (tagged && readOnlineAddress(tagged.path)) update({ track: display(tagged) });
+    const previous = infos;
+    infos = store.get(onlineTracksAtom);
+    if (tagged && onlineInfoOf(tagged.path, infos) !== onlineInfoOf(tagged.path, previous))
+      update({ track: display(tagged) });
   });
   const connected = () => !disposed && store.get(stateAtom).status === 'connected';
   const bump = (domain: Domain) => ++generation[domain];
@@ -257,6 +307,9 @@ export function startPlayback(
     const starting = () => {
       const opening = transit.phase() !== 'switching';
       transit.starting();
+      openingAt = Date.now();
+      still = { position: null, at: Date.now(), waiting: true };
+      judgeStall();
       bump('position');
       // 手动切歌时宿主先派发 starting，位置时钟在随后的 stateChanged 中归零，解码器就绪后才派发 trackChanged；
       // 若等待 trackChanged 才开启新轮次，进度已被重置为 0 会导致归零缓动失去起点，因此新轮次自 starting 起算
@@ -268,9 +321,16 @@ export function startPlayback(
       // 新曲目的 seek 能力由随后的 stateChanged 事件带回，此处不发起额外读取
       trackChanged: (track) => {
         transit.arrived();
+        const online = readOnlineAddress(track.path);
+        const opening = openingAt === null ? 0 : Date.now() - openingAt;
+        openingAt = null;
+        if (online && opening > SLOW_START_MS)
+          log.warn('media', 'start.slow', { ms: opening, platform: online.ref.platform });
         bump('track');
+        update({ opened: store.get(stateAtom).opened + 1 });
         // 续播暂留期间切换至同曲目的新地址不视作新播放轮次，保持既有进度与时长
         if (hold && trackKeyOf(track) === hold.key) {
+          hold.reopened = true;
           tagged = track;
           update({ track: display(track) });
           return;
@@ -319,12 +379,20 @@ export function startPlayback(
         // 续播暂留期间进度与总时长不跟随宿主变动
         if (hold) {
           update({ state, canSeek: seekable(canSeek) });
+          // 暂停时重开：宿主跳回原处后暂停，进度不再推进，以「重开后停在原处」认定跳回完成
+          if (
+            hold.reopened &&
+            state === 'paused' &&
+            Math.abs(position - hold.position) <= SETTLE_LEAD
+          )
+            endHold(position);
           return;
         }
         bump('position');
         update({ state, position, duration, canSeek });
       },
       positionChanged: (position) => {
+        judgeStall(position);
         if (hold) {
           if (hold.settling && position > hold.position + SETTLE_LEAD) endHold(position);
           return;
@@ -386,7 +454,9 @@ export function startPlayback(
 
   return {
     ready: start(),
-    playOrPause: () => command(() => host.player.toggle(), refreshTransport),
+    async playOrPause() {
+      if (!playWhenResumed(store)) await command(() => host.player.toggle(), refreshTransport);
+    },
     stop: () => command(() => host.player.stop(), refreshTransport),
     next() {
       if (connected()) noteSkip(store, 'next');
@@ -426,6 +496,7 @@ export function startPlayback(
         position,
         canSeek: hold?.canSeek ?? state.canSeek,
         settling: false,
+        reopened: false,
       };
       hold = mine;
       clearTimeout(settleTimer);

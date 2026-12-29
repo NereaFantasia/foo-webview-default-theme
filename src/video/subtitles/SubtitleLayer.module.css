@@ -1,0 +1,92 @@
+/* 盖满画面区，不接鼠标；本层是尺寸容器，字号按画面区高度缩放 */
+.root {
+  /* 控制条盖住画面底部的高度，与 VideoControls.module.css 的行高、内边距一致，改那边要跟着改 */
+  --subtitle-lift: 92px;
+  /* 全窗口标题条的高度，见 VideoPage.module.css 的 .overlay */
+  --subtitle-drop: 48px;
+  /* 悬浮胶囊盖住画面底部的高度。胶囊与控件一同出现、一同收起，字幕只在控件出现时让位 */
+  --subtitle-inset: var(--player-inset, 0px);
+  /* 画面矮时字号不小于正文 */
+  --subtitle-min-size: var(--fontSizeBase400);
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: var(--spacingVerticalXXL) var(--spacingHorizontalXXXL);
+  pointer-events: none;
+}
+@container video-stage (max-width: 639px) {
+  .root {
+    --subtitle-lift: 52px;
+  }
+}
+/* 内嵌时画面上只有一行工具，可以挪到任意处：贴着底边时底部的字幕让开它，贴着顶边时顶部的字幕让开它 */
+.root:not([data-expanded]) {
+  --subtitle-lift: 0px;
+}
+.root[data-toolbar='bottom']:not([data-expanded]) {
+  --subtitle-lift: 44px;
+}
+.root[data-raised][data-toolbar='top']:not([data-expanded])[data-position='top'] .lines {
+  transform: translateY(44px);
+}
+/* 设置页的预览画面小：字号只按画面高度缩放，留白跟着收 */
+.root[data-sample] {
+  --subtitle-min-size: 0px;
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
+}
+/* 全窗口时控制条不让位给播放栏，字幕也不必 */
+.root[data-expanded] {
+  --subtitle-inset: 0px;
+}
+.root[data-position='top'] {
+  justify-content: flex-start;
+}
+.lines {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacingVerticalXXS);
+  font-size: calc(max(var(--subtitle-min-size), 4.5cqh) * var(--subtitle-scale, 1));
+  font-weight: var(--fontWeightSemibold);
+  line-height: 1.25;
+  color: var(--colorNeutralForegroundStaticInverted);
+  text-align: center;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  transition: transform var(--motion-normal) var(--curveDecelerateMid);
+}
+.root[data-raised][data-position='bottom'] .lines {
+  transform: translateY(calc(-1 * (var(--subtitle-inset) + var(--subtitle-lift))));
+}
+.root[data-raised][data-expanded][data-position='top'] .lines {
+  transform: translateY(var(--subtitle-drop));
+}
+.cue {
+  max-width: 100%;
+  padding: 0 0.3em;
+  border-radius: var(--borderRadiusMedium);
+}
+/* 描边与投影用画面底的近黑色，跟字号一起缩放 */
+.root[data-effect='outline'] .lines {
+  text-shadow:
+    0.05em 0 0 var(--colorNeutralBackground4),
+    -0.05em 0 0 var(--colorNeutralBackground4),
+    0 0.05em 0 var(--colorNeutralBackground4),
+    0 -0.05em 0 var(--colorNeutralBackground4),
+    0.035em 0.035em 0 var(--colorNeutralBackground4),
+    -0.035em 0.035em 0 var(--colorNeutralBackground4),
+    0.035em -0.035em 0 var(--colorNeutralBackground4),
+    -0.035em -0.035em 0 var(--colorNeutralBackground4);
+}
+.root[data-effect='shadow'] .lines {
+  text-shadow: 0.04em 0.06em 0.12em var(--colorNeutralBackground4);
+}
+.root[data-background='translucent'] .cue {
+  background: var(--colorBackgroundOverlay);
+}
+.root[data-background='opaque'] .cue {
+  background: var(--colorNeutralBackground4);
+}

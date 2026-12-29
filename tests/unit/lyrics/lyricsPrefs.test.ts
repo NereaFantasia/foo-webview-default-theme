@@ -55,6 +55,28 @@ describe('歌词联网偏好', () => {
     expect(empty.pref().sources).toStrictEqual([]);
   });
 
+  it('Apple Music 的位置单独存，旧版读得懂其余来源；取消选择后不留位置', async () => {
+    const env = setup({ version: 1, enabled: true, sources: ['kugou', 'lrclib'], appleAt: 1 });
+    await env.service.ready;
+    expect(env.pref().sources).toStrictEqual(['kugou', 'apple', 'lrclib']);
+    await env.service.setSources(['apple', 'lrclib', 'kugou']);
+    expect(env.pref().sources).toStrictEqual(['apple', 'lrclib', 'kugou']);
+    expect(env.host.config.get(LYRICS_PREFS_KEY)).toStrictEqual({
+      version: 1,
+      enabled: true,
+      sources: ['lrclib', 'kugou'],
+      appleAt: 0,
+    });
+    await env.service.setEnabled(false, 'zh-CN');
+    expect(env.pref().sources).toStrictEqual(['apple', 'lrclib', 'kugou']);
+    await env.service.setSources(['lrclib']);
+    expect(env.host.config.get(LYRICS_PREFS_KEY)).toStrictEqual({
+      version: 1,
+      enabled: false,
+      sources: ['lrclib'],
+    });
+  });
+
   it.each([
     { version: 2, enabled: true, sources: ['lrclib'] },
     { version: 1, enabled: 'true', sources: ['lrclib'] },

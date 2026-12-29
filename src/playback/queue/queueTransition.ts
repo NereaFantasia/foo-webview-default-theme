@@ -1,5 +1,6 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../../host/hostCall.ts';
+import { queuePath } from '../../host/queueCommands.ts';
 import type { QueueEntry } from './queueState.ts';
 
 export interface QueueTransitionFace {
@@ -102,7 +103,8 @@ export async function applyTransition(
     if (!ok(await settle(() => host.queue.setContents(items)))) return false;
   }
   for (const { position, paths } of plan.inserts) {
-    if (!ok(await settle(() => host.queue.insertNext([...paths], position)))) return false;
+    if (!ok(await settle(() => host.queue.insertNext(paths.map(queuePath), position))))
+      return false;
   }
   return true;
 }

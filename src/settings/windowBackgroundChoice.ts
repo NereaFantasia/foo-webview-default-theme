@@ -48,6 +48,9 @@ export function tileAction(tile: BackgroundTile, choice: BackdropChoice): TileAc
       return { source: 'material', choice: 'none' };
     case 'material':
       return choice === 'none' ? { source: 'material', choice: 'inherit' } : { source: 'material' };
+    case 'palette':
+    case 'image':
+    case 'cover':
     default:
       return { source: tile };
   }

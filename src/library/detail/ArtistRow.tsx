@@ -3,11 +3,11 @@ import {
   MenuItem,
   MenuList,
   MenuTrigger,
-  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import { ChevronDown16Regular, ChevronUp16Regular, Person16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
@@ -18,7 +18,7 @@ import { Menu } from '../../motion/Surfaces.tsx';
 import type { ObjectRef } from '../../nav/objectRef.ts';
 import { ObjectLink, useObjectOpener } from '../../nav/ObjectLink.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import { useDetailHeaderStyles } from './DetailHeader.tsx';
 import { fitCount } from './artistRowFit.ts';
 import styles from './ArtistRow.module.css';
@@ -33,6 +33,9 @@ export interface ArtistEntry {
   readonly follow?: ReactNode;
 }
 
+/** 页头艺人行里头像的边长，CSS 像素，与 `ArtistRow.module.css` 的 `.chip .avatar` 一致；取图时乘设备像素比 */
+export const ARTIST_AVATAR = 40;
+
 /** 溢出展开按钮预留宽度（按钮尺寸加间距，单位 px） */
 const ARROW_RESERVE = 32 + 12;
 
@@ -46,12 +49,11 @@ const useStyles = makeStyles({
   },
   open: {
     '@media (forced-colors: none)': {
-      '&:not(:disabled, [aria-disabled="true"])': { backgroundColor: 'var(--bg-chip)' },
+      '&:not(:disabled):not([aria-disabled="true"])': { backgroundColor: 'var(--bg-chip)' },
     },
     color: 'var(--text-primary)',
   },
   menu: { minWidth: '240px' },
-  list: { maxHeight: '320px', overflowY: 'auto' },
   item: { minHeight: '40px' },
   slot: { width: '28px', height: '28px', fontSize: tokens.fontSizeBase200 },
 });
@@ -165,8 +167,8 @@ export function ArtistRow({ artists, renderAvatar }: ArtistRowProps) {
               />
             </MenuTrigger>
           </Tooltip>
-          <MenuPopover className={classes.menu}>
-            <MenuList className={classes.list} aria-label={t('detail.artists')}>
+          <MenuSurface className={classes.menu}>
+            <MenuList aria-label={t('detail.artists')}>
               {artists.map((artist) => (
                 <MenuItem
                   key={artist.key}
@@ -182,7 +184,7 @@ export function ArtistRow({ artists, renderAvatar }: ArtistRowProps) {
                 </MenuItem>
               ))}
             </MenuList>
-          </MenuPopover>
+          </MenuSurface>
         </Menu>
       )}
     </div>

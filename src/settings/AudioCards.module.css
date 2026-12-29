@@ -1,0 +1,11 @@
+/* 下拉框与旁边的图标键；卡窄时下拉框占满余下的宽 */
+.picker {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  min-width: 0;
+}
+
+.picker > :first-child {
+  flex: 1 1 auto;
+}

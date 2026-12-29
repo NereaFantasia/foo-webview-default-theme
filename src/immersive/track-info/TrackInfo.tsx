@@ -6,6 +6,7 @@ import { translateAtom } from '../../i18n/locale.ts';
 import { TruncatedText } from '../../kit/TruncatedText.tsx';
 import { marqueeSpeedFor } from '../../kit/marquee.ts';
 import { useWidthTier } from '../../kit/useWidthTier.ts';
+import { ObjectLink } from '../../nav/ObjectLink.tsx';
 import { NowPlayingMenu } from '../../playback/now-playing/NowPlayingMenu.tsx';
 import { QualityButton } from '../../playback/now-playing/QualityButton.tsx';
 import { displayTitle, nowPlayingAtom } from '../../playback/now-playing/nowPlaying.ts';
@@ -16,8 +17,10 @@ import type { UpNextTrack } from '../../playback/queue/upNextModel.ts';
 import { useDisplayTrack } from '../../track/displayTrack.ts';
 import { NowPlayingRating } from '../../track/NowPlayingRating.tsx';
 import { TrackByline } from '../../track/TrackByline.tsx';
+import { useTrackLinks } from '../../track/TrackCredits.tsx';
 import { FormatBadge } from '../../track/FormatBadge.tsx';
 import type { FormatReading } from '../../track/trackFormat.ts';
+import type { LinkableTrack } from '../../track/trackLinks.ts';
 import { coverflowSelectionAtom } from '../scene/coverflowAtoms.ts';
 import styles from './TrackInfo.module.css';
 import {
@@ -45,6 +48,8 @@ export interface TrackInfoProps {
   readonly overflow?: 'scroll' | 'clip';
 }
 
+const NO_TRACK: LinkableTrack = {};
+
 /** 上下文菜单触发范围；排除评级与音质按键等内嵌交互元素 */
 const MENU_SCOPE = {
   anchor: () => null,
@@ -54,7 +59,8 @@ const MENU_SCOPE = {
 /**
  * 沉浸模式曲目元信息主副标题组件
  *
- * 首行渲染曲名与音质/音频规格徽标，次行呈现艺人、专辑链接与实时评级，宽度受限时按预设优先级阶梯折叠次要信息；
+ * 首行渲染曲名与音质/音频规格徽标，次行呈现艺人、专辑与实时评级，宽度受限时按预设优先级阶梯折叠次要信息；
+ * 曲名、艺人与专辑可点，曲名只给指针用；
  * 支持当前播放与封面流浏览曲目无缝切换，伴随平滑文字翻页退换动效，容器尺寸变更时动态更新档位而不重挂组件
  */
 export function TrackInfo({ size, overflow = 'scroll' }: TrackInfoProps) {
@@ -81,6 +87,9 @@ export function TrackInfo({ size, overflow = 'scroll' }: TrackInfoProps) {
   const online = full?.track ? trackOrigin(full.track.path) === 'online' : false;
   const scroll = overflow === 'scroll';
   const speed = marqueeSpeedFor(INFO_SIZES[size].title);
+  const { song } = useTrackLinks(track ?? NO_TRACK);
+  const title =
+    shown.kind === 'browsed' ? shown.title : track ? displayTitle(track) : t('player.idle');
   return (
     <div
       ref={measure}
@@ -94,20 +103,20 @@ export function TrackInfo({ size, overflow = 'scroll' }: TrackInfoProps) {
     >
       <div ref={titleRow} className={styles.titleRow}>
         <TruncatedText
-          hint="title"
           scroll={scroll}
-          loop="conveyor"
           speed={speed}
           className={styles.title}
           data-idle={!track || undefined}
-          text={
-            shown.kind === 'browsed' ? shown.title : track ? displayTitle(track) : t('player.idle')
-          }
-        />
+          text={title}
+        >
+          <ObjectLink to={song?.ref ?? null} tabIndex={-1}>
+            {title.trimStart()}
+          </ObjectLink>
+        </TruncatedText>
         {parts.badge &&
           (full?.track && online ? (
             <span className={styles.badge}>
-              <QualityButton track={full.track} size="large" />
+              <QualityButton track={full.track} size="large" showDetail={parts.detail} />
             </span>
           ) : (
             full?.track && (

@@ -2,5 +2,6 @@
 export const detailEn = {
   'detail.artists': 'Artists',
   'detail.artistsMore': 'All artists',
-  'detail.descriptionMore': 'Full description',
+  'detail.more': 'More',
+  'detail.descriptionMore': 'More of the description',
 };

@@ -2,7 +2,9 @@ import { createStore } from 'jotai/vanilla';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   startWindowActivity,
+  WINDOW_AWAY_MS,
   windowActivityAtom,
+  windowReturnsAtom,
   type WindowActivitySource,
   type WindowActivityState,
 } from '../../../src/host/windowActivity.ts';
@@ -120,6 +122,28 @@ describe('startWindowActivity', () => {
     });
     activity.dispose();
     shell.dispose();
+  });
+
+  it('离开窗口满一分钟再回来才计一次，失焦与藏起接连发生时从最早离开算起', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const view = browser();
+    const store = createStore();
+    const activity = startWindowActivity(store, { refreshState: async () => {} }, view.source);
+    onTestFinished(() => activity.dispose());
+    const returns = () => store.get(windowReturnsAtom);
+    const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+    view.focus(false);
+    pass(WINDOW_AWAY_MS - 1);
+    view.focus(true);
+    expect(returns()).toBe(0);
+    view.focus(false);
+    pass(WINDOW_AWAY_MS / 2);
+    view.visible(false, false);
+    pass(WINDOW_AWAY_MS / 2);
+    view.visible(true, false);
+    expect(returns()).toBe(0);
+    view.focus(true);
+    expect(returns()).toBe(1);
   });
 
   it('文档隐藏同步发布，不等待宿主回读，也不伪造托盘或最小化原因', async () => {

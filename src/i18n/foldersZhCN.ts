@@ -1,7 +1,6 @@
 import type { foldersEn } from './foldersEn.ts';
 
 export const foldersZhCN: Record<keyof typeof foldersEn, string> = {
-  'folders.summary': '{directories} 个目录 · {count} 首曲目',
   'folders.directoryCountOne': '{count} 个目录',
   'folders.directoryCount': '{count} 个目录',
   'folders.located': '找到 {count} 个目录',
@@ -64,7 +63,6 @@ export const foldersZhCN: Record<keyof typeof foldersEn, string> = {
   'folders.autoplaylistFailed': '无法创建或打开自动播放列表',
   'folders.tracksFailed': '所选文件夹的曲目读取失败',
   'folders.properties': '属性',
-  'folders.more': '更多命令',
   'folders.explore': '在资源管理器中显示',
   'folders.playWatch': '播放并观看',
   'folders.media': '媒体类型',
@@ -79,6 +77,7 @@ export const foldersZhCN: Record<keyof typeof foldersEn, string> = {
   'folders.dismiss': '关闭提示',
   'folders.busy': '其他媒体库操作正在进行，请稍后重试。',
   'folders.failed': '文件夹操作失败',
+  'folders.treeFailed': '文件夹读取失败',
   'folders.previewFailed': '文件夹曲目读取失败',
   'folders.limited': '所选内容超过 10000 首，请选择较小的子目录以预览或播放。',
   'folders.nativeLimit': '曲目属性与扩展命令每次最多处理 500 首曲目。',

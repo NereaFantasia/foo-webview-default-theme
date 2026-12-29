@@ -176,6 +176,8 @@ function immersiveViolation(from, to) {
       return toKind === 'legacy' || toKind === 'host' ? null : 'legacyToNew';
     case 'shared':
       return 'sharedIsolated';
+    case 'preset':
+    case 'element':
     default:
       if (toKind === 'shared') return null;
       if (toKind === 'legacy') return IMMERSIVE_LEGACY_SHARED.includes(to) ? null : 'newToLegacy';

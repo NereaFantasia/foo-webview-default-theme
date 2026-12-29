@@ -77,6 +77,36 @@ test('悬停键跟着指针挪，可见的只有悬停那一块上的一对；�
   await expect(grid(page)).toBeFocused();
 });
 
+test('从封面的更多键打开的菜单：开着时封面上的键留着，关闭时停在键的位置，收完后键才撤掉', async ({
+  page,
+}) => {
+  await start(page);
+  await tile(page, 'Kind of Blue').hover();
+  const more = page.locator('[data-tile-more]').filter({ visible: true });
+  const key = (await more.boundingBox())!;
+  await more.click();
+  await expect(menu(page)).toBeVisible();
+  await page.mouse.move(2, 300);
+  // 悬停撤掉键要 83 毫秒，等过了再看
+  await page.waitForTimeout(300);
+  await expect(more).toHaveCount(1);
+  const track = page.evaluate(async () => {
+    const seen: number[][] = [];
+    for (;;) {
+      const box = document.querySelector('.fui-MenuPopover')?.getBoundingClientRect();
+      if (!box) return seen;
+      seen.push([box.left, box.top]);
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  await page.mouse.click(2, 300);
+  for (const [left = NaN, top = NaN] of await track) {
+    expect(left).toBeCloseTo(key.x, -1);
+    expect(top).toBeCloseTo(key.y, -1);
+  }
+  await expect(more).toHaveCount(0);
+});
+
 test('悬停键淡入淡出：离开后留在原处淡出，淡完不占位；再悬停同一块淡回', async ({ page }) => {
   await start(page);
   const keys = page.locator('[data-tile-keys]');
@@ -182,8 +212,10 @@ test('双击与回车起播，页面不离开封面墙；方向键移焦点，�
   await page.keyboard.type('re');
   const revolver = await tile(page, 'Revolver').getAttribute('id');
   await expect(grid(page)).toHaveAttribute('aria-activedescendant', revolver ?? '');
-  // 打字即跳的提示在内容区里；标题栏另有一个宿主状态的提示区
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('re');
+  // 导航行另有一个宿主版本的提示区，平时是空的
+  await expect(page.getByRole('main').getByRole('status').filter({ hasText: /./ })).toHaveText(
+    're',
+  );
 
   await page.keyboard.press('Control+a');
   await expect(subtitle(page)).toContainText(`已选 ${SAMPLE_ALBUMS.length} 张`);
@@ -220,6 +252,47 @@ test('Shift+F10 在焦点图块的左下角开菜单', async ({ page }) => {
   expect(Math.abs((popover?.y ?? 0) - bottom)).toBeLessThan(8);
   await page.keyboard.press('Escape');
   await expect(menu(page)).toBeHidden();
+});
+
+test('点节头开合：节里的图块从节头下面滑出滑回，副本画着封面，播完撤掉', async ({ page }) => {
+  errors = collectPageErrors(page);
+  await installPageHost(page, {
+    answers: libraryAnswers(SAMPLE_ALBUMS),
+    config: { 'defaultTheme.browser.dimension': 'genre' },
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(tiles(page)).toHaveCount(SAMPLE_ALBUMS.length);
+  const jazz = page.locator('[data-section-head]').filter({ hasText: 'Jazz' });
+  const ghost = page.locator('[data-wall-fold-ghost]');
+  // 点下去之后的第一帧：副本在不在、展开的那一层里画了几张封面
+  const toggle = () =>
+    jazz.evaluate(async (button) => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('缺少节头');
+      button.click();
+      await new Promise(requestAnimationFrame);
+      const body = document.querySelector('[data-wall-fold-ghost]')?.firstElementChild;
+      return body ? body.querySelectorAll('img').length : null;
+    });
+  const finish = () =>
+    ghost.evaluate(async (node) => {
+      const animations = node.getAnimations({ subtree: true });
+      for (const animation of animations) animation.finish();
+      await Promise.all(animations.map((animation) => animation.finished));
+    });
+
+  expect(await toggle()).not.toBeNull();
+  await finish();
+  await expect(ghost).toHaveCount(0);
+  await expect(jazz).toHaveAttribute('aria-expanded', 'false');
+  await expect(tile(page, 'Blue Train')).toHaveCount(0);
+  await expect(tile(page, 'Revolver')).toBeVisible();
+
+  expect(await toggle()).toBeGreaterThan(0);
+  await finish();
+  await expect(ghost).toHaveCount(0);
+  await expect(jazz).toHaveAttribute('aria-expanded', 'true');
+  await expect(tile(page, 'Blue Train')).toBeVisible();
 });
 
 test.describe('英文界面', () => {

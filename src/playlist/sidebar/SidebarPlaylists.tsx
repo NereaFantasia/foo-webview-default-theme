@@ -1,25 +1,15 @@
-import {
-  mergeClasses,
-  Button,
-  Caption1,
-  Input,
-  makeStyles,
-  MessageBar,
-  MessageBarActions,
-  MessageBarBody,
-  tokens,
-  Tooltip,
-} from '@fluentui/react-components';
-import {
-  Add20Regular,
-  Dismiss16Regular,
-  Grid20Regular,
-  List20Regular,
-  Search16Regular,
-} from '@fluentui/react-icons';
+import { Button, Caption1, makeStyles, tokens } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+import { Add20Regular, Grid20Regular, List20Regular, Search16Regular } from '@fluentui/react-icons';
 import type { PlaylistInfo } from 'foo-webview-sdk';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import { itemKey, playlistKey } from '../../nav/sidebar/sidebarNav.ts';
@@ -33,12 +23,17 @@ import { PlaylistNameBox } from './PlaylistNameBox.tsx';
 import { playlistActionFailureAtom, playlistActionsKey } from '../playlistActions.ts';
 import { isOwnSlot } from '../../kit/listReorder.ts';
 import { playlistsAtom, playlistsKey } from '../../playback/playlists.ts';
+import { DROP_TARGET_ATTR, NEW_PLAYLIST_DROP } from '../../track/drop/dropTarget.ts';
 import styles from './SidebarPlaylists.module.css';
 import { usePlaylistKeys } from './usePlaylistKeys.ts';
 import { usePlaylistMove } from './usePlaylistMove.ts';
+import { usePlaylistWindow } from './usePlaylistWindow.ts';
 import { useListReorder } from '../../kit/useListReorder.ts';
 import { useService } from '../../kit/useService.ts';
+import { useStableCallback } from '../../kit/useStableCallback.ts';
 import { playlistPlacesKey } from '../playlistPlaces.ts';
+import { FindBox } from '../../kit/FindBox.tsx';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 
 /** 「新建」那一项的标记，取消后焦点回到它身上 */
@@ -95,8 +90,13 @@ export function SidebarPlaylists({
   const [focusRequest, setFocusRequest] = useState(0);
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<PlaylistMenuTarget | null>(null);
-  const rename = usePlaylistRename(scroller, items);
-  const draft = usePlaylistDraft(scroller);
+  const list = useRef<HTMLDivElement>(null);
+  // 焦点所在的那一行；按视口渲染时它一直画着
+  const [focused, setFocused] = useState<string | null>(null);
+  // 改名、新建结束后焦点要去的那一行：列表的 GUID，空串是「新建」那一项
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const rename = usePlaylistRename(items, setFocusTarget);
+  const draft = usePlaylistDraft(setFocusTarget);
   const canReorder = rename.editing === null && draft.name === null && filter.trim() === '';
 
   const move = usePlaylistMove(scroller, items, actions);
@@ -107,11 +107,18 @@ export function SidebarPlaylists({
     signature: items.map((item) => item.guid).join(' '),
     drop: move,
   });
+  // 收起筛选框后焦点回到放大镜，等框卸掉再给：清除键在 onChange 之后还会把焦点送回框里
+  const refocusFilterButton = useRef(false);
   const closeFilter = () => {
     setFilter('');
     setFiltering(false);
-    filterButton.current?.focus();
+    refocusFilterButton.current = true;
   };
+  useLayoutEffect(() => {
+    if (filtering || !refocusFilterButton.current) return;
+    refocusFilterButton.current = false;
+    filterButton.current?.focus();
+  }, [filtering]);
   usePlaylistKeys({ scroller, reorder, rename, draft, items, canReorder, move, closeFilter });
 
   // 每点一次放大镜记一下，框画出来之后把焦点送进去；这一节收着时框要等展开那一次提交才有
@@ -122,8 +129,34 @@ export function SidebarPlaylists({
   const shown = items.filter(
     (item) => item.guid === rename.editing || matchWords(item.name, filter),
   );
-  const hits = items.filter((item) => matchWords(item.name, filter)).length;
   const { drag } = reorder;
+  const visible = usePlaylistWindow(
+    scroller,
+    list,
+    shown,
+    [focused, focusTarget, rename.editing, drag?.key, menu?.guid],
+    [filtering, readFailed, activateFailed, actionFailure].join(' '),
+  );
+
+  // 目标行已经钉住画出来了；它被筛选词挡着、或没建成时落回「新建」
+  useLayoutEffect(() => {
+    if (focusTarget === null) return;
+    setFocusTarget(null);
+    const find = (selector: string) => scroller.current?.querySelector<HTMLElement>(selector);
+    const row = focusTarget ? find(`[data-playlist-entry="${CSS.escape(focusTarget)}"]`) : null;
+    (row ?? find(`[${NEW_PLAYLIST_ATTR}]`))?.focus();
+  }, [focusTarget]);
+  const hits = items.filter((item) => matchWords(item.name, filter)).length;
+  const openEntry = useStableCallback((guid: string) => places.open(guid));
+  const openMenu = useStableCallback((guid: string, x: number, y: number, row: HTMLElement) =>
+    setMenu({ guid, x, y, returnFocus: row }),
+  );
+  const pressEntry = useStableCallback((event: ReactPointerEvent, guid: string) =>
+    reorder.press(event, guid),
+  );
+  const finishRename = useStableCallback((guid: string, name: string) =>
+    rename.finish(guid, 'commit', name, false),
+  );
   const dragFrom = drag ? items.findIndex((item) => item.guid === drag.key) : -1;
   /**
    * 插入线画在哪一行：插入位 k 画在第 k 行上沿，末尾画在最后一行下沿；落在原位不画。插入位按清单里的
@@ -135,21 +168,25 @@ export function SidebarPlaylists({
     if (drag.slot < items.length) return index === drag.slot ? 'before' : null;
     return index === items.length - 1 ? 'after' : null;
   };
+  const entryOf = (entry: PlaylistInfo) => (
+    <PlaylistEntry
+      key={entry.guid}
+      entry={entry}
+      selected={selected === playlistKey(entry.guid)}
+      editing={rename.editing === entry.guid}
+      dragging={drag?.key === entry.guid}
+      drop={dropOf(entry)}
+      menuOpen={menu?.guid === entry.guid}
+      onOpen={openEntry}
+      onContextMenu={openMenu}
+      onPress={pressEntry}
+      onRenameBlur={finishRename}
+    />
+  );
   const banner = (message: MessageKey, dismiss: () => void) => (
-    <MessageBar intent="error" className={classes.banner}>
-      <MessageBarBody>{t(message)}</MessageBarBody>
-      <MessageBarActions
-        containerAction={
-          <Button
-            appearance="transparent"
-            size="small"
-            icon={<Dismiss16Regular />}
-            aria-label={t('common.dismiss')}
-            onClick={dismiss}
-          />
-        }
-      />
-    </MessageBar>
+    <PageNotice intent="error" className={classes.banner} onDismiss={dismiss}>
+      {t(message)}
+    </PageNotice>
   );
 
   const open = !collapsible || sections.playlists;
@@ -187,6 +224,10 @@ export function SidebarPlaylists({
       <div
         ref={scroller}
         className={styles.scroller}
+        onFocus={(event) => {
+          const row = event.target.closest('[data-playlist-entry]');
+          setFocused(row?.getAttribute('data-playlist-entry') ?? null);
+        }}
         onContextMenu={(event) => {
           // 只认落在滚动区自己身上的那一下：清单下方的空白也算清单的空白，出没有目标的那一套菜单
           if (event.target !== event.currentTarget) return;
@@ -197,20 +238,18 @@ export function SidebarPlaylists({
         }}
       >
         {filtering && (
-          <Input
+          <FindBox
             ref={filterInput}
-            className={mergeClasses(classes.filter, viewControls.windowField)}
+            className={classes.filter}
             size="small"
             value={filter}
-            placeholder={t('sidebar.filterPlaylists')}
-            aria-label={t('sidebar.filterPlaylists')}
+            label={t('sidebar.filterPlaylists')}
             data-playlist-filter
             {...TEXTBOX_KEYS}
-            contentBefore={<Search16Regular />}
             contentAfter={filter.trim() ? <Caption1>{hits}</Caption1> : undefined}
-            onChange={(_, data) => {
-              if (data.value === '') closeFilter();
-              else setFilter(data.value);
+            onText={(text) => {
+              if (text === '') closeFilter();
+              else setFilter(text);
             }}
           />
         )}
@@ -223,8 +262,7 @@ export function SidebarPlaylists({
           icon={<Add20Regular />}
           label={t('sidebar.newPlaylist')}
           selected={false}
-          data-drop-target="new"
-          {...{ [NEW_PLAYLIST_ATTR]: true }}
+          {...{ [NEW_PLAYLIST_ATTR]: true, [DROP_TARGET_ATTR]: NEW_PLAYLIST_DROP }}
           // 双击的第二下不算：第一下已经在节末开出输入名字的那一行，第二下的按下也不抢焦点，否则那一行
           // 失焦就按缺省名建了
           onMouseDown={(event) => {
@@ -242,21 +280,23 @@ export function SidebarPlaylists({
           ready={false}
           onSelect={() => undefined}
         />
-        {shown.map((entry) => (
-          <PlaylistEntry
-            key={entry.guid}
-            entry={entry}
-            selected={selected === playlistKey(entry.guid)}
-            editing={rename.editing === entry.guid}
-            dragging={drag?.key === entry.guid}
-            drop={dropOf(entry)}
-            menuOpen={menu?.guid === entry.guid}
-            onOpen={() => places.open(entry.guid)}
-            onContextMenu={(x, y, row) => setMenu({ guid: entry.guid, x, y, returnFocus: row })}
-            onPress={(event) => reorder.press(event, entry.guid)}
-            onRenameBlur={(name) => rename.finish(entry.guid, 'commit', name, false)}
-          />
-        ))}
+        {visible.windowed ? (
+          <div ref={list} className={styles.window} style={{ height: visible.height }}>
+            {visible.rows.map(({ entry, index, top }) => (
+              <div
+                key={entry.guid}
+                ref={visible.measure}
+                data-index={index}
+                className={styles.slot}
+                style={{ transform: `translateY(${top ?? 0}px)` }}
+              >
+                {entryOf(entry)}
+              </div>
+            ))}
+          </div>
+        ) : (
+          visible.rows.map(({ entry }) => entryOf(entry))
+        )}
         {draft.name !== null && (
           <PlaylistNameBox
             icon={<List20Regular />}
@@ -302,23 +342,11 @@ interface Draft {
  * 新建播放列表：先在节末输入名字，名字定了才让宿主建，Esc 取消就什么都不留、不进历史
  * 建成之后去它的地点、切成活动列表，由动作层做；宿主建不成照动作失败的提示报
  */
-function usePlaylistDraft(scroller: RefObject<HTMLElement | null>): PlaylistDraft {
+function usePlaylistDraft(focusRow: (target: string) => void): PlaylistDraft {
   const actions = useService(playlistActionsKey);
   const [draft, setDraft] = useState<Draft | null>(null);
   const settled = useRef(true);
   const creating = useRef(false);
-  // 收起后焦点要去的地方：新列表的 GUID，空串是「新建」那一项；null 是不动焦点
-  const focusAfter = useRef<string | null>(null);
-
-  useEffect(() => {
-    const target = focusAfter.current;
-    if (draft !== null || target === null) return;
-    focusAfter.current = null;
-    const find = (selector: string) => scroller.current?.querySelector<HTMLElement>(selector);
-    // 新列表可能被筛选词挡着看不见，那就落回「新建」
-    const row = target ? find(`[data-playlist-entry="${CSS.escape(target)}"]`) : null;
-    (row ?? find(`[${NEW_PLAYLIST_ATTR}]`))?.focus();
-  }, [draft, scroller]);
 
   return {
     name: draft?.name ?? null,
@@ -332,7 +360,7 @@ function usePlaylistDraft(scroller: RefObject<HTMLElement | null>): PlaylistDraf
       if (settled.current || draft === null) return;
       settled.current = true;
       if (result === 'cancel') {
-        if (refocus) focusAfter.current = '';
+        if (refocus) focusRow('');
         setDraft(null);
         return;
       }
@@ -340,7 +368,7 @@ function usePlaylistDraft(scroller: RefObject<HTMLElement | null>): PlaylistDraf
       setDraft({ ...draft, saving: true });
       void actions.create(name).then((guid) => {
         creating.current = false;
-        if (refocus) focusAfter.current = guid ?? '';
+        if (refocus) focusRow(guid ?? '');
         setDraft(null);
       });
     },
@@ -364,25 +392,15 @@ export interface PlaylistRename {
  * 提交不乐观更新：宿主拒了，清单里还是旧名字，失败由动作层记下
  */
 function usePlaylistRename(
-  scroller: RefObject<HTMLElement | null>,
   items: readonly PlaylistInfo[],
+  focusRow: (target: string) => void,
 ): PlaylistRename {
   const actions = useService(playlistActionsKey);
   const [editing, setEditing] = useState<string | null>(null);
   const settled = useRef(true);
-  const focusAfter = useRef<string | null>(null);
   const has = (guid: string) => items.some((item) => item.guid === guid);
 
   if (editing !== null && !has(editing)) setEditing(null);
-
-  useEffect(() => {
-    const guid = focusAfter.current;
-    if (editing !== null || guid === null) return;
-    focusAfter.current = null;
-    scroller.current
-      ?.querySelector<HTMLElement>(`[data-playlist-entry="${CSS.escape(guid)}"]`)
-      ?.focus();
-  }, [editing, scroller]);
 
   return {
     editing,
@@ -394,7 +412,7 @@ function usePlaylistRename(
     finish(guid, result, name, refocus) {
       if (settled.current || editing !== guid) return;
       settled.current = true;
-      if (refocus) focusAfter.current = guid;
+      if (refocus) focusRow(guid);
       setEditing(null);
       if (result === 'commit') void actions.rename(guid, name);
     },

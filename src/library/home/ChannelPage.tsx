@@ -1,6 +1,12 @@
 import { COLUMN_PREFS } from '../../table/columns/columnMigration.ts';
-import { Button, Spinner, Tooltip } from '@fluentui/react-components';
-import { ArrowClockwise20Regular, Edit20Regular, Play20Filled } from '@fluentui/react-icons';
+import { Button, Spinner, makeStyles, tokens } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+import {
+  ArrowClockwise20Regular,
+  Edit20Regular,
+  Play20Filled,
+  Save20Regular,
+} from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -11,22 +17,35 @@ import { createColumnsModel } from '../../table/columns/columnsModel.ts';
 import { createRowSelection } from '../../table/rowSelection.ts';
 import type { TableArtwork } from '../../table/tableItems.ts';
 import { TrackTable, type TrackTableHandle } from '../../table/TrackTable.tsx';
-import { useTableSnapshot, type TableView } from '../../table/useTableSnapshot.ts';
+import { tableViewCodec, useTableSnapshot, type TableView } from '../../table/useTableSnapshot.ts';
 import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
 import { libraryTracksAtom } from '../libraryTracks.ts';
 import { SongArt } from '../SongArt.tsx';
 import { buildSongsView } from '../songs/songsView.ts';
 import { HomeChannelDialog } from './HomeChannelDialog.tsx';
+import { CHANNEL_LIMIT, canAddChannel, channelWithQuery } from './homeChannels.ts';
+import { templateChannel, templateOfChannel } from './homeChannelTemplates.ts';
 import { HomeContext, useHomeServices } from './homeContext.ts';
 import { useChannelQuery } from './useChannelQuery.ts';
 import type { ChannelQueryService } from './channelQuery.ts';
 import styles from './ChannelPage.module.css';
 import { useService } from '../../kit/useService.ts';
+import { rowsOf } from '../../table/rangeSelection.ts';
+import { dragTracks } from '../trackDrag.ts';
 import { albumListKey } from '../album-list/albumList.ts';
 import { albumDetailKey } from '../album-detail/albumDetail.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
 
-const CHANNEL_SLOT = createSnapshotSlot<TableView<string>>();
+const useStyles = makeStyles({ notice: { marginInline: tokens.spacingHorizontalXL } });
+
+const CHANNEL_SLOT = createSnapshotSlot<TableView<string>>({
+  name: 'channel',
+  codec: tableViewCodec({
+    encode: (id: string) => id,
+    decode: (value) => (typeof value === 'string' ? value : undefined),
+  }),
+});
 
 export function ChannelPage({ place }: PageProps) {
   const home = useContext(HomeContext);
@@ -45,13 +64,19 @@ function ChannelContent({
   readonly query: ChannelQueryService;
 }) {
   const viewControls = useViewControlStyles();
+  const classes = useStyles();
   const home = useHomeServices();
   const t = useAtomValueRawSync(translateAtom);
   const store = useStore();
   const albumList = useService(albumListKey);
   const albumDetail = useService(albumDetailKey);
   const channels = useAtomValueRawSync(home.channels.state);
-  const channel = channels.items.find((item) => item.id === id);
+  // 模板不用先保存，按随机排序直接当频道打开；已经存成频道的模板显示存下的那一条
+  const template = templateOfChannel(id);
+  const saved = template
+    ? channelWithQuery(channels.items, template.query)
+    : channels.items.find((item) => item.id === id);
+  const channel = saved ?? (template && templateChannel(template, t(template.label)));
   const result = useAtomValueRawSync(query.state);
   const library = useAtomValueRawSync(libraryTracksAtom);
   const [editing, edit] = useState(false);
@@ -87,46 +112,54 @@ function ChannelContent({
   useTableSnapshot(CHANNEL_SLOT, {
     handle,
     items: view.items,
+    keepSelection: true,
     ready: result.status === 'ready' && library.status === 'ready',
     extra: () => id,
   });
-  const tracks = view.items.flatMap((_, index) => view.trackAt(index) ?? []);
-  const play = (index: number) => {
-    if (channel && home.playChannel && tracks.length === view.items.length)
-      void home.playChannel(channel, tracks, index);
+  const play = (row: number) => {
+    const track = view.trackAt(row);
+    if (channel && track) void home.playChannel(channel, { row, handle: track.handle });
   };
-  if (channels.status === 'loading') return <Spinner size="tiny" label={t('album.loading')} />;
-  if (channels.status === 'failed')
+  if (!template && channels.status === 'loading')
+    return <Spinner size="tiny" label={t('album.loading')} />;
+  if (!template && channels.status === 'failed')
     return (
-      <section>
-        <p role="alert">{t('home.channelsFailed')}</p>
-        <Button className={viewControls.field} onClick={() => void home.channels.retry()}>
-          {t('album.retry')}
-        </Button>
+      <section className={styles.root}>
+        <PageNotice
+          className={classes.notice}
+          intent="error"
+          action={{ label: t('album.retry'), run: () => void home.channels.retry() }}
+        >
+          {t('home.channelsFailed')}
+        </PageNotice>
       </section>
     );
   if (!channel) return <p>{t('home.channelMissing')}</p>;
   const failed =
     result.status === 'failed' || result.status === 'unavailable' || library.status === 'failed';
+  const saveLabel = t(saved ? 'home.editChannel' : 'home.saveAsChannel');
+  const blocked = !saved && !canAddChannel(channels);
+  const blockedReason =
+    blocked && channels.items.length >= CHANNEL_LIMIT
+      ? t('home.channelsFull', { count: CHANNEL_LIMIT })
+      : undefined;
   return (
     <section className={styles.root} data-page="channel" aria-label={channel.name}>
       <header className={styles.header}>
         <h1>{channel.name}</h1>
         <div className={styles.tools}>
-          <Tooltip
-            content={t(home.playChannel ? 'album.play' : 'home.channelPlayUnavailable')}
-            relationship="description"
+          <PrimaryPlayButton
+            raised
+            shape="circular"
+            icon={<Play20Filled />}
+            disabled={!view.items.length}
+            onClick={() => play(0)}
           >
-            <PrimaryPlayButton
-              icon={<Play20Filled />}
-              disabledFocusable={!home.playChannel || !tracks.length}
-              onClick={() => play(0)}
-            >
-              {t('album.play')}
-            </PrimaryPlayButton>
-          </Tooltip>
+            {t('album.play')}
+          </PrimaryPlayButton>
           <Button
-            className={viewControls.field}
+            appearance="subtle"
+            className={viewControls.icon}
             icon={<ArrowClockwise20Regular />}
             onClick={() => {
               query.retry();
@@ -135,12 +168,16 @@ function ChannelContent({
           >
             {t('home.refresh')}
           </Button>
-          <Tooltip content={t('home.editChannel')} relationship="label">
+          <Tooltip
+            content={blockedReason ?? saveLabel}
+            relationship={blockedReason ? 'description' : 'label'}
+          >
             <Button
               appearance="subtle"
               className={viewControls.icon}
-              icon={<Edit20Regular />}
-              aria-label={t('home.editChannel')}
+              icon={saved ? <Edit20Regular /> : <Save20Regular />}
+              aria-label={saveLabel}
+              disabledFocusable={blocked}
               onClick={() => edit(true)}
             />
           </Tooltip>
@@ -156,9 +193,13 @@ function ChannelContent({
           </span>
         )}
         {result.dirty && <span>{t('home.changed')}</span>}
-        {failed && <span role="alert">{t('home.queryFailed')}</span>}
         {result.status === 'disabled' && <span>{t('album.disabledTitle')}</span>}
       </div>
+      {failed && (
+        <PageNotice className={classes.notice} intent="error">
+          {t('home.queryFailed')}
+        </PageNotice>
+      )}
       <div className={styles.table}>
         <TrackTable
           handle={handle}
@@ -173,9 +214,24 @@ function ChannelContent({
           loading={result.status === 'loading' || library.status === 'loading'}
           empty={result.status === 'ready' ? t('home.previewEmpty') : null}
           onPlay={play}
+          onDrag={(target) =>
+            target.kind === 'rows'
+              ? dragTracks(
+                  rowsOf(target.rows).flatMap((row) => view.trackAt(row) ?? []),
+                  t,
+                  view.trackAt(target.index),
+                )
+              : null
+          }
         />
       </div>
-      {editing && <HomeChannelDialog channel={channel} onClose={() => edit(false)} />}
+      {editing && (
+        <HomeChannelDialog
+          channel={saved ?? null}
+          draft={saved ? undefined : channel}
+          onClose={() => edit(false)}
+        />
+      )}
     </section>
   );
 }

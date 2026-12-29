@@ -37,7 +37,7 @@ test('播放列表多选按右键曲目转到专辑，而不是按选区第一�
     album: 'Second',
     albumArtist: 'Artist',
   });
-  const detailTrack = page.locator('[data-page="album"] [data-column-id="title"]').filter({
+  const detailTrack = page.locator('[data-page="album"] [data-detail-track-title]').filter({
     hasText: /^Second 1$/,
   });
   await detailTrack.click({ button: 'right' });
@@ -90,7 +90,7 @@ test('未加载选区读取失败可以重试，完整读回后评分，写入�
   expect(
     host.callsTo('playlist.getTracks').some((call) => call.start === 1000 && call.count === 200),
   ).toBe(true);
-  await expect(page.getByText('评分保存失败', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-app-toast="rating"]')).toContainText('评分保存失败');
   expect(host.callsTo('rating.set')).toHaveLength(1);
 });
 

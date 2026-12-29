@@ -158,6 +158,9 @@ describe('FakePlaylistContent 的增删与挪动', () => {
       playlist: 1,
       playlistGuid: LOCKED,
       isLocked: true,
+      canReorder: false,
+      blockedOperations: ['reorder'],
+      pageLock: false,
     });
   });
 

@@ -114,24 +114,18 @@ async function start(
   return { ...env, pictures };
 }
 
-test('简介默认全文、资料字段块和末尾来源，没有折叠操作', async ({ page }) => {
+test('简介露出前几行，「更多」在对话框里读全文；资料与来源列在旁边', async ({ page }) => {
   const env = await start(page);
   const about = env.view.locator('[data-artist-about]');
-  const article = about.locator('[data-biography-article]');
-  const text = article.locator('p').first().locator('..');
-  await expect(text).toHaveCSS('-webkit-line-clamp', 'none');
-  expect(await text.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
-  await expect(about.locator('[data-biography-sources]')).toHaveCount(1);
-  await expect(about.getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
-  await expect(article.locator('[data-folding]')).toHaveCount(0);
-  const facts = about.getByRole('region', { name: '资料' }).locator('dl');
+  await about.locator('[data-detail-description-more]').click();
+  const full = page.getByRole('dialog').locator('[data-detail-description-full]');
+  await expect(full.getByRole('link', { name: '制作页面', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(full).toHaveCount(0);
+  const facts = about.getByRole('region', { name: '资料' });
   await expect(facts.getByText('日本', { exact: true })).toBeVisible();
   await expect(facts.locator('dt', { hasText: 'Last.fm 听众' })).toBeVisible();
-  expect(
-    await about
-      .locator('[data-biography-sources]')
-      .evaluate((node) => node.nextElementSibling === null),
-  ).toBe(true);
+  await expect(facts.locator('[data-biography-sources]')).toContainText('Last.fm');
   expect(env.errors).toEqual([]);
 });
 
@@ -178,6 +172,17 @@ test('常听与热门的本地条目右键出曲目菜单，外链条目经确�
     .getByRole('dialog', { name: '访问外部链接？' })
     .getByRole('button', { name: '取消', exact: true })
     .click();
+  expect(env.errors).toEqual([]);
+});
+
+test('常听里单击曲名去它的单曲页，不起播', async ({ page }) => {
+  const env = await start(page);
+  const played = env.view.getByRole('list', { name: '常听', exact: true });
+  await played.getByText('Feather', { exact: true }).click();
+  await expect(
+    page.locator('[data-page="song"]').getByRole('heading', { name: 'Feather' }),
+  ).toBeVisible();
+  expect(env.host.callsTo('playlist.playTrack')).toEqual([]);
   expect(env.errors).toEqual([]);
 });
 
@@ -251,7 +256,7 @@ test('热门长标题省略但外链图标始终可见，播放次数不重叠',
           rows.evaluateAll((nodes) =>
             nodes.every((node) => {
               const row = node.getBoundingClientRect();
-              const title = node.querySelector('[title]')?.getBoundingClientRect();
+              const title = node.querySelector('[data-tip]')?.getBoundingClientRect();
               const end = node.lastElementChild?.getBoundingClientRect();
               const icon = node.lastElementChild?.querySelector('svg')?.getBoundingClientRect();
               return (
@@ -475,7 +480,7 @@ test('旧照片加载失败不能覆盖新头像，关闭查看器回到原入�
   expect(env.errors).toEqual([]);
 });
 
-test('390 胶囊下详情底部保留补偿，照片工具入口可用', async ({ page }) => {
+test('390 胶囊下详情底部保留补偿，点头像能打开照片', async ({ page }) => {
   await page.addInitScript((key) => localStorage.setItem(key, 'capsule'), PLAYER_BAR_STORAGE_KEY);
   // 宿主正放着一首：没有当前曲目时胶囊不出
   const env = await start(page, undefined, (host) => {
@@ -493,7 +498,7 @@ test('390 胶囊下详情底部保留补偿，照片工具入口可用', async (
     'data-artist-photo-state',
     'ready',
   );
-  const photos = header.getByRole('button', { name: '艺人照片', exact: true });
+  const photos = header.getByRole('button', { name: '打开艺人照片', exact: true });
   await photos.click();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-biography-viewer]')).toHaveCount(0);

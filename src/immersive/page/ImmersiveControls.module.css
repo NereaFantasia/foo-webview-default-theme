@@ -14,30 +14,25 @@
   opacity: 0;
 }
 
-/* 视图过渡进行时，控制层中的视图键、页签、全屏键与 Esc 胶囊各自具名，规则与叠放次序见 `sceneTransition.css`。
-   名称挂在控件上，不挂在控制层上：具名的祖先会让内部的毛玻璃在过渡开始的那一帧退化为平面并闪动。
-   那一帧中名称已经生效，快照层尚未出现，页面照常绘制。
-   按钮自带 `backdrop-filter`，名称挂在按钮上时，模糊由过渡转移到按钮的快照组上。
-   `match-element` 为每个按钮分配不重复的名称。按钮仍是活动元素，指针穿过快照即可点到。
-   编辑条的名称由 `EditBar.module.css` 挂在条上，编辑槽不具名 */
-:global(html[data-scene-transition]) :is(.leading, .corner) button {
+/* 视图过渡进行时，控制层里的每块键底各自具名，规则与叠放次序见 `sceneTransition.css`。
+   名称挂在带毛玻璃的底上，不挂在控制层上：具名的祖先会让内部的毛玻璃在过渡开始的那一帧退化为平面并闪动。
+   底自带 `backdrop-filter`，模糊由过渡转移到它的快照组上。`match-element` 为每块底分配不重复的名称。
+   底仍是活动元素，指针穿过快照即可点到。里面的键不具名：单独快照时，按下缩小的键会在过渡组里从左上角放大回去，
+   看起来是斜的。控制层藏着时不具名：快照组的模糊不受透明度影响，会在封面上留下几块键形 */
+:global(html[data-scene-transition])
+  .controls:not([data-hidden])
+  > :is(.leading, .corner)
+  [data-key-tray] {
   view-transition-name: match-element;
   view-transition-class: scene-key;
-}
-
-:global(html[data-scene-transition]) .tabsSlot {
-  view-transition-name: match-element;
-  view-transition-class: scene-top;
 }
 
 .controls[data-hidden] > * {
   pointer-events: none;
 }
 
-/* 按钮是直径 44px 的圆，距顶 20px，距左右 32px，垂直中心线在 y = 42，与页签行对齐。
-   窗口高度不足 466px 时距顶改为 12px（见文件末）。
-   全屏键与 Esc 胶囊不收缩，否则会被压成椭圆。
-   按钮位于窗口拖动区内，`app-region` 不继承，每个按钮须各自设为 no-drag 才能点击 */
+/* 键高 36px，距顶 20px，距左右 32px。窗口高度不足 466px 时距顶改为 12px（见文件末）。
+   键位于窗口拖动区内，`app-region` 不继承，每块底须各自设为 no-drag 才能点击 */
 .leading,
 .corner {
   position: absolute;
@@ -62,17 +57,7 @@
   app-region: no-drag;
 }
 
-/* 预设场景的页签在顶部居中，行高 32px，距窗口顶 26px，垂直中心线与按钮同在 y = 42 */
-.tabsSlot {
-  position: absolute;
-  top: 26px;
-  left: 50%;
-  translate: -50% 0;
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
-}
-
-/* 预设场景自己的按钮排在视图按钮之后。槽中没有元素时隐藏，以免空盒子在按钮组中多出一份间距 */
+/* 场景自己的键。槽中没有元素时隐藏，以免空盒子在键组中多出一份间距 */
 .viewsSlot {
   display: flex;
   gap: var(--spacingHorizontalS);
@@ -87,32 +72,26 @@
   app-region: no-drag;
 }
 
-/* 设置的编辑条位于页签处，高 44px，垂直中心线与按钮同在 y = 42。槽中没有元素时隐藏 */
-.editSlot {
+/* 编辑面板的挂载点，铺满整层，自身不接收指针。放在控制层而不放在场景里：面板上沿伸进窗口拖动区，要排在拖窗条之后 */
+.controls > .editSlot {
   position: absolute;
-  top: 20px;
-  left: 50%;
-  translate: -50% 0;
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
+  inset: 0;
+  pointer-events: none;
 }
 
-.editSlot:empty {
-  display: none;
+.editSlot > * {
+  pointer-events: auto;
 }
 
-/* 编辑时顶部的按钮与页签让出位置：83 ms 淡出后隐藏，不再接收指针。退出编辑时以 167 ms 淡入 */
+/* 编辑时顶部的键让出位置：83 ms 淡出后隐藏，不再接收指针。退出编辑时以 167 ms 淡入 */
 .leading,
-.corner,
-.tabsSlot {
+.corner > * {
   transition:
     opacity var(--motion-fast) var(--curveLinear),
     visibility 0s;
 }
 
-.leading[data-away],
-.corner[data-away],
-.tabsSlot[data-away] {
+.controls [data-away] {
   opacity: 0;
   visibility: hidden;
   transition:
@@ -120,26 +99,12 @@
     visibility 0s linear var(--motion-faster);
 }
 
-/* 胶囊上只显示 Esc，边框即胶囊自身的边框。「退出沉浸」只用作读屏名称与悬停提示 */
-.key {
-  font-family: var(--fontFamilyMonospace);
-  font-size: var(--fontSizeBase200);
-}
-
-/* 窗口高度不低于 466px 时，封面列上沿不小于 64px，按钮底边在 64px，不与封面列重叠。
-   窗口更矮时封面列上沿最低为 56px，按钮距顶改为 12px，底边在 56px，页签行随之上移到 18px。
+/* 窗口高度不低于 466px 时，封面列上沿不小于 64px，键的底边在 56px，不与封面列重叠。
+   窗口更矮时封面列上沿最低为 56px，键距顶改为 12px，底边在 48px。
    界限与分栏预设压缩版式的 `COMPACT_HEIGHT` 相同 */
 @media (max-height: 465px) {
   .leading,
   .corner {
-    top: 12px;
-  }
-
-  .tabsSlot {
-    top: 18px;
-  }
-
-  .editSlot {
     top: 12px;
   }
 }

@@ -1,25 +1,29 @@
 import {
   Button,
   Portal,
-  Tooltip,
   createPresenceComponent,
   makeStyles,
-  tokens,
+  mergeClasses,
   useFocusFinders,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   ChevronLeft24Regular,
   ChevronRight24Regular,
   Dismiss20Regular,
 } from '@fluentui/react-icons';
 import { useEffect, useId, useRef, type FocusEvent, type ReactNode } from 'react';
+import { keyHint } from '../../nav/commandRegistry.ts';
 import { BACK_BUTTON, BACK_KEYS, FORWARD_BUTTON, FORWARD_KEYS } from '../../nav/navCommands.ts';
+import { escapeOnOtherSurface } from '../../nav/surfaceFocus.ts';
 import { useCommand } from '../../nav/useCommand.ts';
+import { usePresenceHold } from '../../motion/usePresenceHold.ts';
 import { CURVE, DURATION_MS } from '../../motion/timing.ts';
 import type { BiographyTranslate } from './BiographyPanel.tsx';
 import type { BiographyPhoto } from './biographyPhotos.ts';
 import { BiographyPhotoImage } from './BiographyPhotoImage.tsx';
 import { BiographyPhotoSource } from './online/BiographyPhotoSource.tsx';
+import { usePhotoKeyStyles } from './photoKeyStyles.ts';
 import styles from './BiographyPhotoViewer.module.css';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useExternalLinks } from '../../kit/external-link/ExternalLinkProvider.tsx';
@@ -53,28 +57,7 @@ const PhotoPresence = createPresenceComponent({
 });
 
 const useStyles = makeStyles({
-  tool: {
-    color: tokens.colorNeutralForegroundStaticInverted,
-    backgroundColor: tokens.colorNeutralBackgroundStatic,
-    minWidth: '32px',
-    flexShrink: 0,
-    ':hover': {
-      color: tokens.colorNeutralForegroundStaticInverted,
-      backgroundColor: tokens.colorNeutralBackgroundStatic,
-    },
-  },
-  arrow: {
-    color: tokens.colorNeutralForegroundStaticInverted,
-    backgroundColor: tokens.colorNeutralBackgroundStatic,
-    borderRadius: tokens.borderRadiusCircular,
-    minWidth: '40px',
-    height: '40px',
-    padding: 0,
-    ':hover': {
-      backgroundColor: tokens.colorNeutralBackgroundStatic,
-      color: tokens.colorNeutralForegroundStaticInverted,
-    },
-  },
+  arrow: { minWidth: '40px', height: '40px', padding: 0 },
 });
 
 export function BiographyPhotoViewer({
@@ -101,9 +84,11 @@ export function BiographyPhotoViewer({
   readonly actions?: ReactNode;
 }) {
   const classes = useStyles();
+  const keys = usePhotoKeyStyles();
   const external = useAtomValueRawSync(useExternalLinks().prompt);
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
+  const hold = usePresenceHold(root);
   const stage = useRef<HTMLDivElement>(null);
   const { findFirstFocusable, findLastFocusable } = useFocusFinders();
   const photo = photos[index];
@@ -113,7 +98,7 @@ export function BiographyPhotoViewer({
     layer: 'overlay',
     keys: [{ key: 'Escape' }, ...BACK_KEYS],
     buttons: [BACK_BUTTON],
-    enabled: () => open && !external,
+    enabled: (input) => open && !external && !escapeOnOtherSurface(input, root.current),
     run: onClose,
   });
   useCommand({
@@ -177,7 +162,7 @@ export function BiographyPhotoViewer({
   };
   return (
     <Portal>
-      <PhotoPresence visible={open} unmountOnExit>
+      <PhotoPresence visible={open} unmountOnExit {...hold}>
         <div
           className={styles.viewer}
           style={{ top }}
@@ -196,9 +181,15 @@ export function BiographyPhotoViewer({
               </span>
               <span className={styles.space} />
               {actions}
-              <Tooltip content={t('biography.closePhotos')} relationship="label">
+              <Tooltip
+                content={t('biography.closePhotos')}
+                keys={keyHint([{ key: 'Escape' }])}
+                relationship="label"
+              >
                 <Button
-                  className={classes.tool}
+                  appearance="subtle"
+                  shape="circular"
+                  className={keys.key}
                   icon={<Dismiss20Regular />}
                   aria-label={t('biography.closePhotos')}
                   onClick={onClose}
@@ -212,9 +203,15 @@ export function BiographyPhotoViewer({
               aria-label={`${artist} ${index + 1} / ${photos.length}`}
             >
               {photos.length > 1 && (
-                <Tooltip content={t('biography.previousPhoto')} relationship="label">
+                <Tooltip
+                  content={t('biography.previousPhoto')}
+                  keys={keyHint([{ key: 'ArrowLeft' }])}
+                  relationship="label"
+                >
                   <Button
-                    className={classes.arrow}
+                    appearance="subtle"
+                    shape="circular"
+                    className={mergeClasses(keys.key, classes.arrow)}
                     icon={<ChevronLeft24Regular />}
                     aria-label={t('biography.previousPhoto')}
                     disabled={index === 0}
@@ -230,9 +227,15 @@ export function BiographyPhotoViewer({
                 />
               </div>
               {photos.length > 1 && (
-                <Tooltip content={t('biography.nextPhoto')} relationship="label">
+                <Tooltip
+                  content={t('biography.nextPhoto')}
+                  keys={keyHint([{ key: 'ArrowRight' }])}
+                  relationship="label"
+                >
                   <Button
-                    className={classes.arrow}
+                    appearance="subtle"
+                    shape="circular"
+                    className={mergeClasses(keys.key, classes.arrow)}
                     icon={<ChevronRight24Regular />}
                     aria-label={t('biography.nextPhoto')}
                     disabled={index === photos.length - 1}
@@ -264,7 +267,8 @@ export function BiographyPhotoViewer({
                       aria-label={`${t('biography.photo')} ${at + 1} / ${photos.length}`}
                       aria-current={index === at}
                       onClick={() => choose(at)}
-                      title={item.album}
+                      data-tip={item.album}
+                      aria-description={item.album}
                     >
                       <BiographyPhotoImage
                         url={item.url}

@@ -12,7 +12,7 @@ export const INFO_SIZES: Readonly<
 > = {
   large: { title: 28, titleLine: 34, sub: 16, subLine: 22 },
   medium: { title: 22, titleLine: 27, sub: 14, subLine: 20 },
-  small: { title: 20, titleLine: 24, sub: 13, subLine: 18 },
+  small: { title: 20, titleLine: 24, sub: 12, subLine: 16 },
   compact: { title: 16, titleLine: 20, sub: 12, subLine: 16 },
 };
 

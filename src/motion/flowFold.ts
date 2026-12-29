@@ -1,4 +1,5 @@
 import { FOLD_CLOSE, FOLD_OPEN } from './foldMotion.ts';
+import { STEADY_SCALE, toDevicePixel } from './steadyText.ts';
 import type { Ease } from './timing.ts';
 
 /** 元素的上下沿，像素，与 `getBoundingClientRect` 同一坐标系 */
@@ -36,6 +37,7 @@ interface Clock {
 /** 开合要用到的元素能力，`HTMLElement` 都有 */
 export interface FoldElement {
   inert: boolean;
+  readonly clientWidth: number;
   readonly style: Pick<CSSStyleDeclaration, 'setProperty' | 'removeProperty'>;
   animate(keyframes: Keyframe[], options: KeyframeAnimationOptions): Clock;
   getBoundingClientRect(): Pick<DOMRect, 'top' | 'bottom' | 'left' | 'width' | 'height'>;
@@ -50,6 +52,8 @@ export interface FlowFoldOptions<E extends FoldElement> {
   readonly followers: (body: E) => readonly E[];
   /** 元素里要一起位移的子元素 */
   readonly parts: (element: E) => readonly E[];
+  /** 元素静止时是否自成一层。这样的元素画在取整到设备像素的位置上，位移要跟着取整，不然播完挪半格 */
+  readonly layered: (element: E) => boolean;
   /** 收起播完 */
   readonly onClosed: () => void;
 }
@@ -74,11 +78,19 @@ interface Leg {
 
 interface Follower<E> {
   readonly element: E;
-  readonly shift: number;
   /** 被挤矮的一栏：它自己不动、当裁剪框，里面的子元素位移 */
   readonly framed: boolean;
-  /** 要位移的元素：被挤矮的一栏是它的子元素，整体下移的元素就是它自己 */
-  readonly movers: readonly E[];
+  /** 要位移的元素与各自的距离：被挤矮的一栏是它的子元素，整体下移的元素就是它自己 */
+  readonly movers: readonly { readonly element: E; readonly shift: number }[];
+}
+
+/**
+ * 裁掉被挤矮那一栏的底部。它本身是滚动区时，改成 hidden 会收起滚动条、内容变宽，网格类内容随之换列重排，
+ * 所以宽度与开合前屏上的宽度 `width` 不同时，留着滚动条的槽
+ */
+function clip(element: FoldElement, width: number): void {
+  element.style.setProperty('overflow', 'hidden');
+  if (element.clientWidth !== width) element.style.setProperty('scrollbar-gutter', 'stable');
 }
 
 function edgesOf(element: FoldElement): Edges {
@@ -86,7 +98,16 @@ function edgesOf(element: FoldElement): Edges {
   return { top, bottom };
 }
 
-const DETACHED = ['position', 'width', 'height', 'pointer-events', 'overflow', 'translate'];
+const DETACHED = [
+  'position',
+  'box-sizing',
+  'width',
+  'height',
+  'pointer-events',
+  'overflow',
+  'left',
+  'top',
+];
 
 function attach(body: FoldElement): void {
   for (const property of [...DETACHED, 'visibility']) body.style.removeProperty(property);
@@ -125,7 +146,9 @@ export function createFlowFold<E extends FoldElement>(options: FlowFoldOptions<E
 
   function release(): void {
     for (const follower of followers) {
-      if (follower.framed) follower.element.style.removeProperty('overflow');
+      if (!follower.framed) continue;
+      follower.element.style.removeProperty('overflow');
+      follower.element.style.removeProperty('scrollbar-gutter');
     }
   }
 
@@ -141,35 +164,49 @@ export function createFlowFold<E extends FoldElement>(options: FlowFoldOptions<E
    * 量出内容与下面各元素在内容在场、不在场两种布局下的位置，量完内容已脱离文档流、钉回原位
    * 脱离后不占位置、不接指针，焦点仍能进去（展开时调用方可以先聚焦里面的输入框）；宽高钉在原值，
    * 免得它按内容撑开，给外面的滚动区平白添出滚动范围
+   *
+   * 被挤矮的一栏在动画期间保持开合前屏上的宽度：展开前屏上是内容不在场的布局，收起前是在场的布局。
+   * 内容只在在场时溢出的一栏，两种布局下滚动条一有一无，按另一种布局的宽度裁剪会让网格换列
    */
-  function measure(body: E): void {
+  function measure(body: E, opening: boolean): void {
     attach(body);
     release();
     const elements = options.followers(body);
     const present = elements.map(edgesOf);
+    const widths = elements.map((element) => element.clientWidth);
     const home = body.getBoundingClientRect();
     body.style.setProperty('position', 'absolute');
+    body.style.setProperty('left', '0');
+    body.style.setProperty('top', '0');
+    // 量出的是外框尺寸；内容自带内边距或边框时按外框钉，不然会多出内边距那一截
+    body.style.setProperty('box-sizing', 'border-box');
     body.style.setProperty('width', `${home.width}px`);
     body.style.setProperty('height', `${home.height}px`);
     body.style.setProperty('pointer-events', 'none');
     body.style.setProperty('overflow', 'hidden');
     const away = body.getBoundingClientRect();
-    body.style.setProperty('translate', `${home.left - away.left}px ${home.top - away.top}px`);
+    // 不用 `translate`：带位移的元素起点单独取整一次，里面的键再取整一次，播完撤掉时会挪一格
+    body.style.setProperty('left', `${home.left - away.left}px`);
+    body.style.setProperty('top', `${home.top - away.top}px`);
     height = home.height;
     parts = options.parts(body);
     followers = [];
     elements.forEach((element, index) => {
       const before = present[index];
       if (!before) return;
-      const { shift, squeeze } = followerShift(before, edgesOf(element));
+      const after = edgesOf(element);
+      const { shift, squeeze } = followerShift(before, after);
       if (Math.abs(shift) < 0.5) return;
+      const whole = toDevicePixel(before.top) - toDevicePixel(after.top);
       const framed = squeeze > 0;
-      if (framed) element.style.setProperty('overflow', 'hidden');
+      if (framed) clip(element, opening ? element.clientWidth : (widths[index] ?? 0));
       followers.push({
         element,
-        shift,
         framed,
-        movers: framed ? options.parts(element) : [element],
+        movers: (framed ? options.parts(element) : [element]).map((mover) => ({
+          element: mover,
+          shift: options.layered(mover) ? whole : shift,
+        })),
       });
     });
   }
@@ -183,13 +220,19 @@ export function createFlowFold<E extends FoldElement>(options: FlowFoldOptions<E
     // 停在终点，等换了布局或卸掉再撤，不然播完到那一步之间会闪回原位一帧
     const timing = { duration, easing: spec.curve.timing, fill: 'forwards' } as const;
     const move = (element: E, start: number, end: number) =>
-      element.animate([{ translate: `0 ${start}px` }, { translate: `0 ${end}px` }], timing);
+      element.animate(
+        [
+          { translate: `0 ${start}px`, scale: STEADY_SCALE },
+          { translate: `0 ${end}px`, scale: STEADY_SCALE },
+        ],
+        timing,
+      );
     // 内容露出的总是下部：没露出的部分往上藏到框外
     const hidden = (at: number) => -height * (1 - at);
     running = [
       ...parts.map((part) => move(part, hidden(from), hidden(to))),
       ...followers.flatMap((follower) =>
-        follower.movers.map((mover) => move(mover, from * follower.shift, to * follower.shift)),
+        follower.movers.map(({ element, shift }) => move(element, from * shift, to * shift)),
       ),
     ];
     const [clock] = running;
@@ -250,14 +293,14 @@ export function createFlowFold<E extends FoldElement>(options: FlowFoldOptions<E
       if (open) {
         if (phase === 'hidden') {
           stop();
-          measure(body);
+          measure(body, true);
           go(body, 0, 1);
         } else if (phase === 'closing') go(body, progress(), 1);
         return;
       }
       if (phase === 'shown') {
         stop();
-        measure(body);
+        measure(body, false);
         go(body, 1, 0);
       } else if (phase === 'opening') go(body, progress(), 0);
     },
@@ -273,6 +316,13 @@ function scrolls(element: Element): boolean {
   return overflowY === 'auto' || overflowY === 'scroll';
 }
 
+/** `display: contents` 的元素没有盒，量不出位置、也挪不动，换成它的子元素 */
+function addBoxes(element: Element, result: HTMLElement[]): void {
+  if (!(element instanceof HTMLElement)) return;
+  if (getComputedStyle(element).display !== 'contents') result.push(element);
+  else for (const child of element.children) addBoxes(child, result);
+}
+
 /**
  * 内容在文档流里挤得动的元素：从内容往外，每一层排在它后面的兄弟。到滚动容器为止，滚动区自身的尺寸
  * 不随里面的内容变，它外面的元素不会被挤动。没被挤动的元素量完就筛掉
@@ -282,7 +332,7 @@ export function followersOf(body: HTMLElement): HTMLElement[] {
   let node: HTMLElement = body;
   for (;;) {
     for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
-      if (next instanceof HTMLElement) result.push(next);
+      addBoxes(next, result);
     }
     const parent = node.parentElement;
     if (!parent || parent === document.body || scrolls(parent)) return result;
@@ -290,8 +340,13 @@ export function followersOf(body: HTMLElement): HTMLElement[] {
   }
 }
 
+/** 静止时自成一层的元素，见 `global.css` 的 `--press-layer` */
+export const layeredOf = (element: HTMLElement): boolean =>
+  getComputedStyle(element).willChange.includes('transform');
+
+/** 元素里要一起位移的子元素 */
 export function partsOf(element: HTMLElement): HTMLElement[] {
-  return [...element.children].filter(
-    (child): child is HTMLElement => child instanceof HTMLElement,
-  );
+  const result: HTMLElement[] = [];
+  for (const child of element.children) addBoxes(child, result);
+  return result;
 }

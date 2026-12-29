@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { amplitudeOf, dbOf, positionOf } from '../../src/playback/volumeScale.ts';
+import { PLAYER_SIZE_STORAGE_KEYS } from '../../src/theme/playerBarStyle.ts';
 import { boxOf, choosePlayerBar, openPlayer, PLAYING_TRACK } from '../fixtures/playerPage.ts';
 import { makeTrack } from '../fixtures/tracks.ts';
 
@@ -29,12 +30,12 @@ test('署名放不下时艺人、专辑各自用省略号截断，名字始终�
   // 两位艺人各一个可点的名字；测试里的专辑没有可跳的去向，是纯文字
   const names = byline.locator('[class*="fui-Link"]');
   await expect(names).toHaveCount(2);
-  // 署名不再套截断滚动的外壳；放不下的那一项出省略号，全文在它自己的 title 上
+  // 署名不再套截断滚动的外壳；放不下的那一项出省略号，全文在它自己的提示里
   await expect(byline.locator('[class*="clip"]')).toHaveCount(0);
   const album = byline.locator('[class*="value"]').last();
   expect(await album.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
   expect(await album.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  await expect(byline.locator('[title]').last()).toHaveAttribute('title', 'a'.repeat(80));
+  await expect(byline.locator('[data-tip]').last()).toHaveAttribute('data-tip', 'a'.repeat(80));
   // 宽度不管卡在哪，名字都一直可点，不随形态换来换去
   for (let at = 0; at < 10; at += 1) {
     await page.waitForTimeout(40);
@@ -57,7 +58,8 @@ test('四键调到对应的命令；播放键的名字与图标跟着宿主报�
   state.state = 'playing';
   await host.emit('playback:paused', { paused: false });
   await expect(key(page, 'play')).toHaveAccessibleName('暂停');
-  await expect(key(page, 'order')).toHaveAccessibleName('播放顺序：默认');
+  await expect(key(page, 'shuffle')).toHaveAccessibleName('播放顺序：默认');
+  await expect(key(page, 'repeat')).toHaveAccessibleName('播放顺序：默认');
   expect(errors).toEqual([]);
 });
 
@@ -76,7 +78,7 @@ test('正在播放条写曲名、艺人与格式标记；停止时整条收掉�
   await host.emit('playback:stopped', { reason: 'user' });
   await expect(lcd).toHaveCount(0);
   await expect(slider(page)).toHaveCount(0);
-  expect(await boxOf(page, 'header')).toMatchObject({ height: 64 });
+  expect(await boxOf(page, 'header')).toMatchObject({ height: 68 });
   await expect(key(page, 'play')).toBeEnabled();
   await expect(key(page, 'volume')).toBeVisible();
 
@@ -143,6 +145,44 @@ test('正在播放条的曲名放不下时定时滚动一遍，放得下的不�
   await animations.dispose();
   expect(errors).toEqual([]);
 });
+
+// 底栏经典大档与胶囊矩形各有自己的曲名行，与标题栏的显示屏同样要滚
+for (const [style, surface] of [
+  ['bottom', '[data-player-bar]'],
+  ['capsule', '[data-player-capsule]'],
+] as const) {
+  test(`${style} 曲名放不下时定时滚动，放得下的不滚`, async ({ page }) => {
+    await choosePlayerBar(page, style);
+    // 经典版式是大档；胶囊缺省为中档（显示屏样式），要显式选大档
+    await page.addInitScript(([key]) => localStorage.setItem(key, 'large'), [
+      PLAYER_SIZE_STORAGE_KEYS[style],
+    ] as const);
+    const long = Array.from({ length: 8 }, () => 'A Title Far Too Long for the Strip').join(' / ');
+    const { host, state, errors } = await openPlayer(page, {
+      state: { track: { ...PLAYING_TRACK, title: long } },
+    });
+    const timedIn = (text: string) =>
+      page
+        .locator(surface)
+        .locator('span')
+        .filter({ hasText: text })
+        .first()
+        .evaluate(
+          (element) =>
+            element
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation.timeline instanceof DocumentTimeline).length,
+        );
+    // 先停 3 s 才滚：位移与遮罩各一段动画
+    await expect.poll(() => timedIn(long), { timeout: 8000 }).toBe(2);
+    const short = { ...PLAYING_TRACK, path: 'file://E:/Music/short.flac', title: 'Short' };
+    state.track = short;
+    await host.emit('playback:trackChanged', short);
+    await expect(page.locator(surface)).toContainText('Short');
+    await expect.poll(() => timedIn('Short')).toBe(0);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('有损的曲目写比特率；位深取不到只写采样率', async ({ page }) => {
   const { host, state, errors } = await openPlayer(page, { state: { format: 'lossy|16' } });
@@ -336,12 +376,16 @@ test('拖音量滑条实时提交、松手回读；拖动中指针移出浮层�
   expect(errors).toEqual([]);
 });
 
-test('键盘：Tab 顺序是四键、音量键、正在播放条、⋯；音量键上 Enter 打开浮层，滑条用方向键调；Esc 收起、焦点回到音量键', async ({
+test('键盘：Tab 顺序是播放控制五键、音量键、正在播放条、⋯；音量键上 Enter 打开浮层，滑条用方向键调；Esc 收起、焦点回到音量键', async ({
   page,
 }) => {
   const { calls, errors } = await openPlayer(page);
+  // 能否跳转由宿主另行回报，晚到时进度线还不能跳转、不在 Tab 顺序里；等它可用再走
+  await expect(slider(page)).not.toHaveAttribute('aria-disabled', 'true');
   await key(page, 'next').focus();
-  // 下一首键之后是音量键，再是正在播放条里的封面、星（没评分时也走得到）与进度线，最后到 ⋯
+  // 下一首键之后是循环键与音量键，再是正在播放条里的封面、星（没评分时也走得到）与进度线，最后到 ⋯
+  await page.keyboard.press('Tab');
+  await expect(key(page, 'repeat')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(key(page, 'volume')).toBeFocused();
   await expect(popover(page)).toHaveCount(0);

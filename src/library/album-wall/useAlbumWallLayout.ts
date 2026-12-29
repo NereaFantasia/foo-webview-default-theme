@@ -1,7 +1,6 @@
 import { useAtomValueRawSync } from 'jotai/react';
 import { useMemo, useState, type RefCallback } from 'react';
 import { flushSync } from 'react-dom';
-import { sidebarViewAtom } from '../../nav/sidebar/sidebarView.ts';
 import { useElementWidth } from '../../kit/useElementWidth.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import { albumBrowseAtom } from '../albums/albumBrowse.ts';
@@ -25,7 +24,7 @@ export interface AlbumWallLayout {
   readonly metrics: GridMetrics;
   readonly rowHeight: number;
   readonly items: readonly GridItem[];
-  /** 换列时是否启用图块位移动画；减弱动效偏好或侧边栏切换时直接到位 */
+  /** 换列时是否启用图块位移动画；减弱动效时直接到位 */
   readonly reflowMotion: boolean;
 }
 
@@ -38,14 +37,10 @@ export function useAlbumWallLayout(): AlbumWallLayout {
   const { sections, collapsed, headers, repeats } = useAtomValueRawSync(albumBrowseAtom);
   const { style, tileSize } = useAtomValueRawSync(browserPrefsAtom);
   const reduced = useAtomValueRawSync(reducedMotionAtom);
-  const { shifting } = useAtomValueRawSync(sidebarViewAtom);
   const [width, setWidth] = useState(0);
   const measure = useElementWidth<HTMLElement>((next) => flushSync(() => setWidth(next)));
   const metrics = GRID_METRICS[style];
-  const row = useMemo(
-    () => layoutRow(width, tileSize, metrics, TILE_BOUNDS),
-    [width, tileSize, metrics],
-  );
+  const row = useMemo(() => layoutRow(width, tileSize, metrics), [width, tileSize, metrics]);
   const items = useMemo(
     () => buildGridItems(sections, collapsed, row.perRow, { headers, repeats }),
     [sections, collapsed, row.perRow, headers, repeats],
@@ -57,6 +52,6 @@ export function useAlbumWallLayout(): AlbumWallLayout {
     metrics,
     rowHeight: gridRowHeight(row.tileSize, metrics),
     items,
-    reflowMotion: !reduced && !shifting,
+    reflowMotion: !reduced,
   };
 }

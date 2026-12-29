@@ -117,6 +117,37 @@ describe('fetchAlbumTracks', () => {
     expect(sorted.map((track) => track.title)).toEqual(['Track 9', 'Track 10', 'a', 'z', 'b']);
   });
 
+  it('按归并字符串归并的专辑行带句柄：按句柄分批取行、照样排序，不按名字问宿主', async () => {
+    const host = installFakeHost();
+    const rows = Array.from({ length: 250 }, (_, at) =>
+      trackRow('Blue', `T${String(at)}`, {
+        albumArtist: at % 2 ? 'Joni' : 'Guest',
+        trackNumber: 250 - at,
+      }),
+    );
+    host.answer('library.getTracks', (params) => {
+      const handles = Array.isArray(params.handles) ? params.handles.map(String) : [];
+      return {
+        success: true as const,
+        tracks: rows.filter((row) => handles.includes(row.handle)),
+        missing: [],
+      };
+    });
+    const album = {
+      ...albumRow('Blue', 'Joni'),
+      key: '\0Blue',
+      handles: rows.map((row) => row.handle),
+    };
+    const tracks = await fetchAlbumTracks(host.fb, album);
+    expect(host.callsTo('library.getAlbumTracks')).toEqual([]);
+    expect(host.callsTo('library.getTracks').map((call) => call.handles)).toEqual([
+      rows.slice(0, 200).map((row) => row.handle),
+      rows.slice(200).map((row) => row.handle),
+    ]);
+    expect(tracks).toHaveLength(250);
+    expect(tracks[0]?.title).toBe('T249');
+  });
+
   it('同一张还在路上时合并成一次，落地后再取就是新的一次', async () => {
     const host = installFakeHost();
     const held = host.hold('library.getAlbumTracks');

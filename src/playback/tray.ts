@@ -2,20 +2,21 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import type { ConfigWriter } from '../host/configWrite.ts';
 import { hostCommand } from '../host/hostCall.ts';
+import { miniWindowAtom, type MiniWindowService } from '../host/miniWindow.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import { translateAtom } from '../i18n/locale.ts';
+import { reducedMotionAtom } from '../motion/reducedMotion.ts';
+import type { NavHistoryService } from '../nav/navHistory.ts';
 import { readOnlineAddress } from '../server/onlineAddress.ts';
 import { onlineCoverUrl, onlineInfoOf, onlineTracksAtom } from './onlineTracks.ts';
-import { currentTrackAtom, playbackOrderAtom, volumeDbAtom } from './playback.ts';
-import type { PlaybackService } from './playbackContract.ts';
-import { isOrderName } from './playbackOrder.ts';
-import { dbOf, positionOf, volumeScaleAtom } from './volumeScale.ts';
+import { currentTrackAtom } from './playback.ts';
+import { volumeScaleAtom } from './volumeScale.ts';
 import { colorSchemeAtom } from '../theme/colorScheme.ts';
 import { fontChoiceAtom } from '../theme/fontChoice.ts';
-import { fontStack } from '../theme/fontStack.ts';
 import { nativeMaterialsAllowedAtom } from '../theme/backdrop.ts';
-import { accentRampAtom } from '../theme/accentState.ts';
-import { themeWithRamp } from '../theme/themes.ts';
+import { accentRampAtom, globalAccentToneAtom } from '../theme/accentState.ts';
+import { playButtonStyleAtom } from '../theme/playButtonStyle.ts';
+import { menuBackgroundAtom } from '../theme/windowSurface.ts';
 import type { Store } from '../kit/store.ts';
 import {
   buildTrayMenu,
@@ -26,7 +27,8 @@ import {
   type TrayIconSvg,
   type TrayNowPlaying,
 } from './trayMenu.ts';
-import { trayMenuCss } from './trayMenuStyle.ts';
+import { loadTrayClicks, trayClicksAtom } from './trayClicks.ts';
+import { trayMenuCss, trayMenuLookOf } from './trayMenuStyle.ts';
 import {
   createTraySwitches,
   type TraySwitch,
@@ -39,29 +41,31 @@ import { serviceKey } from '../kit/serviceKey.ts';
 /**
  * 托盘集成：管理托盘图标、提示文案、三区自绘上下文菜单以及两项设置开关（`traySwitches.ts`）
  *
- * 菜单样式、配色方案、强调色、文案、勾选态及音量滑块位置均随完整菜单下发；任一属性变更均在 `MENU_COALESCE_MS` 内防抖后全量重发
- * （音量滑块与主窗口采用同一换算刻度，调整刻度亦触发重发）
+ * 菜单样式、配色方案、强调色、文案、桌面歌词的勾选态、迷你播放器一行与音量刻度均随完整菜单下发；任一属性变更均在 `MENU_COALESCE_MS` 内防抖后全量重发
+ * 播放状态、静音、音量与播放顺序由宿主在打开菜单时填写，变化时不重发
  * 三区布局与配置通过 `setMenuZones` 一次性替换，宿主按序处理，连续下发时以后者为准
- * 歌曲卡片、音量条与播放顺序子菜单的点击经 `tray:menuItemClicked` 回传页面，但在深度挂起状态下无法即时处理
- * 托盘图标单击不在页面层直接控制窗口显隐：窗口隐藏期间的点击可能在唤醒后才送达，其可见性不代表用户点击时的真实状态
+ * 歌曲卡片的点击经 `tray:menuItemClicked` 回传页面，页面深度挂起时无法即时处理
+ * 图标的单击与中键由宿主原生执行，页面不订阅图标点击：窗口隐藏期间的点击可能在唤醒后才送达，
+ * 那时的页面可见性不代表用户点击时的窗口状态
  */
 export interface TrayFace extends HostReadyFace, TraySwitchFace {
   on: typeof fb.on;
   tray: TraySwitchFace['tray'] &
-    Pick<typeof fb.tray, 'create' | 'destroy' | 'setTooltip' | 'setMenuZones'>;
+    Pick<typeof fb.tray, 'create' | 'destroy' | 'setTooltip' | 'setMenuZones' | 'setClickAction'>;
   ui: Pick<typeof fb.ui, 'focus'>;
 }
 
 export interface TrayDeps {
-  readonly playback: Pick<PlaybackService, 'setOrder' | 'setVolume'>;
   readonly icon: (name: TrayIconName) => TrayIconSvg | undefined;
   readonly configWriter: Pick<ConfigWriter, 'set'>;
   /** 桌面歌词的开启状态与锁定状态，对应托盘菜单中的两项勾选标记 */
   readonly desktopLyrics: Atom<{ readonly open: boolean; readonly locked: boolean }>;
+  readonly history: Pick<NavHistoryService, 'navigate'>;
+  readonly mini: Pick<MiniWindowService, 'enter' | 'leave'>;
 }
 
 /** 记录托盘初始化或交互失败的具体阶段；托盘属于系统级外观不弹出横幅，仅供设置页读取 */
-export type TrayFailure = 'create' | 'menu' | 'tooltip' | TraySwitch;
+export type TrayFailure = 'create' | 'click' | 'menu' | 'tooltip' | TraySwitch;
 
 export interface TrayState {
   readonly status: 'connecting' | 'connected' | 'disconnected';
@@ -73,8 +77,8 @@ export interface TrayState {
 
 export const MENU_COALESCE_MS = 150;
 
-/** 歌曲卡的封面框是 44 CSS 像素，按两倍屏要图；图床把边长向上取到 128 一档 */
-const NOW_PLAYING_COVER_PX = 88;
+/** 歌曲卡的封面框是 76 CSS 像素，按两倍屏要图；图床把边长向上取到 256 一档 */
+const NOW_PLAYING_COVER_PX = 152;
 
 /** 在线曲目的歌曲卡内容；本地曲目与没有曲目时是 null，留给宿主补 */
 function onlineNowPlaying(store: Store): TrayNowPlaying | null {
@@ -87,6 +91,8 @@ function onlineNowPlaying(store: Store): TrayNowPlaying | null {
     cover: info?.artwork ? onlineCoverUrl(info.artwork, NOW_PLAYING_COVER_PX) : '',
   };
 }
+
+const miniActiveAtom = atom((get) => get(miniWindowAtom).active);
 
 const NONE_UNSAVED: Readonly<Record<TraySwitch, boolean>> = {
   minimizeToTray: false,
@@ -110,6 +116,7 @@ export interface TrayService {
 
 export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): TrayService {
   const switches = createTraySwitches(host, deps.configWriter);
+  loadTrayClicks(store);
   store.set(stateAtom, {
     status: 'connecting',
     failure: null,
@@ -121,6 +128,7 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
   let tooltip = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
   let menuSerial = 0;
+  let clickSerial = 0;
   // 上一次下发的歌曲卡内容：在线曲目才有，换了才重发菜单，本地曲目之间换曲不重发
   let sentCard = 'null';
   const offs: (() => void)[] = [];
@@ -151,29 +159,21 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
   async function sendMenu(): Promise<void> {
     if (!connected()) return;
     const mine = ++menuSerial;
-    const scheme = store.get(colorSchemeAtom);
-    const acrylic = store.get(nativeMaterialsAllowedAtom);
-    // 菜单是宿主单开的文档，到不了主窗的 CSS 变量，品牌色（播放键、音量条）要按主窗口此刻的强调色现算
-    const theme = themeWithRamp(scheme, store.get(accentRampAtom));
+    const look = trayMenuLookOf(store);
     const nowPlaying = onlineNowPlaying(store);
     sentCard = JSON.stringify(nowPlaying);
     const zones = buildTrayMenu({
       t: store.get(translateAtom),
       nowPlaying,
       icon: deps.icon,
-      order: store.get(playbackOrderAtom),
-      volume: positionOf(store.get(volumeDbAtom), store.get(volumeScaleAtom)),
+      volumeScale: store.get(volumeScaleAtom),
       desktopLyrics: store.get(deps.desktopLyrics),
+      mini: store.get(miniActiveAtom),
     });
     const config = trayMenuConfig({
-      backdrop: acrylic ? 'acrylic' : 'none',
-      dark: scheme === 'dark',
-      // 未启用材质时，菜单面板需要自己提供不透明的中性底
-      css: trayMenuCss(
-        acrylic ? theme : { ...theme, colorNeutralBackgroundAlpha2: theme.colorNeutralBackground1 },
-        scheme === 'dark',
-        fontStack(store.get(fontChoiceAtom)),
-      ),
+      backdrop: look.acrylic ? 'acrylic' : 'none',
+      dark: look.dark,
+      css: trayMenuCss(look),
     });
     const ok = await hostCommand(() => host.tray.setMenuZones(zones, config));
     if (!ok && mine === menuSerial) fail('menu');
@@ -187,11 +187,30 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
     }, MENU_COALESCE_MS);
   }
 
-  function onItemClicked(id: string, value: number | undefined): void {
-    if (id === TRAY_IDS.nowPlaying) void hostCommand(() => host.ui.focus());
-    else if (id === TRAY_IDS.volume && value !== undefined) {
-      void deps.playback.setVolume(dbOf(value, store.get(volumeScaleAtom)), false);
-    } else if (isOrderName(id)) void deps.playback.setOrder(id);
+  /** 把三种点击的动作交给宿主。点击动作是进程级设置，宿主不保存，每次启动都要给 */
+  async function applyClicks(): Promise<void> {
+    const mine = ++clickSerial;
+    const { click, doubleClick, middleClick } = store.get(trayClicksAtom);
+    const done = await Promise.all([
+      hostCommand(() => host.tray.setClickAction(click, 'click')),
+      hostCommand(() => host.tray.setClickAction(doubleClick, 'doubleClick')),
+      hostCommand(() => host.tray.setClickAction(middleClick, 'middleClick')),
+    ]);
+    if (mine !== clickSerial) return;
+    if (done.includes(false)) fail('click');
+    else if (store.get(stateAtom).failure === 'click') update({ failure: null });
+  }
+
+  /** 先显示主窗口再切换：切换要还原最大化、读取窗口位置，与在主窗口里切换走同一条路 */
+  async function toggleMini(): Promise<void> {
+    if (!(await hostCommand(() => host.ui.focus())) || disposed) return;
+    await (store.get(miniActiveAtom) ? deps.mini.leave() : deps.mini.enter());
+  }
+
+  /** 与主窗口里点播放栏的封面一样进正在播放；迷你播放器本身就显示着正在播放，只把它叫到前面 */
+  function openNowPlaying(): void {
+    if (!store.get(miniActiveAtom)) deps.history.navigate({ id: 'nowPlaying' });
+    void hostCommand(() => host.ui.focus());
   }
 
   async function connect(): Promise<void> {
@@ -202,7 +221,11 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
       return;
     }
     update({ status: 'connected' });
-    // 优先创建托盘图标：其余 tray.* 操作均依赖已注册的通知区图标句柄；创建失败仍继续后续流程并记录故障
+    // 要在建图标前设好：用户点图标时再切换，已排进页面的旧点击撤不回来
+    await applyClicks();
+    if (disposed) return;
+    offs.push(store.sub(trayClicksAtom, () => void applyClicks()));
+    // 其余 tray.* 操作都依赖已注册的通知区图标句柄。创建失败仍继续后续流程并记录故障
     tooltip = trayTooltipOf(store.get(currentTrackAtom));
     created = await hostCommand(() => host.tray.create({ tooltip }));
     if (disposed) {
@@ -214,7 +237,10 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
     // 第一份菜单随后就按当前曲目发，订阅从这一刻的内容起比
     sentCard = JSON.stringify(onlineNowPlaying(store));
     offs.push(
-      host.on('tray:menuItemClicked', (payload) => onItemClicked(payload.id, payload.value)),
+      host.on('tray:menuItemClicked', ({ id }) => {
+        if (id === TRAY_IDS.nowPlaying) openNowPlaying();
+        else if (id === TRAY_IDS.miniPlayer) void toggleMini();
+      }),
       store.sub(currentTrackAtom, () => {
         void pushTooltip();
         if (JSON.stringify(onlineNowPlaying(store)) !== sentCard) scheduleMenu();
@@ -222,13 +248,16 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
       ...[
         colorSchemeAtom,
         accentRampAtom,
+        globalAccentToneAtom,
+        playButtonStyleAtom,
         fontChoiceAtom,
         translateAtom,
-        playbackOrderAtom,
-        volumeDbAtom,
         volumeScaleAtom,
         nativeMaterialsAllowedAtom,
+        reducedMotionAtom,
+        menuBackgroundAtom,
         deps.desktopLyrics,
+        miniActiveAtom,
       ].map((input) => store.sub(input, scheduleMenu)),
     );
     // 图标创建往返期间曲目可能已发生变更（初读常在此窗口期到达），完成事件监听后按当前曲目补发提示

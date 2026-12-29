@@ -99,7 +99,7 @@ test('底部通栏：按下一首，字往左退、从右边进，封面从右�
       ['0 0', '-33% 0'],
     ]);
   await expect(bar.locator('[data-layer]')).toHaveCount(1);
-  await expect(bar.locator('[data-layer] img')).toHaveAttribute('src', /#file:/);
+  await expect(bar.locator('[data-layer] img')).toHaveAttribute('src', /02 Next\.flac$/);
   expect(player.errors).toEqual([]);
 });
 
@@ -129,7 +129,8 @@ test('正在播放条：按上一首，字往右退，封面从左往右擦开',
 test('胶囊：上一首播到结尾自己接下一首，字从右边进，封面顺时针转进来', async ({ page }) => {
   await choosePlayerBar(page, 'capsule');
   await logAnimations(page);
-  const player = await openPlayer(page);
+  // 窄窗里胶囊是药丸，圆形封面转进来
+  const player = await openPlayer(page, { width: 900 });
   coverPerTrack(player);
   await player.host.emit('playback:timeHighRes', { hostTime: Date.now(), position: 239 });
   await change(player);
@@ -148,8 +149,43 @@ test('减弱动效时直接换：字与封面都不放过渡', async ({ page }) 
   await bar.locator('[data-player-key="next"]').click();
   await change(player);
   await expect(bar).toContainText(NEXT.title);
-  await expect(bar.locator('[data-layer] img')).toHaveAttribute('src', /#file:/);
+  await expect(bar.locator('[data-layer] img')).toHaveAttribute('src', /02 Next\.flac$/);
   expect(await ends(page, 'translate', false)).toEqual([]);
   expect(await ends(page, 'translate', true)).toEqual([]);
+  expect(player.errors).toEqual([]);
+});
+
+test('非方形的封面整张放进封面框，清晰的图盖在模糊垫底层上面', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const player = await openPlayer(page);
+  const wide = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 90;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('无法创建画布');
+    context.fillStyle = '#d02030';
+    context.fillRect(0, 0, 160, 90);
+    return canvas.toDataURL();
+  });
+  player.host.answer('artwork.getFb2kUrlByPath', (params) => ({
+    success: true,
+    available: true,
+    type: 'front',
+    path: String(params['path']),
+    dataUrl: wide,
+  }));
+  await change(player);
+  const frame = page.locator('[data-player-bar] [data-layer] [data-wide]');
+  await expect(frame).toBeVisible();
+  // 框中心往下数，第一张图是清晰的那张，不是垫底的模糊层
+  const blurredOnTop = await frame.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return document
+      .elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      .find((element) => element instanceof HTMLImageElement)
+      ?.hasAttribute('aria-hidden');
+  });
+  expect(blurredOnTop).toBe(false);
   expect(player.errors).toEqual([]);
 });

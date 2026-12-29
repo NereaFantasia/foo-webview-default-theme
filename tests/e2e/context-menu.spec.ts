@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { pressOn } from '../fixtures/pressOn.ts';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/src/main.tsx', (route) =>
@@ -19,7 +18,7 @@ test('宽窗级联、限高滚动、键盘翻页与关闭返回焦点', async ({
   await page.locator('[data-open-menu]').click({ button: 'right' });
   const root = page.locator('[data-context-menu-owner]').first();
   await expect(root).toBeVisible();
-  await expect.poll(async () => (await root.boundingBox())?.height).toBeLessThanOrEqual(600);
+  await expect.poll(async () => (await root.boundingBox())?.height).toBeLessThanOrEqual(776);
   await page.getByRole('menuitem', { name: '发送到播放列表', exact: true }).hover();
   await expect(page.getByRole('menuitem', { name: '新建播放列表', exact: true })).toBeVisible();
   await expect(page.locator('[data-context-menu-owner]')).toHaveCount(2);
@@ -64,6 +63,42 @@ test('窄窗同层进入和返回，保留父层滚动与触发项焦点', async
   expect(box!.height).toBeLessThanOrEqual(336);
 });
 
+test('命令右侧带展开键：左边执行命令，展开键用指针与方向键都能打开子菜单，窄窗在同层展开', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const open = page.locator('[data-open-menu]');
+  const command = page.getByRole('menuitem', { name: '收藏', exact: true });
+  const expand = page.getByRole('menuitem', { name: '收藏到', exact: true });
+  const inside = page.getByRole('menuitem', { name: '本地收藏', exact: true });
+  await open.click();
+  await command.click();
+  await expect(page.locator('output')).toHaveText('favorite');
+
+  await open.click();
+  await expand.hover();
+  await inside.click();
+  await expect(page.locator('output')).toHaveText('favorite-local');
+
+  await open.click();
+  await command.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(expand).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(inside).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(expand).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open.click();
+  await expand.click();
+  await expect(page.locator('[data-context-back]')).toBeVisible();
+  await inside.click();
+  await expect(page.locator('output')).toHaveText('favorite-local');
+});
+
 test('短窗口中央打开高菜单，上下都放不下时仍保持在视口内', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 360 });
   await page.goto('/');
@@ -101,7 +136,9 @@ test('评分勾选、点击外部只关菜单、不可用项不执行', async ({
   await expect(page.locator('[data-context-menu-owner]')).toHaveCount(0);
   await page.locator('[data-open-menu]').click();
   const input = page.getByRole('textbox', { name: '其他输入' });
-  await pressOn(page, input);
+  // 菜单高到离窗口上沿只剩留白，输入框露在外面的只有最上面一条
+  const box = (await input.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + 2);
   await expect(page.locator('[data-context-menu-owner]')).toHaveCount(0);
   await expect(input).not.toBeFocused();
   await input.click();

@@ -5,6 +5,8 @@ import { albumCoversVersionAtom, startAlbumCovers } from '../../../src/library/a
 import { ALBUM_LIMIT, startAlbums } from '../../../src/library/albums.ts';
 import { createCoverLoad } from '../../../src/covers/coverLoad.ts';
 import type { CoverProbe, CoverVerdict } from '../../../src/covers/coverProbe.ts';
+import { coverStatsText, resetCoverStats } from '../../../src/diagnostics/coverStats.ts';
+import { entries, resetEventLog } from '../../../src/diagnostics/eventLog.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { albumRow } from '../../fixtures/libraryRows.ts';
 import { installFakeHost, type UnitHost } from '../../fixtures/unitHost.ts';
@@ -105,9 +107,15 @@ describe('startAlbumCovers', () => {
     expect(host.calls).toEqual([]);
   });
 
-  it('拼不出地址或没有首曲路径的判缺图', async () => {
+  it('宿主答没有封面或没有首曲路径的判缺图', async () => {
     const host = installFakeHost();
-    host.answer('artwork.getFb2kUrlByPath', hostFailure('INVALID_PARAMS'));
+    host.answer('artwork.getFb2kUrlByPath', {
+      success: true,
+      available: false,
+      type: 'front',
+      path: A.firstTrackPath,
+      dataUrl: '',
+    });
     const { covers, flush } = setup(host);
     const pathless = albumRow('P', 'X', { firstTrackPath: '' });
     covers.coverOf(A, 160);
@@ -115,6 +123,32 @@ describe('startAlbumCovers', () => {
     await flush();
     expect(covers.coverOf(A, 160)).toEqual({ url: '', status: 'missing', size: 256 });
     expect(covers.coverOf(pathless, 160)?.status).toBe('missing');
+    expect(host.callsTo('artwork.getFb2kUrlByPath')).toHaveLength(1);
+  });
+
+  it('取地址超时不记缺图，下次问到时再取', async () => {
+    const host = installFakeHost();
+    host.answer('artwork.getFb2kUrlByPath', () => {
+      throw new Error('宿主调用超时');
+    });
+    const { covers, flush } = setup(host);
+    covers.coverOf(A, 160);
+    await flush();
+    expect(covers.coverOf(A, 160)).toBeUndefined();
+    sizedUrls(host);
+    await flush();
+    expect(covers.coverOf(A, 160)).toMatchObject({ status: 'ready', size: 256 });
+  });
+
+  it('宿主答取地址失败时记缺图，之后重画不再请求', async () => {
+    const host = installFakeHost();
+    host.answer('artwork.getFb2kUrlByPath', hostFailure('INVALID_PARAMS'));
+    const { covers, flush } = setup(host);
+    covers.coverOf(A, 160);
+    await flush();
+    expect(covers.coverOf(A, 160)?.status).toBe('missing');
+    covers.coverOf(A, 160);
+    await flush();
     expect(host.callsTo('artwork.getFb2kUrlByPath')).toHaveLength(1);
   });
 
@@ -460,6 +494,40 @@ describe('出错后问状态', () => {
     expect(covers.coverOf(A, 160)).toEqual({ url: '', status: 'missing', size: 256 });
     await vi.advanceTimersByTimeAsync(5000);
     expect(covers.coverOf(A, 160)?.status).toBe('missing');
+  });
+
+  it('宿主答 403：同样当场判缺图，运行日志记一条，报告的计数里有它', async () => {
+    vi.useFakeTimers();
+    resetEventLog();
+    resetCoverStats();
+    const host = installFakeHost();
+    const probe = heldProbe();
+    const { covers } = setup(host, { probe: probe.probe });
+    covers.coverOf(A, 160);
+    await vi.advanceTimersByTimeAsync(0);
+    covers.acquire(A);
+    covers.settle(A, 'error');
+    probe.answer(0, 'denied');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(covers.coverOf(A, 160)?.status).toBe('missing');
+    expect(entries().map((entry) => entry.event)).toEqual(['cover.denied']);
+    expect(coverStatsText()).toContain('error=1 missing=0 denied=1');
+  });
+
+  it('单项诊断读到的记录：没问过为 null，取地址时 pending，显示后带档位；只计第一次显示', async () => {
+    resetCoverStats();
+    const host = installFakeHost();
+    const { covers, flush } = setup(host);
+    expect(covers.recordOf(A)).toBeNull();
+    covers.coverOf(A, 160);
+    expect(covers.recordOf(A)?.status).toBe('pending');
+    await flush();
+    for (let mount = 0; mount < 2; mount += 1) {
+      covers.acquire(A);
+      covers.settle(A, 'load');
+    }
+    expect(covers.recordOf(A)).toEqual({ status: 'ready', size: 256, failures: 0, thumb: false });
+    expect(coverStatsText()).toMatch(/^\[covers\] loaded=1 .* firstLoad p50=\d+ms p90=\d+ms n=1$/);
   });
 
   it('一时取不到（503 之类）：照旧凉一段再带着重试次数给；再错时问的是带次数的地址', async () => {

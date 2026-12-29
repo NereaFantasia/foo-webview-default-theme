@@ -29,8 +29,13 @@ afterEach(() => {
   for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
-/** 照 build-ncm、build-lx 写出的样子放一份组件附件与描述。 */
-function component(directory: string, name: 'ncm' | 'lxserver', version: string) {
+/** 照构建脚本写出的样子放一份组件附件与描述。 */
+function component(
+  directory: string,
+  name: string,
+  version: string,
+  platforms: readonly string[] = ['tx'],
+) {
   const bytes = new TextEncoder().encode(`${name} 组件`);
   const tag = `${name}-${version}`;
   writeFileSync(join(directory, `${tag}.zip`), bytes);
@@ -40,6 +45,8 @@ function component(directory: string, name: 'ncm' | 'lxserver', version: string)
       format: 1,
       name,
       version,
+      protocol: 1,
+      platforms,
       url: `${DOWNLOAD_BASE}/${tag}/${tag}.zip`,
       size: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
@@ -58,11 +65,13 @@ async function publish(setup: (directory: string) => void) {
 }
 
 describe('组件附件发布', () => {
-  it('按目录里的描述认组件，干跑只列要传的附件', async () => {
-    await publish((directory) => component(directory, 'lxserver', '2.1.3'));
-    expect(logged).toEqual([
-      { tag: 'lxserver-2.1.3', upload: ['lxserver-2.1.3.zip'], dryRun: true },
-    ]);
+  it('按目录里的 <包名>.json 认包，干跑只列要传的附件', async () => {
+    await publish((directory) => component(directory, 'qq', '0.1.0'));
+    expect(logged).toEqual([{ tag: 'qq-0.1.0', upload: ['qq-0.1.0.zip'], dryRun: true }]);
+    logged = [];
+    vi.resetModules();
+    await publish((directory) => component(directory, 'apple', '0.1.0', ['am']));
+    expect(logged).toEqual([{ tag: 'apple-0.1.0', upload: ['apple-0.1.0.zip'], dryRun: true }]);
   });
 
   it('没有描述或两份都在时停下', async () => {

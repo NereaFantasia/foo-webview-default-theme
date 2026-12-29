@@ -1,7 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useAtomValueRawSync } from 'jotai/react';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
+import { STEADY_REST, STEADY_SCALE } from '../../motion/steadyText.ts';
 import { CURVE, DURATION_MS, motionDuration } from '../../motion/timing.ts';
+
+/** 收起时的位置 */
+const AWAY = `translateY(-10px) scale(${STEADY_SCALE})`;
 
 export function useSearchFlyoutMotion(open: boolean) {
   const reduced = useAtomValueRawSync(reducedMotionAtom);
@@ -17,8 +21,7 @@ export function useSearchFlyoutMotion(open: boolean) {
     const opacity =
       interrupted.current?.opacity ?? (running.length ? style.opacity : open ? '0' : '1');
     const transform =
-      interrupted.current?.transform ??
-      (running.length ? style.transform : open ? 'translateY(-10px)' : 'none');
+      interrupted.current?.transform ?? (running.length ? style.transform : open ? AWAY : 'none');
     const clipPath =
       interrupted.current?.clipPath ??
       (running.length ? style.clipPath : open ? 'inset(0 0 50% 0)' : 'inset(0)');
@@ -34,7 +37,7 @@ export function useSearchFlyoutMotion(open: boolean) {
       [
         { transform, clipPath },
         {
-          transform: open ? 'none' : 'translateY(-10px)',
+          transform: open ? STEADY_REST : AWAY,
           clipPath: open ? 'inset(0)' : 'inset(0 0 50% 0)',
         },
       ],

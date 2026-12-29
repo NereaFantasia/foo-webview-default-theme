@@ -1,7 +1,7 @@
 import { atom } from 'jotai/vanilla';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { HZ_MAX } from '../../../../src/immersive/paper/paperScale.ts';
-import { SPECTRUM_BARS } from '../../../../src/immersive/spectrum/spectrumBars.ts';
+import { SPECTRUM_BARS } from '../../../../src/playback/spectrum/spectrumBars.ts';
 import {
   BARS_FFT_SIZE,
   SPECTRUM_FFT_SIZE,

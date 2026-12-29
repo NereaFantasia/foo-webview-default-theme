@@ -1,9 +1,11 @@
 /* 菜单顶上的说明行：这一批是谁、共几首。它不是菜单项，指针移上去不出高亮 */
 .caption {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
-  gap: var(--spacingVerticalXXS);
-  padding: var(--spacingVerticalSNudge) var(--spacingHorizontalS);
+  min-width: 0;
+  contain: inline-size;
+  padding: var(--spacingVerticalSNudge) var(--spacingHorizontalL);
   cursor: default;
 }
 
@@ -19,7 +21,7 @@
 
 .meta {
   overflow: hidden;
-  color: var(--text-secondary);
+  color: var(--colorNeutralForeground2);
   font-family: var(--fontFamilyBase);
   font-size: var(--fontSizeBase200);
   font-weight: var(--fontWeightRegular);

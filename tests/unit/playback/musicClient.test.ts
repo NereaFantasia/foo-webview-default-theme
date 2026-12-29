@@ -6,6 +6,7 @@ import {
 } from '../../../src/server/backendConnection.ts';
 import type { MusicResolveRequest } from '../../../src/server/musicProtocol.ts';
 import type { MusicTrack } from '../../../src/server/musicObjects.ts';
+import { musicStatusSources, musicTrack } from '../../fixtures/music.ts';
 
 const TRACK: MusicTrack = {
   ref: { platform: 'wy', id: '0012' },
@@ -31,11 +32,11 @@ const INPUT: MusicResolveRequest = { ref: TRACK.ref, quality: 'flac' };
 const QUERY = { platform: 'wy', kind: 'track', query: '歌曲', cursor: null } as const;
 const READY = {
   platforms: ['wy'],
+  sources: musicStatusSources(['wy']),
   ncm: 'loaded',
   lx: 'unconfigured',
   lxServer: null,
   lxHosted: false,
-  account: null,
   unblock: false,
 };
 const reply = (data: unknown) => ({ protocol: 1, success: true, data });
@@ -58,19 +59,64 @@ function deferred() {
 }
 
 describe('音乐客户端', () => {
-  it('读网易云组件状态与开始安装，各走自己的路由', async () => {
+  it('只接受来源回报的已知混音，尚未确认不算立体声', async () => {
+    const { request, client } = setup();
+    const path = 'http://127.0.0.1:5140/music/stream/am/7.m4a?q=flac&mix=binaural';
+    for (const actualMix of ['binaural', 'downmix', 'stereo', null]) {
+      request.mockResolvedValueOnce(reply({ actualMix, other: 1 }));
+      await expect(client.audioMix(path)).resolves.toEqual({ actualMix });
+    }
+    for (const availableMixes of [[], ['downmix'], ['binaural', 'downmix']]) {
+      request.mockResolvedValueOnce(reply({ actualMix: 'stereo', availableMixes }));
+      await expect(client.audioMix(path)).resolves.toEqual({ actualMix: 'stereo', availableMixes });
+    }
+    for (const availableMixes of [['atmos'], null, ['binaural', 'binaural']]) {
+      request.mockResolvedValueOnce(reply({ actualMix: 'stereo', availableMixes }));
+      await expect(client.audioMix(path)).resolves.toEqual({ actualMix: 'stereo' });
+    }
+    request.mockResolvedValueOnce(reply({ actualMix: 'binaural', availableMixes: [] }));
+    await expect(client.audioMix(path)).resolves.toEqual({ actualMix: 'binaural' });
+    request.mockResolvedValueOnce(reply({ actualMix: 'atmos' }));
+    await expect(client.audioMix(path)).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('下载只发曲目身份与音质，答临时文件；本机写不进时答 null，格式不对算无效应答', async () => {
+    const { request, client } = setup();
+    const file = { path: 'C:\\t\\a.flac', extension: 'flac', bytes: 9, quality: null };
+    request.mockResolvedValueOnce(reply({ file: { ...file, secret: 'private' } }));
+    await expect(client.download(INPUT)).resolves.toEqual(file);
+    expect(request.mock.calls[0]?.slice(0, 2)).toEqual(['/music/download', INPUT]);
+    request.mockResolvedValueOnce(reply({ file: null }));
+    await expect(client.download(INPUT)).resolves.toBeNull();
+    for (const bad of [{ ...file, extension: 'exe' }, { ...file, bytes: 0 }, undefined]) {
+      request.mockResolvedValueOnce(reply({ file: bad }));
+      await expect(client.download(INPUT)).rejects.toMatchObject({ code: 'invalid-response' });
+    }
+    const progress = { received: 4, size: null };
+    request.mockResolvedValueOnce(reply({ progress }));
+    await expect(client.downloadProgress(TRACK.ref)).resolves.toEqual(progress);
+  });
+
+  it('列出各来源包的安装状态，按包名开始安装', async () => {
     const { request, client } = setup();
     const state = { package: null, phase: 'missing', received: 0, failure: null };
-    request.mockResolvedValueOnce(reply(state));
+    request.mockResolvedValueOnce(reply([{ name: 'qq', ...state, secret: 'private' }]));
     request.mockResolvedValueOnce(reply({ ...state, secret: 'private' }));
-    expect(await client.ncm()).toEqual(state);
-    expect(await client.installNcm()).toEqual(state);
-    expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
-      ['/music/ncm', {}],
-      ['/music/ncm-install', {}],
+    expect(await client.components()).toEqual([
+      { name: 'qq', ...state, installed: null, update: null },
     ]);
-    request.mockResolvedValueOnce(reply({ ...state, phase: 'loaded' }));
-    await expect(client.ncm()).rejects.toMatchObject({ code: 'invalid-response' });
+    expect(await client.install('qq')).toEqual(state);
+    request.mockResolvedValueOnce(reply({}));
+    await client.moduleCatalog('清单原文');
+    expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
+      ['/music/components', {}],
+      ['/music/install', { name: 'qq' }],
+      ['/music/module-catalog', { root: '清单原文' }],
+    ]);
+    for (const answer of [[{ name: 'qq', ...state, phase: 'loaded' }], [{ ...state }], state]) {
+      request.mockResolvedValueOnce(reply(answer));
+      await expect(client.components()).rejects.toMatchObject({ code: 'invalid-response' });
+    }
   });
 
   it('按类别搜索：请求带上类别，按这一类读结果，别的平台或别的类别都当无效应答', async () => {
@@ -329,10 +375,15 @@ describe('音乐客户端', () => {
     expect(await client.discover({ kind: 'new-tracks', area: 'jp' })).toEqual([TRACK]);
     request.mockResolvedValueOnce(reply([chart]));
     expect(await client.discover({ kind: 'charts' })).toEqual([chart]);
+    // 按涨幅排的榜没有上期名次，省略 previous，与新上榜的 null 区分
+    const unranked = { ...chart, entries: [{ track: TRACK, since: null }] };
+    request.mockResolvedValueOnce(reply([unranked]));
+    expect(await client.discover({ kind: 'charts' })).toEqual([unranked]);
     request.mockResolvedValueOnce(reply([banner]));
     expect(await client.discover({ kind: 'banners' })).toEqual([banner]);
     expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
       ['/music/discover', { kind: 'new-tracks', area: 'jp' }],
+      ['/music/discover', { kind: 'charts' }],
       ['/music/discover', { kind: 'charts' }],
       ['/music/discover', { kind: 'banners' }],
     ]);
@@ -353,25 +404,30 @@ describe('音乐客户端', () => {
     }
   });
 
-  it('扫码登录、退出与解灰开关经同一连接，答复要与请求的结果一致', async () => {
+  it('扫码登录、退出与解灰开关经同一连接，登录请求带平台，答复要与请求的结果一致', async () => {
     const { request, client } = setup();
     const code = { key: 'unikey', image: 'data:image/png;base64,iVBORw0KGgo=' };
     request.mockResolvedValueOnce(reply(code));
-    expect(await client.loginStart()).toEqual(code);
+    expect(await client.loginStart('tx')).toEqual(code);
     request.mockResolvedValueOnce(reply({ state: 'scanned' }));
-    expect(await client.loginCheck('unikey')).toBe('scanned');
+    expect(await client.loginCheck('tx', 'unikey')).toBe('scanned');
     request.mockResolvedValueOnce(reply(READY));
-    expect(await client.logout()).toEqual(READY);
+    expect(await client.logout('wy')).toEqual(READY);
     request.mockResolvedValueOnce(reply({ ...READY, unblock: true }));
     expect(await client.setUnblock(true)).toEqual({ ...READY, unblock: true });
     expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
-      ['/music/login-start', {}],
-      ['/music/login-check', { key: 'unikey' }],
-      ['/music/logout', {}],
+      ['/music/login-start', { platform: 'tx' }],
+      ['/music/login-check', { platform: 'tx', key: 'unikey' }],
+      ['/music/logout', { platform: 'wy' }],
       ['/music/unblock', { enabled: true }],
     ]);
-    request.mockResolvedValueOnce(reply({ ...READY, account: { nickname: '听众' } }));
-    await expect(client.logout()).rejects.toMatchObject({ code: 'invalid-response' });
+    // 退出后的状态里，退出的那个平台仍有账号时答复不可信
+    const signedIn = musicStatusSources(['wy'], { nickname: '听众', vip: null });
+    request.mockResolvedValueOnce(reply({ ...READY, sources: signedIn }));
+    await expect(client.logout('wy')).rejects.toMatchObject({ code: 'invalid-response' });
+    // 只看退出的那个平台：退出 QQ 时网易云仍登录着不算
+    request.mockResolvedValueOnce(reply({ ...READY, sources: signedIn }));
+    await expect(client.logout('tx')).resolves.toMatchObject({ sources: signedIn });
     request.mockResolvedValueOnce(reply(READY));
     await expect(client.setUnblock(true)).rejects.toMatchObject({ code: 'invalid-response' });
   });
@@ -379,7 +435,13 @@ describe('音乐客户端', () => {
   it('保存或删除 lxserver 连接、测试连接，删除后答复里不能还有连接', async () => {
     const { request, client } = setup();
     const server = { url: 'http://nas.local:9527/', username: '听众', hasToken: true };
-    const ready = { ...READY, platforms: ['wy', 'tx'], lx: 'ready', lxServer: server };
+    const ready = {
+      ...READY,
+      platforms: ['wy', 'tx'],
+      sources: musicStatusSources(['wy', 'tx']),
+      lx: 'ready',
+      lxServer: server,
+    };
     request.mockResolvedValueOnce(reply(ready));
     const input = { url: 'http://nas.local:9527', username: '听众' };
     expect(await client.configureLx(input)).toEqual(ready);
@@ -410,9 +472,6 @@ describe('音乐客户端', () => {
       enabled: true,
       failed: false,
     };
-    const component = { package: null, phase: 'installed', received: 0, failure: null };
-    request.mockResolvedValueOnce(reply(component));
-    expect(await client.lxComponent()).toEqual(component);
     for (let index = 0; index < 5; index += 1) request.mockResolvedValueOnce(reply([source]));
     await client.addLxSource({ name: 'a.js', script: 'code' });
     await client.addLxSource({ url: 'https://example.test/a.js' });
@@ -420,7 +479,6 @@ describe('音乐客户端', () => {
     await client.orderLxSources(['a.js']);
     expect(await client.removeLxSource('a.js')).toEqual([{ ...source, error: null, health: {} }]);
     expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
-      ['/music/lx-component', {}],
       ['/music/lx-source-add', { name: 'a.js', script: 'code' }],
       ['/music/lx-source-add', { url: 'https://example.test/a.js' }],
       ['/music/lx-source-toggle', { id: 'a.js', enabled: false }],
@@ -538,5 +596,184 @@ describe('音乐客户端', () => {
       '/music/favorites-list',
     ]);
     expect(request.mock.calls[8]?.[1]).toEqual({ kind: 'track', cursor: null });
+  });
+});
+
+describe('进度条缩略图', () => {
+  const SHOTS = {
+    sheets: ['https://i0.hdslb.com/bfs/videoshot/317843818.jpg'],
+    columns: 10,
+    rows: 10,
+    width: 160,
+    height: 90,
+    times: [0, 6, 12],
+  };
+  const failure = (code: string) =>
+    new BackendRequestError(400, { protocol: 1, success: false, error: { code, message: 'x' } });
+
+  it('同一首只要一次；平台不支持时记下不再要，别的失败下次重新要', async () => {
+    const { request, client } = setup();
+    request.mockResolvedValueOnce(reply({ shots: SHOTS }));
+    const first = { platform: 'bl', id: 'BV1d4411N7zD_317843818' } as const;
+    expect(await client.videoShots(first)).toEqual(SHOTS);
+    expect(await client.videoShots(first)).toEqual(SHOTS);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]?.slice(0, 2)).toEqual(['/music/video-shots', { ref: first }]);
+
+    const unsupported = { platform: 'wy', id: '1' } as const;
+    request.mockRejectedValueOnce(failure('unsupported'));
+    expect(await client.videoShots(unsupported)).toBeNull();
+    expect(await client.videoShots(unsupported)).toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    const limited = { platform: 'bl', id: 'BV1PPYk6jEQr_41871804935' } as const;
+    request.mockRejectedValueOnce(failure('rate-limited'));
+    await expect(client.videoShots(limited)).rejects.toMatchObject({ code: 'rate-limited' });
+    request.mockResolvedValueOnce(reply({ shots: null }));
+    expect(await client.videoShots(limited)).toBeNull();
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('同轨画面', () => {
+  it('选了档时请求带上档位，自动时不带', async () => {
+    const { request, client } = setup();
+    const ref = { platform: 'bl', id: 'BV1d4411N7zD_317843818' } as const;
+    const answer = {
+      stream: `/music/video/bl/${ref.id}.mp4?k=${'a'.repeat(32)}&q=16`,
+      chapters: [],
+      chapterAuthor: null,
+      subtitles: [],
+      subtitlesNeedLogin: false,
+      format: null,
+      tiers: [{ id: 16, name: '360P 流畅', locked: null }],
+    };
+    request.mockResolvedValue(reply(answer));
+    expect(await client.video(ref, { tier: 16 })).toEqual(answer);
+    await client.video(ref);
+    expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
+      ['/music/video', { ref, tier: 16 }],
+      ['/music/video', { ref }],
+    ]);
+  });
+
+  it('只要视频路由时答路径；路径不是视频路由的形状时报应答无效', async () => {
+    const { request, client } = setup();
+    const ref = { platform: 'bl', id: 'BV1d4411N7zD_317843818' } as const;
+    const stream = `/music/video/bl/${ref.id}.mp4?k=${'a'.repeat(32)}&q=16`;
+    request.mockResolvedValueOnce(reply({ stream }));
+    expect(await client.videoStream(ref, { tier: 16 })).toBe(stream);
+    expect(request.mock.calls[0]?.slice(0, 2)).toEqual(['/music/video-stream', { ref, tier: 16 }]);
+    request.mockResolvedValueOnce(reply({ stream: 'http://example.test/a.mp4' }));
+    await expect(client.videoStream(ref)).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+});
+
+describe('在线视频的画面参数', () => {
+  const FORMAT = {
+    codecs: 'avc1.64001F',
+    width: 640,
+    height: 480,
+    frameRate: 30000 / 1001,
+    bitrate: 413607,
+    dynamicRange: 'sdr',
+    tier: null,
+  };
+  const failure = (code: string) =>
+    new BackendRequestError(400, { protocol: 1, success: false, error: { code, message: 'x' } });
+
+  it('照后端答的交出；平台不报或不支持时答 null，别的失败照常报错，答复格式不对时不认', async () => {
+    const { request, client } = setup();
+    const ref = { platform: 'bl', id: 'BV1d4411N7zD_317843818' } as const;
+    request.mockResolvedValueOnce(reply({ format: FORMAT }));
+    expect(await client.videoFormat(ref)).toEqual(FORMAT);
+    expect(request.mock.calls[0]?.slice(0, 2)).toEqual(['/music/video-format', { ref }]);
+    request.mockResolvedValueOnce(reply({ format: null }));
+    expect(await client.videoFormat(ref)).toBeNull();
+    request.mockRejectedValueOnce(failure('unsupported'));
+    expect(await client.videoFormat(ref)).toBeNull();
+    request.mockRejectedValueOnce(failure('rate-limited'));
+    await expect(client.videoFormat(ref)).rejects.toMatchObject({ code: 'rate-limited' });
+    request.mockResolvedValueOnce(reply({ format: { ...FORMAT, width: -1 } }));
+    await expect(client.videoFormat(ref)).rejects.toBeDefined();
+  });
+});
+
+it('曲目资料：坏的人员略去，平台不支持时答 null，别的失败照常报错', async () => {
+  const { request, client } = setup();
+  const ref = { platform: 'wy', id: '7' } as const;
+  const person = { ref: null, name: '钱雷', roles: ['作曲'] };
+  request.mockResolvedValueOnce(
+    reply({ likes: 3, comments: null, staff: [person, { ...person, roles: [] }, { name: 1 }] }),
+  );
+  expect(await client.facts(ref)).toEqual({ likes: 3, comments: null, staff: [person] });
+  expect(request.mock.calls[0]?.slice(0, 2)).toEqual(['/music/facts', { ref }]);
+  const failure = (code: string) =>
+    new BackendRequestError(400, { protocol: 1, success: false, error: { code, message: 'x' } });
+  request.mockRejectedValueOnce(failure('unsupported'));
+  expect(await client.facts(ref)).toBeNull();
+  request.mockRejectedValueOnce(failure('rate-limited'));
+  await expect(client.facts(ref)).rejects.toMatchObject({ code: 'rate-limited' });
+});
+
+it('曲目介绍：坏的条目略去，平台不支持时答 null', async () => {
+  const { request, client } = setup();
+  const ref = { platform: 'wy', id: '7' } as const;
+  const similar = [musicTrack('8')];
+  request.mockResolvedValueOnce(
+    reply({ genres: ['民谣', 1], language: '国语', bpm: 0, similar: [...similar, {}] }),
+  );
+  expect(await client.about(ref)).toEqual({
+    genres: ['民谣'],
+    language: '国语',
+    bpm: null,
+    tags: [],
+    screen: [],
+    awards: [],
+    similar,
+    playlists: [],
+  });
+  expect(request.mock.calls[0]?.slice(0, 2)).toEqual(['/music/about', { ref }]);
+  request.mockRejectedValueOnce(
+    new BackendRequestError(400, {
+      protocol: 1,
+      success: false,
+      error: { code: 'unsupported', message: 'x' },
+    }),
+  );
+  expect(await client.about(ref)).toBeNull();
+});
+
+describe('视频信息', () => {
+  const INFO = {
+    followers: 4038,
+    publishedAt: 1775276051000,
+    description: null,
+    plays: 164377,
+    likes: 6044,
+    coins: 324,
+    favorites: 3108,
+    tags: ['吉他'],
+    original: true,
+    series: null,
+    song: null,
+  };
+  const failure = (code: string) =>
+    new BackendRequestError(400, { protocol: 1, success: false, error: { code, message: 'x' } });
+
+  it('照后端答的交出；平台不支持时答 null，别的失败照常报错；某项不对只缺那一项，整份不是信息时不认', async () => {
+    const { request, client } = setup();
+    const ref = { platform: 'bl', id: 'BV1B1DKBCEbg_1' } as const;
+    request.mockResolvedValueOnce(reply({ info: INFO }));
+    expect(await client.videoInfo(ref)).toEqual(INFO);
+    expect(request.mock.calls[0]?.slice(0, 2)).toEqual(['/music/video-info', { ref }]);
+    request.mockRejectedValueOnce(failure('unsupported'));
+    expect(await client.videoInfo(ref)).toBeNull();
+    request.mockRejectedValueOnce(failure('rate-limited'));
+    await expect(client.videoInfo(ref)).rejects.toMatchObject({ code: 'rate-limited' });
+    request.mockResolvedValueOnce(reply({ info: { ...INFO, likes: -1 } }));
+    expect(await client.videoInfo(ref)).toEqual({ ...INFO, likes: null });
+    request.mockResolvedValueOnce(reply({ info: 'x' }));
+    await expect(client.videoInfo(ref)).rejects.toBeDefined();
   });
 });

@@ -133,7 +133,7 @@ function measure(): string[] {
 
 /**
  * 等页面切换、面板展开这类有限动画结束后再测量。循环动画（背景、加载转圈）不等。
- * 随滚动推进的动画（截断渐隐）不在文档时间线上、不会结束，也不等
+ * 随滚动推进的动画（截断渐隐）不在文档时间线上、不会结束，也不等；播放进度的动画与曲目等长，同样不等
  */
 async function settled(page: Page): Promise<void> {
   await page.evaluate(() =>
@@ -143,7 +143,9 @@ async function settled(page: Page): Promise<void> {
         .filter(
           (animation) =>
             animation.timeline === document.timeline &&
-            animation.effect?.getComputedTiming().iterations !== Infinity,
+            animation.effect instanceof KeyframeEffect &&
+            animation.effect.getComputedTiming().iterations !== Infinity &&
+            !animation.effect.target?.matches('[data-seek-fill], [data-seek-follow]'),
         )
         .map((animation) => animation.finished.catch(() => undefined)),
     ),

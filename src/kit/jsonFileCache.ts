@@ -79,6 +79,8 @@ export function createJsonFileCache<T>(
   let writing: Promise<boolean> = Promise.resolve(true);
   let generation = 0;
   let clearing: Promise<boolean> | null = null;
+  /** 文件在但读不出：这时不写回，原有条目留着，下一次保存前重读 */
+  let unread = false;
   let state = EMPTY_JSON_FILE_CACHE;
 
   function publish(change: Partial<JsonFileCacheState>): void {
@@ -100,9 +102,11 @@ export function createJsonFileCache<T>(
     const answer = await settle(() => host.file.read(filePath));
     if (disposed || mine !== generation) return;
     if (!answer || answer.success === false) {
-      publish({ loaded: true, failed: !answer || answer.code !== 'NOT_FOUND' });
+      unread = !answer || answer.code !== 'NOT_FOUND';
+      publish({ loaded: true, failed: unread });
       return;
     }
+    unread = false;
     if (answer.content.length <= options.bytes) {
       try {
         const data: unknown = JSON.parse(answer.content);
@@ -157,7 +161,8 @@ export function createJsonFileCache<T>(
     async save(key, entry) {
       const mine = generation;
       await ready;
-      if (disposed || mine !== generation || clearing) return false;
+      if (unread) await hydrate();
+      if (disposed || mine !== generation || clearing || unread) return false;
       entries.delete(key);
       if (entry !== null) entries.set(key, entry);
       const text = serialize();
@@ -182,6 +187,7 @@ export function createJsonFileCache<T>(
           return answer?.success === true;
         });
         const ok = await writing;
+        if (ok) unread = false;
         publish({
           loaded: true,
           clearing: false,

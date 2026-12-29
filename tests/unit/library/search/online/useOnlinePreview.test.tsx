@@ -21,6 +21,7 @@ import {
 } from '../../../../../src/playback/musicClient.ts';
 import { musicStatusKey, type MusicStatusRead } from '../../../../../src/playback/musicStatus.ts';
 import { startSearchOnlinePref } from '../../../../../src/playback/searchOnlinePref.ts';
+import type { MusicPlatform } from '../../../../../src/server/musicObjects.ts';
 import type {
   MusicSearchItems,
   MusicSearchKind,
@@ -39,6 +40,7 @@ const ITEMS: { readonly [K in MusicSearchKind]: readonly MusicSearchItems[K][] }
   album: [musicAlbum('b1')],
   track: [musicTrack('t1')],
   playlist: [musicPlaylist('p1')],
+  mv: [],
 };
 
 interface Pending {
@@ -68,7 +70,10 @@ describe('下拉里在线音乐一区的取数', () => {
     vi.useRealTimers();
   });
 
-  function setup(read: MusicStatusRead = { status: 'unknown' }) {
+  function setup(
+    read: MusicStatusRead = { status: 'unknown' },
+    platform = atom<MusicPlatform>('wy'),
+  ) {
     const host = installFakeHost();
     const store = createStore();
     const pending: Pending[] = [];
@@ -83,7 +88,7 @@ describe('下拉里在线音乐一区的取数', () => {
           });
         }),
     };
-    const search: OnlineSearch = startOnlineSearch(store, client);
+    const search: OnlineSearch = startOnlineSearch(store, client, undefined, platform);
     const reconnect = vi.fn(async () => {});
     const status = { state: atom(read), refresh() {}, apply() {}, reconnect, dispose() {} };
     const prefs = startSearchOnlinePref(store, createMemoryConfigWriter(host.fb), host.fb);
@@ -110,9 +115,28 @@ describe('下拉里在线音乐一区的取数', () => {
       if (!seen.current) throw new Error('还没渲染');
       return seen.current.view;
     };
-    const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
-    return { pending, prefs, reconnect, render, view, advance, seen };
+    const advance = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    return { pending, prefs, reconnect, render, view, advance, seen, store };
   }
+
+  it('换平台后向新平台要，不沿用上一个平台到时的结论', async () => {
+    const platform = atom<MusicPlatform>('wy');
+    const { pending, render, view, advance, store } = setup(undefined, platform);
+    render('Nujabes');
+    advance(800);
+    for (const call of pending.splice(0)) call.answer();
+    await flush();
+    advance(5000);
+    act(() => store.set(platform, 'tx'));
+    expect(view().phase).toBe('waiting');
+    advance(800);
+    for (const call of pending) call.answer();
+    await flush();
+    expect(view()).toMatchObject({ phase: 'ready', tracks: ITEMS.track });
+  });
 
   it('停顿后一起取艺人、专辑、曲目，三类都答回才交出', async () => {
     const { pending, render, view, advance } = setup();
@@ -134,6 +158,40 @@ describe('下拉里在线音乐一区的取数', () => {
       albums: ITEMS.album,
       tracks: ITEMS.track,
     });
+  });
+
+  it('换词后新结果到齐前留着上一批；清空再输入时不拿出清空前的结果', async () => {
+    const { pending, render, view, advance } = setup();
+    const answerAll = async () => {
+      advance(800);
+      for (const call of pending.splice(0)) call.answer();
+      await flush();
+    };
+    render('Nujabes');
+    await answerAll();
+    render('Nujabes luv');
+    expect(view()).toMatchObject({ phase: 'ready', text: 'Nujabes', tracks: ITEMS.track });
+    await answerAll();
+    expect(view()).toMatchObject({ phase: 'ready', text: 'Nujabes luv' });
+    render('');
+    render('Feather');
+    expect(view().phase).toBe('waiting');
+  });
+
+  it('上一次失败时换词也留着原样，点重试才换回占位', async () => {
+    const { pending, render, view, advance, seen } = setup();
+    render('Nujabes');
+    advance(800);
+    for (const call of pending.splice(0)) call.fail('timeout');
+    await flush();
+    render('Nujabes luv');
+    expect(view().phase).toBe('failed');
+    advance(800);
+    for (const call of pending.splice(0)) call.fail('timeout');
+    await flush();
+    act(() => seen.current?.retry());
+    advance(0);
+    expect(view().phase).toBe('waiting');
   });
 
   it('等满 5 秒还没答回的类别不画，之后到了也不插进来', async () => {
@@ -164,11 +222,11 @@ describe('下拉里在线音乐一区的取数', () => {
       status: 'ready',
       music: {
         platforms: [],
+        sources: [],
         ncm: 'missing',
         lx: 'unconfigured',
         lxServer: null,
         lxHosted: false,
-        account: null,
         unblock: false,
       },
     });

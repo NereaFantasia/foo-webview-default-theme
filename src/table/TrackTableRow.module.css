@@ -14,3 +14,91 @@
 .secondary {
   color: var(--colorNeutralForeground2);
 }
+
+/* 格内的内容与手柄叠放在同一格：悬停这一行时内容淡出、手柄淡入。隐藏的一方淡出结束后才设为
+   `visibility: hidden`，不再接收指针，也不进入读屏 */
+.slot {
+  display: grid;
+  width: 100%;
+  align-items: center;
+  justify-items: end;
+}
+
+.slot[data-slot='status'] {
+  justify-items: center;
+}
+
+.value,
+.handle {
+  grid-area: 1 / 1;
+}
+
+.value {
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+.handle {
+  display: grid;
+  opacity: 0;
+  visibility: hidden;
+  color: var(--text-secondary);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility 0s linear var(--motion-faster);
+}
+
+.handle[data-disabled] {
+  color: var(--colorNeutralForegroundDisabled);
+  cursor: not-allowed;
+}
+
+.handle:active:not([data-disabled]) {
+  cursor: grabbing;
+}
+
+/* 缩略图列藏着时的播放键：悬停这一行时顶替序号或状态 */
+.playKey {
+  grid-area: 1 / 1;
+  display: flex;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility var(--motion-faster);
+}
+
+[data-table-item-key]:hover .playKey,
+.playKey[data-opening] {
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (forced-colors: active) {
+  .handle[data-disabled] {
+    forced-color-adjust: none;
+    color: GrayText;
+  }
+}
+
+[data-table-item-key]:hover .value,
+.value:has(+ .playKey[data-opening]) {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility 0s linear var(--motion-faster);
+}
+
+[data-table-item-key]:hover .handle {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}

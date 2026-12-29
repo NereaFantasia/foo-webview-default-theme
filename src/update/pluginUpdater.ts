@@ -25,7 +25,12 @@ import {
 } from './pluginRelease.ts';
 import { fetchVerified, type ReleaseHttp } from './releaseFetch.ts';
 import { templateFiles, type TemplateFileHost, type TemplateFiles } from './templateFiles.ts';
-import { EFFECTIVE_UPDATE_MODE, type UpdaterService, type UpdatePublication } from './updater.ts';
+import {
+  EFFECTIVE_UPDATE_MODE,
+  type UpdaterOptions,
+  type UpdaterService,
+  type UpdatePublication,
+} from './updater.ts';
 import { loadPointer } from './updateState.ts';
 
 interface PluginOffer {
@@ -63,6 +68,8 @@ interface PluginUpdaterOptions {
   readonly host?: PluginUpdateHost;
   readonly keys?: readonly PublishedKey[];
   readonly pause?: () => Promise<void>;
+  /** 同 `UpdaterOptions` 的 `leaving`，用于退出 foobar2000 安装组件 */
+  readonly leaving?: UpdaterOptions['leaving'];
 }
 const FAILED_FILE = 'state/failed-plugin-releases.json';
 const WRITE_CHUNK = 4 * 1024 * 1024;
@@ -95,6 +102,7 @@ export function startPluginUpdater(
   const host = options.host ?? fb;
   const keys = options.keys ?? BUILT_IN_KEYS;
   const pause = options.pause ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
+  const leaving = options.leaving ?? ((quit) => quit());
   const status = atom<PluginUpdateStatus>({ phase: 'off' });
   let disposed = false;
   let generation = 0;
@@ -441,7 +449,8 @@ export function startPluginUpdater(
           throw new Error('退出授权未获确认');
         check();
         show({ phase: 'restarting', version: selected.release.version });
-        if (!(await hostCommand(() => host.misc.exit()))) throw new Error('无法退出 foobar2000');
+        if (!(await leaving(() => hostCommand(() => host.misc.exit()))))
+          throw new Error('无法退出 foobar2000');
         // 宿主没有按时退出时，复查事务才能读到执行器的结果；正常退出时页面在这之前就已经关了
         schedule(10_000);
       });

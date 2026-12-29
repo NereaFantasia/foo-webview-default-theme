@@ -1,11 +1,20 @@
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useMemo, useState } from 'react';
+import { choice, choiceSet } from '../../kit/jsonRead.ts';
+import { recordOf } from '../../kit/localPref.ts';
 import { useService } from '../../kit/useService.ts';
-import type { MusicAlbum, MusicAlbumSubType, MusicRef } from '../../server/musicObjects.ts';
+import {
+  MUSIC_ALBUM_SUBTYPES,
+  type MusicAlbum,
+  type MusicAlbumSubType,
+  type MusicRef,
+} from '../../server/musicObjects.ts';
 import { artistAlbumSearchKey, artistAlbumSearchKeyOf } from './artistAlbumSearch.ts';
 import { artistAlbumsKey, artistAlbumsKeyOf, type ArtistAlbumsState } from './artistAlbums.ts';
 import {
   DEFAULT_RELEASE_SORT,
+  KIND_ORDER,
+  RELEASE_SORT_FIELDS,
   findReleases,
   kindOptions,
   layoutReleases,
@@ -30,6 +39,31 @@ export interface ReleaseView {
   readonly kinds: ReadonlySet<ReleaseKind>;
   readonly versions: ReadonlySet<MusicAlbumSubType>;
 }
+
+/** 发行列表的筛选与排序的编解码 */
+export const RELEASE_VIEW_CODEC = {
+  encode: ({ query, sort, kinds, versions }: ReleaseView): unknown => ({
+    query,
+    sort,
+    kinds: [...kinds],
+    versions: [...versions],
+  }),
+  decode(value: unknown): ReleaseView | undefined {
+    const saved = recordOf(value);
+    const { field, descending } = recordOf(saved.sort);
+    const known = choice(RELEASE_SORT_FIELDS, field);
+    const kinds = choiceSet(KIND_ORDER, saved.kinds);
+    const versions = choiceSet(MUSIC_ALBUM_SUBTYPES, saved.versions);
+    const { query } = saved;
+    return known &&
+      typeof descending === 'boolean' &&
+      kinds &&
+      versions &&
+      typeof query === 'string'
+      ? { query, sort: { field: known, descending }, kinds, versions }
+      : undefined;
+  },
+};
 
 const FRESH: ReleaseView = {
   query: '',

@@ -64,6 +64,7 @@ export function ArtistLinksHarness() {
       record({ kind: 'play', index });
     },
     menu() {},
+    drag() {},
     rate() {},
   };
   return (

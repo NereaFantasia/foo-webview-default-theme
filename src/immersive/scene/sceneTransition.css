@@ -1,9 +1,34 @@
-/* 场景动作的视图过渡期间，根元素不生成快照，页面照常实时绘制。
-   过渡的伪元素不接收指针。已在场元素点到点移动的时长与曲线由脚本写入变量 */
-html[data-scene-transition] {
-  view-transition-name: none;
+/* 场景动作的视图过渡期间，整页也进入过渡层，只显示它的新画面，不淡变。新画面是实时的，背景与歌词照常重绘。
+   具名元素的 `backdrop-filter` 只取得到过渡层里的内容。整页不进入过渡层时，键与胶囊只有落在封面快照上才有模糊 */
+html[data-scene-transition]::view-transition-old(root) {
+  display: none;
 }
 
+html[data-scene-transition]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* 整块换掉内容时（换场景、换预设、进入 Coverflow），整页的旧画面在新画面之上淡出，侧栏等不具名的内容随之淡出。
+   换预设与进入 Coverflow 时背景的渲染器不变，两份画面里的背景几乎相同，看不出叠加 */
+html[data-scene-transition='scene']::view-transition-old(root),
+html[data-scene-transition='layout']::view-transition-old(root) {
+  z-index: 1;
+  display: block;
+  animation: scene-fade-out var(--scene-exit-duration) linear both;
+  mix-blend-mode: normal;
+}
+
+html[data-scene-transition='layout']::view-transition-old(root) {
+  animation-duration: var(--scene-fade-duration);
+}
+
+/* 图纸的罗盘封面与预设的封面同名，换场景时由一处移到另一处 */
+html[data-scene-transition] [data-dial-cover] {
+  view-transition-name: scene-cover;
+}
+
+/* 过渡的伪元素不接收指针。已在场元素点到点移动的时长与曲线由脚本写入变量 */
 html[data-scene-transition]::view-transition,
 html[data-scene-transition]::view-transition-group(*),
 html[data-scene-transition]::view-transition-image-pair(*),
@@ -19,19 +44,19 @@ html[data-scene-transition]::view-transition-group(*) {
 
 /* 视图过渡中具名元素的通用规则
 
-   过渡的伪元素树显示在所有活动内容之上。过渡期间须保持可见的元素（页签、键、胶囊、编辑条、浮层）都要具名，
+   过渡的伪元素树显示在所有活动内容之上。过渡期间须保持可见的元素（键、胶囊、浮层）都要具名，
    否则会被满幅封面的快照盖住，直到过渡结束才重新出现。
    名称只在过渡进行时挂载：具名元素是 `backdrop-filter` 的背景根，名称一直挂着会使它上面与内部的毛玻璃失去模糊。
    名称只挂在过渡进行中不会被移除的元素上。具名元素在动画阶段从 DOM 移除时，浏览器会提前结束整次过渡，动画不再播放。
    提示气泡、菜单等点击后才移除的表面因此不能直接具名。
 
-   带毛玻璃的具名元素，其 `backdrop-filter` 由过渡转移到它的快照组上。组绘制在封面的快照之上，能取到封面，但组不带圆角。
-   圆角由元素经 `useRootRadius` 写到根变量中（胶囊 `--scene-capsule-radius`、编辑条 `--scene-edit-bar-radius`），
+   带毛玻璃的具名元素，其 `backdrop-filter` 由过渡转移到它的快照组上。组绘制在整页与封面的快照之上，能取到它们，但组不带圆角。
+   圆角由元素经 `useRootRadius` 写到根变量中（胶囊 `--scene-capsule-radius`、编辑面板 `--scene-panel-radius`），
    键都是圆形或胶囊形。
 
    快照组按名称出现的先后叠放。只在新状态中具名的元素排在最后，如退出 Coverflow 回到满幅封面时的封面，
-   会盖住排在前面的页签、键与胶囊。因此叠放次序用 `z-index` 固定：胶囊的玻璃面最低，往上依次是胶囊的头部与折叠部分、
-   页签与编辑条、键、浮层 */
+   会盖住排在前面的键与胶囊。因此叠放次序用 `z-index` 固定：胶囊的玻璃面最低，往上依次是胶囊的头部与折叠部分、
+   键、编辑面板的玻璃面与正文、浮层 */
 html[data-scene-transition]::view-transition-group(scene-capsule-glass) {
   z-index: 1;
   border-radius: var(--scene-capsule-radius, 0);
@@ -41,21 +66,39 @@ html[data-scene-transition]::view-transition-group(*.scene-capsule-part) {
   z-index: 2;
 }
 
-html[data-scene-transition]::view-transition-group(*.scene-top) {
-  z-index: 3;
-}
-
-html[data-scene-transition]::view-transition-group(*.scene-edit-bar) {
-  border-radius: var(--scene-edit-bar-radius, 0);
-}
-
 html[data-scene-transition]::view-transition-group(*.scene-key) {
   z-index: 4;
   border-radius: 9999px;
 }
 
-html[data-scene-transition]::view-transition-group(scene-overlay) {
+html[data-scene-transition]::view-transition-group(scene-panel-glass) {
   z-index: 5;
+  border-radius: var(--scene-panel-radius, 0);
+}
+
+html[data-scene-transition]::view-transition-group(scene-panel) {
+  z-index: 6;
+}
+
+html[data-scene-transition]::view-transition-group(scene-overlay) {
+  z-index: 7;
+}
+
+/* 编辑面板不随场景滑动或淡变，只显示实时的新画面。换布局时面板的高度会变，底板的快照不能按旧高度走 */
+html[data-scene-transition]::view-transition-group(scene-panel-glass),
+html[data-scene-transition]::view-transition-group(scene-panel) {
+  animation: none;
+}
+
+html[data-scene-transition]::view-transition-old(scene-panel-glass),
+html[data-scene-transition]::view-transition-old(scene-panel) {
+  display: none;
+}
+
+html[data-scene-transition]::view-transition-new(scene-panel-glass),
+html[data-scene-transition]::view-transition-new(scene-panel) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 /* 信息行在居中与常规布局中的对齐方式不同，新旧画面叠加淡变时会同时出现两份文字。

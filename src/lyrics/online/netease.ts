@@ -70,7 +70,8 @@ function withExtras(
 
 /**
  * 网易云音乐：网页端搜索接口与不加密的 v1 歌词接口。有 YRC 逐字词时用它，配 YRC 那套时间写的译文
- * 与音译；没有再用逐行 LRC。应答前几行是 JSON 写的作词作曲信息，两种解析都跳过不是方括号开头的行
+ * 与音译；没有再用逐行 LRC。应答前几行是 JSON 写的作词作曲信息：带时间轴的解析跳过不是方括号开头的行，
+ * 没有时间轴时由 `plainContent` 还原成文字
  */
 export function createNeteaseSource(host: LyricsHttpHost): LyricsSource {
   return {

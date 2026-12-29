@@ -10,11 +10,13 @@ import { lyricsCacheKey } from '../../../lyrics/lyricsCache.ts';
 import { lyricsDisplayKey } from '../../../lyrics/lyricsDisplay.ts';
 import { lyricsMotionKey } from '../../../lyrics/lyricsMotion.ts';
 import { LyricsPlayer } from '../../../lyrics/LyricsPlayer.tsx';
+import { LyricsPrivacy } from '../../../lyrics/LyricsPrivacy.tsx';
+import { LyricsSourceIcon } from '../../../lyrics/LyricsSourceIcon.tsx';
 import type { LyricsClockFace } from '../../../lyrics/lyricsDriver.ts';
 import { isWordLevel } from '../../../lyrics/lyricsText.ts';
 import { useRightCard } from '../rightCardContext.ts';
 import { LyricsReading } from './LyricsReading.tsx';
-import { LyricsSubpageHeading } from './LyricsSubpageHeading.tsx';
+import { RightCardHeading } from '../RightCardHeading.tsx';
 import styles from './LyricsDetailPage.module.css';
 
 export function LyricsDetailPage({
@@ -62,7 +64,8 @@ export function LyricsDetailPage({
   const ready = state.status === 'ready' ? state : null;
   const heading = (
     <header>
-      <LyricsSubpageHeading
+      <RightCardHeading
+        home="lyrics"
         title={t(
           place.id === 'lyricsCandidate'
             ? 'lyrics.preview'
@@ -90,6 +93,7 @@ export function LyricsDetailPage({
                 checked={false}
                 onChange={(_, data) => void prefs.setEnabled(data.checked, locale)}
               />
+              <LyricsPrivacy />
             </div>
           ) : preview.status === 'failed' || preview.status === 'missing' ? (
             <div className={styles.empty}>
@@ -234,7 +238,10 @@ export function LyricsDetailPage({
       <div className={styles.details}>
         <dl>
           <dt>{t('lyrics.sourceLabel')}</dt>
-          <dd>{t(`lyrics.source.${ready.source}`)}</dd>
+          <dd className={styles.source}>
+            <LyricsSourceIcon source={ready.source} />
+            {t(`lyrics.source.${ready.source}`)}
+          </dd>
           <dt>{t('lyrics.format')}</dt>
           <dd>{t(`lyrics.${kind}`)}</dd>
           <dt>{t('lyrics.lineCount')}</dt>

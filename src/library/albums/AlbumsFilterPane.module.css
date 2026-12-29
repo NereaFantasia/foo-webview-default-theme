@@ -1,0 +1,10 @@
+/* 筛选栏收起后出现，等封面墙移开再淡入 */
+.conditions {
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalXXL) var(--spacingVerticalS);
+  animation: conditions-in var(--motion-fast) var(--curveLinear);
+}
+@keyframes conditions-in {
+  from {
+    opacity: 0;
+  }
+}

@@ -1,4 +1,6 @@
 import { Popover, makeStyles, tokens } from '@fluentui/react-components';
+// 补全与提示开着时输入框仍要能点，不用会挡住整页指针的包装件 Popover，只借它的浮层动效
+import { FLYOUT_MOTION } from '../../motion/Surfaces.tsx';
 import {
   ErrorCircle16Regular,
   Info16Regular,
@@ -132,6 +134,7 @@ export function CompletionPopup({
     <Popover
       open
       trapFocus={false}
+      surfaceMotion={FLYOUT_MOTION}
       positioning={{
         target,
         position: 'below',
@@ -196,6 +199,7 @@ export function HintBubble({
     <Popover
       open
       trapFocus={false}
+      surfaceMotion={FLYOUT_MOTION}
       positioning={{ target, position: 'below', align: 'start', offset: { mainAxis: 4 } }}
     >
       <PopoverSurface className={classes.hint} data-syntax-hint={hint.level}>

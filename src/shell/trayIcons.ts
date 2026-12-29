@@ -1,41 +1,45 @@
 import {
-  Record24Regular,
-  ArrowRepeat124Regular,
-  ArrowRepeatAll24Regular,
-  ArrowRepeatAllOff24Regular,
-  ArrowShuffle24Regular,
-  FolderOpen24Regular,
-  MusicNote124Regular,
-  Next24Regular,
-  Play24Regular,
-  Previous24Regular,
-  SignOut24Regular,
-  Window24Regular,
-  Subtitles24Regular,
-  LockClosed24Regular,
+  ArrowExit16Regular,
+  Checkmark16Regular,
+  LockClosed16Regular,
+  Next20Filled,
+  Pause20Filled,
+  PictureInPicture16Regular,
+  Play20Filled,
+  Previous20Filled,
+  Speaker216Regular,
+  SpeakerMute16Regular,
+  Subtitles16Regular,
+  Window16Regular,
   type FluentIcon,
 } from '@fluentui/react-icons';
-import { createElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { ORDER_KEY_ICONS } from '../playback/playerIcons.ts';
 import type { TrayIconName, TrayIconSvg } from '../playback/trayMenu.ts';
 
-/** 托盘菜单每一项的图标。七种顺序与主窗的顺序菜单用同一套，免得看着像两份状态 */
+/** 托盘菜单每一项的图标：播放三键 20 实心，其余 16 线框。七种顺序与主窗口的顺序菜单用同一套 */
 const TRAY_ICONS: Readonly<Record<TrayIconName, FluentIcon>> = {
-  previous: Previous24Regular,
-  playPause: Play24Regular,
-  next: Next24Regular,
-  showMainWindow: Window24Regular,
-  desktopLyrics: Subtitles24Regular,
-  desktopLyricsLock: LockClosed24Regular,
-  exit: SignOut24Regular,
-  'order:default': ArrowRepeatAllOff24Regular,
-  'order:repeat-playlist': ArrowRepeatAll24Regular,
-  'order:repeat-track': ArrowRepeat124Regular,
-  'order:random': ArrowShuffle24Regular,
-  'order:shuffle-tracks': MusicNote124Regular,
-  'order:shuffle-albums': Record24Regular,
-  'order:shuffle-folders': FolderOpen24Regular,
+  previous: Previous20Filled,
+  play: Play20Filled,
+  pause: Pause20Filled,
+  next: Next20Filled,
+  volume: Speaker216Regular,
+  muted: SpeakerMute16Regular,
+  showMainWindow: Window16Regular,
+  miniPlayer: PictureInPicture16Regular,
+  desktopLyrics: Subtitles16Regular,
+  desktopLyricsLock: LockClosed16Regular,
+  checked: Checkmark16Regular,
+  exit: ArrowExit16Regular,
+  'order:default': ORDER_KEY_ICONS.default,
+  'order:repeat-playlist': ORDER_KEY_ICONS['repeat-playlist'],
+  'order:repeat-track': ORDER_KEY_ICONS['repeat-track'],
+  'order:random': ORDER_KEY_ICONS.random,
+  'order:shuffle-tracks': ORDER_KEY_ICONS['shuffle-tracks'],
+  'order:shuffle-albums': ORDER_KEY_ICONS['shuffle-albums'],
+  'order:shuffle-folders': ORDER_KEY_ICONS['shuffle-folders'],
 };
 
 const SVG_OPEN = /<svg\b[^>]*>/i;
@@ -52,21 +56,25 @@ export function iconSvgOf(markup: string): TrayIconSvg | undefined {
   return content ? { viewBox, content } : undefined;
 }
 
+const cache = new Map<ReactElement['type'], TrayIconSvg | undefined>();
+
 /**
- * 托盘图标的取值函数。Fluent 的图标只以 React 组件发布，路径数据不单独导出，
+ * 宿主弹出菜单要的图标数据。Fluent 的图标只以 React 组件发布，路径数据不单独导出，
  * 所以第一次用到时在一个不挂进页面的节点上同步渲染一遍，取出标记后卸掉，结果缓存起来
  * 要在 React 的渲染与副作用之外调用：同步渲染不能套在另一次渲染里
  */
+export function menuIconOf(icon: ReactElement['type']): TrayIconSvg | undefined {
+  if (cache.has(icon)) return cache.get(icon);
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  flushSync(() => root.render(createElement(icon)));
+  const svg = iconSvgOf(container.innerHTML);
+  root.unmount();
+  cache.set(icon, svg);
+  return svg;
+}
+
+/** 托盘图标的取值函数 */
 export function createTrayIcons(): (name: TrayIconName) => TrayIconSvg | undefined {
-  const cache = new Map<TrayIconName, TrayIconSvg | undefined>();
-  return (name) => {
-    if (cache.has(name)) return cache.get(name);
-    const container = document.createElement('div');
-    const root = createRoot(container);
-    flushSync(() => root.render(createElement(TRAY_ICONS[name])));
-    const svg = iconSvgOf(container.innerHTML);
-    root.unmount();
-    cache.set(name, svg);
-    return svg;
-  };
+  return (name) => menuIconOf(TRAY_ICONS[name]);
 }

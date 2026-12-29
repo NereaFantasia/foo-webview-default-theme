@@ -4,6 +4,8 @@
   min-width: 0;
   flex: 1;
   overflow: auto;
+  /* 滚动条的位置一直留着：展开一个目录让列表超出一屏时宽度不变，开合动画不会因尺寸变化当场停下 */
+  scrollbar-gutter: stable;
   outline: none;
 }
 .space {
@@ -22,12 +24,14 @@
   cursor: default;
   border-radius: var(--borderRadiusMedium);
   color: var(--colorNeutralForeground1);
+  background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 .row:hover {
-  background-image: linear-gradient(var(--state-hover), var(--state-hover));
+  --hover-tint: var(--state-hover);
 }
 .row:active {
-  background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
+  --hover-tint: var(--state-pressed);
 }
 .row > svg {
   flex: 0 0 20px;
@@ -54,7 +58,7 @@
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: var(--borderRadiusSmall);
+  border-radius: var(--borderRadiusMedium);
   background: transparent;
   color: inherit;
   cursor: pointer;

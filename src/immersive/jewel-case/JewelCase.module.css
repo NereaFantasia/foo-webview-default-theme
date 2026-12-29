@@ -1,0 +1,22 @@
+/* 舞台铺满外框。canvas 背景透明，盒子的透明处透出沉浸视图的背景 */
+.root {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+
+.view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* 曲目表所在的层。透视距离与镜头相同，使曲目表的变换与三维中的内页重合。只有曲目表响应指针 */
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}

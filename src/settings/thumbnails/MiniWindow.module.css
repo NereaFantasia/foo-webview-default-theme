@@ -51,6 +51,12 @@
   stroke: var(--line);
 }
 
+/* 播放栏在主视图里时主视图没有边线，左边渐隐到窗口背景；其余三边在画面外 */
+.feathered {
+  fill: var(--bg-pane);
+  filter: blur(10px);
+}
+
 .stroke {
   fill: none;
   stroke: color-mix(in srgb, var(--colorNeutralForeground1) 40%, transparent);

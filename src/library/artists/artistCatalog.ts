@@ -2,14 +2,13 @@ import { atom, type Atom } from 'jotai/vanilla';
 import type { AlbumsState } from '../albums.ts';
 import { albumArtistRows, type ArtistRow, type CreditedArtistsState } from './artistIndex.ts';
 import { artistComparator, isCompilation } from './artistNames.ts';
-import type { ArtistPrefs } from './artistPrefs.ts';
+import type { ArtistBasis, ArtistPrefs } from './artistPrefs.ts';
 import { findTidyIssues } from './artistTidy.ts';
 
 export interface ArtistCatalogDeps {
   readonly albums: Atom<AlbumsState>;
   readonly credited: Atom<CreditedArtistsState>;
   readonly prefs: Atom<ArtistPrefs>;
-  readonly temporary: Atom<boolean>;
   readonly compilations: Atom<ReadonlySet<string>>;
   readonly ignored: Atom<ReadonlySet<string>>;
 }
@@ -23,7 +22,7 @@ export function createArtistCatalog(deps: ArtistCatalogDeps) {
     return [...rows.values()];
   });
   const state = atom((get) => {
-    const credited = get(deps.prefs).basis === 'credited' || get(deps.temporary);
+    const credited = get(deps.prefs).basis === 'credited';
     const library = get(deps.albums);
     const credits = get(deps.credited);
     const rows = credited ? (credits.rows ?? []) : get(own);
@@ -35,14 +34,27 @@ export function createArtistCatalog(deps: ArtistCatalogDeps) {
         ? credits.rows !== null
         : library.status === 'ready' || library.albums.length > 0,
       truncated: credited ? credits.truncated : library.truncated,
-      basis: credited ? ('credited' as const) : ('albumArtist' as const),
       issues: findTidyIssues(
         rows.filter((row) => !!row.name && !isCompilation(row.name, compilations)),
         get(deps.ignored),
       ),
     };
   });
-  return { own, all, state };
+  /** 查一位艺人在不在媒体库中，两份清单都要读到：`ready` 之后 `all` 里没有的才是不在 */
+  const lookup = atom((get): 'loading' | 'ready' | 'failed' => {
+    const library = get(deps.albums).status;
+    const credits = get(deps.credited);
+    if (library === 'ready' && credits.rows) return 'ready';
+    return library === 'failed' || credits.status === 'failed' ? 'failed' : 'loading';
+  });
+  /** 改名与查询这几位时用的标签字段。只参与、没有自己专辑的艺人不在专辑艺术家标签里，一律用曲目艺术家 */
+  const basisOf = atom((get) => {
+    const { basis } = get(deps.prefs);
+    const albumArtists = new Set(get(own).map((row) => row.name));
+    return (names: readonly string[]): ArtistBasis =>
+      names.every((name) => albumArtists.has(name)) ? basis : 'credited';
+  });
+  return { all, state, lookup, basisOf };
 }
 
 export function filterArtists(

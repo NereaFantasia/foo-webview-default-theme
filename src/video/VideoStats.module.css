@@ -1,0 +1,70 @@
+/* 统计信息面板，质地同按键提示（VideoOsd.module.css） */
+.panel {
+  position: absolute;
+  top: var(--spacingVerticalL);
+  left: var(--spacingHorizontalL);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacingHorizontalS);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalXS) var(--spacingVerticalS)
+    var(--spacingHorizontalM);
+  border-radius: var(--borderRadiusMedium);
+  background: color-mix(in srgb, var(--colorNeutralBackground1) 80%, transparent);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--shadow16);
+  color: var(--colorNeutralForeground1);
+  user-select: text;
+}
+/* 全窗口的标题条高 48（VideoPage.module.css 的 .overlay），面板排在它下面 */
+.panel[data-below-title] {
+  top: calc(48px + var(--spacingVerticalL));
+}
+.stats {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: var(--spacingHorizontalM);
+  margin: var(--spacingVerticalXS) 0 0;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  white-space: nowrap;
+}
+.stats dt {
+  text-align: right;
+  font-weight: var(--fontWeightSemibold);
+}
+.stats dd {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  margin: 0;
+  font-family: var(--fontFamilyMonospace);
+}
+/* 走势线：给定宽度，否则 SVG 按 viewBox 的比例撑宽整个面板；有空位时向右长满 */
+.chart {
+  flex: 1 0 auto;
+  width: 96px;
+  height: 20px;
+  color: var(--colorBrandForeground1);
+  overflow: visible;
+}
+.line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.area {
+  fill: currentColor;
+  fill-opacity: 0.2;
+}
+.axis {
+  stroke: var(--line-subtle);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+/* 带图的数值留出最长读数的宽度并靠右，几行的单位对齐在行尾 */
+.chart + span {
+  min-width: 9ch;
+  text-align: right;
+}

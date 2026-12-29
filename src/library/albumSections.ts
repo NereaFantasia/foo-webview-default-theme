@@ -10,7 +10,10 @@ import {
 // 专辑清单的过滤、排序与分节：一次取全之后都在客户端做，换分节或排序不打宿主
 // 入参数组一律不改，返回新数组
 
-/** 分节依据。`album` 是不分节的平铺档；取值与 config 里存的一致，改名要写迁移 */
+/**
+ * 分节依据。`album` 是不分节的平铺档；`custom` 按用户写的分节串求出的值分节，串在 `albumPatterns.ts`。
+ * 取值与 config 里存的一致，改名要写迁移
+ */
 export const SECTION_DIMENSIONS = [
   'album',
   'albumArtist',
@@ -18,6 +21,7 @@ export const SECTION_DIMENSIONS = [
   'genre',
   'folder',
   'libraryRoot',
+  'custom',
 ] as const;
 export type SectionDimension = (typeof SECTION_DIMENSIONS)[number];
 
@@ -123,12 +127,23 @@ function libraryRootSectionOf(
   return original !== undefined && original.toLowerCase() === lower ? original : lower;
 }
 
-/** 平铺档与艺术家档之外，一张专辑落进哪一节；null 进「未知」节 */
+/** 分节要的外部数据：库根、便携安装的相对路径基准、艺术家档的署名，以及分节串求出的值 */
+export interface SectionContext {
+  /** `library.getRoots` 各根的绝对路径 */
+  readonly roots: readonly string[];
+  readonly relativeBase: string | null;
+  /** 一张专辑的署名艺术家；专辑进其中每一位的节，一位都没有的进「未知」 */
+  readonly creditsOf: (album: Album) => readonly string[];
+  /** 分节串对这张专辑求出的值；没求出时为 undefined，专辑进「未知」节 */
+  readonly customOf?: (album: Album) => string | undefined;
+}
+
+/** 平铺档与艺术家档之外，一张专辑落进哪一节；null 进「未知」节。`roots` 已归一 */
 function sectionKeyOf(
   album: Album,
   dimension: Exclude<SectionDimension, 'album' | 'artist'>,
   roots: readonly string[],
-  relativeBase: string | null,
+  context: SectionContext,
 ): string | null {
   switch (dimension) {
     case 'albumArtist':
@@ -138,17 +153,10 @@ function sectionKeyOf(
     case 'folder':
       return parentDirectoryOf(album.firstTrackPath) || null;
     case 'libraryRoot':
-      return libraryRootSectionOf(album.firstTrackPath, roots, relativeBase);
+      return libraryRootSectionOf(album.firstTrackPath, roots, context.relativeBase);
+    case 'custom':
+      return context.customOf?.(album) || null;
   }
-}
-
-/** 分节要的外部数据：库根、便携安装的相对路径基准，以及艺术家档的署名 */
-export interface SectionContext {
-  /** `library.getRoots` 各根的绝对路径 */
-  readonly roots: readonly string[];
-  readonly relativeBase: string | null;
-  /** 一张专辑的署名艺术家；专辑进其中每一位的节，一位都没有的进「未知」 */
-  readonly creditsOf: (album: Album) => readonly string[];
 }
 
 /**
@@ -165,8 +173,7 @@ export function sectionAlbums(
   const buckets = new Map<string, Album[]>();
   const unknown: Album[] = [];
   for (const album of albums) {
-    const own =
-      dimension === 'artist' ? null : sectionKeyOf(album, dimension, roots, context.relativeBase);
+    const own = dimension === 'artist' ? null : sectionKeyOf(album, dimension, roots, context);
     const keys = dimension === 'artist' ? context.creditsOf(album) : own === null ? [] : [own];
     if (keys.length === 0) unknown.push(album);
     for (const key of keys) {

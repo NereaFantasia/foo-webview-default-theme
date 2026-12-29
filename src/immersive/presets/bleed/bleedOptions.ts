@@ -8,7 +8,7 @@ import type { BleedLook } from '../../bleed-cover/BleedCover.tsx';
 import type { LayoutOptions } from './bleedLayout.ts';
 
 /**
- * 预设 2「满幅封面」的可调项：声明与存档用界面单位（滑块是几就存几），缺省值就是 nereal 定稿的取值。
+ * 预设 2「满幅封面」的可调项：声明与存档用界面单位（滑块是几就存几），缺省值取自 nereal 的定稿，羽化的各项与模糊强度除外。
  * 存档键是持久化契约，已发布的不改名；改格式换新键。羽化的终点由起点加宽度算出（`bleed-cover/feather.ts`），
  * 所以不存终点，三者的先后次序天然成立
  */
@@ -23,11 +23,11 @@ export const BLEED_SCHEMA = {
   focusX: { kind: 'range', min: 0, max: 100, step: 1, default: 42 },
   focusY: { kind: 'range', min: 0, max: 100, step: 1, default: 50 },
   feather: { kind: 'switch', default: true },
-  featherStart: { kind: 'range', min: 20, max: 60, step: 1, default: 38 },
-  featherWidth: { kind: 'range', min: 20, max: 60, step: 1, default: 42 },
+  featherStart: { kind: 'range', min: 20, max: 60, step: 1, default: 42 },
+  featherWidth: { kind: 'range', min: 20, max: 60, step: 1, default: 54 },
   /** 羽化浓度，存百分数：140 就是系数 1.4 */
-  featherHold: { kind: 'range', min: 100, max: 200, step: 5, default: 140 },
-  blur: { kind: 'range', min: 0, max: 16, step: 1, default: 7 },
+  featherHold: { kind: 'range', min: 100, max: 200, step: 5, default: 100 },
+  blur: { kind: 'range', min: 0, max: 16, step: 1, default: 12 },
   scrimHeight: { kind: 'range', min: 0, max: 40, step: 1, default: 26 },
   scrimStrength: { kind: 'range', min: 0, max: 80, step: 1, default: 50 },
   capsuleOpen: { kind: 'switch', default: false },

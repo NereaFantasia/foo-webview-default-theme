@@ -1,11 +1,11 @@
-import { Button, Spinner } from '@fluentui/react-components';
-import { RecordRegular, TextNumberListLtr16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { ReactNode } from 'react';
-import type { MessageKey } from '../../../i18n/en.ts';
+import { CoverTheme } from '../../../covers/CoverTheme.tsx';
 import { translateAtom } from '../../../i18n/locale.ts';
 import { pluralAtom } from '../../../i18n/plural.ts';
-import { Metadata, MetadataItem } from '../../../kit/Metadata.tsx';
+import { useService } from '../../../kit/useService.ts';
+import { objectOpenerKey } from '../../../nav/objectOpener.ts';
+import { onlineCoverUrl } from '../../../playback/onlineTracks.ts';
 import type { MusicSearchKind } from '../../../server/musicProtocol.ts';
 import type {
   MusicAlbum,
@@ -13,62 +13,39 @@ import type {
   MusicPlaylist,
   MusicTrack,
 } from '../../../server/musicObjects.ts';
-import { TrackMetadata } from '../../../track/TrackMetadata.tsx';
-import { searchNameRank } from '../searchQuery.ts';
-import { artistNames, OnlineBestRow } from './OnlineItems.tsx';
-import { OnlineAlbumTile, OnlineArtistTile, OnlinePlaylistTile, refKey } from './OnlineTiles.tsx';
-import { ARTIST_GRID_SHAPE, type ObjectTileActions } from '../../cover-tile/ObjectTile.tsx';
-import { CoverGrid, STANDARD_GRID_SHAPE } from '../../cover-tile/CoverGrid.tsx';
+import type { TablePoint } from '../../../table/tableItems.ts';
+import { musicTrackLinks } from '../../../track/trackLinks.ts';
+import { CoverGrid } from '../../cover-tile/CoverGrid.tsx';
+import type { ObjectTileActions } from '../../cover-tile/ObjectTile.tsx';
+import { VIDEO_GRID_SHAPE } from '../../cover-tile/VideoTile.tsx';
+import { HomeRow } from '../../home/HomeRow.tsx';
+import { BestCard } from '../overview/BestCard.tsx';
+import { ArtistFaces, OverviewSplit, TileRail } from '../overview/Overview.tsx';
+import {
+  BestSkeleton,
+  FacesSkeleton,
+  TilesSkeleton,
+  TracksSkeleton,
+} from '../overview/OverviewSkeleton.tsx';
+import { onlineCategoryLabel } from './onlineCategories.ts';
+import { artistNames } from './OnlineItems.tsx';
+import { bestOnlineMatch, type OnlineBest } from './onlineRelevance.ts';
 import type { OnlineCategory } from './onlineSearch.ts';
-import { useViewControlStyles } from '../../../theme/controlStyles.ts';
-import styles from './OnlineOverview.module.css';
+import {
+  OnlineAlbumTile,
+  OnlineArt,
+  OnlineArtistTile,
+  OnlinePlaylistTile,
+  refKey,
+} from './OnlineTiles.tsx';
+import { OnlineVideoListTile, OnlineVideoTrackTile } from './OnlineVideoTiles.tsx';
+import { useOnlineDrag } from './useOnlineDrag.ts';
+import { FavoriteStarMark } from '../../../track/TitleMarks.tsx';
 
-export const ONLINE_CATEGORY_LABELS = {
-  all: 'search.all',
-  artists: 'search.artists',
-  albums: 'search.albums',
-  tracks: 'search.tracks',
-  playlists: 'online.playlists',
-} as const satisfies Record<OnlineCategory, MessageKey>;
-
-/** 各类结果的名称，与分类页签同一套写法 */
-export const ONLINE_KIND_LABELS = {
-  artist: 'search.artists',
-  album: 'search.albums',
-  track: 'search.tracks',
-  playlist: 'online.playlists',
-} as const satisfies Record<MusicSearchKind, MessageKey>;
-
-/** 曲目节最多列几项，照本地结果页 */
-const TRACK_PREVIEW = 5;
-
-/** 图块与头像只画一行，放不下的不换行，从节头的「查看全部」进分类页看 */
-const GRID_PREVIEW_ROWS = 1;
-
-type Best =
-  | { readonly kind: 'artist'; readonly item: MusicArtist }
-  | { readonly kind: 'album'; readonly item: MusicAlbum }
-  | { readonly kind: 'track'; readonly item: MusicTrack };
-
-/** 照本地结果页的规则：艺人、专辑、曲目各取排在最前的一个，名字最贴近的胜出，同档依次优先艺人、专辑 */
-function bestOf(
-  text: string,
-  artists: readonly MusicArtist[],
-  albums: readonly MusicAlbum[],
-  tracks: readonly MusicTrack[],
-): Best | null {
-  const candidates: [Best, string][] = [];
-  if (artists[0]) candidates.push([{ kind: 'artist', item: artists[0] }, artists[0].name]);
-  if (albums[0]) candidates.push([{ kind: 'album', item: albums[0] }, albums[0].title]);
-  if (tracks[0]) candidates.push([{ kind: 'track', item: tracks[0] }, tracks[0].title]);
-  let best: Best | null = null;
-  let rank = Infinity;
-  for (const [candidate, name] of candidates) {
-    const next = searchNameRank(name, text);
-    if (next < rank) [best, rank] = [candidate, next];
-  }
-  return best;
-}
+/** 最佳匹配按最大一档的边长取图，CSS 像素 */
+const BEST_ART = 176;
+/** 曲目本身是视频时，视频排几行 */
+const VIDEO_ROWS = 2;
 
 export interface OnlineOverviewProps {
   readonly text: string;
@@ -76,167 +53,264 @@ export interface OnlineOverviewProps {
   readonly albums: readonly MusicAlbum[];
   readonly tracks: readonly MusicTrack[];
   readonly playlists: readonly MusicPlaylist[];
-  /** 还在取第一页的类别：那一节只写节头与忙碌状态；艺人、专辑、曲目都取到之前不出最佳匹配，免得它中途换人 */
+  readonly mvs: readonly MusicTrack[];
+  /** 还在取第一页的类别：那一节画骨架；艺人、专辑、曲目都取到之前不出最佳匹配，免得它中途换人 */
   readonly pending: readonly MusicSearchKind[];
-  /** 节头的「查看全部」切到那一类 */
+  /** 节标题与它的箭头切到那一类 */
   onChoose(category: Exclude<OnlineCategory, 'all'>): void;
-  onPlay(track: MusicTrack): void;
-  /** 专辑、艺人、歌单的单击与右键，最佳匹配里的艺人与专辑同样 */
+  /** 起播一首曲目或一支 MV */
+  onPlay(track: MusicTrack): unknown;
   tileActions(item: MusicAlbum | MusicArtist | MusicPlaylist): ObjectTileActions;
-  /** 曲目节的表由结果页画，与「曲目」分类同一套行、选区与菜单 */
+  /** 曲目由调用方画：选区、焦点与菜单归它 */
   renderTracks(tracks: readonly MusicTrack[]): ReactNode;
-  /** 出不出最佳匹配；与媒体库合在一页时最佳匹配只出在媒体库那一区 */
-  readonly withBest?: boolean;
+  /** 曲目本身是视频：曲目与歌单两节排成视频图块，节名照视频叫，不出最佳匹配 */
+  readonly videos?: boolean;
+  /** 视频、MV 与最佳匹配的右键与「更多」 */
+  onTrackMenu(track: MusicTrack, at: TablePoint): void;
 }
 
-/** 「全部」：最佳匹配，再依次是艺人、专辑、曲目、歌单各一节；排进最佳匹配的那一项不在下面重复 */
+function OnlineBestCard({
+  best,
+  onPlay,
+  onTrackMenu,
+  tileActions,
+}: { readonly best: OnlineBest } & Pick<
+  OnlineOverviewProps,
+  'onPlay' | 'onTrackMenu' | 'tileActions'
+>) {
+  const t = useAtomValueRawSync(translateAtom);
+  const plural = useAtomValueRawSync(pluralAtom);
+  const opener = useService(objectOpenerKey);
+  const drag = useOnlineDrag();
+  const cover = best.kind === 'artist' ? best.item.avatar : best.item.artwork;
+  const look = {
+    art: <OnlineArt cover={cover} size={BEST_ART} round={best.kind === 'artist'} />,
+    keysTheme: (key: ReactNode) => (
+      <CoverTheme
+        url={cover ? onlineCoverUrl(cover, BEST_ART * (globalThis.devicePixelRatio || 1)) : ''}
+        reuse
+      >
+        {key}
+      </CoverTheme>
+    ),
+    dataset: { 'data-online-best': best.kind },
+  };
+  const line = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+  if (best.kind === 'track') {
+    const { item } = best;
+    const song = musicTrackLinks(item).song?.ref;
+    return (
+      <BestCard
+        {...look}
+        title={item.title}
+        titleMark={<FavoriteStarMark kind="track" target={item.ref} />}
+        detail={line([t('search.kindTrack'), artistNames(item), item.album?.title])}
+        onOpen={() => (song ? void opener.open(song) : onPlay(item))}
+        onPlay={() => onPlay(item)}
+        onMenu={(at) => onTrackMenu(item, at)}
+        onDragStart={(event) => drag.tracks(event, [item], item)}
+      />
+    );
+  }
+  const actions = tileActions(best.item);
+  if (best.kind === 'album')
+    return (
+      <BestCard
+        {...look}
+        title={best.item.title}
+        titleMark={<FavoriteStarMark kind="album" target={best.item.ref} />}
+        detail={line([
+          t('search.kindAlbum'),
+          artistNames(best.item),
+          best.item.releaseDate?.slice(0, 4),
+        ])}
+        onOpen={actions.onOpen}
+        onPlay={actions.onPlay}
+        onMenu={actions.onMenu}
+        onDragStart={(event) => drag.list(event, best.item)}
+      />
+    );
+  const { albumCount, trackCount } = best.item;
+  return (
+    <BestCard
+      {...look}
+      round
+      title={best.item.name}
+      titleMark={<FavoriteStarMark kind="artist" target={best.item.ref} />}
+      detail={line([
+        t('search.kindArtist'),
+        albumCount === null
+          ? null
+          : t(plural(albumCount, 'album.countOne', 'album.count'), { count: albumCount }),
+        trackCount === null
+          ? null
+          : t(plural(trackCount, 'album.menuTracksOne', 'album.menuTracks'), { count: trackCount }),
+      ])}
+      onOpen={actions.onOpen}
+      onPlay={actions.onPlay}
+      onMenu={actions.onMenu}
+    />
+  );
+}
+
+/**
+ * 在线结果的「全部」：最佳匹配与曲目并排，艺人与专辑并排，下面是歌单与 MV 各一排；
+ * 排进最佳匹配的那一项不在下面重复
+ */
 export function OnlineOverview({
   text,
   artists,
   albums,
   tracks,
   playlists,
+  mvs,
   pending,
   onChoose,
   onPlay,
   tileActions,
   renderTracks,
-  withBest = true,
+  videos = false,
+  onTrackMenu,
 }: OnlineOverviewProps) {
   const t = useAtomValueRawSync(translateAtom);
-  const viewControls = useViewControlStyles();
-  const plural = useAtomValueRawSync(pluralAtom);
-  const settled = pending.every((kind) => kind === 'playlist');
-  const best = settled && withBest ? bestOf(text, artists, albums, tracks) : null;
-  const preview = <T extends { readonly ref: { readonly id: string } }>(
+  const settled = !pending.some(
+    (kind) => kind === 'artist' || kind === 'album' || kind === 'track',
+  );
+  const best = settled && !videos ? bestOnlineMatch(text, artists, tracks, albums) : null;
+  const others = <T extends { readonly ref: { readonly id: string } }>(
     items: readonly T[],
     kind: MusicSearchKind,
   ) => items.filter((item) => !(best?.kind === kind && best.item.ref.id === item.ref.id));
-  const section = (
-    target: Exclude<OnlineCategory, 'all'>,
-    kind: MusicSearchKind,
-    items: readonly unknown[],
-    body: ReactNode,
-  ) => {
-    const busy = items.length === 0 && pending.includes(kind);
-    if (items.length === 0 && !busy) return null;
+  const label = (category: Exclude<OnlineCategory, 'all'>) =>
+    t(onlineCategoryLabel(category, videos));
+  const shownArtists = others(artists, 'artist');
+  const shownAlbums = others(albums, 'album');
+  const shownTracks = others(tracks, 'track');
+
+  const faces = shownArtists.length ? (
+    <ArtistFaces
+      id="online-artists"
+      title={label('artists')}
+      items={shownArtists}
+      onOpen={() => onChoose('artists')}
+      keyOf={refKey}
+      render={(artist) => <OnlineArtistTile artist={artist} {...tileActions(artist)} />}
+    />
+  ) : pending.includes('artist') ? (
+    <FacesSkeleton id="online-artists" title={label('artists')} />
+  ) : null;
+  const videoGrid = <T extends MusicTrack | MusicPlaylist>(
+    category: 'tracks' | 'playlists',
+    items: readonly T[],
+    rows: number,
+    render: (item: T) => ReactNode,
+  ) =>
+    items.length ? (
+      <HomeRow
+        section={`online-${category}`}
+        title={label(category)}
+        onOpen={() => onChoose(category)}
+      >
+        <CoverGrid
+          shape={VIDEO_GRID_SHAPE}
+          keyOf={refKey}
+          previewRows={rows}
+          items={items}
+          label={label(category)}
+          render={render}
+        />
+      </HomeRow>
+    ) : pending.includes(category === 'tracks' ? 'track' : 'playlist') ? (
+      <TilesSkeleton id={`online-${category}`} title={label(category)} video />
+    ) : null;
+  const videoTile = (track: MusicTrack) => (
+    <OnlineVideoTrackTile
+      track={track}
+      onPlay={() => onPlay(track)}
+      onMenu={(at) => onTrackMenu(track, at)}
+    />
+  );
+
+  if (videos)
     return (
-      <section aria-busy={busy || undefined}>
-        <div className={styles.group}>
-          <h2>{t(ONLINE_CATEGORY_LABELS[target])}</h2>
-          {!busy && (
-            <Button
-              className={viewControls.icon}
-              appearance="subtle"
-              size="small"
-              onClick={() => onChoose(target)}
-            >
-              {t('search.viewAll')}
-            </Button>
-          )}
-        </div>
-        {busy ? <Spinner className={styles.busy} size="tiny" /> : body}
-      </section>
+      <>
+        {videoGrid('tracks', tracks, VIDEO_ROWS, videoTile)}
+        {videoGrid('playlists', playlists, 1, (playlist) => (
+          <OnlineVideoListTile playlist={playlist} {...tileActions(playlist)} />
+        ))}
+        {faces}
+      </>
     );
-  };
-  const shownArtists = preview(artists, 'artist');
-  const shownAlbums = preview(albums, 'album');
-  const shownTracks = preview(tracks, 'track').slice(0, TRACK_PREVIEW);
-  const shownPlaylists = preview(playlists, 'playlist');
   return (
-    <div className={styles.root}>
-      {best && (
-        <section>
-          <h2>{t('search.best')}</h2>
-          {best.kind === 'artist' ? (
-            <OnlineBestRow
-              cover={best.item.avatar}
-              round
-              title={best.item.name}
-              onActivate={tileActions(best.item).onOpen}
-              onMenu={tileActions(best.item).onMenu}
+    <>
+      <OverviewSplit
+        keepSide
+        side={
+          best ? (
+            <HomeRow section="online-best" title={t('search.best')}>
+              <OnlineBestCard
+                best={best}
+                onPlay={onPlay}
+                onTrackMenu={onTrackMenu}
+                tileActions={tileActions}
+              />
+            </HomeRow>
+          ) : settled ? null : (
+            <BestSkeleton id="online-best" title={t('search.best')} />
+          )
+        }
+        main={
+          shownTracks.length ? (
+            <HomeRow
+              section="online-tracks"
+              title={label('tracks')}
+              onOpen={() => onChoose('tracks')}
             >
-              <span>{t('search.artists')}</span>
-              <Metadata>
-                {best.item.albumCount !== null && (
-                  <MetadataItem icon={<RecordRegular />}>
-                    {t(plural(best.item.albumCount, 'album.countOne', 'album.count'), {
-                      count: best.item.albumCount,
-                    })}
-                  </MetadataItem>
-                )}
-                {best.item.trackCount !== null && (
-                  <MetadataItem icon={<TextNumberListLtr16Regular />}>
-                    {t(plural(best.item.trackCount, 'album.menuTracksOne', 'album.menuTracks'), {
-                      count: best.item.trackCount,
-                    })}
-                  </MetadataItem>
-                )}
-              </Metadata>
-            </OnlineBestRow>
-          ) : best.kind === 'album' ? (
-            <OnlineBestRow
-              cover={best.item.artwork}
-              round={false}
-              title={best.item.title}
-              onActivate={tileActions(best.item).onOpen}
-              onMenu={tileActions(best.item).onMenu}
-            >
-              <span>{t('search.albums')}</span>
-              <TrackMetadata artist={artistNames(best.item)} album="" />
-            </OnlineBestRow>
-          ) : (
-            <OnlineBestRow
-              cover={best.item.artwork}
-              round={false}
-              title={best.item.title}
-              onActivate={() => onPlay(best.item)}
-            >
-              <span>{t('search.tracks')}</span>
-              <TrackMetadata artist={artistNames(best.item)} album={best.item.album?.title ?? ''} />
-            </OnlineBestRow>
-          )}
-        </section>
-      )}
-      {section(
-        'artists',
-        'artist',
-        shownArtists,
-        <CoverGrid
-          shape={ARTIST_GRID_SHAPE}
-          keyOf={refKey}
-          previewRows={GRID_PREVIEW_ROWS}
-          items={shownArtists}
-          render={(artist) => <OnlineArtistTile artist={artist} {...tileActions(artist)} />}
-        />,
-      )}
-      {section(
-        'albums',
-        'album',
-        shownAlbums,
-        <CoverGrid
-          shape={STANDARD_GRID_SHAPE}
-          keyOf={refKey}
-          previewRows={GRID_PREVIEW_ROWS}
-          items={shownAlbums}
-          render={(album) => <OnlineAlbumTile album={album} {...tileActions(album)} />}
-        />,
-      )}
-      {section('tracks', 'track', shownTracks, renderTracks(shownTracks))}
-      {section(
-        'playlists',
-        'playlist',
-        shownPlaylists,
-        <CoverGrid
-          shape={STANDARD_GRID_SHAPE}
-          keyOf={refKey}
-          previewRows={GRID_PREVIEW_ROWS}
-          items={shownPlaylists}
-          render={(playlist) => (
-            <OnlinePlaylistTile playlist={playlist} {...tileActions(playlist)} />
-          )}
-        />,
-      )}
-    </div>
+              {renderTracks(shownTracks)}
+            </HomeRow>
+          ) : pending.includes('track') ? (
+            <TracksSkeleton id="online-tracks" title={label('tracks')} />
+          ) : null
+        }
+      />
+      <OverviewSplit
+        side={faces}
+        main={
+          shownAlbums.length ? (
+            <TileRail
+              id="online-albums"
+              title={label('albums')}
+              items={shownAlbums}
+              onOpen={() => onChoose('albums')}
+              keyOf={refKey}
+              render={(album, side) => (
+                <OnlineAlbumTile album={album} size={side} {...tileActions(album)} />
+              )}
+            />
+          ) : pending.includes('album') ? (
+            <TilesSkeleton id="online-albums" title={label('albums')} />
+          ) : null
+        }
+      />
+      <TileRail
+        id="online-playlists"
+        title={label('playlists')}
+        items={playlists}
+        onOpen={() => onChoose('playlists')}
+        keyOf={refKey}
+        render={(playlist, side) => (
+          <OnlinePlaylistTile playlist={playlist} size={side} {...tileActions(playlist)} />
+        )}
+      />
+      <TileRail
+        id="online-mvs"
+        title={label('mvs')}
+        items={mvs}
+        size={VIDEO_GRID_SHAPE.size}
+        onOpen={() => onChoose('mvs')}
+        keyOf={refKey}
+        render={videoTile}
+      />
+    </>
   );
 }

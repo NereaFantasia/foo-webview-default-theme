@@ -1,0 +1,66 @@
+/* 隐藏时先淡出再设为不可见，不响应指针 */
+.info {
+  max-width: 600px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-fast) var(--curveLinear),
+    visibility 0s var(--motion-fast);
+}
+
+.info[data-shown] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+/* 设置编辑时右上角是编辑面板，信息在右边时藏起 */
+:global([data-editing]) .info[data-corner='right'] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* 显示在角落时，位于控制层按键行下方 40px。按键行距顶部 20px、高 36px。宽度不超过舞台宽度减去两侧各 32px */
+.info[data-corner] {
+  position: absolute;
+  top: 96px;
+  max-width: min(600px, 100% - 64px);
+  pointer-events: none;
+}
+
+.info[data-corner='left'] {
+  left: 32px;
+}
+
+.info[data-corner='right'] {
+  right: 32px;
+  text-align: end;
+}
+
+.title,
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-size: var(--fontSizeBase600);
+  line-height: var(--lineHeightBase600);
+  font-weight: var(--fontWeightSemibold);
+  color: var(--text-primary);
+}
+
+.detail {
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  color: var(--text-secondary);
+}
+
+/* 窗口高度小于 466px 时，控制层的按键行距顶部 12px，此处相应上移 */
+@media (max-height: 465px) {
+  .info[data-corner] {
+    top: 88px;
+  }
+}

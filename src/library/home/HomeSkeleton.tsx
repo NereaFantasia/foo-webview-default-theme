@@ -1,25 +1,9 @@
-import { SkeletonItem } from '@fluentui/react-components';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { Bone } from '../../kit/Bone.tsx';
 import type { RailShape } from './homeRail.ts';
 import { HomeRail, TILE_VARS } from './HomeRail.tsx';
 import { HomeTrackRail } from './HomeTrackRow.tsx';
 import styles from './HomeSkeleton.module.css';
-
-/**
- * 载入中的占位块，尺寸由调用处按读到后的版式给。流光由 Fluent 的骨架项画：深浅跟主题走，
- * 系统要求减弱动效时它自己静止
- */
-export function Bone({
-  width = '100%',
-  height,
-  radius = 'var(--borderRadiusSmall)',
-}: {
-  readonly width?: CSSProperties['width'];
-  readonly height: CSSProperties['height'];
-  readonly radius?: CSSProperties['borderRadius'];
-}) {
-  return <SkeletonItem aria-hidden style={{ width, height, borderRadius: radius }} />;
-}
 
 const count = (n: number) => Array.from({ length: n }, (_, index) => index);
 
@@ -79,11 +63,11 @@ export function SkeletonTrackRail({
   );
 }
 
-/** 封面图块：方形封面加两行字，边长与行高经 `--tile-size`、`--tile-line` 取自所在的横排行 */
-export function TileSkeleton() {
+/** 封面图块：封面（宽是高的 `ratio` 倍，缺省方形）加两行字，边长与行高经 `--tile-size`、`--tile-line` 取自所在的横排行 */
+export function TileSkeleton({ ratio = 1 }: { readonly ratio?: number }) {
   return (
     <div className={styles.tile} style={TILE_VARS} aria-hidden>
-      <Bone height="var(--tile-size)" radius="var(--borderRadiusMedium)" />
+      <Bone height={`calc(var(--tile-size) / ${ratio})`} radius="var(--radius-card)" />
       <span className={styles.line}>
         <Bone width="70%" height="12px" />
       </span>
@@ -98,7 +82,7 @@ export function TileSkeleton() {
 export function TrackSkeleton() {
   return (
     <div className={styles.track} aria-hidden>
-      <Bone width="40px" height="40px" />
+      <Bone width="40px" height="40px" radius="var(--borderRadiusSmall)" />
       <span className={styles.text}>
         <Bone width="60%" height="12px" />
         <Bone width="40%" height="10px" />
@@ -122,7 +106,7 @@ export function RankSkeleton() {
       </span>
       {[0, 1].map((entry) => (
         <span key={entry} className={styles.lead}>
-          <Bone width="32px" height="32px" />
+          <Bone width="32px" height="32px" radius="var(--borderRadiusSmall)" />
           <span className={styles.text}>
             <Bone width="65%" height="10px" />
             <Bone width="40%" height="10px" />

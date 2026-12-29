@@ -19,29 +19,38 @@ const icon = (name: TrayIconName) => ({ viewBox: '0 0 24 24', content: `<path d=
 const CLOSED = { open: false, locked: false };
 
 describe('buildTrayMenu', () => {
-  it('三区：歌曲卡留空给宿主补；三个播放键走宿主原生路由；显示主窗口与退出是原生项', () => {
+  it('三区：歌曲卡留空给宿主补；播放键与静音走宿主原生路由；下区分三组，显示主窗口与退出是原生项', () => {
     const { top, playback, bottom } = buildTrayMenu({
       t,
       icon,
-      order: 'default',
-      volume: 50,
+      volumeScale: 'db',
+      mini: false,
       desktopLyrics: CLOSED,
     });
     expect(top).toEqual([{ id: TRAY_IDS.nowPlaying, type: 'nowplaying', label: '未在播放' }]);
-    expect(playback.map((item) => item.playbackAction)).toEqual(['previous', 'play-pause', 'next']);
-    expect(bottom.map((item) => item.id)).toEqual([
-      '_sys_show',
+    expect(playback.map((item) => item.playbackAction ?? item.bind)).toEqual([
+      'previous',
+      'play-pause',
+      'next',
+      'toggle-mute',
+      'volume',
+    ]);
+    expect(bottom.map((item) => item.id ?? item.type)).toEqual([
+      'order',
       'desktopLyrics',
       'desktopLyricsLock',
-      'volume',
-      'order',
+      'separator',
+      '_sys_show',
+      'miniPlayer',
+      'separator',
       '_sys_exit',
     ]);
   });
 
   it('在线曲目的歌曲卡由主题给曲名、艺人与封面；空串的字段不下发，宿主照常补', () => {
     const top = (nowPlaying: { title: string; subtitle: string; cover: string } | null) =>
-      buildTrayMenu({ t, icon, order: null, volume: 0, desktopLyrics: CLOSED, nowPlaying }).top;
+      buildTrayMenu({ t, icon, volumeScale: 'db', mini: false, desktopLyrics: CLOSED, nowPlaying })
+        .top;
     expect(
       top({
         title: '曲名',
@@ -64,44 +73,99 @@ describe('buildTrayMenu', () => {
     expect(top(null)).toEqual([{ id: TRAY_IDS.nowPlaying, type: 'nowplaying', label: '未在播放' }]);
   });
 
-  it('音量条的值是 0–100 内的整数', () => {
-    const volume = (value: number) =>
-      buildTrayMenu({ t, icon, order: null, volume: value, desktopLyrics: CLOSED }).bottom.find(
-        (item) => item.id === TRAY_IDS.volume,
-      );
-    expect(volume(37.6)).toMatchObject({ value: 38, min: 0, max: 100 });
-    expect(volume(-5)?.value).toBe(0);
-    expect(volume(140)?.value).toBe(100);
+  it('播放键按宿主此刻的播放状态写「播放」或「暂停」', () => {
+    const [, playPause] = buildTrayMenu({
+      t,
+      icon,
+      volumeScale: 'db',
+      mini: false,
+      desktopLyrics: CLOSED,
+    }).playback;
+    expect(playPause).toMatchObject({
+      label: '播放',
+      iconSvg: icon('play'),
+      playbackAction: 'play-pause',
+      hostState: 'playback',
+      states: { playing: { label: '暂停', iconSvg: icon('pause') } },
+    });
   });
 
-  it('顺序一行：非默认的模式只写模式名，默认与没读到时写「播放顺序」', () => {
-    const label = (current: (typeof ORDER_IDS)[number] | null) =>
-      buildTrayMenu({ t, icon, order: current, volume: 0, desktopLyrics: CLOSED }).bottom.find(
-        (item) => item.id === TRAY_IDS.order,
+  it('静音键按宿主此刻是否静音写「静音」或「取消静音」', () => {
+    const mute = buildTrayMenu({
+      t,
+      icon,
+      volumeScale: 'db',
+      mini: false,
+      desktopLyrics: CLOSED,
+    }).playback.find((item) => item.id === TRAY_IDS.mute);
+    expect(mute).toMatchObject({
+      label: '静音',
+      iconSvg: icon('volume'),
+      hostState: 'mute',
+      states: { muted: { label: '取消静音', iconSvg: icon('muted') } },
+    });
+  });
+
+  it('迷你播放器一行：已经是迷你播放器时写「返回完整界面」', () => {
+    const label = (mini: boolean) =>
+      buildTrayMenu({ t, icon, volumeScale: 'db', mini, desktopLyrics: CLOSED }).bottom.find(
+        (item) => item.id === TRAY_IDS.miniPlayer,
       )?.label;
-    expect(label('shuffle-albums')).toBe('乱序（专辑）');
-    expect(label('repeat-track')).toBe('重复（音轨）');
-    expect(label('random')).toBe('随机');
-    expect(label('default')).toBe('播放顺序');
-    expect(label(null)).toBe('播放顺序');
+    expect(label(false)).toBe('迷你播放器');
+    expect(label(true)).toBe('返回完整界面');
   });
 
-  it('顺序的子菜单七项与宿主同序、只勾当前那项；没读到时不勾', () => {
-    const order = (current: (typeof ORDER_IDS)[number] | null) =>
-      buildTrayMenu({ t, icon, order: current, volume: 0, desktopLyrics: CLOSED }).bottom.find(
-        (item) => item.id === TRAY_IDS.order,
-      );
-    const shuffled = order('shuffle-albums');
-    expect(shuffled?.submenu?.map((item) => item.id)).toEqual(ORDER_IDS);
-    expect(shuffled?.submenu?.filter((item) => item.checked).map((item) => item.id)).toEqual([
-      'shuffle-albums',
-    ]);
-    expect(order(null)?.label).toBe('播放顺序');
-    expect(order(null)?.submenu?.some((item) => item.checked)).toBe(false);
+  it('音量条绑定宿主音量，按用户选的刻度换算', () => {
+    const volume = buildTrayMenu({
+      t,
+      icon,
+      volumeScale: 'perceptual',
+      mini: false,
+      desktopLyrics: CLOSED,
+    }).playback.find((item) => item.id === TRAY_IDS.volume);
+    expect(volume).toEqual({
+      id: TRAY_IDS.volume,
+      type: 'slider',
+      label: '音量',
+      bind: 'volume',
+      volumeScale: 'perceptual',
+    });
   });
 
-  it('桌面歌词两行可勾选，锁定那行只在开着时出', () => {
-    const menu = buildTrayMenu({ t, icon, order: null, volume: 0, desktopLyrics: CLOSED });
+  it('顺序一行跟随宿主：非默认的顺序换成顺序名与图标，默认写「播放顺序」', () => {
+    const order = buildTrayMenu({
+      t,
+      icon,
+      volumeScale: 'db',
+      mini: false,
+      desktopLyrics: CLOSED,
+    }).bottom.find((item) => item.id === TRAY_IDS.order);
+    expect(order).toMatchObject({
+      label: '播放顺序',
+      iconSvg: icon('order:default'),
+      hostState: 'playbackOrder',
+    });
+    expect(Object.keys(order?.states ?? {})).toEqual(ORDER_IDS.filter((id) => id !== 'default'));
+    expect(order?.states?.['shuffle-albums']).toEqual({
+      label: '乱序（专辑）',
+      iconSvg: icon('order:shuffle-albums'),
+    });
+  });
+
+  it('顺序的子菜单七项与宿主同序，每项由宿主切换与勾选', () => {
+    const submenu = buildTrayMenu({
+      t,
+      icon,
+      volumeScale: 'db',
+      mini: false,
+      desktopLyrics: CLOSED,
+    }).bottom.find((item) => item.id === TRAY_IDS.order)?.submenu;
+    expect(submenu?.map((item) => item.playbackOrder)).toEqual(ORDER_IDS);
+    expect(submenu?.some((item) => 'checked' in item)).toBe(false);
+  });
+
+  it('桌面歌词两行可勾选，开着的一行图标换成勾；锁定那行只在开着时出', () => {
+    const menu = buildTrayMenu({ t, icon, volumeScale: 'db', mini: false, desktopLyrics: CLOSED });
     expect(menu.bottom.find((item) => item.id === TRAY_IDS.desktopLyrics)?.iconSvg).toEqual(
       icon('desktopLyrics'),
     );
@@ -109,7 +173,7 @@ describe('buildTrayMenu', () => {
       icon('desktopLyricsLock'),
     );
     const rows = (open: boolean, locked: boolean) =>
-      buildTrayMenu({ t, icon, order: null, volume: 0, desktopLyrics: { open, locked } })
+      buildTrayMenu({ t, icon, volumeScale: 'db', mini: false, desktopLyrics: { open, locked } })
         .bottom.filter((item) => item.id?.startsWith('desktopLyrics'))
         .map(({ label, checked, visible }) => ({ label, checked, visible }));
     expect(rows(false, true)).toEqual([
@@ -117,6 +181,16 @@ describe('buildTrayMenu', () => {
       { label: '锁定桌面歌词', checked: true, visible: false },
     ]);
     expect(rows(true, false)[1]).toMatchObject({ checked: false, visible: true });
+    const open = buildTrayMenu({
+      t,
+      icon,
+      volumeScale: 'db',
+      mini: false,
+      desktopLyrics: { open: true, locked: false },
+    }).bottom;
+    expect(open.find((item) => item.id === TRAY_IDS.desktopLyrics)?.iconSvg).toEqual(
+      icon('checked'),
+    );
   });
 
   it('菜单配置关掉宿主注入的播放键与系统项', () => {

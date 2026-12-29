@@ -1,7 +1,7 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { currentTrackAtom } from '../../playback/playback.ts';
-import { trackKeyOf } from '../../playback/playbackContract.ts';
+import { analysisTrack, audioKeyOf } from '../../playback/audioMix.ts';
 import { playbackConnectedAtom } from '../../playback/playerAtoms.ts';
 import type { Store } from '../../kit/store.ts';
 import {
@@ -22,8 +22,7 @@ import { holdOnlineTrack, type HoldTrack } from '../../server/holdTrack.ts';
  *
  * 路径交 `track.handle`：CUE 与多轨文件的分轨自带 `|subsong:N`，端点按后缀取那一轨。宿主没连上时不问；
  * 电台流也不问：端点先在 fb2k 主线程同步读文件状态，对远端的 URL 是网络超时；在线曲目的地址在本地后端，
- * 按用户的选择（`analysisPlan`）：问之前先通知后端把整首留在内存里（`holdOnlineTrack`），免得几次分析各自
- * 向上游下一遍，或直接问，或不问
+ * 按用户的选择（`analysisPlan`）先通知后端预取整首（`holdOnlineTrack`）、直接请求波形或跳过分析
  */
 export type FullWaveformStatus = 'idle' | 'pending' | 'ready' | 'failed';
 
@@ -69,6 +68,7 @@ export function startFullWaveform(
   } = {},
 ): FullWaveformService {
   const host = options.host ?? fb;
+  const trackAtom = analysisTrack(currentTrackAtom);
   const hold = options.hold ?? holdOnlineTrack;
   const mode = options.mode ?? (() => DEFAULT_ONLINE_ANALYSIS);
   const pendingDelay = options.pendingDelay ?? PENDING_DELAY_MS;
@@ -124,8 +124,8 @@ export function startFullWaveform(
 
   function follow(): void {
     if (disposed) return;
-    const track = store.get(currentTrackAtom);
-    const key = track?.path ? trackKeyOf(track) : '';
+    const track = store.get(trackAtom);
+    const key = audioKeyOf(track);
     const connected = store.get(playbackConnectedAtom);
     const want = connected && (!options.active || store.get(options.active));
     if (input?.key === key && input.want === want && input.connected === connected) return;
@@ -153,7 +153,7 @@ export function startFullWaveform(
   }
 
   // 先订阅再初读
-  const offs = [store.sub(currentTrackAtom, follow), store.sub(playbackConnectedAtom, follow)];
+  const offs = [store.sub(trackAtom, follow), store.sub(playbackConnectedAtom, follow)];
   if (options.active) offs.push(store.sub(options.active, follow));
   follow();
 

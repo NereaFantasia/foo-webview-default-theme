@@ -10,6 +10,9 @@ import { coverAnalysis, type CoverAnalysis } from '../covers/coverAnalysis.ts';
 import { CoverGate, type CoverOutcome } from '../covers/coverGate.ts';
 import { watchFastScroll } from '../covers/fastScroll.ts';
 import { fetchCoverProbe, type CoverProbe } from '../covers/coverProbe.ts';
+import type { CoverThumbs } from '../covers/coverThumbs.ts';
+import { countCover, sampleCoverLoad } from '../diagnostics/coverStats.ts';
+import { log } from '../diagnostics/eventLog.ts';
 
 /** 封面地址缓存条目数量上限 */
 const MAX_CACHED = 2000;
@@ -66,6 +69,8 @@ export interface AlbumCoversOptions {
   readonly watchScroll?: ((onChange: (fast: boolean) => void) => () => void) | null;
   /** 预热时把一个地址加载进浏览器缓存，答是否加载成功；缺省用 `Image` */
   readonly preload?: (url: string) => Promise<boolean>;
+  /** 本地缩略图：存着的封面改从回环地址出图，宿主地址加载成功后交给它存；缺省不用 */
+  readonly thumbs?: Pick<CoverThumbs, 'local' | 'keep' | 'forget' | 'subscribe'>;
 }
 
 function defaultWatchScroll(onChange: (fast: boolean) => void): () => void {
@@ -109,11 +114,28 @@ export interface AlbumCoversService {
    * 向 `coverOf` 要的宽度一致，档位才对得上。答停止预热的函数；在途的几张不撤回，宿主照旧处理完
    */
   warm(albums: readonly Album[], displayWidth: number): () => void;
+  /** 本次运行里这张专辑的封面记录，供单项诊断；还没问过宿主时为 null */
+  recordOf(album: Album): AlbumCoverRecord | null;
   dispose(): void;
+}
+
+export interface AlbumCoverRecord {
+  /** `pending`：地址还在向宿主要 */
+  readonly status: AlbumCover['status'] | 'pending';
+  /** 请求的像素档位；`pending` 时为 0 */
+  readonly size: number;
+  /** 当前这一轮加载失败过几次 */
+  readonly failures: number;
+  /** 由本地缩略图出图 */
+  readonly thumb: boolean;
 }
 
 function withRetry(url: string, attempt: number): string {
   return attempt > 0 ? `${url}${url.includes('?') ? '&' : '?'}retry=${attempt}` : url;
+}
+
+function withoutRetry(url: string): string {
+  return url.replace(/[?&]retry=\d+$/, '');
 }
 
 function browserPixelRatio(): number {
@@ -150,6 +172,11 @@ export function startAlbumCovers(
     onCooled: bump,
   });
   const preload = options.preload ?? preloadImage;
+  const thumbs = options.thumbs;
+  /** 本地缩略图地址对应的宿主地址 */
+  const origins = new Map<string, string>();
+  /** 拿到加载名额的时刻，`performance.now()` 的时基；只记还没显示过的，供首次加载耗时 */
+  const started = new Map<AlbumKey, number>();
   const watch =
     options.watchScroll === undefined
       ? typeof document === 'undefined'
@@ -161,11 +188,23 @@ export function startAlbumCovers(
   let disposed = false;
   let list = store.get(albumsAtom).albums;
 
+  /** 宿主地址对应的显示地址：存着本地缩略图的换成缩略图地址，并记下它对应的宿主地址 */
+  async function displayUrl(origin: string): Promise<string> {
+    const url = origin && thumbs ? await thumbs.local(origin) : origin;
+    if (url !== origin) {
+      origins.set(url, origin);
+      countCover('thumbHit');
+    }
+    return url;
+  }
+
   function reset(): void {
     generation += 1;
     pending.clear();
     fallbacks.clear();
     declined.clear();
+    origins.clear();
+    started.clear();
     gate.reset();
     analysis.forget();
     if (covers.size > 0) {
@@ -195,9 +234,15 @@ export function startAlbumCovers(
       ? await settle(() => host.artwork.getFb2kUrlByPath(path, type, { maxSize: size }))
       : null;
     if (disposed || mine !== generation) return;
+    const url = await displayUrl(
+      answer && answer.success !== false && answer.available ? answer.dataUrl : '',
+    );
+    if (disposed || mine !== generation) return;
     pending.delete(key);
-    const url = answer && answer.success !== false && answer.available ? answer.dataUrl : '';
     const known = covers.get(key);
+    // 超时或通道断开不等于没有封面：首次取不写缓存，下次显示时再取。宿主答的失败（参数不合法、路径过不了
+    // 媒体读取校验）重取结果相同，照常记缺图，否则每次重画都会再请求一次
+    if (path && answer === null && known?.status !== 'ready') return;
     if (known?.status === 'ready') {
       // 升档请求：获取失败时记录拒绝尺寸并保留旧图；成功时立即替换并保留旧图作为出错回退兜底
       if (!url) {
@@ -215,11 +260,14 @@ export function startAlbumCovers(
   }
 
   /**
-   * 加载出错时探测状态：若宿主明确返回 404 则立即判定为缺失封面并取消后续退避重试；探测期间若缓存记录已变更则作废本次结论
+   * 加载出错时探测状态：宿主答 404（没有封面）或 403（拒绝读取）时立即判定为缺失封面并取消后续退避重试，重试
+   * 不会改变结果；探测期间若缓存记录已变更则作废本次结论
    */
   function confirm(key: AlbumKey, known: AlbumCover, url: string): void {
     void probe?.(url).then((verdict) => {
-      if (verdict === 'missing' && !disposed && covers.get(key) === known)
+      countCover(verdict);
+      if (verdict === 'denied') log.warn('media', 'cover.denied');
+      if (verdict !== 'transient' && !disposed && covers.get(key) === known)
         remember(key, { url: '', status: 'missing', size: known.size });
     });
   }
@@ -243,10 +291,14 @@ export function startAlbumCovers(
       host.artwork.getFb2kUrlByPath(album.firstTrackPath, type, { maxSize: size }),
     );
     if (disposed || mine !== generation || covers.has(key)) return;
-    const url = answer && answer.success !== false && answer.available ? answer.dataUrl : '';
-    if (!url) return;
+    const url = await displayUrl(
+      answer && answer.success !== false && answer.available ? answer.dataUrl : '',
+    );
+    if (!url || disposed || mine !== generation || covers.has(key)) return;
     remember(key, { url, status: 'ready', size }, true);
-    if ((await preload(url)) && !disposed && mine === generation) gate.preloaded(key);
+    if (!(await preload(url)) || disposed || mine !== generation) return;
+    gate.preloaded(key);
+    if (!origins.has(url)) thumbs?.keep(url);
   }
 
   async function warmLoop(
@@ -268,6 +320,19 @@ export function startAlbumCovers(
     list = next;
     reset();
   });
+  // 后台核对发现宿主那边的图换了或没了：用到它的专辑丢掉记录，下次显示时重新取地址
+  const offThumbs = thumbs?.subscribe((origin) => {
+    let changed = false;
+    for (const [key, cover] of covers) {
+      if (origins.get(cover.url) !== origin) continue;
+      covers.delete(key);
+      fallbacks.delete(key);
+      declined.delete(key);
+      gate.refresh(key);
+      changed = true;
+    }
+    if (changed) bump();
+  });
 
   return {
     coverOf(album, displayWidth) {
@@ -287,11 +352,30 @@ export function startAlbumCovers(
       return attempt > 0 ? { ...known, url: withRetry(known.url, attempt) } : known;
     },
     acquire(album) {
-      return !disposed && gate.acquire(albumKeyOf(album));
+      const key = albumKeyOf(album);
+      const granted = !disposed && gate.acquire(key);
+      if (granted && !gate.isShown(key)) started.set(key, performance.now());
+      return granted;
     },
     settle(album, outcome) {
       const key = albumKeyOf(album);
       if (disposed) return;
+      const since = started.get(key);
+      started.delete(key);
+      // 已显示过的再挂载也会报 load，只计第一次
+      if (outcome === 'load' && since !== undefined) {
+        countCover('loaded');
+        sampleCoverLoad(performance.now() - since);
+      } else if (outcome === 'error') countCover('error');
+      const current = covers.get(key);
+      const origin = current?.status === 'ready' ? origins.get(current.url) : undefined;
+      if (current && origin && outcome === 'error') {
+        // 缩略图读不出（本地服务退出了，或条目刚被淘汰）：改用宿主地址重新加载，不记失败
+        thumbs?.forget(origin);
+        gate.settle(key, 'abandon');
+        remember(key, { ...current, url: origin });
+        return;
+      }
       const fallback = fallbacks.get(key);
       if (fallback && outcome === 'error') {
         // 新档位加载失败时回退至旧档位：释放并发名额且不记录失败次数，直接渲染浏览器缓存中的旧图像
@@ -306,12 +390,17 @@ export function startAlbumCovers(
       const attempt = gate.attempt(key);
       const phase = gate.settle(key, outcome);
       const known = covers.get(key);
+      if (phase === 'shown' && known?.status === 'ready' && !origins.has(known.url))
+        thumbs?.keep(withoutRetry(known.url));
       // 附带重试参数加载成功后持久化更新地址，防止后续渲染给回原始地址导致浏览器重新拉取失败
       if (phase === 'shown' && attempt > 0 && known?.status === 'ready') {
         remember(key, { ...known, url: withRetry(known.url, attempt) });
       }
-      if (phase === 'failed' && known)
+      if (phase === 'failed' && known) {
+        countCover('gaveUp');
+        log.warn('media', 'cover.gaveUp');
         remember(key, { url: '', status: 'missing', size: known.size });
+      }
       if (phase === 'cooling' && known?.status === 'ready')
         confirm(key, known, withRetry(known.url, attempt));
     },
@@ -331,12 +420,25 @@ export function startAlbumCovers(
         cancelled = true;
       };
     },
+    recordOf(album) {
+      const key = albumKeyOf(album);
+      const known = covers.get(key);
+      if (!known)
+        return pending.has(key) ? { status: 'pending', size: 0, failures: 0, thumb: false } : null;
+      return {
+        status: known.status,
+        size: known.size,
+        failures: gate.attempt(key),
+        thumb: origins.has(known.url),
+      };
+    },
     dispose() {
       disposed = true;
       generation += 1;
       stopScroll?.();
       gate.reset();
       offAlbums();
+      offThumbs?.();
     },
   };
 }

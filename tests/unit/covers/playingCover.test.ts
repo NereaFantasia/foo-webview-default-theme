@@ -232,7 +232,7 @@ describe('播放封面跟随', () => {
     expect(asked).toHaveLength(1);
   });
 
-  test('缺省按封面像素挑色：蓝封面换成蓝色 ramp，灰封面回到青绿', async () => {
+  test('默认按封面像素取色：蓝色封面使用蓝色 ramp，灰色封面使用中性灰', async () => {
     const host = installFakeHost();
     answerByPath(host);
     const blue: Rgb = [32, 80, 200];
@@ -249,7 +249,8 @@ describe('播放封面跟随', () => {
     expect(hue).toBeLessThan(290);
 
     await play(LUV);
-    expect(ramp()).toBe(tealBrand);
+    for (const step of [60, 80, 100] as const)
+      expect(Hct.fromInt(argbFromHex(ramp()[step])).chroma).toBeLessThan(3);
     expect(sampled).toStrictEqual([
       { url: coverUrl(FEATHER.handle), size: SAMPLE_SIZE },
       { url: coverUrl(LUV.handle), size: SAMPLE_SIZE },

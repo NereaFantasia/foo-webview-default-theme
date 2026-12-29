@@ -131,6 +131,7 @@ export function startLibraryMirror(state: string) {
               count(body, 'generation'),
               text(body, 'epoch'),
               count(body, 'revision'),
+              field(body, 'grouping') === undefined ? '' : text(body, 'grouping'),
             ),
           };
         case 'page':

@@ -38,12 +38,15 @@ export function playlistKind(
 export function startPlaylistPlaces(
   store: Store,
   history: NavHistoryService,
-  playlists: Pick<PlaylistsService, 'activate' | 'requestedTarget'>,
+  playlists: Pick<PlaylistsService, 'activate' | 'requestedTarget' | 'ready'>,
   objects: Pick<ObjectOpener, 'open'>,
 ): PlaylistPlaces {
   const exists = (guid: string) =>
     store.get(playlistsAtom).items.some((item) => item.guid === guid);
   const activate = (guid: string) => void playlists.activate(guid);
+  // 第一次读清单之前清单是空的，`exists` 对谁都答假
+  let loaded = false;
+  let disposed = false;
 
   const unregister = history.registerSubject('playlist', {
     // 活动列表要等宿主答了、清单读回才变。这期间主体报最近一次要去的那张：否则点完列表立刻去别处，
@@ -51,9 +54,17 @@ export function startPlaylistPlaces(
     // 直到活动列表下一次变化
     current: () => playlists.requestedTarget() ?? store.get(playlistsAtom).activeGuid,
     exists,
+    settled() {
+      const state = store.get(playlistsAtom);
+      return loaded && state.status === 'connected' && !state.readFailed;
+    },
     enter(subject) {
       if (exists(subject)) activate(subject);
     },
+  });
+  void playlists.ready.then(() => {
+    loaded = true;
+    if (!disposed) history.subjectsChanged();
   });
   // 清单一变：删了的列表认不回来了，后退、前进的去向要重算；宿主激活了别的列表，当前这条跟着改
   const offItems = store.sub(playlistsAtom, () => history.subjectsChanged());
@@ -63,6 +74,7 @@ export function startPlaylistPlaces(
       void objects.open({ kind: 'playlist', guid });
     },
     dispose() {
+      disposed = true;
       offItems();
       unregister();
     },

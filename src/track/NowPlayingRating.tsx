@@ -1,4 +1,11 @@
-import { Rating, RatingItem, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import {
+  Rating,
+  RatingItem,
+  makeStyles,
+  mergeClasses,
+  ratingItemClassNames,
+  tokens,
+} from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
@@ -14,6 +21,12 @@ const useStyles = makeStyles({
   compact: { fontSize: '10px', width: '10px', height: '10px' },
   large: { fontSize: '14px', width: '14px', height: '14px' },
   largeRow: { columnGap: tokens.spacingHorizontalXXS },
+  // 空星缺省是强调色描边；底栏与外壳文字保底的区域（窗口背景遮罩很低时）给出 --rating-empty-color，改用文字色
+  item: {
+    [`& .${ratingItemClassNames.unselectedIcon}`]: {
+      color: `var(--rating-empty-color, ${tokens.colorBrandForeground1})`,
+    },
+  },
 });
 
 export interface NowPlayingRatingProps {
@@ -77,6 +90,7 @@ export function NowPlayingRating({ size, track }: NowPlayingRatingProps) {
             key={star}
             value={star}
             className={mergeClasses(
+              classes.item,
               size === 'compact' && classes.compact,
               size === 'large' && classes.large,
             )}

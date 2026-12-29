@@ -92,6 +92,7 @@ export function makePlaylist(
     isActive: false,
     isPlaying: false,
     isLocked: false,
+    canReorder: overrides.isLocked !== true,
     isAutoplaylist: false,
     ...overrides,
   };
@@ -108,7 +109,7 @@ export type Emit = <K extends HostEvent>(event: K, payload: HostEventPayload<K>)
  *
  * `getAll` 照宿主的清单缓存答（插件 `Fb2kPlaylistService::get_all_playlists`）：只有列表的改动才让缓存
  * 失效，测试直接给 `items` 赋值也算一次改动；`playTrack` 换了正在播放的列表不失效，读到的 isPlaying
- * 还是旧的。`getPlaying` 不走缓存。`playTrack` 在应答之前推一条 playback:trackChanged
+ * 还是旧的。`getPlaying` 不走缓存。`playTrack` 在应答之前推一条带起播位置的 playback:trackChanged
  *
  * `getTracks` 答一页行（`setTracks` 记的，没记的按曲目数现造），`fields` 照宿主的白名单投影、认不得的键答
  * INVALID_PARAMS，`formats` 见 `formatsOf`；列表不存在时照宿主（插件 `PlaylistApi.cpp` 的 `PlaylistGetTracks`）答空页
@@ -197,10 +198,12 @@ export class FakePlaylists {
           return {
             success: true,
             playlist: index,
+            playlistGuid: target.guid,
             start,
             count: tracks.length,
             total: all.length,
             tracks,
+            contentVersion: this.versionOf(target.guid),
           };
         },
         getMatchingRows: (params) => {
@@ -250,8 +253,14 @@ export class FakePlaylists {
           const target = this.find(params);
           if (!target) return hostFailure('NOT_FOUND');
           this.list = this.list.map((item) => ({ ...item, isPlaying: item === target }));
-          this.content.played(target, numberParam(params, 'index') ?? 0);
-          this.emit('playback:trackChanged', makeTrack());
+          const row = numberParam(params, 'index') ?? 0;
+          this.content.played(target, row);
+          this.emit('playback:trackChanged', {
+            ...makeTrack(),
+            playlist: target.index,
+            playlistGuid: target.guid,
+            index: row,
+          });
           return { success: true };
         },
         setActive: (params) => {
@@ -293,7 +302,7 @@ export class FakePlaylists {
           const source = this.find(params);
           if (!source) return hostFailure('NOT_FOUND');
           const index = source.index + 1;
-          const name = `${source.name} (Copy)`;
+          const name = stringParam(params, 'name') || `${source.name} (Copy)`;
           const guid = guidOf((this.serial += 1));
           const copy: PlaylistInfo = {
             ...source,
@@ -304,6 +313,12 @@ export class FakePlaylists {
             isLocked: false,
             isAutoplaylist: false,
           };
+          const rows = this.rows.get(source.guid);
+          if (rows)
+            this.rows.set(
+              guid,
+              rows.map((row) => ({ ...row })),
+            );
           this.reindex([...this.items.slice(0, index), copy, ...this.items.slice(index)]);
           this.emit('playlist:created', { index, guid, name });
           const { trackCount } = source;

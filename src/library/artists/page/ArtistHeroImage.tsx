@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { FadeImage } from '../../../kit/FadeImage.tsx';
 import styles from './ArtistHeroImage.module.css';
 
 /** 滚过页头高度的这个比例就当它淡出了，暂停视频 */
@@ -86,7 +87,8 @@ export function ArtistHeroImage({
     <div className={styles.root} ref={root} style={style}>
       <div className={styles.stage}>
         {url && (
-          <img
+          <FadeImage
+            steady
             className={styles.image}
             src={url}
             alt=""

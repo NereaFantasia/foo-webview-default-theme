@@ -1,9 +1,8 @@
-import { Button, MessageBar, MessageBarActions, MessageBarBody } from '@fluentui/react-components';
-import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useMemo } from 'react';
 import type { MessageKey } from '../i18n/en.ts';
 import { translateAtom } from '../i18n/locale.ts';
+import { PageNotice } from '../kit/PageNotice.tsx';
 import styles from './PlaylistPage.module.css';
 import type { PlaylistPageModel } from './usePlaylistPage.ts';
 import { useService } from '../kit/useService.ts';
@@ -18,22 +17,21 @@ interface NoticeProps {
   readonly text: MessageKey;
   readonly params?: Readonly<Record<string, string | number>>;
   readonly action?: { readonly label: MessageKey; readonly run: () => void };
+  readonly onDismiss?: () => void;
 }
 
-function Notice({ intent, kind, text, params, action }: NoticeProps) {
+function Notice({ intent, kind, text, params, action, onDismiss }: NoticeProps) {
   const t = useAtomValueRawSync(translateAtom);
-  const viewControls = useViewControlStyles();
   return (
-    <MessageBar className={styles.notice} intent={intent} data-playlist-notice={kind}>
-      <MessageBarBody>{t(text, params)}</MessageBarBody>
-      {action && (
-        <MessageBarActions>
-          <Button className={viewControls.field} size="small" onClick={action.run}>
-            {t(action.label)}
-          </Button>
-        </MessageBarActions>
-      )}
-    </MessageBar>
+    <PageNotice
+      className={styles.notice}
+      intent={intent}
+      action={action && { label: t(action.label), run: action.run }}
+      onDismiss={onDismiss}
+      data-playlist-notice={kind}
+    >
+      {t(text, params)}
+    </PageNotice>
   );
 }
 
@@ -61,7 +59,6 @@ export function PlaylistPageNotices({ guid, model, selectionPlay }: PlaylistPage
   const locateFailed = useAtomValueRawSync(page.locate.failedAtom);
   const { rows, groups, filter, entry } = model;
   const split = useMemo(() => hasSplitGroups(groups.runs), [groups.runs]);
-  const dismiss = (run: () => void) => ({ label: 'album.dismiss' as const, run });
   if (rows.status === 'gone')
     return <Notice intent="warning" kind="gone" text="playlistPage.gone" />;
   if (rows.status === 'disconnected') {
@@ -86,7 +83,7 @@ export function PlaylistPageNotices({ guid, model, selectionPlay }: PlaylistPage
               ? 'playlistPage.groupsTooMany'
               : 'playlistPage.groupsUnavailable'
           }
-          action={dismiss(() => page.groups.dismissFailure(guid))}
+          onDismiss={() => page.groups.dismissFailure(guid)}
         />
       )}
       {entry?.isLocked && split && !filter.active && (
@@ -111,7 +108,7 @@ export function PlaylistPageNotices({ guid, model, selectionPlay }: PlaylistPage
           intent="warning"
           kind="selection"
           text="playlistPage.selectionFailed"
-          action={dismiss(() => page.selection.dismissFailure())}
+          onDismiss={() => page.selection.dismissFailure()}
         />
       )}
       {(tracksFailed || menuFailed || selectionPlay.failed) && (
@@ -119,11 +116,11 @@ export function PlaylistPageNotices({ guid, model, selectionPlay }: PlaylistPage
           intent="warning"
           kind="command"
           text="playlistPage.commandFailed"
-          action={dismiss(() => {
+          onDismiss={() => {
             page.tracks.dismissFailure();
             page.menu.dismissFailure();
             selectionPlay.dismiss();
-          })}
+          }}
         />
       )}
       {locateFailed && (
@@ -131,7 +128,7 @@ export function PlaylistPageNotices({ guid, model, selectionPlay }: PlaylistPage
           intent="warning"
           kind="locate"
           text="playlistPage.locateFailed"
-          action={dismiss(() => page.locate.dismissFailure())}
+          onDismiss={() => page.locate.dismissFailure()}
         />
       )}
       {filter.active && filter.truncated && (

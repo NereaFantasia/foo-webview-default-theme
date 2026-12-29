@@ -1,6 +1,7 @@
 import { QUEUE_BATCH } from '../../../src/host/queueCommands.ts';
 import { createStore } from 'jotai/vanilla';
 import { describe, expect, it, vi } from 'vitest';
+import { startNavHistory } from '../../../src/nav/navHistory.ts';
 import { MAIN_COMMANDS } from '../../../src/playlist/playlistActions.ts';
 import { startPlaylists } from '../../../src/playback/playlists.ts';
 import {
@@ -39,6 +40,7 @@ async function setup(host: UnitHost, trackCount = 10) {
   );
   await playlists.ready;
   return {
+    store,
     lists,
     actions,
     failed: () => store.get(actions.failedAtom),
@@ -172,5 +174,21 @@ describe('createPlaylistTrackActions', () => {
     const reads = host.callsTo('playlist.getTracks').length;
     expect(await actions.sendTo(MAIN, span(0, SEND_TO_INLINE_LIMIT + 1), OTHER)).toBe(false);
     expect(host.callsTo('playlist.getTracks')).toHaveLength(reads);
+  });
+
+  it('发送到正打开着的这张列表：新加的行换成选中；发到别的列表时两边的选中都不动', async () => {
+    const host = installFakeHost();
+    const { store, actions } = await setup(host);
+    startNavHistory(store, { id: 'playlist', subject: MAIN });
+    const selected = async (guid: string) => {
+      const answer = await host.fb.playlist.getSelection(guid);
+      return answer.success ? answer.items : null;
+    };
+    await host.fb.playlist.setSelection(MAIN, [1]);
+    expect(await actions.sendTo(MAIN, span(0, 2), OTHER)).toBe(true);
+    expect(await selected(MAIN)).toEqual([1]);
+    expect(await selected(OTHER)).toEqual([]);
+    expect(await actions.sendTo(MAIN, span(0, 2), MAIN)).toBe(true);
+    expect(await selected(MAIN)).toEqual([10, 11]);
   });
 });

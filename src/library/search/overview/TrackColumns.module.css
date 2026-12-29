@@ -1,0 +1,6 @@
+/* 行的内边距探出去，封面的左缘与节标题对齐 */
+.root {
+  --result-row: 52px;
+  min-width: 0;
+  margin-inline: calc(var(--spacingHorizontalS) * -1);
+}

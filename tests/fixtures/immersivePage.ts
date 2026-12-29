@@ -19,6 +19,11 @@ export async function openImmersive(
     route.fulfill({ status: 200, contentType: 'text/javascript', body: ENTRY }),
   );
   const player = await openPlayer(page, options);
+  return { ...player, view: await enterImmersive(page) };
+}
+
+/** 从主窗直接走到正在播放全屏页；刷新之后也用它回到这一页 */
+export async function enterImmersive(page: Page): Promise<Locator> {
   await page.waitForFunction(() => '__immersive' in window);
   await page.evaluate(() => {
     const harness: unknown = Reflect.get(window, '__immersive');
@@ -28,5 +33,5 @@ export async function openImmersive(
   });
   const view = page.getByRole('region', { name: '正在播放' });
   await expect(view).toBeVisible();
-  return { ...player, view };
+  return view;
 }

@@ -2,8 +2,10 @@ import { atom, createStore } from 'jotai/vanilla';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCATE_TIMEOUT_MS, startPlaylistLocate } from '../../../src/playlist/playlistLocate.ts';
 import { startPlaylistRows } from '../../../src/playlist/playlistRows.ts';
+import { LIBRARY_VIEW_PLAYLIST } from '../../../src/playback/libraryView.ts';
+import { startPlaybackSource } from '../../../src/playback/playbackSource.ts';
 import { startPlaylists } from '../../../src/playback/playlists.ts';
-import { FakePlaylists, guidOf, makePlaylist } from '../../fixtures/fakePlaylists.ts';
+import { FakePlaylists, guidOf, makePlaylist, makeRow } from '../../fixtures/fakePlaylists.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { installFakeHost, type UnitHost } from '../../fixtures/unitHost.ts';
 
@@ -63,6 +65,22 @@ describe('startPlaylistLocate', () => {
     expect(request()).toBeNull();
     expect(host.callsTo('playlist.playTrack')).toHaveLength(plays);
     expect(lists.activeGuid()).toBe(MAIN);
+  });
+
+  it('在播的是播放列表的副本（播放序列）：回那张列表按路径找这一首，同一首出现多次取离在播行号最近的一行', async () => {
+    const host = installFakeHost();
+    const { lists, store, locate, opened, request } = await setup(host);
+    const song = (title: string) =>
+      makeRow('Other', 0, { title, path: `file://E:/Music/${title}.flac` });
+    lists.setTracks(OTHER, [song('a'), song('b'), song('a'), song('c')]);
+    const copy = await host.fb.playlist.duplicate(OTHER, LIBRARY_VIEW_PLAYLIST);
+    if (copy.success !== true) throw new Error('复制失败');
+    startPlaybackSource(store, host.fb).record({ kind: 'playlist', subject: OTHER, name: 'Other' });
+    await host.fb.playlist.playTrack(copy.guid, 2);
+    await wait();
+    await locate.locate();
+    expect(opened).toStrictEqual([OTHER]);
+    expect(request()).toStrictEqual({ guid: OTHER, row: 2, tick: 1 });
   });
 
   it('没在播或在播的不在任何列表里：什么也不做，不算失败', async () => {

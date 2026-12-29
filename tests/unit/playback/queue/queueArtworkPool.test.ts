@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   createQueueArtworkPool,
+  QUEUE_IMAGE_IO,
   type QueueImageIO,
 } from '../../../../src/playback/queue/queueArtworkPool.ts';
 
@@ -62,8 +63,33 @@ describe('队列封面内容池', () => {
       .mockRejectedValueOnce(new Error('断开'))
       .mockResolvedValue(new Blob(['图']));
     const another = setup(read);
-    expect(await another.pool.load('a')).toBeNull();
+    expect(await another.pool.load('a')).toBeUndefined();
     expect(await another.pool.load('a')).toBe('blob:1');
     another.pool.dispose();
+  });
+
+  it('在线封面读不到字节（图床不答 CORS 许可）时交回原地址直接显示，宿主的图仍算暂时读不到', async () => {
+    const { pool, io } = setup(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const online = 'https://y.gtimg.cn/music/photo_new/T002R300x300M000002EaSww1ovO2e_2.jpg';
+    expect(await pool.load(online)).toBe(online);
+    expect(await pool.load('fb2k://artwork/?path=a&type=front')).toBeUndefined();
+    expect(io.create).not.toHaveBeenCalled();
+    pool.dispose();
+    expect(io.revoke).not.toHaveBeenCalled();
+  });
+
+  it('宿主答 404 才算没有这张图；队列满等暂时读不到的不算', async () => {
+    const { pool } = setup(async () => null);
+    expect(await pool.load('a')).toBeNull();
+    vi.stubGlobal('fetch', async (url: string) =>
+      url === 'gone' ? new Response(null, { status: 404 }) : new Response('', { status: 503 }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await expect(QUEUE_IMAGE_IO.read('gone')).resolves.toBeNull();
+    await expect(QUEUE_IMAGE_IO.read('busy')).rejects.toThrow();
   });
 });

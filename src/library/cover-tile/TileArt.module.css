@@ -6,8 +6,18 @@
   width: var(--tile-size);
   height: var(--tile-size);
   overflow: hidden;
-  border-radius: var(--tile-radius, var(--radius-control));
+  border-radius: var(--tile-radius, var(--radius-card));
   background: var(--bg-hover);
+}
+
+/* 内缘细线画在图片之上，浅色封面在浅色表面上仍看得出边。封面铺满别的卡片时由卡片描边，外面把 --tile-rim 设成 none */
+.art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--tile-rim, inset 0 0 0 var(--strokeWidthThin) var(--line));
+  pointer-events: none;
 }
 
 /* 封面叠加在占位层上方；未加载完成前透明，加载后快速线性淡入，淡入完成后移除底层占位。已标记 instant 时直接显示而不触发过渡 */
@@ -40,8 +50,9 @@
   outline-offset: calc(-1 * var(--strokeWidthThick));
 }
 
-/* 仅在键盘交互时绘制焦点环：所在网格匹配 :focus-visible，或图块按钮自身获得焦点时呈现 */
-[role='grid']:focus-visible .art[data-focused] {
+/* 仅在键盘交互时绘制焦点环：所在网格或列表框匹配 :focus-visible，或图块按钮自身获得焦点时呈现 */
+[role='grid']:focus-visible .art[data-focused],
+[role='listbox']:focus-visible .art[data-focused] {
   outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
   outline-offset: var(--strokeWidthThin);
 }

@@ -17,6 +17,7 @@ import {
   type Diagnostics,
 } from './hostInfo.ts';
 import { waitForHost } from './waitForHost.ts';
+import type { MessageKey } from '../i18n/en.ts';
 import type { TranslateParams } from '../i18n/translate.ts';
 import type { Store } from '../kit/store.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
@@ -27,15 +28,13 @@ import {
 } from '../kit/prefStorage.ts';
 
 /**
- * 信息中心服务接口：汇总持久存在的系统级异常、环境配置缺失及更新状态提醒（按类型去重）
- * 瞬时操作反馈走 Toast，不纳入信息中心
+ * 消息中心汇总要用户知道或处理的持续状态，同一种只出一条；操作的结果走右下角的通知，不进这里
  *
- * 消息分为以下级别：
- * - 阻断级：宿主能力严重缺失导致主题不可用（版本过低、无法读取版本、调用遇到未实现方法等）
- * - 提醒级：环境配置未就绪（如未安装播放统计组件、媒体库目录未配置、窗口透明效果受限等）
- * - 存储与保存异常：偏好异步落盘失败报警
- *
- * 消息根据当前状态动态计算，问题修复后自动清除；支持「不再提示」规则持久化
+ * 消息由当前状态算出，问题解决后自动消失。级别从高到低：
+ * - `blocking`：组件版本过低、连不上宿主等，主题的功能不完整，另出横幅
+ * - `update`：主题、组件或在线音乐模块有可以接着操作的更新
+ * - `warning`：出了问题，多数要用户处理
+ * - `reminder`：可以忽略
  */
 export interface InfoCenterFace extends ConfigPrefFace {
   config: Pick<typeof fb.config, 'get' | 'set' | 'getVersionInfo'>;
@@ -49,47 +48,113 @@ export const BLOCKING_KINDS = [
 ] as const;
 export const REMINDER_KINDS = [
   'playcountMissing',
+  'atmosComponentMissing',
   'libraryNotConfigured',
   'windowEffectsLimited',
 ] as const;
 export type BlockingKind = (typeof BLOCKING_KINDS)[number];
-/** 提醒类型枚举，亦对应宿主 config 中「不再提示」的偏好键名（变更须处理数据迁移） */
+/** 能「不再提示」的种类，也是宿主 config 里记「不再提示」的键名，改名要迁移数据 */
 export type ReminderKind = (typeof REMINDER_KINDS)[number];
+
+/** 各级里的先后也是显示的先后 */
+const KINDS = {
+  blocking: BLOCKING_KINDS,
+  update: [
+    'updateReady',
+    'updateAvailable',
+    'updatePlugin',
+    'pluginAvailable',
+    'moduleReady',
+    'moduleAvailable',
+  ],
+  warning: [
+    'pluginUnrepaired',
+    'pluginFailed',
+    'startupUnconfirmed',
+    'backendUnavailable',
+    'preferenceStorageUnavailable',
+    'preferencesUnsaved',
+    'listenHistoryUnsaved',
+    'loginExpired',
+    'downloadsPaused',
+    'downloadsPartlyPaused',
+    'updateStateBroken',
+    'updateFilesBroken',
+    'updateFailed',
+    'updateManual',
+  ],
+  reminder: ['updateShared', ...REMINDER_KINDS],
+} as const;
+export type InfoLevel = keyof typeof KINDS;
+export type InfoKind = (typeof KINDS)[InfoLevel][number];
+/** 从最重要的排起 */
+export const INFO_LEVELS = ['blocking', 'update', 'warning', 'reminder'] as const;
+/** 没有可做的操作、看过即可的种类：本次运行看过一次就不再为它出信息键 */
+const READ_ONCE: ReadonlySet<InfoKind> = new Set([
+  ...KINDS.reminder,
+  'pluginFailed',
+  'listenHistoryUnsaved',
+]);
+const ORDER = INFO_LEVELS.flatMap((level) => {
+  const kinds: readonly InfoKind[] = KINDS[level];
+  return kinds.map((kind) => ({ kind, level }));
+});
+
+/** 这一条的说明不用该种类的缺省文案时，写在 `detail` */
+interface NoticeText {
+  readonly detail?: MessageKey;
+}
 /**
- * 更新服务同步至信息中心的通知类型，仅包含需用户介入的待处理状态
- * `updatePlugin` 的 `required` 属性为插件最低版本要求数值（不含 `>=` 前缀）
+ * 更新服务要用户处理的状态。`updatePlugin` 的 `required` 是最低版本号，不含 `>=`；`updateFailed` 的 `reason`
+ * 是已译好的原因
  */
-export type UpdateNotice =
-  | { readonly kind: 'updateReady'; readonly version: string }
-  | { readonly kind: 'updateAvailable'; readonly version: string; readonly title: string }
-  | { readonly kind: 'updatePlugin'; readonly latest: string; readonly required: string }
-  | { readonly kind: 'updateManual' }
-  | { readonly kind: 'updateShared' }
-  | { readonly kind: 'updateFailed' };
+export type UpdateNotice = NoticeText &
+  (
+    | { readonly kind: 'updateReady'; readonly version: string }
+    | { readonly kind: 'updateAvailable'; readonly version: string; readonly title: string }
+    | { readonly kind: 'updatePlugin'; readonly latest: string; readonly required: string }
+    | { readonly kind: 'updateFailed'; readonly reason: string }
+    | {
+        readonly kind: 'updateManual' | 'updateShared' | 'updateStateBroken' | 'updateFilesBroken';
+      }
+  );
 export interface UpdateFeedback {
-  readonly backend?: StartupConfirmationFeedback;
+  readonly backend?: Pick<StartupConfirmationFeedback, 'failed' | 'retry'>;
   readonly notice: Atom<UpdateNotice | null>;
+  /** 最近一次检查或下载为什么没成，已译好；还会自动重试的也算。没有失败时为 null */
+  readonly failure: Atom<string | null>;
   restart(): Promise<boolean>;
   check(): Promise<void>;
   install(): Promise<void>;
+  reset(): Promise<void>;
   showChangelog(): void;
+  /** 打开设置里的在线音乐模块卡 */
+  showModules(): void;
 }
 
-export type InfoKind =
-  | BlockingKind
-  | ReminderKind
-  | UpdateNotice['kind']
-  | 'preferencesUnsaved'
-  | 'preferenceStorageUnavailable'
-  | 'backendUnavailable'
-  | 'startupUnconfirmed';
+/** 其他服务的状态换成的消息，由装配层换好传进来 */
+export interface SourcedNotice extends NoticeText {
+  readonly kind:
+    | 'moduleReady'
+    | 'moduleAvailable'
+    | 'pluginAvailable'
+    | 'pluginFailed'
+    | 'pluginUnrepaired'
+    | 'loginExpired'
+    | 'downloadsPaused'
+    | 'downloadsPartlyPaused';
+  readonly params?: TranslateParams;
+}
 
 export interface StartupConfirmationFeedback {
   readonly failed: Atom<boolean>;
   retry(): Promise<void>;
+  /** 启动等待层收起时兑现，信息键与横幅等它之后才出；不给时不等 */
+  readonly shown?: Promise<void>;
 }
 const startupFailureAtom = atom<Atom<boolean>>(atom(false));
 const updateNoticeAtom = atom<Atom<UpdateNotice | null>>(atom(null));
+const updateFailureAtom = atom<Atom<string | null>>(atom(null));
 const backendFailureAtom = atom<Atom<boolean>>(atom(false));
 
 export interface WindowEffectsFeedback {
@@ -110,11 +175,18 @@ export const preferenceSaveSummaryAtom = atom((get) => ({
 }));
 
 /**
- * 提醒级各种类此刻成不成立。条件出自媒体库与播放统计，由装配层传进来，信息中心只管去重、排序与「不再提示」
+ * 各种提醒此刻成不成立。条件出自媒体库、播放统计、收听记录与正在播放的文件，由装配层传进来，消息中心只管去重、
+ * 排序与「不再提示」
  */
 export type ReminderSources = Readonly<
-  Record<Exclude<ReminderKind, 'windowEffectsLimited'>, Atom<boolean>>
->;
+  Record<Exclude<ReminderKind, 'windowEffectsLimited' | 'atmosComponentMissing'>, Atom<boolean>>
+> & {
+  /** 播放过本地全景声文件，且没装能渲染它的组件 */
+  readonly atmosComponentMissing?: Atom<boolean>;
+  /** 收听记录没有落盘。不提供「不再提示」 */
+  readonly listenHistoryUnsaved?: Atom<boolean>;
+  readonly notices?: Atom<readonly SourcedNotice[]>;
+};
 
 const NO_REMINDERS: ReminderSources = {
   playcountMissing: atom(false),
@@ -122,14 +194,18 @@ const NO_REMINDERS: ReminderSources = {
 };
 const sourcesAtom = atom<ReminderSources>(NO_REMINDERS);
 
-export interface InfoMessage {
+export interface InfoMessage extends NoticeText {
   readonly kind: InfoKind;
-  readonly level: 'blocking' | 'reminder';
+  readonly level: InfoLevel;
   /**
-   * 给界面拼文案的参数。hostTooOld 带 `version`（此刻的插件版本）与 `required`；hostMethodMissing 认出了
-   * 方法名时带 `methods`（逗号分隔），一个都没认出时不带。preferencesUnsaved 带未保存项数 count
+   * 给界面拼文案的参数。hostTooOld 带 `version`（此刻的组件版本）与 `required`；hostMethodMissing 认出了
+   * 方法名时带 `methods`（逗号分隔），一个都没认出时不带。preferencesUnsaved 带未保存项数 `count`
    */
   readonly params: TranslateParams;
+  /** 从消息中心发起的操作还没有结果 */
+  readonly busy?: true;
+  /** 刚才那次操作没成，`detail` 写的是结果 */
+  readonly failed?: true;
 }
 
 type HostCheck =
@@ -167,6 +243,15 @@ const checkAtom = atom<HostCheck>(CHECKING);
 const missingAtom = atom<MissingMethods>(NO_MISSING);
 /** 本次运行关掉了横幅的种类，不落盘 */
 const closedAtom = atom<ReadonlySet<InfoKind>>(new Set<InfoKind>());
+/** 本次运行看过的 `READ_ONCE` 种类，不落盘 */
+const seenAtom = atom<ReadonlySet<InfoKind>>(new Set<InfoKind>());
+/** 启动等待层收起了没有 */
+const shownAtom = atom(false);
+/** 从消息中心发起、还没有结果的操作，存着发起时的那一条：途中来源不再报它，也照原样留着 */
+const pendingAtom = atom<ReadonlyMap<InfoKind, InfoMessage>>(new Map<InfoKind, InfoMessage>());
+const restartFailedAtom = atom(false);
+/** 从消息中心下载过的更新。下载失败后来源不再报它，照它说明没有下成 */
+const attemptedAtom = atom<InfoMessage | null>(null);
 
 const versionOf = (check: HostCheck) => (check.state === 'read' ? check.info.plugin.version : '');
 
@@ -189,71 +274,97 @@ function dismissedNow(dismissed: DismissedReminders, kind: ReminderKind, check: 
   return at !== undefined && (check.state !== 'read' || at === check.info.plugin.version);
 }
 
-/** 此刻的全部消息：阻断级在前，各级内按种类的固定顺序 */
+/** 此刻的全部消息，按级别、再按种类的固定次序排 */
 export const infoMessagesAtom: Atom<readonly InfoMessage[]> = atom((get) => {
   const check = get(checkAtom);
+  const found = new Map<InfoKind, Omit<InfoMessage, 'kind' | 'level'>>();
+  const add = (kind: InfoKind, params: TranslateParams = {}, detail?: MessageKey) =>
+    found.set(kind, detail ? { params, detail } : { params });
+
+  const tooOld =
+    check.state === 'read' && !versionAtLeast(check.info.plugin.version, REQUIRED_HOST_VERSION);
+  if (tooOld)
+    add('hostTooOld', { version: check.info.plugin.version, required: REQUIRED_HOST_VERSION });
+  if (check.state === 'unreadable') add('hostVersionUnreadable');
+  if (check.state === 'unreachable') add('hostUnreachable');
   const missing = get(missingAtom);
-  const blocking: [BlockingKind, TranslateParams][] = [];
-  if (check.state === 'read' && !versionAtLeast(check.info.plugin.version, REQUIRED_HOST_VERSION)) {
-    blocking.push([
-      'hostTooOld',
-      { version: check.info.plugin.version, required: REQUIRED_HOST_VERSION },
-    ]);
-  }
-  if (check.state === 'unreadable') blocking.push(['hostVersionUnreadable', {}]);
-  if (check.state === 'unreachable') blocking.push(['hostUnreachable', {}]);
-  if (missing.seen) {
-    const params: TranslateParams =
-      missing.methods.length > 0 ? { methods: missing.methods.join(', ') } : {};
-    blocking.push(['hostMethodMissing', params]);
-  }
-  const sources = get(sourcesAtom);
-  const windowEffects = get(windowEffectsAtom);
-  const effectsNotice = windowEffects ? get(windowEffects.notice) : null;
-  const active: Record<ReminderKind, boolean> = {
-    playcountMissing: get(sources.playcountMissing),
-    libraryNotConfigured: get(sources.libraryNotConfigured),
-    windowEffectsLimited: effectsNotice !== null,
-  };
-  const dismissed = get(DISMISSED.atom);
-  const saving = get(preferenceSaveSummaryAtom);
-  const preferences: InfoMessage[] = [];
-  if (get(get(startupFailureAtom)))
-    preferences.push({ kind: 'startupUnconfirmed', level: 'reminder', params: {} });
-  if (get(get(backendFailureAtom)))
-    preferences.push({ kind: 'backendUnavailable', level: 'reminder', params: {} });
+  // 版本过低时缺方法是必然的，处理办法也相同，只报版本
+  if (missing.seen && !tooOld)
+    add(
+      'hostMethodMissing',
+      missing.methods.length > 0 ? { methods: missing.methods.join(', ') } : {},
+    );
+
+  if (get(get(startupFailureAtom))) add('startupUnconfirmed');
+  if (get(get(backendFailureAtom))) add('backendUnavailable');
   const update = get(get(updateNoticeAtom));
   if (update) {
-    const { kind, ...params } = update;
-    preferences.push({ kind, level: 'reminder', params });
+    const { kind, detail, ...params } = update;
+    add(kind, params, detail);
+    if (kind === 'updateReady' && get(restartFailedAtom))
+      found.set(kind, { params, detail: 'info.restartFailed', failed: true });
   }
-  if (saving.unavailable)
-    preferences.push({ kind: 'preferenceStorageUnavailable', level: 'reminder', params: {} });
-  if (saving.failed > 0 || saving.retrying)
-    preferences.push({
-      kind: 'preferencesUnsaved',
-      level: 'reminder',
-      params: { count: saving.failed },
+  const attempted = get(attemptedAtom);
+  const reason = get(get(updateFailureAtom));
+  if (attempted && reason && !update)
+    found.set(attempted.kind, {
+      params: { ...attempted.params, reason },
+      detail: 'info.updateNotDownloaded',
+      failed: true,
     });
-  return [
-    ...blocking.map(([kind, params]): InfoMessage => ({ kind, level: 'blocking', params })),
-    ...preferences,
-    ...REMINDER_KINDS.filter((kind) => active[kind] && !dismissedNow(dismissed, kind, check)).map(
-      (kind): InfoMessage => ({
-        kind,
-        level: 'reminder',
-        params: kind === 'windowEffectsLimited' ? { reason: effectsNotice ?? '' } : {},
-      }),
-    ),
-  ];
+  const sources = get(sourcesAtom);
+  if (sources.listenHistoryUnsaved && get(sources.listenHistoryUnsaved))
+    add('listenHistoryUnsaved');
+  for (const { kind, params, detail } of sources.notices ? get(sources.notices) : []) {
+    // 主题的更新要先更新组件，说的是同一件事
+    if (kind === 'pluginAvailable' && update?.kind === 'updatePlugin') continue;
+    add(kind, params, detail);
+    if (kind === 'moduleReady' && get(restartFailedAtom))
+      found.set(kind, { params: params ?? {}, detail: 'info.restartFailed', failed: true });
+  }
+  const saving = get(preferenceSaveSummaryAtom);
+  if (saving.unavailable) add('preferenceStorageUnavailable');
+  if (saving.failed > 0) add('preferencesUnsaved', { count: saving.failed });
+  if (saving.retrying) found.set('preferencesUnsaved', { params: {}, busy: true });
+
+  const windowEffects = get(windowEffectsAtom);
+  const active: Record<ReminderKind, boolean> = {
+    playcountMissing: get(sources.playcountMissing),
+    atmosComponentMissing: sources.atmosComponentMissing
+      ? get(sources.atmosComponentMissing)
+      : false,
+    libraryNotConfigured: get(sources.libraryNotConfigured),
+    // 系统不支持材质时没有可做的事，设置页的窗口背景一项写着原因
+    windowEffectsLimited: windowEffects !== null && get(windowEffects.notice) === 'failed',
+  };
+  const dismissed = get(DISMISSED.atom);
+  for (const kind of REMINDER_KINDS)
+    if (active[kind] && !dismissedNow(dismissed, kind, check)) add(kind);
+
+  for (const [kind, message] of get(pendingAtom)) {
+    // 更新已走到下一步，由新的一条接替
+    if (update && update.kind !== kind && message.kind.startsWith('update')) continue;
+    found.set(kind, { ...message, ...found.get(kind), busy: true });
+  }
+  return ORDER.flatMap(({ kind, level }) => {
+    const message = found.get(kind);
+    return message ? [{ ...message, kind, level }] : [];
+  });
+});
+
+/** 信息键出不出：有还没看过的消息，或看过了仍要用户处理的；启动等待层收起之前不出 */
+export const infoKeyAtom: Atom<boolean> = atom((get) => {
+  const seen = get(seenAtom);
+  return get(shownAtom) && get(infoMessagesAtom).some(({ kind }) => !seen.has(kind));
 });
 
 export const hasBlockingAtom: Atom<boolean> = atom((get) =>
   get(infoMessagesAtom).some((message) => message.level === 'blocking'),
 );
 
-/** 横幅上该出的阻断级消息；空的时候不出横幅 */
+/** 横幅上该出的阻断级消息，界面写第一条；空的时候不出横幅，启动等待层收起之前也不出 */
 export const infoBannerAtom: Atom<readonly InfoMessage[]> = atom((get) => {
+  if (!get(shownAtom)) return [];
   const closed = get(closedAtom);
   return get(infoMessagesAtom).filter(
     (message) => message.level === 'blocking' && !closed.has(message.kind),
@@ -285,14 +396,16 @@ export interface InfoCenterService {
   readonly persistence: ConfigPersistence;
   /** 版本核对与「不再提示」的存档读回都做完时兑现，不会拒绝 */
   readonly ready: Promise<void>;
-  /** 横幅上此刻的几条本次运行不再出横幅，信息中心里照留。之后新出的阻断级照常出横幅 */
+  /** 横幅上此刻的几条本次运行不再出横幅，消息中心里照留。之后新出的阻断级照常出横幅 */
   closeBanner(): void;
+  /** 用户看过此刻的消息。看过即可的几种本次运行不再出信息键，要处理的照出 */
+  markSeen(): void;
   /**
    * 提醒级「不再提示」：按种类与此刻的插件版本记进 config。版本没读到时记成空串，下次读到了版本
    * 会再提示一次
    */
   dismissReminder(kind: ReminderKind): void;
-  /** 忘掉所有「不再提示」，并清掉 config 里的记录；问题还在的提醒随即重新出现。一条都没记时不写 */
+  /** 忘掉所有「不再提示」与看过的，并清掉 config 里的记录；问题还在的提醒随即重新出现。一条都没记时不写 */
   restoreReminders(): void;
   /** 连不上宿主或读不到版本时再核对一次，成了对应的消息随之消失；其余时候不发 */
   retry(): void;
@@ -300,13 +413,16 @@ export interface InfoCenterService {
   retryPreferences(): Promise<void>;
   retryStartup(): void;
   retryBackend(): void;
-  /** 新版本已下载时重启 foobar2000，让引导页换上新版本 */
-  restartForUpdate(): void;
+  /** 主题或模块的新版本已下载时重启 foobar2000，启动时换上；`kind` 是发起的那一条 */
+  restartForUpdate(kind: 'updateReady' | 'moduleReady'): void;
   /** 更新多次失败后手动再试一次 */
   retryUpdate(): void;
+  /** 更新状态损坏时清掉重来 */
+  resetUpdate(): void;
   /** 查到新版但没有自动下载时，由用户下载并安装 */
   installUpdate(): void;
   showChangelog(): void;
+  showModules(): void;
   dispose(): void;
 }
 
@@ -323,14 +439,22 @@ export function startInfoCenter(
   store.set(windowEffectsAtom, windowEffects ?? null);
   store.set(startupFailureAtom, startup?.failed ?? atom(false));
   store.set(updateNoticeAtom, update?.notice ?? atom(null));
+  store.set(updateFailureAtom, update?.failure ?? atom(null));
   store.set(backendFailureAtom, update?.backend?.failed ?? atom(false));
   store.set(sourcesAtom, reminders);
   store.set(checkAtom, CHECKING);
   store.set(missingAtom, NO_MISSING);
   store.set(closedAtom, new Set<InfoKind>());
+  store.set(seenAtom, new Set<InfoKind>());
+  store.set(pendingAtom, new Map<InfoKind, InfoMessage>());
+  store.set(restartFailedAtom, false);
+  store.set(attemptedAtom, null);
   store.set(retryingPreferencesAtom, false);
+  store.set(shownAtom, !startup?.shown);
   let disposed = false;
-  let checks = 0;
+  void startup?.shown?.then(() => {
+    if (!disposed) store.set(shownAtom, true);
+  });
   // 同步登记：宿主的应答最早也要等 startServices 返回之后才到，装配时排在哪一行都不会漏报
   const offMissing = onMissingMethod((method) => {
     if (disposed) return;
@@ -348,7 +472,6 @@ export function startInfoCenter(
   // 不带错误码的 reject 是宿主那边一直没有应答、调用超时放弃了，才算连不上宿主。reject 照旧经 settle
   // 走一遍，宿主不认的方法照常上报
   async function check(): Promise<void> {
-    const mine = ++checks;
     let answeredWithError = false;
     const answer = await settle(() =>
       host.config.getVersionInfo().catch((reason: unknown) => {
@@ -356,7 +479,7 @@ export function startInfoCenter(
         throw reason;
       }),
     );
-    if (disposed || mine !== checks) return;
+    if (disposed) return;
     if (answer && answer.success !== false) store.set(checkAtom, { state: 'read', info: answer });
     else if (answer || answeredWithError) store.set(checkAtom, { state: 'unreadable' });
     else store.set(checkAtom, { state: 'unreachable' });
@@ -370,6 +493,23 @@ export function startInfoCenter(
     await prefs.ready;
   }
 
+  /** 发起一次操作。没有结果之前这一条留在原位标成进行中，连点只算一次 */
+  async function run(kind: InfoKind, action: () => Promise<unknown>): Promise<void> {
+    const message = store.get(infoMessagesAtom).find((item) => item.kind === kind);
+    if (disposed || !message || message.busy) return;
+    const { level, params } = message;
+    store.set(pendingAtom, new Map(store.get(pendingAtom)).set(kind, { kind, level, params }));
+    try {
+      await action();
+    } finally {
+      if (!disposed) {
+        const rest = new Map(store.get(pendingAtom));
+        rest.delete(kind);
+        store.set(pendingAtom, rest);
+      }
+    }
+  }
+
   return {
     ready: connect(),
     persistence: prefs,
@@ -378,18 +518,27 @@ export function startInfoCenter(
       if (disposed || shown.length === 0) return;
       store.set(closedAtom, new Set([...store.get(closedAtom), ...shown.map(({ kind }) => kind)]));
     },
+    markSeen() {
+      if (disposed) return;
+      const kinds = store.get(infoMessagesAtom).map(({ kind }) => kind);
+      const read = kinds.filter((kind) => READ_ONCE.has(kind));
+      store.set(seenAtom, new Set([...store.get(seenAtom), ...read]));
+    },
     dismissReminder(kind) {
       if (disposed) return;
       const version = versionOf(store.get(checkAtom));
-      prefs.set(DISMISSED, { ...store.get(DISMISSED.atom), [kind]: version });
+      void prefs.set(DISMISSED, { ...store.get(DISMISSED.atom), [kind]: version });
     },
     restoreReminders() {
-      if (disposed || Object.keys(store.get(DISMISSED.atom)).length === 0) return;
-      prefs.set(DISMISSED, {});
+      if (disposed) return;
+      store.set(seenAtom, new Set<InfoKind>());
+      if (Object.keys(store.get(DISMISSED.atom)).length === 0) return;
+      void prefs.set(DISMISSED, {});
     },
     retry() {
       const { state } = store.get(checkAtom);
-      if (!disposed && (state === 'unreachable' || state === 'unreadable')) void check();
+      if (state === 'unreachable') void run('hostUnreachable', check);
+      if (state === 'unreadable') void run('hostVersionUnreadable', check);
     },
     async retryPreferences() {
       if (disposed || store.get(retryingPreferencesAtom)) return;
@@ -408,26 +557,41 @@ export function startInfoCenter(
       }
     },
     retryStartup() {
-      if (!disposed) void startup?.retry();
+      if (startup) void run('startupUnconfirmed', () => startup.retry());
     },
     retryBackend() {
-      if (!disposed) void update?.backend?.retry();
+      const backend = update?.backend;
+      if (backend) void run('backendUnavailable', () => backend.retry());
     },
-    restartForUpdate() {
-      if (!disposed) void update?.restart();
+    restartForUpdate(kind) {
+      if (!update) return;
+      void run(kind, async () => {
+        store.set(restartFailedAtom, false);
+        const restarting = await update.restart();
+        if (!disposed) store.set(restartFailedAtom, !restarting);
+      });
     },
     retryUpdate() {
-      if (!disposed) void update?.check();
+      if (update) void run('updateFailed', () => update.check());
+    },
+    resetUpdate() {
+      if (update) void run('updateStateBroken', () => update.reset());
     },
     installUpdate() {
-      if (!disposed) void update?.install();
+      if (!update) return;
+      void run('updateAvailable', async () => {
+        store.set(attemptedAtom, store.get(pendingAtom).get('updateAvailable') ?? null);
+        await update.install();
+      });
     },
     showChangelog() {
       if (!disposed) update?.showChangelog();
     },
+    showModules() {
+      if (!disposed) update?.showModules();
+    },
     dispose() {
       disposed = true;
-      checks += 1;
       offMissing();
       waiter.cancel();
       prefs.dispose();

@@ -1,6 +1,10 @@
-import { Button, Spinner } from '@fluentui/react-components';
+import { Spinner } from '@fluentui/react-components';
+import { Mic48Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { EmptyState } from '../../../kit/EmptyState.tsx';
+import { finite } from '../../../kit/jsonRead.ts';
+import { recordOf } from '../../../kit/localPref.ts';
 import { translateAtom } from '../../../i18n/locale.ts';
 import { createSnapshotSlot } from '../../../nav/navHistory.ts';
 import { usePageSnapshot } from '../../../nav/usePageSnapshot.ts';
@@ -13,13 +17,14 @@ import { ArtistHighlights } from './ArtistHighlights.tsx';
 import { ArtistAlbums, ArtistAlbumsStatus } from './ArtistAlbums.tsx';
 import { ArtistMenu } from './ArtistMenu.tsx';
 import { ArtistRenameDialog } from './ArtistRenameDialog.tsx';
-import { useViewControlStyles } from '../../../theme/controlStyles.ts';
+import { PageNotice } from '../../../kit/PageNotice.tsx';
 import styles from './ArtistsPage.module.css';
 import { AddFoldersAction } from '../../AddFoldersAction.tsx';
 import { ArtistColorTheme } from './ArtistColorTheme.tsx';
 import { ArtistHeroImage } from './ArtistHeroImage.tsx';
 import { DetailFrame } from '../../detail/DetailFrame.tsx';
 import { newestFirst } from '../albumOrder.ts';
+import type { ArtistBasis } from '../artistPrefs.ts';
 
 /** 墙与详情各是一条历史记录，各记各的：墙记筛选与滚动，详情只记滚动 */
 interface ArtistsSnapshot {
@@ -27,7 +32,19 @@ interface ArtistsSnapshot {
   readonly tidy: boolean;
   readonly top: number;
 }
-const SLOT = createSnapshotSlot<ArtistsSnapshot>();
+const SLOT = createSnapshotSlot<ArtistsSnapshot>({
+  name: 'artists',
+  codec: {
+    encode: (saved) => saved,
+    decode(value) {
+      const { text, tidy, top } = recordOf(value);
+      const scroll = finite(top);
+      return typeof text === 'string' && typeof tidy === 'boolean' && scroll !== undefined
+        ? { text, tidy, top: scroll }
+        : undefined;
+    },
+  },
+});
 
 interface ArtistMenuState {
   readonly names: readonly string[];
@@ -38,6 +55,7 @@ interface ArtistMenuState {
 interface ArtistRenameState {
   readonly names: readonly string[];
   readonly target: string;
+  readonly basis: ArtistBasis;
 }
 
 /**
@@ -46,12 +64,11 @@ interface ArtistRenameState {
  */
 function ArtistsContent({ place }: PageProps) {
   const services = useArtists();
-  const viewControls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
   const catalog = useAtomValueRawSync(services.catalog.state);
   const all = useAtomValueRawSync(services.catalog.all);
+  const lookup = useAtomValueRawSync(services.catalog.lookup);
   const subject = place.subject ?? null;
-  const temporary = useAtomValueRawSync(services.places.temporary);
   const detail = useAtomValueRawSync(services.detail.state);
   const failed = useAtomValueRawSync(services.actions.failed);
   const [text, setText] = useState('');
@@ -83,6 +100,7 @@ function ArtistsContent({ place }: PageProps) {
     restoring.current = null;
   }, [catalog.loaded, detail, scroller, subject, text, tidy]);
   const selected = all.find((row) => row.name === subject);
+  const missing = subject !== null && !selected;
   const contextMenu = menu && (
     <ArtistMenu
       names={menu.names}
@@ -93,36 +111,26 @@ function ArtistsContent({ place }: PageProps) {
         if (subject === null && name !== undefined) services.places.open(name);
         else scroller?.querySelector('[data-artist-about]')?.scrollIntoView({ block: 'start' });
       }}
-      onRename={(names, target) => setRename({ names, target })}
+      onRename={(names, target, basis) => setRename({ names, target, basis })}
     />
   );
-  const notices = (
+  const problem = failed
+    ? 'artists.failedAction'
+    : catalog.truncated
+      ? 'artists.truncated'
+      : catalog.status === 'failed' || (missing && lookup === 'failed')
+        ? 'artists.failed'
+        : null;
+  const notices = (inDetail: boolean) => (
     <>
-      {(catalog.status === 'failed' || catalog.truncated || failed) && (
-        <div className={styles.notice} role="alert">
-          {t(
-            failed
-              ? 'artists.failedAction'
-              : catalog.truncated
-                ? 'artists.truncated'
-                : 'artists.failed',
-          )}
-          <Button className={viewControls.field} onClick={services.retry}>
-            {t('artists.retry')}
-          </Button>
-        </div>
-      )}
-      {temporary && (
-        <div className={styles.notice} role="status">
-          {t('artists.temporary')}
-          <Button
-            className={viewControls.field}
-            size="small"
-            onClick={services.places.resetTemporary}
-          >
-            {t('artists.reset')}
-          </Button>
-        </div>
+      {problem && (
+        <PageNotice
+          className={inDetail ? styles.detailFailure : styles.wallFailure}
+          intent={problem === 'artists.failed' ? 'error' : 'warning'}
+          action={{ label: t('artists.retry'), run: services.retry }}
+        >
+          {t(problem)}
+        </PageNotice>
       )}
     </>
   );
@@ -132,7 +140,7 @@ function ArtistsContent({ place }: PageProps) {
       {rename && <ArtistRenameDialog {...rename} onClose={() => setRename(null)} />}
     </>
   );
-  if (subject !== null && catalog.loaded && selected) {
+  if (subject !== null && selected) {
     const own = detail.subject === subject ? (detail.detail?.own ?? []) : [];
     const theme = newestFirst(own, (group) => group.album)[0]?.album ?? null;
     return (
@@ -151,7 +159,7 @@ function ArtistsContent({ place }: PageProps) {
                   narrow={narrow}
                   onMenu={(x, y) => setMenu({ names: [subject], x, y })}
                 />
-                {notices}
+                {notices(true)}
               </>
             }
             overlay={overlay}
@@ -172,13 +180,14 @@ function ArtistsContent({ place }: PageProps) {
   }
   return (
     <section className={styles.root} data-page="artists" aria-label={t('artists.title')}>
-      {notices}
-      {!catalog.loaded && catalog.status !== 'failed' ? (
+      {notices(false)}
+      {missing && lookup === 'loading' ? (
         <Spinner aria-label={t('artists.loading')} />
       ) : catalog.loaded && !all.length ? (
         <div className={styles.empty}>
-          {t('artists.empty')}
-          <AddFoldersAction />
+          <EmptyState icon={<Mic48Regular />} title={t('artists.empty')}>
+            <AddFoldersAction />
+          </EmptyState>
         </div>
       ) : subject === null ? (
         <div className={styles.wall} ref={setScroller}>
@@ -192,7 +201,11 @@ function ArtistsContent({ place }: PageProps) {
           />
         </div>
       ) : (
-        <div className={styles.empty}>{t('artists.gone')}</div>
+        lookup === 'ready' && (
+          <div className={styles.empty}>
+            <EmptyState icon={<Mic48Regular />} title={t('artists.gone')} />
+          </div>
+        )
       )}
       {overlay}
     </section>
@@ -201,7 +214,12 @@ function ArtistsContent({ place }: PageProps) {
 
 export function ArtistsPage({ place }: PageProps) {
   const services = useContext(ArtistsContext);
-  return services ? <ArtistsContent place={place} /> : <Spinner />;
+  const t = useAtomValueRawSync(translateAtom);
+  return services ? (
+    <ArtistsContent place={place} />
+  ) : (
+    <Spinner aria-label={t('artists.loading')} />
+  );
 }
 
 export const ARTISTS_PAGES = { artists: ArtistsPage };

@@ -5,6 +5,10 @@ import { sameCoverPixels } from './sameCoverPixels.ts';
 const CACHE_LIMIT = 32;
 const PENDING_LIMIT = 32;
 const REMEMBER_LIMIT = 512;
+/** 一次读取最多占用队列的时长，超过后让后面的请求先开始，自身继续，毫秒 */
+const TURN_MS = 10_000;
+/** 一次读取的时长上限，毫秒。在线封面下载可能超过 10 秒，过早中止会使晚到的封面不再取色 */
+const READ_MS = 60_000;
 
 interface CachedProfile {
   readonly pixels: Uint8ClampedArray<ArrayBuffer>;
@@ -44,7 +48,7 @@ export interface CoverAnalysis {
 }
 
 /**
- * 单路分析、有限队列与 32 份最近的像素档案；`read` 只合并进行中的同地址请求。另按地址记 512 份档案
+ * 依次分析、有限队列与 32 份最近的像素档案，读得慢的不会一直挡住后面的；`read` 只合并进行中的同地址请求。另按地址记 512 份档案
  * 供 `peek`：地址不是永久的封面身份，封面可能变了时由用到它的一方 `forget`。
  */
 export function createCoverAnalysis(options: CoverAnalysisOptions = {}): CoverAnalysis {
@@ -74,7 +78,7 @@ export function createCoverAnalysis(options: CoverAnalysisOptions = {}): CoverAn
     const request = new AbortController();
     const abort = () => request.abort(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    const timeout = setTimeout(() => request.abort(new Error('封面分析超时')), 10_000);
+    const timeout = setTimeout(() => request.abort(new Error('封面分析超时')), READ_MS);
     try {
       const profile = await readPixels(url, request.signal);
       if (profile) remember(url, profile);
@@ -108,15 +112,25 @@ export function createCoverAnalysis(options: CoverAnalysisOptions = {}): CoverAn
 
   function enqueue(url: string): QueuedRead {
     const state: RequestState = { readers: 0, started: false, skipped: false };
+    let passOn = (): void => {};
+    const turn = new Promise<void>((resolve) => {
+      passOn = resolve;
+    });
+    let yielding: ReturnType<typeof setTimeout> | undefined;
     const task = tail
-      .then(() => load(url, state))
+      .then(() => {
+        yielding = setTimeout(passOn, TURN_MS);
+        return load(url, state);
+      })
       .finally(() => {
+        clearTimeout(yielding);
+        passOn();
         // 放弃的请求已让位给同地址后来的新请求，不能把新的摘掉。
         if (pending.get(url) === request) pending.delete(url);
       });
     const request: QueuedRead = { task, state };
     pending.set(url, request);
-    tail = task.catch(() => {});
+    tail = turn;
     return request;
   }
 

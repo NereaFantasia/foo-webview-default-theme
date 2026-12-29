@@ -2,8 +2,6 @@ import { Spinner } from '@fluentui/react-components';
 import {
   ChevronDown16Regular,
   ChevronRight16Regular,
-  Record48Regular,
-  RecordRegular,
   TextNumberListLtr16Regular,
 } from '@fluentui/react-icons';
 import type { MouseEvent, ReactNode } from 'react';
@@ -19,6 +17,8 @@ import { ObjectLink } from '../../nav/ObjectLink.tsx';
 import { albumArtistLink } from '../../track/trackLinks.ts';
 import { useCoverLoad } from '../../covers/useCoverLoad.ts';
 import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
+import { FadeImage } from '../../kit/FadeImage.tsx';
+import { AlbumIcon, AlbumIcon48 } from '../../kit/albumIcons.ts';
 
 /** 分组头上的动作，整张表共用一份 */
 export interface ListGroupHandlers {
@@ -45,7 +45,7 @@ export interface AlbumListGroupProps {
 function counts(t: Translate, plural: PluralPick, albums: number, tracks: number): ReactNode {
   return (
     <Metadata>
-      <MetadataItem icon={<RecordRegular />}>
+      <MetadataItem icon={<AlbumIcon />}>
         {t(plural(albums, 'album.countOne', 'album.count'), { count: albums })}
       </MetadataItem>
       <MetadataItem icon={<TextNumberListLtr16Regular />}>
@@ -110,7 +110,8 @@ function ListCover({ album, size, covers, onOpen, label }: ListCoverProps) {
     >
       <span className={styles.art}>
         {image.src ? (
-          <img
+          <FadeImage
+            steady
             className={styles.image}
             src={image.src}
             alt=""
@@ -119,7 +120,7 @@ function ListCover({ album, size, covers, onOpen, label }: ListCoverProps) {
             onError={image.onError}
           />
         ) : (
-          <Record48Regular className={styles.placeholder} />
+          <AlbumIcon48 className={styles.placeholder} />
         )}
       </span>
     </button>
@@ -166,13 +167,16 @@ export function AlbumListGroup(props: AlbumListGroupProps) {
           type="button"
           tabIndex={-1}
           className={styles.link}
-          title={album.name}
+          data-press="off"
+          data-tip={album.name}
           data-list-album-name
           onClick={() => handlers.open(album)}
         >
           {album.name}
         </button>
-        {props.opening && <Spinner size="extra-tiny" data-list-opening />}
+        {props.opening && (
+          <Spinner size="extra-tiny" aria-label={t('album.opening')} data-list-opening />
+        )}
         <span className={styles.artist}>
           {albumArtistOf(album) && (
             <ObjectLink to={albumArtistLink(album)?.ref ?? null} tabIndex={-1}>

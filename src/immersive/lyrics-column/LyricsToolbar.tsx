@@ -1,4 +1,5 @@
-import { Button, Popover, PopoverTrigger, Tooltip, mergeClasses } from '@fluentui/react-components';
+import { Button, Popover, PopoverTrigger, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   ChevronLeft20Regular,
   CommentText20Regular,
@@ -42,9 +43,31 @@ import {
 import { LyricsToolbarSearch } from './LyricsToolbarSearch.tsx';
 import { toolbarFormOf, toolbarSubjectsOf } from './lyricsToolbar.ts';
 import styles from './LyricsToolbar.module.css';
-import { usePanelSurface, useToolsStyles } from './toolsStyles.ts';
+import { PANEL_WIDTH, usePanelSurface, useToolsStyles } from './toolsStyles.ts';
 
 type PanelName = 'font' | 'timing' | 'more';
+
+/** 小面板挂在工具条里时，与工具条下沿的间隔（CSS 像素） */
+const PANEL_GAP = 4;
+
+/**
+ * 小面板在工具条里的位置：左边对齐按钮，右边不超出工具条。工具条倾斜时，屏幕上的矩形换算不回它里面的坐标，
+ * 所以按排版位置计算
+ */
+function spotIn(toolbar: HTMLElement, key: HTMLElement): CSSProperties {
+  let x = 0;
+  for (
+    let at: Element | null = key;
+    at instanceof HTMLElement && at !== toolbar;
+    at = at.offsetParent
+  )
+    x += at.offsetLeft;
+  const spot: CSSProperties & Record<`--${string}`, string> = {
+    '--panel-x': `${Math.max(0, Math.min(x, toolbar.offsetWidth - PANEL_WIDTH))}px`,
+    '--panel-y': `${toolbar.offsetHeight + PANEL_GAP}px`,
+  };
+  return spot;
+}
 
 /** 工具条收起后显示的图标，与右侧卡歌词页的图标相同 */
 const CollapsedIcon = CommentText20Regular;
@@ -67,6 +90,7 @@ function PanelKey({
   label,
   icon,
   available,
+  host,
   onChange,
   children,
 }: {
@@ -76,17 +100,26 @@ function PanelKey({
   readonly icon: ReactElement;
   /** 当前歌词是否支持面板里的操作。为假时按钮禁用，但仍可获得焦点并显示悬浮提示 */
   readonly available: boolean;
+  /** 小面板挂在工具条里的这个元素上，随工具条一起倾斜。为 null 时挂在页面上 */
+  readonly host: HTMLElement | null;
   onChange(panel: PanelName | null): void;
   readonly children: ReactNode;
 }) {
   const classes = useToolsStyles();
   const controls = useViewControlStyles();
   const surface = usePanelSurface();
+  const key = useRef<HTMLButtonElement>(null);
+  const [spot, setSpot] = useState<CSSProperties>();
   return (
     <PanelBackgroundContext value={undefined}>
       <Popover
         open={current === name}
-        onOpenChange={(_, data) => onChange(data.open ? name : null)}
+        onOpenChange={(_, data) => {
+          const toolbar = host?.parentElement;
+          if (data.open && toolbar && key.current) setSpot(spotIn(toolbar, key.current));
+          onChange(data.open ? name : null);
+        }}
+        mountNode={host}
         positioning={{ position: 'below', align: 'start', autoSize: 'height' }}
         trapFocus
         surfaceMotion={FLYOUT_MOTION}
@@ -94,6 +127,7 @@ function PanelKey({
         <PopoverTrigger disableButtonEnhancement>
           <Tooltip content={label} relationship="label">
             <Button
+              ref={key}
               appearance="subtle"
               shape="rounded"
               className={mergeClasses(classes.key, controls.icon)}
@@ -103,7 +137,11 @@ function PanelKey({
             />
           </Tooltip>
         </PopoverTrigger>
-        <PopoverSurface className={mergeClasses(classes.panel, surface)} aria-label={label}>
+        <PopoverSurface
+          className={mergeClasses(classes.panel, host !== null && classes.attached, surface)}
+          style={spot}
+          aria-label={label}
+        >
           <div className={styles.stack}>{children}</div>
         </PopoverSurface>
       </Popover>
@@ -131,7 +169,14 @@ function joinGroups(groups: readonly Group[]): ReactNode {
  * 常规按键、收起后的图标与搜索框分为三层，切换时交叉淡变，外框尺寸随之过渡。
  * 搜索展开时 Esc 先收起搜索。焦点在工具条内或面板打开时，工具条保持显示
  */
-export function LyricsToolbar({ active }: { readonly active: boolean }) {
+export function LyricsToolbar({
+  active,
+  tilted,
+}: {
+  readonly active: boolean;
+  /** 歌词栏所在的面板是倾斜的，小面板随它倾斜 */
+  readonly tilted: boolean;
+}) {
   const t = useAtomValueRawSync(translateAtom);
   const classes = useToolsStyles();
   const controls = useViewControlStyles();
@@ -153,6 +198,7 @@ export function LyricsToolbar({ active }: { readonly active: boolean }) {
   // 搜索关闭后保留挂载一段过渡时长，使搜索层的淡出完整播放。打开时当帧挂载
   const searchPresent = usePresence(searching, motionDuration(DURATION_MS.fast, reduced)).mounted;
   const [resultsHost, setResultsHost] = useState<HTMLDivElement | null>(null);
+  const panelHost = tilted ? resultsHost : null;
   const [panel, setPanel] = useState<PanelName | null>(null);
   const searchKey = useRef<HTMLButtonElement>(null);
   const collapseKey = useRef<HTMLButtonElement>(null);
@@ -248,6 +294,7 @@ export function LyricsToolbar({ active }: { readonly active: boolean }) {
             label={t('lyrics.zoom')}
             icon={<TextFontSize20Regular />}
             available={subjects.font}
+            host={panelHost}
             onChange={setPanel}
           >
             <FontSizeControl layout="panel" available={subjects.font} />
@@ -258,6 +305,7 @@ export function LyricsToolbar({ active }: { readonly active: boolean }) {
             label={t('lyrics.timing')}
             icon={<Timer20Regular />}
             available={subjects.timing}
+            host={panelHost}
             onChange={setPanel}
           >
             <TimingControl layout="panel" available={subjects.timing} />
@@ -271,9 +319,10 @@ export function LyricsToolbar({ active }: { readonly active: boolean }) {
       <PanelKey
         name="more"
         current={openPanel}
-        label={t('lyrics.more')}
+        label={t('common.more')}
         icon={<MoreHorizontal20Regular />}
         available
+        host={panelHost}
         onChange={setPanel}
       >
         <FontSizeControl layout="panel" available={subjects.font} />

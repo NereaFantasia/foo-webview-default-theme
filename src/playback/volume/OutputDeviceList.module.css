@@ -1,0 +1,96 @@
+/* 最高 384，超出在列表里滚动；放进高度有限的浮层时跟着缩 */
+.root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 384px;
+  overflow-y: auto;
+}
+
+/* 组名：11 / 600、淡色，上 8 下 4、左右 12 */
+.group {
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM) var(--spacingVerticalXS);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--fontWeightSemibold);
+  line-height: 16px;
+}
+
+/* 一行 32 高、左右 12，名字 14。当前设备铺选中底，左侧画强调色竖条 */
+.device {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--spacingHorizontalM);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (forced-colors: none) {
+  .device:hover {
+    background-color: var(--state-hover);
+  }
+
+  .device:active {
+    background-color: var(--state-pressed);
+  }
+
+  .device[aria-current] {
+    background-image: linear-gradient(var(--bg-selected), var(--bg-selected));
+  }
+}
+
+.device:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+.device[aria-current]::before {
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 0;
+  width: 3px;
+  height: 16px;
+  border-radius: var(--borderRadiusCircular);
+  background-color: var(--accent);
+  content: '';
+}
+
+/* 强制颜色下选中底被系统换掉，竖条是唯一的选中标记，改取系统高亮色 */
+@media (forced-colors: active) {
+  .device[aria-current]::before {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+.name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice,
+.error {
+  margin: 0;
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+}
+
+.error {
+  color: var(--error);
+}

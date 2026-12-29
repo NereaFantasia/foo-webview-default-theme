@@ -1,0 +1,150 @@
+.root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.root[data-dragging] {
+  opacity: 0.5;
+}
+/* 插入线压在两节之间的缝上 */
+.root[data-drop]::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  height: var(--strokeWidthThick);
+  border-radius: var(--borderRadiusCircular);
+  background: var(--colorBrandStroke1);
+}
+.root[data-drop='before']::before {
+  top: calc(-1 * var(--spacingVerticalXXS) - var(--strokeWidthThin));
+}
+.root[data-drop='after']::before {
+  bottom: 0;
+}
+.head {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+}
+/* 开合时裁剪内容，内容贴着底边，从标题下面滑出；右侧连同滚动条画进去的留白一起裁 */
+.clip {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  margin-inline-end: calc(-1 * var(--filter-gutter));
+  padding-inline-end: var(--filter-gutter);
+  overflow: hidden;
+}
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+/* 手柄在文字左边的留白里，出现时不挪动文字；停在标题行上或键盘移到它上面才显示 */
+.handle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--spacingHorizontalS));
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--borderRadiusSmall);
+  background: transparent;
+  color: var(--colorNeutralForeground3);
+  opacity: 0;
+  cursor: grab;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+.head:hover .handle,
+.handle:focus-visible,
+.root[data-dragging] .handle {
+  opacity: 1;
+}
+.root[data-dragging] .handle {
+  color: var(--accent);
+}
+.handle:active {
+  cursor: grabbing;
+}
+.handle:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+/* 文字与下面各行的文字左缘对齐 */
+.toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacingHorizontalSNudge);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--spacingHorizontalS);
+  border: 0;
+  border-radius: var(--borderRadiusMedium);
+  background: transparent;
+  color: var(--colorNeutralForeground3);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  text-align: start;
+}
+.toggle:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+.label {
+  flex: none;
+  color: var(--colorNeutralForeground2);
+  font-weight: var(--fontWeightSemibold);
+}
+.count {
+  font-variant-numeric: tabular-nums;
+}
+.picked {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 折叠后这一节的工具用不上，原位淡出，旁边的清除键不挪动 */
+.tools {
+  display: flex;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility 0s;
+}
+.tools[data-off] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    visibility 0s linear var(--motion-faster);
+}
+/* 折叠的箭头平时不出，停在标题上、键盘移到标题上或已折叠时才显示 */
+.chevron {
+  flex: none;
+  opacity: 0;
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    transform var(--motion-fast) var(--curveDecelerateMid);
+}
+.toggle:hover .chevron,
+.toggle:focus-visible .chevron,
+.toggle[aria-expanded='false'] .chevron {
+  opacity: 1;
+}
+.toggle[aria-expanded='false'] .chevron {
+  transform: rotate(-90deg);
+}

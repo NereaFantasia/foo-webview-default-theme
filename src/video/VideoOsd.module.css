@@ -1,0 +1,31 @@
+/* 按键提示：画面上方居中的小卡片，质地与控制条、缓冲提示一致；不接鼠标 */
+.osd {
+  position: absolute;
+  top: var(--spacingVerticalXXL);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 2 * var(--spacingHorizontalL));
+  padding: var(--spacingVerticalS) var(--spacingHorizontalL);
+  border-radius: var(--borderRadiusMedium);
+  background: color-mix(in srgb, var(--colorNeutralBackground1) 80%, transparent);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--shadow16);
+  color: var(--colorNeutralForeground1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-normal) var(--curveLinear);
+}
+.osd[data-shown] {
+  opacity: 1;
+  transition-duration: var(--motion-faster);
+}
+/* 全窗口的标题条高 48（VideoPage.module.css 的 .overlay），提示排在它下面 */
+.osd[data-below-title] {
+  top: calc(48px + var(--spacingVerticalL));
+}
+.osd:empty {
+  display: none;
+}

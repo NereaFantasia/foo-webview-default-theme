@@ -60,7 +60,7 @@ describe('预设 2「满幅封面」的结构契约', () => {
   it('胶囊里的信息、进度、传输行不挂视图过渡的名字：带名字的元素按此刻的位置取快照，会与胶囊自己的位移过渡冲突', async () => {
     const { env, wrap } = await start();
     const scene = deriveSceneView(
-      { page: 'lyrics', sidebar: 'open', mode: 'none', browsed: null },
+      { page: 'lyrics', sidebar: 'open', mode: 'none' },
       { lyrics: 'present', sidebarFits: true, searching: false },
       null,
     );
@@ -68,11 +68,11 @@ describe('预设 2「满幅封面」的结构契约', () => {
     expect(html).not.toMatch(/scene-(info|progress|transport)/);
   });
 
-  it('居中时封面去羽化、根上带居中标记；常规时封面羽化', async () => {
+  it('居中时封面左右两缘都羽化、根上带居中标记；常规时只羽化右缘', async () => {
     const { env, wrap } = await start();
     const view = (sidebar: 'open' | 'closed') =>
       deriveSceneView(
-        { page: 'lyrics', sidebar, mode: 'none', browsed: null },
+        { page: 'lyrics', sidebar, mode: 'none' },
         { lyrics: 'present', sidebarFits: true, searching: false },
         null,
       );
@@ -82,15 +82,15 @@ describe('预设 2「满幅封面」的结构契约', () => {
     const centered = draw('closed');
     expect(regular).toContain('data-preset="bleed"');
     expect(regular).not.toContain('data-centered');
-    expect(regular).toMatch(/data-scene-element="cover"[^>]*data-feather/);
+    expect(regular).toMatch(/data-scene-element="cover"[^>]*data-feather="right"/);
     expect(centered).toContain('data-centered');
-    expect(centered).not.toMatch(/data-scene-element="cover"[^>]*data-feather/);
+    expect(centered).toMatch(/data-scene-element="cover"[^>]*data-feather="both"/);
   });
 
   it('进场时右栏内容晚于封面：外壳档只有封面与胶囊，放行到歌词档才挂歌词栏', async () => {
     const { env, wrap } = await start();
     const scene = deriveSceneView(
-      { page: 'lyrics', sidebar: 'open', mode: 'none', browsed: null },
+      { page: 'lyrics', sidebar: 'open', mode: 'none' },
       { lyrics: 'present', sidebarFits: true, searching: false },
       null,
     );

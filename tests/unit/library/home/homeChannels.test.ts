@@ -3,7 +3,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createConfigWriter } from '../../../../src/host/configWrite.ts';
 import { DATA_GENERATION_PREFIX } from '../../../../src/kit/dataWrite.ts';
 import {
+  CHANNEL_LIMIT,
   HOME_CHANNELS_KEY,
+  canAddChannel,
   parseHomeChannels,
   startHomeChannels,
   type ChannelSort,
@@ -105,6 +107,36 @@ describe('首页频道存档', () => {
     expect(await saving).toBe(true);
     expect(env.state().items).toEqual([channel]);
     expect(env.host.config.get(HOME_CHANNELS_KEY)).toEqual([channel]);
+  });
+  it('新建与改查询时不与别的频道重复，查询只差首尾空白也算；存档里原有的重复条目仍可改名', async () => {
+    const twin = { ...channel, id: 'two', name: '另一条' };
+    const { service, state } = setup([channel, twin]);
+    await service.ready;
+    expect(await service.save({ ...channel, id: 'three', query: ' ALL ' })).toBe(false);
+    expect(await service.save({ ...channel, id: 'three', query: 'NOT ALL' })).toBe(true);
+    expect(await service.save({ ...twin, name: '改名' }, true)).toBe(true);
+    expect(await service.save({ ...channel, id: 'three', query: 'ALL' }, true)).toBe(false);
+    expect(state().items.map((item) => [item.name, item.query])).toEqual([
+      ['收藏', 'ALL'],
+      ['改名', 'ALL'],
+      ['收藏', 'NOT ALL'],
+    ]);
+  });
+  it('存档没读到或条数到上限时不能新建', async () => {
+    const failed = setup(null);
+    await failed.service.ready;
+    expect(canAddChannel(failed.state())).toBe(false);
+    const full = setup(
+      Array.from({ length: CHANNEL_LIMIT }, (_, at) => ({
+        ...channel,
+        id: `c${at}`,
+        query: `Q${at}`,
+      })),
+    );
+    await full.service.ready;
+    expect(canAddChannel(full.state())).toBe(false);
+    expect(await full.service.remove('c0')).toBe(true);
+    expect(canAddChannel(full.state())).toBe(true);
   });
   it('释放时取消仍在等锁的写入', async () => {
     const env = setup();

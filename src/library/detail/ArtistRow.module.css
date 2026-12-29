@@ -13,7 +13,7 @@
   flex-wrap: wrap;
   column-gap: var(--spacingHorizontalXL);
   min-width: 0;
-  height: 32px;
+  height: 40px;
   overflow: hidden;
 }
 
@@ -23,7 +23,13 @@
   align-items: center;
   gap: var(--spacingHorizontalS);
   max-width: 100%;
-  height: 32px;
+  height: 40px;
+}
+
+/* 页头行里的头像边长与 `ARTIST_AVATAR` 一致；溢出菜单里的仍是下面缺省的 28 */
+.chip .avatar {
+  width: 40px;
+  height: 40px;
 }
 
 /* 收起的几位还留在第二行里量宽度，只是看不见、点不到、不进键盘序 */

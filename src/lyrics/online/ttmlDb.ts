@@ -1,6 +1,6 @@
 import { parseLyricsText } from '../lyricsText.ts';
 import { asList, asText, field, lyricsGet, type LyricsHttpHost } from './lyricsHttp.ts';
-import { compareTrack } from './lyricsMatch.ts';
+import { compareTrack, DEFAULT_MINIMUM, levelRank, type MatchLevel } from './lyricsMatch.ts';
 import {
   knownCandidate,
   type LyricsCandidate,
@@ -15,6 +15,11 @@ const INDEX_URL = `${BASE_URL}/metadata/raw-lyrics-index.jsonl`;
 const SEARCH_LIMIT = 10;
 /** 认同一首用的平台 id，按这个顺序取第一个有的 */
 const ID_KEYS = ['ncmMusicId', 'qqMusicId', 'appleMusicId', 'spotifyId'] as const;
+/**
+ * 连着匹配多久就让出主线程（毫秒）。索引有几千首，一口气匹配完要几十毫秒，切歌时正在播的动画会卡住；
+ * 分段之间切走了，搜索就此中止
+ */
+const SLICE_MS = 3;
 
 interface IndexEntry {
   /** 第一个是正式曲名，其余是别名 */
@@ -25,10 +30,14 @@ interface IndexEntry {
   readonly file: string;
   /** 网易云曲目 ID，没标时为空串 */
   readonly ncmId: string;
+  /** Apple 曲目 ID；同一首在 Apple 有几次发行，就可能标几个 */
+  readonly appleIds: readonly string[];
+  /** 提交时间，毫秒 */
+  readonly stamp: number;
 }
 
 /** 索引的一行：`metadata` 是「键, 值数组」的列表，`rawLyricFile` 是文件名。缺曲名或文件名的行不要 */
-function entryOf(line: string): { entry: IndexEntry; song: string; stamp: number } | null {
+function entryOf(line: string): { entry: IndexEntry; song: string } | null {
   let value: unknown;
   try {
     value = JSON.parse(line);
@@ -52,30 +61,34 @@ function entryOf(line: string): { entry: IndexEntry; song: string; stamp: number
       album: meta.get('album')?.[0] ?? '',
       file,
       ncmId: meta.get('ncmMusicId')?.[0] ?? '',
+      appleIds: meta.get('appleMusicId') ?? [],
+      stamp: Number.parseInt(file, 10) || 0,
     },
     song: id ? `id:${id}` : `name:${titles[0] ?? ''}\n${artists.join('\n')}`,
-    stamp: Number.parseInt(file, 10) || 0,
   };
 }
 
 /** 同一首会被多次提交修订：按平台 id（没有时按曲名加艺人）认成同一首，只留最新提交的一份 */
 function parseIndex(text: string): IndexEntry[] {
-  const latest = new Map<string, { entry: IndexEntry; stamp: number }>();
+  const latest = new Map<string, IndexEntry>();
   for (const line of text.split('\n')) {
     const parsed = line.trim() ? entryOf(line) : null;
     if (!parsed) continue;
     const kept = latest.get(parsed.song);
-    if (!kept || parsed.stamp >= kept.stamp) latest.set(parsed.song, parsed);
+    if (!kept || parsed.entry.stamp >= kept.stamp) latest.set(parsed.song, parsed.entry);
   }
-  return [...latest.values()].map((item) => item.entry);
+  return [...latest.values()];
+}
+
+interface Ranked {
+  readonly candidate: LyricsCandidate;
+  readonly score: number;
+  readonly level: MatchLevel;
 }
 
 /** 一条索引按曲名与各个别名分别打分，取分最高的那个名字作候选的曲名；一个都对不上答 null */
-function bestCandidateOf(
-  query: LyricsQuery,
-  entry: IndexEntry,
-): { candidate: LyricsCandidate; score: number } | null {
-  let best: { candidate: LyricsCandidate; score: number } | null = null;
+function bestCandidateOf(query: LyricsQuery, entry: IndexEntry): Ranked | null {
+  let best: Ranked | null = null;
   for (const title of entry.titles) {
     const candidate: LyricsCandidate = {
       source: 'ttmlDb',
@@ -92,17 +105,39 @@ function bestCandidateOf(
     }
     const match = compareTrack(query, candidate);
     if ((query.keywords || match.level !== 'none') && (!best || match.points > best.score)) {
-      best = { candidate, score: match.points };
+      best = { candidate, score: match.points, level: match.level };
     }
   }
   return best;
 }
 
 /**
+ * 标了其中一个 Apple 曲目 ID 的歌词。一个 ID 会标在几份词上，取名字最接近的，同样接近时取最新提交的
+ */
+function byAppleId(
+  query: LyricsQuery,
+  entries: readonly IndexEntry[],
+  ids: readonly string[],
+): IndexEntry | null {
+  const score = (entry: IndexEntry) => bestCandidateOf(query, entry)?.score ?? 0;
+  return (
+    entries
+      .filter((entry) => entry.appleIds.some((id) => ids.includes(id)))
+      .sort((a, b) => score(b) - score(a) || b.stamp - a.stamp)[0] ?? null
+  );
+}
+
+/**
  * 索引约 1.6 MB，每个来源实例只取一次，之后的搜索都用它；没取到（网络失败、不是索引内容）时不记住，
  * 下一次搜索再取。索引里没有时长，候选的时长记 0，匹配时不计这一项
+ *
+ * `identify` 答一首歌的 Apple 曲目 ID，失败时拒绝。只在自动匹配按名字找不到时才问，用来认出标签是译名或
+ * 罗马字的曲目。不让 ID 优先于名字：库里有少数 ID 标在了另一首歌上
  */
-export function createTtmlDbSource(host: LyricsHttpHost): LyricsSource {
+export function createTtmlDbSource(
+  host: LyricsHttpHost,
+  identify?: (query: LyricsQuery, signal?: AbortSignal) => Promise<readonly string[]>,
+): LyricsSource {
   let index: Promise<IndexEntry[] | null> | null = null;
 
   async function loadIndex(): Promise<IndexEntry[] | null> {
@@ -126,11 +161,28 @@ export function createTtmlDbSource(host: LyricsHttpHost): LyricsSource {
       const known = query.neteaseId && !query.keywords ? query.neteaseId : '';
       const exact = known ? entries.find((entry) => entry.ncmId === known) : undefined;
       if (exact) return [knownCandidate('ttmlDb', exact.file, query)];
-      return entries
-        .flatMap((entry) => bestCandidateOf(query, entry) ?? [])
+      const ranked: Ranked[] = [];
+      let until = performance.now() + SLICE_MS;
+      for (const entry of entries) {
+        if (performance.now() > until) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (signal?.aborted) return 'failed';
+          until = performance.now() + SLICE_MS;
+        }
+        const best = bestCandidateOf(query, entry);
+        if (best) ranked.push(best);
+      }
+      const named = ranked
         .sort((a, b) => b.score - a.score)
         .slice(0, SEARCH_LIMIT)
         .map((item) => item.candidate);
+      const enough = levelRank(DEFAULT_MINIMUM);
+      if (!identify || query.keywords || ranked.some((item) => levelRank(item.level) <= enough))
+        return named;
+      const ids = await identify(query, signal).catch(() => null);
+      if (!ids || signal?.aborted) return 'failed';
+      const hit = byAppleId(query, entries, ids);
+      return hit ? [knownCandidate('ttmlDb', hit.file, query)] : named;
     },
     async fetch(candidate: LyricsCandidate, signal?: AbortSignal) {
       const answer = await lyricsGet(

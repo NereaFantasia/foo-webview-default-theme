@@ -57,6 +57,25 @@ describe('startLocalLyrics', () => {
     ).toStrictEqual(['file', 'E:\\Music\\a.lrc', 'synced']);
   });
 
+  it('标签 LANGUAGE 是 zxx 时记为纯音乐；别的语种与读不出都不记', async () => {
+    const env = setup({ success: true, available: false, path: '' });
+    for (const [key, language, instrumental] of [
+      ['a.flac', 'ZXX', true],
+      ['b.flac', 'jpn', undefined],
+      ['c.flac', '?', undefined],
+    ] as const) {
+      env.host.answer('titleformat.evalFields', { success: true, path: key, language });
+      env.play(track(key));
+      await flush();
+      const state = env.state();
+      expect(state.status === 'missing' && state.instrumental, key).toBe(instrumental);
+    }
+    env.host.answer('titleformat.evalFields', hostFailure('NOT_FOUND', 'no info'));
+    env.play(track('d.flac'));
+    await flush();
+    expect(env.state()).toStrictEqual({ status: 'missing', key: 'd.flac' });
+  });
+
   it('同一首再报一次不重问；停下回到空闲', async () => {
     const env = setup();
     env.play(track('a.flac'));

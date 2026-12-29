@@ -7,27 +7,31 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentType,
   type CSSProperties,
+  type PointerEvent,
   type ReactNode,
 } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
 import { useService } from '../../kit/useService.ts';
 import { useStableCallback } from '../../kit/useStableCallback.ts';
-import { QueueTimeline } from './review/QueueTimeline.tsx';
 import { useQueueStateMotion } from './useQueueStateMotion.ts';
 import { queueUndoAtom } from './queueActions.ts';
-import { QueueMenu, type QueueMenuTarget } from './QueueMenu.tsx';
+import { QueueMenu, type QueueMenuProps, type QueueMenuTarget } from './QueueMenu.tsx';
 import { pathOf } from './queueMenu.ts';
-import { QueueEarlier, useQueuePin } from './QueueEarlier.tsx';
+import { QueueEarlier, queueHome, useQueuePin } from './QueueEarlier.tsx';
+import { QueueAutoplay } from './QueueAutoplay.tsx';
+import { QueueEnd } from './QueueEnd.tsx';
 import { QueueNotice } from './QueueNotice.tsx';
 import { QueueQueuedRows } from './QueueQueuedRows.tsx';
 import styles from './QueueList.module.css';
 import { QueueRow, QueueRowPreview, type RowPoint } from './QueueRow.tsx';
 import { queueKey } from './queueServices.ts';
 import { queueViewAtom } from './queueState.ts';
-import { upEarlierAtom, upNextAtom } from './upNext.ts';
+import { upCurrentAtom, upEarlierAtom, upListAtom } from './upNext.ts';
 import { useQueueDrag } from './useQueueDrag.ts';
+import { useQueueDrop } from './useQueueDrop.ts';
 import { rowElement, useQueueKeys } from './useQueueKeys.ts';
 import { useQueueList, type QueueListRow } from './useQueueList.ts';
 import { QueueUpcoming } from './QueueUpcoming.tsx';
@@ -37,28 +41,20 @@ import {
   useQueueRowHeight,
 } from './queueRowHeight.ts';
 import { useQueueViewport } from './useQueueViewport.ts';
+import { useUpNextEdit } from './useUpNextEdit.ts';
 
 interface QueueVariables extends CSSProperties {
-  '--queue-number-width': string;
   '--queue-row-height': string;
   '--queue-earlier': string;
+  '--queue-above-head': string;
 }
 
 export interface QueueListProps {
-  /** 播放历史的两个挂载点；不传就不画播放历史 */
-  readonly review?: {
-    /** 历史开合键所在的插槽 */
-    readonly toggle: HTMLElement | null;
-    /** 播放历史挂在这里，不随队列滚动 */
-    readonly history: HTMLElement;
-  };
   /** 画不画排在当前曲目之前的那几行，缺省画 */
   readonly showEarlier?: boolean;
-  /** 「已加入队列」节头里画不画「清空」，缺省画；清空放在别处（沉浸视图的列头）时关掉，数量挪到名字旁边 */
-  readonly sectionClear?: boolean;
-  /** 当前曲目卡，排在两段之前；参数是为当前曲目开队列菜单的入口 */
-  readonly head?: (openCurrentMenu: (track: Track, at: RowPoint) => void) => ReactNode;
-  /** 一行的高度，CSS 像素，缺省 48；各段的虚拟滚动与行高都按它走 */
+  /** 画不画正在播的这一首：已播那段的末行，排在后面几段之前；缺省不画 */
+  readonly showCurrent?: boolean;
+  /** 一行的高度，CSS 像素，缺省 `DEFAULT_QUEUE_ROW_HEIGHT`；各段的虚拟滚动与行高都按它走 */
   readonly rowHeight?: number;
   /**
    * 外框给的外观变量（`--queue-card-bg`、`--queue-head-height` 等，清单见 QueueRow、QueueList 的样式）。写在列表根与拖动副本上：
@@ -70,16 +66,23 @@ export interface QueueListProps {
    * 上面时传假，它既不去读行，也不占窗口；变回真时重新读自己的那一段
    */
   readonly active?: boolean;
+  /** 列表末尾出不出「自动播放」开关，缺省出。列表外面另有开关时不出 */
+  readonly showAutoplay?: boolean;
+  /** 画在「接下来」节头右侧的键，其中有「自动播放」开关；有这个节头时，列表末尾不再出开关 */
+  readonly headTools?: ReactNode;
+  /** 行菜单的画法，缺省画在页面里。窗口比菜单小时换成由宿主弹出的 */
+  readonly menu?: ComponentType<QueueMenuProps>;
 }
 
 /**
- * 播放队列的列表。「已加入队列」一段是手动加进来的，能拖动调顺序、能移除，节头右边是「清空」；后面推得出曲目时
- * 出「接下来」一段，节名后面紧跟它们来自哪里，点了去来源，这一段不能拖、不能移除。两段都没有时只写
- * 「队列是空的」。命令失败、清空之后，底部出一条提示，清空的那条带「撤销」。正在播的这一首在来源列表里
- * 前面的那几行排在当前曲目卡上方，平时滚在视口外（`QueueEarlier`）
+ * 播放队列的列表。「已加入队列」一段是 foobar2000 的插播队列；后面推得出曲目时出「接下来」
+ * 一段，节头写它们来自哪里，点了去来源。两段的行都能拖动调顺序、能移除，「接下来」只在来自播放序列时可改
+ * （`useUpNextEdit`），撤销两段共用一步。推算不出下一首时，「接下来」这一段改为列出整个队列，标出正在播放的那一行。
+ * 播放到最后一首时显示 `QueueEnd`，没有可列的列表时写「队列是空的」。末尾是「自动播放」开关（`QueueAutoplay`）。命令失败、清空或从「接下来」移除之后，
+ * 底部出一条提示，后两种带「撤销」。正在播的这一首在来源列表里前面的那几行排在最上面，置顶时大多滚在视口外
+ * （`QueueEarlier`）
  *
- * 宿主的约定：根元素的父元素是滚动容器；传了 `review` 时，历史区的插槽与这一页同在一个标了
- * `data-queue-bounds` 的外框里，外框的高度限定历史区能露几行
+ * 宿主的约定：根元素的父元素是滚动容器
  */
 export function QueueList({ rowHeight = DEFAULT_QUEUE_ROW_HEIGHT, ...page }: QueueListProps) {
   return (
@@ -89,31 +92,53 @@ export function QueueList({ rowHeight = DEFAULT_QUEUE_ROW_HEIGHT, ...page }: Que
   );
 }
 
+const ignore = () => {};
+
+/**
+ * 正在播的这一行画哪一首：跟已播段、「接下来」同一份快照（`upCurrentAtom`），三处同一帧换；同一首时取播放服务的那份，
+ * 评分等改动跟得上。没有快照时（前面那一段不出现）直接用播放服务的
+ */
+function shownCurrent(playing: Track | null, listed: Track | null): Track | null {
+  if (!listed) return playing;
+  return playing?.handle === listed.handle && playing.subsong === listed.subsong ? playing : listed;
+}
+
+/** 按下主键时让这一行拿到焦点：菜单键与 Shift+F10 在它上面开菜单 */
+const focusOnPress = (event: PointerEvent<HTMLDivElement>) => {
+  if (event.button === 0) event.currentTarget.focus({ preventScroll: true });
+};
+
 function QueueListPage({
-  review,
   showEarlier = true,
-  sectionClear = true,
-  head,
+  showCurrent = false,
   variables: appearance,
   active = true,
+  showAutoplay = true,
+  headTools,
+  menu: Menu = QueueMenu,
 }: Omit<QueueListProps, 'rowHeight'>) {
   const rowHeight = useQueueRowHeight();
   const t = useAtomValueRawSync(translateAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const services = useService(queueKey);
   const { actions, commands } = services;
-  const currentTrack = useAtomValueRawSync(services.deps.current);
+  const currentTrack = shownCurrent(
+    useAtomValueRawSync(services.deps.current),
+    useAtomValueRawSync(upCurrentAtom),
+  );
   const view = useAtomValueRawSync(queueViewAtom);
-  const upNext = useAtomValueRawSync(upNextAtom);
+  const upNext = useAtomValueRawSync(upListAtom);
   const earlierView = useAtomValueRawSync(upEarlierAtom);
   const earlierCount = showEarlier ? earlierView.total : 0;
   const undo = useAtomValueRawSync(queueUndoAtom);
   const list = useQueueList();
   const root = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
-  // 当前曲目卡在视口顶上时的 scrollTop：前面那一段整段滚在上方
-  const home = useCallback(() => earlier.current?.offsetHeight ?? 0, []);
-  // 为真时当前卡跟着置顶（`useQueuePin`），「接下来」的阅读锚点这时不管
+  const home = useCallback(() => {
+    const scroller = root.current?.parentElement;
+    return scroller ? queueHome(scroller) : 0;
+  }, []);
+  // 为真时跟着回到置顶（`useQueuePin`），「接下来」的阅读锚点这时不管
   const follow = useRef(true);
   const pin = useCallback(() => {
     follow.current = true;
@@ -129,6 +154,15 @@ function QueueListPage({
   });
   // 声明在 useQueueViewport 之后：同一次提交里阅读锚点先补滚动，补位再量位置
   useQueueStateMotion(root, viewport.placed);
+  // 正在播的这一行与「已加入队列」一共多高，写成 `--queue-above-head`
+  const plain = useRef<HTMLDivElement>(null);
+  const currentShown = showCurrent && !!currentTrack;
+  const hasUpNext = upNext.total > 0;
+  const [aboveHead, setAboveHead] = useState(0);
+  useLayoutEffect(() => {
+    const section = plain.current?.querySelector<HTMLElement>('[data-queue-section="upnext"]');
+    setAboveHead(section && plain.current ? section.offsetTop - plain.current.offsetTop : 0);
+  }, [currentShown, list.queued.length, hasUpNext, rowHeight]);
   const queuedList = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<QueueMenuTarget | null>(null);
   const [failed, setFailed] = useState(0);
@@ -215,7 +249,10 @@ function QueueListPage({
 
   const { drag, onPointerDown } = useQueueDrag({
     list: queuedList,
-    queued: list.queued,
+    rows: list.queued,
+    count: list.queued.length,
+    rowHeight,
+    indexOf: (key) => list.queued.findIndex((row) => row.key === key),
     lift: (key) => {
       const picked = list.queuedTargets();
       if (picked.some((row) => row.key === key)) return picked;
@@ -223,10 +260,17 @@ function QueueListPage({
       const row = list.rowOf(key);
       return row ? [row] : [];
     },
-    drop: (moved, before) => perform(() => actions.move(moved, before)),
+    drop: (moved, at) => {
+      const done = actions.move(moved, list.queued[at]?.key ?? null);
+      perform(() => done);
+      return done;
+    },
     click: (key, event) =>
       list.activate(key, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey }),
   });
+  const upEdit = useUpNextEdit(list, viewport.element, perform);
+  useQueueDrop({ root, queued: queuedList, upcoming: viewport.element, rowHeight });
+  const lifting = drag ?? upEdit.drag;
   useQueueKeys({
     root,
     list,
@@ -235,6 +279,7 @@ function QueueListPage({
     play,
     remove: (rows) => perform(() => actions.remove(keys(rows))),
     shift: (rows, delta) => perform(() => actions.shift(keys(rows), delta)),
+    upNext: upEdit.keys,
     menu: openMenu,
     undo: () => {
       if (undo.canUndo) perform(() => actions.undo());
@@ -251,24 +296,50 @@ function QueueListPage({
       : firstKey;
   // 行是 `memo` 的，回调引用不变才挡得住滚动时整屏重画
   const rowPointerDown = useStableCallback(onPointerDown);
+  const upPointerDown = useStableCallback(upEdit.onPointerDown);
   const rowPlay = useStableCallback((key: string) => {
     const target = list.rowOf(key);
     if (target) play(target);
   });
   const rowMenu = useStableCallback(openMenu);
   const rowFocus = useStableCallback((key: string) => list.setCurrent(key));
+  const currentPlay = useStableCallback(() => {
+    if (!currentTrack) return;
+    pin();
+    perform(() => commands.playHandle(currentTrack.handle));
+  });
+  const currentMenu = useStableCallback((_: string, at: RowPoint) => {
+    if (currentTrack) openCurrentMenu(currentTrack, at);
+  });
+  const currentRow = showCurrent && currentTrack && (
+    <div role="listbox" aria-label={t('rightCard.following')} data-queue-current>
+      <QueueRow
+        kind="current"
+        rowKey={`current:${currentTrack.handle}`}
+        track={currentTrack}
+        selected={false}
+        current={false}
+        lifted={false}
+        onPointerDown={focusOnPress}
+        onPlay={currentPlay}
+        onMenu={currentMenu}
+        onFocus={ignore}
+      />
+    </div>
+  );
   const rowOf = (row: QueueListRow) => (
     <QueueRow
       key={row.key}
       kind={row.kind}
       rowKey={row.key}
-      number={row.kind === 'upnext' && row.row !== null ? row.row + 1 : row.number}
       track={row.track}
       selected={list.isSelected(row)}
       current={tabKey === row.key}
-      lifted={drag?.lifted.has(row.key) ?? false}
+      lifted={upEdit.drag?.lifted.has(row.key) ?? false}
+      movable={upEdit.editable}
+      playing={row.row !== null && row.row === upNext.whole?.playing}
       edge={row.number === list.queued.length + upNext.total ? 'end' : undefined}
-      onPointerDown={rowPointerDown}
+      onPointerDown={upPointerDown}
       onPlay={rowPlay}
       onMenu={rowMenu}
       onFocus={rowFocus}
@@ -279,19 +350,24 @@ function QueueListPage({
     count: list.queued.length,
   });
   const empty = !upNext.refreshing && list.rows.length === 0 && upNext.total === 0;
+  // 列表还在、只是后面没有曲目了
+  const ended = empty && view.status === 'ready' && upNext.list !== null && !upNext.whole;
   const variables: QueueVariables = {
     ...appearance,
-    '--queue-number-width': `${Math.max(2, String(Math.max(list.queued.length, upNext.sourceCount)).length)}ch`,
+    // 正在播的这一行紧接在已播的最后一行下面
+    ...(currentRow ? { '--queue-earlier-pad': '0px' } : {}),
     '--queue-row-height': `${rowHeight}px`,
     '--queue-earlier':
       earlierCount > 0
         ? `calc(${earlierCount * rowHeight}px + var(--queue-earlier-pad, var(--spacingVerticalS)))`
         : '0px',
+    '--queue-above-head': `${aboveHead}px`,
   };
   const content = (
     <>
-      {head?.(openCurrentMenu)}
-      {empty && view.status !== 'connecting' && (
+      {currentRow}
+      {ended && <QueueEnd track={currentTrack} autoplay={showAutoplay} />}
+      {empty && !ended && view.status !== 'connecting' && (
         <div className={styles.empty} data-queue-empty>
           <MusicNote2Play20Regular className={styles.emptyIcon} />
           <span>{view.status === 'failed' ? t('queue.failed') : t('queue.empty')}</span>
@@ -302,21 +378,8 @@ function QueueListPage({
           <div className={styles.head} data-queue-head="queued">
             <span className={styles.label}>
               {t('queue.section')}
-              {!sectionClear && <span className={styles.count}>{queuedCountText}</span>}
+              <span className={styles.count}>{queuedCountText}</span>
             </span>
-            {sectionClear && (
-              <span className={styles.headActions}>
-                <span className={styles.count}>{queuedCountText}</span>
-                <span aria-hidden>·</span>
-                <button
-                  type="button"
-                  className={styles.clear}
-                  onClick={() => perform(actions.clear)}
-                >
-                  {t('queue.clear')}
-                </button>
-              </span>
-            )}
           </div>
           <div
             ref={queuedList}
@@ -335,32 +398,35 @@ function QueueListPage({
               onMenu={rowMenu}
               onFocus={rowFocus}
             />
-            {drag && drag.lineY !== null && (
-              <div className={styles.dropLine} style={{ top: drag.lineY }} data-queue-drop-line />
-            )}
-            {drag && (
-              <Portal>
-                <div
-                  className={styles.ghost}
-                  style={{ ...variables, left: drag.ghostX, top: drag.ghostY, width: drag.width }}
-                  data-queue-drag-preview
-                  aria-hidden
-                >
-                  <QueueRowPreview track={drag.grabbed.track} />
-                </div>
-              </Portal>
-            )}
           </div>
         </section>
       )}
-      <QueueUpcoming list={list} viewport={viewport} rowOf={rowOf} />
+      <QueueUpcoming list={list} viewport={viewport} rowOf={rowOf} tools={headTools} />
+      {!ended && showAutoplay && !(headTools && upNext.total > 0) && <QueueAutoplay />}
+      {lifting && (
+        <Portal>
+          <div
+            className={styles.ghost}
+            style={{
+              ...variables,
+              left: lifting.ghostX,
+              top: lifting.ghostY,
+              width: lifting.width,
+            }}
+            data-queue-drag-preview
+            aria-hidden
+          >
+            <QueueRowPreview track={lifting.grabbed.track} />
+          </div>
+        </Portal>
+      )}
       <QueueNotice
-        cleared={undo.cleared}
+        notice={undo.notice}
         failed={failed}
         onUndo={() => perform(() => actions.undo())}
-        onDismissCleared={() => actions.dismissCleared()}
+        onDismiss={() => actions.dismissNotice()}
       />
-      <QueueMenu
+      <Menu
         target={menu}
         isCurrent={() =>
           menu?.anchor.kind === 'current'
@@ -400,21 +466,18 @@ function QueueListPage({
         }
       }}
     >
-      {review ? (
-        <QueueTimeline
+      <div ref={plain} className={styles.plain}>
+        {content}
+      </div>
+      {showEarlier && (
+        <QueueEarlier
           root={root}
-          reviewSlot={review.toggle}
-          historySlot={review.history}
+          block={earlier}
           perform={perform}
           onPlay={pin}
-        >
-          {content}
-        </QueueTimeline>
-      ) : (
-        <div className={styles.plain}>{content}</div>
-      )}
-      {showEarlier && (
-        <QueueEarlier root={root} block={earlier} perform={perform} onPlay={pin} active={active} />
+          active={active}
+          menu={Menu}
+        />
       )}
     </div>
   );

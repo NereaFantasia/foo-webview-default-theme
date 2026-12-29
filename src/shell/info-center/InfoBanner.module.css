@@ -1,0 +1,73 @@
+/* 压在滚动的页面上，底用浮层的毛玻璃，再叠一层错误色。层级在页面之上、导航行之下：顶部悬浮栏展开时盖住它 */
+.bar {
+  position: absolute;
+  z-index: 1;
+  top: var(--nav-bottom);
+  right: calc(var(--spacingHorizontalXXL) + var(--spacingHorizontalS));
+  left: var(--spacingHorizontalXXL);
+  display: flex;
+  align-items: center;
+  column-gap: var(--spacingHorizontalS);
+  box-sizing: border-box;
+  min-height: 44px;
+  margin-top: var(--spacingVerticalM);
+  padding: var(--spacingVerticalSNudge) var(--spacingHorizontalSNudge) var(--spacingVerticalSNudge)
+    var(--spacingHorizontalM);
+  border-radius: var(--radius-overlay);
+  border-color: color-mix(in srgb, var(--colorStatusDangerForeground1) 28%, transparent);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--colorStatusDangerForeground1) 12%, transparent) 0 0
+  );
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  animation: bar-in var(--motion-normal) var(--curveDecelerateMid);
+}
+
+.bar[data-leaving] {
+  animation: bar-out var(--motion-fast) var(--curveDecelerateMid) forwards;
+  pointer-events: none;
+}
+
+.text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  column-gap: var(--spacingHorizontalS);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-weight: var(--fontWeightSemibold);
+}
+
+.detail {
+  color: var(--colorNeutralForeground2);
+}
+
+@media (max-width: 640px) {
+  .bar {
+    right: var(--spacingHorizontalM);
+    left: var(--spacingHorizontalM);
+  }
+}
+
+@keyframes bar-in {
+  from {
+    opacity: 0;
+    scale: var(--steady-scale);
+    transform: translateY(calc(-1 * var(--spacingVerticalS)));
+  }
+
+  to {
+    scale: var(--steady-scale);
+  }
+}
+
+@keyframes bar-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--spacingVerticalS)));
+  }
+}

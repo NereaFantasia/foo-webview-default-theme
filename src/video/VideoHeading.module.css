@@ -13,14 +13,18 @@
   color: var(--text-primary);
 }
 .title {
-  flex: 1 1 auto;
+  display: flex;
+  flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
   font-size: var(--fontSizeBase400);
   font-weight: var(--fontWeightSemibold);
   line-height: var(--lineHeightBase400);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+}
+/* 角标紧跟标题，把操作键推到右端；没有角标时同样占住这份余量 */
+.badges {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
 }
 .actions {
   display: flex;

@@ -5,20 +5,29 @@ import { settle } from '../../../host/hostCall.ts';
 import { waitForHost, type HostReadyFace } from '../../../host/waitForHost.ts';
 import {
   LIBRARY_COALESCE_MS,
+  albumGroupsAtom,
+  groupedAlbumKeyOf,
   onLibraryChanged,
-  trackAlbumKeyOf,
+  type AlbumGroups,
   type LibraryEventsFace,
 } from '../../../host/libraryContract.ts';
 import { biographyArtist } from '../biographyModel.ts';
 
 export const BIOGRAPHY_LIBRARY_LIMIT = 10_000;
 
+/** 与这位艺人同在署名里的另一位 */
+export interface BiographyCollaborator {
+  readonly name: string;
+  /** 两人同在署名里的曲目数 */
+  readonly tracks: number;
+}
+
 export interface BiographyLibrarySummary {
   readonly albums: number;
   readonly appearances: number;
   readonly tracks: number;
   readonly duration: number;
-  readonly collaborators: readonly string[];
+  readonly collaborators: readonly BiographyCollaborator[];
 }
 
 export interface BiographyLibraryState {
@@ -51,6 +60,7 @@ const EMPTY: BiographyLibraryState = {
 export function summarizeBiographyLibrary(
   artist: string,
   tracks: readonly Track[],
+  groups: AlbumGroups | null,
 ): BiographyLibrarySummary {
   const albums = new Set<string>();
   const appearances = new Set<string>();
@@ -60,7 +70,7 @@ export function summarizeBiographyLibrary(
   for (const track of tracks) {
     if (seen.has(track.handle)) continue;
     seen.add(track.handle);
-    const key = trackAlbumKeyOf(track);
+    const key = groupedAlbumKeyOf(track, groups);
     if (key) {
       const own = (track.albumArtists?.[0] ?? track.artists?.[0] ?? '') === artist;
       (own ? albums : appearances).add(key);
@@ -80,7 +90,7 @@ export function summarizeBiographyLibrary(
     collaborators: [...collaborators]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, 5)
-      .map(([name]) => name),
+      .map(([name, count]) => ({ name, tracks: count })),
   };
 }
 
@@ -121,7 +131,9 @@ export function startBiographyLibrary(
       loading: false,
       failed: !result || result.success === false,
       summary:
-        result?.success === true ? summarizeBiographyLibrary(artist, result.tracks) : old.summary,
+        result?.success === true
+          ? summarizeBiographyLibrary(artist, result.tracks, store.get(albumGroupsAtom))
+          : old.summary,
       // 此端点的 total 同样是截断后的条数，不能当作完整总量
       truncated: result?.success === true ? result.count >= BIOGRAPHY_LIBRARY_LIMIT : old.truncated,
     };

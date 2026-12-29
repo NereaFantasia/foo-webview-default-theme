@@ -1,13 +1,10 @@
-/* 设置编辑时盖在预设画面上的一层：铺满场景，接管指针；描框、能拖的线与读数都画在这一层里，伸出窗外的部分裁掉。
-   出现时 167 ms 淡入，退出编辑时 83 ms 淡出且不接指针
-
-   层级从显眼到淡：正在拖或悬停的线（强调色 2 像素实线）、当前分类能拖的线（1 像素虚线）、
-   当前分类的元素（强调色细框，能调的边已由线画出来时只写名字）、指针指到的别的元素（淡框）。
-   线与框底下都垫一圈半透明的深色，名字签与读数是同一种浮签，亮封面、暗背景上都看得清 */
+/* 设置编辑时盖在预设画面上的一层：铺满场景，接管指针；描框、能拖的线与小签都画在这一层里，伸出窗外的部分裁掉。
+   出现时 167 ms 淡入，退出编辑时 83 ms 淡出且不接指针。
+   线平时是前景色的细线，指到或拖动时换成强调色并加粗；线、框与握条底下都垫一圈半透明的深色，亮封面、暗背景上都看得清 */
 .layer {
   --edit-halo: color-mix(in srgb, var(--colorNeutralBackground1) 45%, transparent);
-  --edit-line: color-mix(in srgb, var(--colorNeutralForeground1) 80%, transparent);
-  --edit-accent: var(--colorBrandStroke1);
+  --edit-line: color-mix(in srgb, var(--colorNeutralForeground1) 62%, transparent);
+  --edit-accent: var(--accent);
 
   position: absolute;
   inset: 0;
@@ -37,50 +34,78 @@
   }
 }
 
-/* 描框：线在元素里面那一侧，里外各垫 1 像素的深色。指到的别的元素是淡的前景色，当前分类的元素是强调色 */
+/* 描框：线在元素里面那一侧，里外各垫 1 像素的深色 */
 .outline {
   position: absolute;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--colorNeutralForeground1) 40%, transparent);
+  border: var(--strokeWidthThin) solid var(--edit-line);
   box-shadow:
-    0 0 0 1px var(--edit-halo),
-    inset 0 0 0 1px var(--edit-halo);
+    0 0 0 var(--strokeWidthThin) var(--edit-halo),
+    inset 0 0 0 var(--strokeWidthThin) var(--edit-halo);
   pointer-events: none;
   animation: layer-in var(--motion-faster) var(--curveLinear) backwards;
 }
 
-.outline[data-tone='current'] {
-  border-color: color-mix(in srgb, var(--edit-accent) 80%, transparent);
-}
-
-/* 名字签：与读数同一种浮签，中性底加投影，不与编辑条上的「完成」抢眼；指到的别的元素名字淡一档 */
-.name {
+/* 小签：元素的名字，或线的项名与值。材质同右上角的键，用较厚的那一档 */
+.tag {
   position: absolute;
-  padding: var(--spacingVerticalXXS) var(--spacingHorizontalS);
-  border-radius: var(--borderRadiusMedium);
-  background-color: var(--colorNeutralBackground1);
-  color: var(--colorNeutralForeground1);
-  box-shadow: var(--shadow4);
-  font-size: var(--fontSizeBase200);
-  font-weight: var(--fontWeightSemibold);
-  line-height: var(--lineHeightBase200);
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--spacingHorizontalM);
+  border-radius: var(--borderRadiusCircular);
+  background-color: var(--key-panel-fill);
+  backdrop-filter: var(--capsule-filter);
+  box-shadow:
+    var(--shadow8),
+    var(--tray-shadow),
+    inset 0 var(--strokeWidthThin) 0 var(--key-stroke-top),
+    inset 0 0 0 var(--strokeWidthThin) var(--key-stroke);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
-  animation: layer-in var(--motion-faster) var(--curveLinear) backwards;
 }
 
-.name[data-tone='hover'] {
-  color: var(--colorNeutralForeground2);
-  font-weight: var(--fontWeightRegular);
+/* 离握条 16：竖线放在右边，靠近面板时换到左边；横线放在上边 */
+.tag[data-beside='after'] {
+  translate: 16px -50%;
 }
 
-/* 能拖的线：一张 SVG 里每条线三层，深色垫底、看得见的线、两侧各 6 像素的命中带。命中带自己接指针，光标按方向换 */
+.tag[data-beside='before'] {
+  translate: calc(-100% - 16px) -50%;
+}
+
+.tag[data-beside='above'] {
+  translate: -50% calc(-100% - 16px);
+}
+
+.tag[data-beside='pointer'] {
+  translate: 16px calc(-100% - 8px);
+}
+
+/* 能拖的线，一张 SVG。命中带自己接指针，光标按方向换 */
 .guides {
   position: absolute;
   top: 0;
   left: 0;
   overflow: visible;
   pointer-events: none;
+}
+
+.haloFade {
+  stop-color: var(--edit-halo);
+}
+
+.lineFade {
+  stop-color: var(--edit-line);
+}
+
+.haloFade stop,
+.lineFade stop {
+  stop-color: inherit;
 }
 
 .halo,
@@ -90,18 +115,11 @@
 }
 
 .halo {
-  stroke: var(--edit-halo);
   stroke-width: 3;
-  transition: stroke-width var(--motion-faster) var(--curveLinear);
 }
 
 .stroke {
-  stroke: var(--edit-line);
-  stroke-dasharray: 4 4;
   stroke-width: 1;
-  transition:
-    stroke var(--motion-faster) var(--curveLinear),
-    stroke-width var(--motion-faster) var(--curveLinear);
 }
 
 .hit {
@@ -115,10 +133,11 @@
   cursor: ns-resize;
 }
 
-/* 悬停或正在拖：强调色 2 像素实线，垫底跟着加宽 */
+[data-active] .lineFade {
+  stop-color: var(--edit-accent);
+}
+
 [data-active] .stroke {
-  stroke: var(--edit-accent);
-  stroke-dasharray: none;
   stroke-width: 2;
 }
 
@@ -126,17 +145,36 @@
   stroke-width: 4;
 }
 
-/* 拖动时指针旁的读数：项名加值与单位，与卡片里同一项一致 */
-.readout {
+/* 线中段的握条，尺寸同主窗分栏手柄的。不接指针，按到的是底下的命中带 */
+.grip {
   position: absolute;
-  translate: 12px -36px;
-  padding: var(--spacingVerticalXXS) var(--spacingHorizontalS);
-  border-radius: var(--borderRadiusMedium);
-  background-color: var(--colorNeutralBackground1);
-  color: var(--colorNeutralForeground1);
-  box-shadow: var(--shadow8);
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
-  white-space: nowrap;
+  width: 4px;
+  height: 40px;
+  border-radius: var(--borderRadiusCircular);
+  background-color: var(--colorNeutralForeground1);
+  box-shadow:
+    0 0 0 var(--strokeWidthThin) var(--edit-halo),
+    0 0 6px var(--edit-halo);
+  translate: -50% -50%;
   pointer-events: none;
+  transition:
+    width var(--motion-faster) var(--curveLinear),
+    height var(--motion-faster) var(--curveLinear),
+    background-color var(--motion-faster) var(--curveLinear);
+}
+
+.grip[data-active] {
+  width: 6px;
+  height: 48px;
+  background-color: var(--edit-accent);
+}
+
+.grip[data-axis='y'] {
+  width: 40px;
+  height: 4px;
+}
+
+.grip[data-axis='y'][data-active] {
+  width: 48px;
+  height: 6px;
 }

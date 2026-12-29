@@ -20,7 +20,13 @@ describe('lxserver 音源列表的读取', () => {
       { ...SOURCE, error: null, health: {} },
       { ...SOURCE, id: 'b.js', error: null, health: {} },
     ]);
-    for (const patch of [{ platforms: ['wy'] }, { name: '' }, { failed: 'no' }, { id: 7 }])
+    for (const patch of [
+      { platforms: ['wy'] },
+      { platforms: ['bl'] },
+      { name: '' },
+      { failed: 'no' },
+      { id: 7 },
+    ])
       expect(readMusicLxSources([{ ...SOURCE, ...patch }])).toBeNull();
   });
 

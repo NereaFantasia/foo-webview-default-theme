@@ -28,10 +28,7 @@ import {
 } from '../../track/trackFacets.ts';
 import { trackQueryOf, type TrackFilter } from '../../track/trackFilter.ts';
 import { QUERY_SCOPES, type QueryScope } from '../../track/trackQuery.ts';
-import {
-  startPlaylistFilterSurface,
-  type PlaylistFilterSurfaceService,
-} from './playlistFilterPrefs.ts';
+import { startPlaylistFilterPane, type PlaylistFilterPaneService } from './playlistFilterPrefs.ts';
 
 /** 一次取行向宿主要多少行 */
 export const SCAN_PAGE = 200;
@@ -137,8 +134,8 @@ export interface PlaylistFilterService {
   /** 字段范围，随 profile 记住 */
   readonly scopeAtom: Atom<QueryScope>;
   setScope(scope: QueryScope): void;
-  /** 筛选面板的呈现（嵌入还是浮层、展开没展开），随这台机器记住 */
-  readonly surface: PlaylistFilterSurfaceService;
+  /** 左侧筛选栏的开合、次序与折叠，随这台机器记住 */
+  readonly pane: PlaylistFilterPaneService;
   /** 一张列表的过滤；同一 GUID 总是同一个原子，没有页面要它时是 `NO_FILTER` */
   stateOf(guid: string): Atom<PlaylistFilterState>;
   acquire(guid: string): () => void;
@@ -153,7 +150,7 @@ export interface PlaylistFilterService {
   /** 加一个条件，马上求值；已有的同一个条件、宿主写不出查询的条件不加 */
   addCondition(guid: string, condition: TrackCondition): void;
   removeCondition(guid: string, key: string): void;
-  /** 清掉预设、分面与条件，词留着（条件行与筛选面板的「清除条件」） */
+  /** 清掉预设、分面与条件，词留着（条件行与筛选栏的「清除条件」） */
   clearConditions(guid: string): void;
   /** 输入、预设与条件整份换成给的，马上求值（后退回来时按快照恢复） */
   restore(guid: string, filter: TrackFilter): void;
@@ -190,7 +187,7 @@ export function startPlaylistFilter(
   storage?: PrefStorage | null,
 ): PlaylistFilterService {
   const prefs = startConfigPrefs(store, [SCOPE], host, writer);
-  const surface = startPlaylistFilterSurface(store, storage);
+  const pane = startPlaylistFilterPane(store, storage);
   const slots = createSlots(NO_FILTER);
   let disposed = false;
 
@@ -372,10 +369,10 @@ export function startPlaylistFilter(
     ready: Promise.all([prefs.ready, subscribed]).then(() => {}),
     persistence: prefs,
     scopeAtom: SCOPE.atom,
-    surface,
+    pane,
     setScope(scope) {
       if (disposed || scope === store.get(SCOPE.atom)) return;
-      prefs.set(SCOPE, scope);
+      void prefs.set(SCOPE, scope);
       for (const [, entry] of holds.entries()) {
         if (queryOf(entry).words.length === 0) continue;
         drop(entry, true);

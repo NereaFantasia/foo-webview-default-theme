@@ -1,4 +1,5 @@
 import { useEffect, useState, type TransitionEvent } from 'react';
+import { useHoverAfterScroll } from './useHoverAfterScroll.ts';
 
 /** 悬停操作按钮生命周期阶段：未挂载（off）、挂载且可见（in）、挂载且淡出中（out） */
 export type KeysPhase = 'off' | 'in' | 'out';
@@ -25,11 +26,12 @@ export interface TileKeysHost {
 
 /**
  * 平铺图块悬停操作浮层生命周期控制器
- * 采用按需挂载策略：首次悬停时挂载，离开后淡出并卸载，避免未悬停图块占用按钮节点
+ * 采用按需挂载策略：首次悬停时挂载，离开后淡出并卸载，避免未悬停图块占用按钮节点；滚动中经过指针的图块不挂载
  * 浮层必须置于图块容器内与 `TileArt` 同级，不可嵌套在图块按钮内部
  */
 export function useTileKeysHost(): TileKeysHost {
   const [phase, setPhase] = useState<KeysPhase>('off');
+  const hover = useHoverAfterScroll();
   useEffect(() => {
     if (phase !== 'out') return;
     const timer = setTimeout(() => setPhase((old) => nextKeysPhase(old, 'faded')), FADE_GUARD_MS);
@@ -37,8 +39,8 @@ export function useTileKeysHost(): TileKeysHost {
   }, [phase]);
   return {
     rootProps: {
-      onPointerEnter: () => setPhase((old) => nextKeysPhase(old, 'enter')),
-      onPointerLeave: () => setPhase((old) => nextKeysPhase(old, 'leave')),
+      onPointerEnter: () => hover.enter(() => setPhase((old) => nextKeysPhase(old, 'enter'))),
+      onPointerLeave: () => hover.leave(() => setPhase((old) => nextKeysPhase(old, 'leave'))),
     },
     mounted: phase !== 'off',
     hidden: phase === 'out',

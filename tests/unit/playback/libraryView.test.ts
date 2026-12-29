@@ -7,6 +7,8 @@ import {
   LIBRARY_VIEW_PLAYLIST,
   libraryViewBusyAtom,
   replaceAndPlay,
+  replaceAndPlayAddresses,
+  replaceAroundPlaying,
 } from '../../../src/playback/libraryView.ts';
 import { hostFailure } from '../../fixtures/hostAnswers.ts';
 import { playlistRow } from '../../fixtures/libraryRows.ts';
@@ -118,6 +120,117 @@ describe('replaceAndPlay', () => {
     expect(await replaceAndPlay(host.fb, PATHS, 2)).toBe(false);
     expect(await replaceAndPlay(host.fb, [], 0)).toBe(false);
     expect(host.calls).toEqual([]);
+  });
+});
+
+const inserted = (addedCount: number) => ({
+  success: true as const,
+  playlist: 4,
+  playlistGuid: playlistRow(4, LIBRARY_VIEW_PLAYLIST).guid,
+  insertIndex: 0,
+  requestedCount: addedCount,
+  addedCount,
+  invalidCount: 0,
+  countBefore: 0,
+  totalCount: addedCount,
+  contentVersion: 'v1',
+});
+
+describe('replaceAndPlayAddresses', () => {
+  const ONLINE = ['http://a.m4a', 'http://b.m4a', 'http://c.m4a'];
+  const GUID = playlistRow(4, LIBRARY_VIEW_PLAYLIST).guid;
+
+  it('整份按地址插进去再从所点那首起播，不用会逐首打开地址的加入接口', async () => {
+    const host = hostWithView();
+    host.answer('playlist.insertTracks', inserted(3));
+    expect(await replaceAndPlayAddresses(host.fb, ONLINE, 1)).toBe(true);
+    expect(host.callsTo('playlist.insertTracks')).toMatchObject([
+      { playlistGuid: GUID, position: 0, handles: ONLINE },
+    ]);
+    expect(host.callsTo('playlist.playTrack')).toEqual([{ playlistGuid: GUID, index: 1 }]);
+    expect(host.callsTo('library.addToPlaylist')).toEqual([]);
+  });
+
+  it('没有全部插进去就不起播；起始行越界时一个请求都不发', async () => {
+    const host = hostWithView();
+    host.answer('playlist.insertTracks', inserted(2));
+    expect(await replaceAndPlayAddresses(host.fb, ONLINE, 1)).toBe(false);
+    host.answer('playlist.insertTracks', hostFailure('LOCKED'));
+    expect(await replaceAndPlayAddresses(host.fb, ONLINE, 1)).toBe(false);
+    expect(host.callsTo('playlist.playTrack')).toEqual([]);
+    const idle = hostWithView();
+    expect(await replaceAndPlayAddresses(idle.fb, ONLINE, 3)).toBe(false);
+    expect(idle.calls).toEqual([]);
+  });
+});
+
+describe('replaceAroundPlaying', () => {
+  const ONLINE = ['http://a.m4a', 'http://b.m4a', 'http://c.m4a'];
+  const GUID = playlistRow(4, LIBRARY_VIEW_PLAYLIST).guid;
+  const playingAt = (playlistGuid: string | null, index: number | null) => ({
+    success: true as const,
+    found: index !== null,
+    playlist: index === null ? null : 4,
+    playlistGuid,
+    index,
+  });
+  /** 专用列表此刻有 `total` 行，内容版本是 `version` */
+  const rows = (total: number, version = 'v0') => ({
+    success: true as const,
+    playlist: 4,
+    start: 0,
+    count: 0,
+    tracks: [],
+    total,
+    contentVersion: version,
+  });
+
+  it('正在播的那一行留着接着放：删去其余的行，再把前后几首补进来，不清空、不重新起播', async () => {
+    const host = hostWithView(4);
+    host.answer('playlist.getTracks', rows(4));
+    host.answer('playback.getCurrentTrackIndex', playingAt(GUID.toLowerCase(), 2));
+    host.answer('playlist.removeTracks', { success: true, contentVersion: 'v1' });
+    expect(await replaceAroundPlaying(host.fb, ONLINE, 1)).toBe(true);
+    expect(host.callsTo('playlist.removeTracks')).toEqual([
+      { playlistGuid: GUID, items: [0, 1, 3], expectedVersion: 'v0' },
+    ]);
+    expect(host.callsTo('playlist.insertTracks')).toMatchObject([
+      { playlistGuid: GUID, position: 1, handles: ['http://c.m4a'] },
+      { playlistGuid: GUID, position: 0, handles: ['http://a.m4a'] },
+    ]);
+    expect(host.callsTo('playlist.clear')).toEqual([]);
+    expect(host.callsTo('playlist.playTrack')).toEqual([]);
+  });
+
+  it('正在播的不是专用列表里的一行、或没有在播时什么都不动，答 null', async () => {
+    for (const playing of [playingAt(playlistRow(0, 'Default').guid, 2), playingAt(null, null)]) {
+      const host = hostWithView(4);
+      host.answer('playback.getCurrentTrackIndex', playing);
+      expect(await replaceAroundPlaying(host.fb, ONLINE, 1)).toBeNull();
+      expect(host.callsTo('playlist.removeTracks')).toEqual([]);
+      expect(host.callsTo('playlist.insertTracks')).toEqual([]);
+    }
+  });
+
+  it('读行数之后切到了下一首：留下的是此刻在播的那一行', async () => {
+    const host = hostWithView(4);
+    host.answer('playlist.getTracks', () => {
+      host.answer('playback.getCurrentTrackIndex', playingAt(GUID, 3));
+      return rows(4);
+    });
+    host.answer('playback.getCurrentTrackIndex', playingAt(GUID, 2));
+    host.answer('playlist.removeTracks', { success: true, contentVersion: 'v1' });
+    expect(await replaceAroundPlaying(host.fb, ONLINE, 1)).toBe(true);
+    expect(host.callsTo('playlist.removeTracks')).toMatchObject([{ items: [0, 1, 2] }]);
+  });
+
+  it('删不掉其余的行时不补入，答 false', async () => {
+    const host = hostWithView(4);
+    host.answer('playlist.getTracks', rows(4));
+    host.answer('playback.getCurrentTrackIndex', playingAt(GUID, 0));
+    host.answer('playlist.removeTracks', hostFailure('LOCKED'));
+    expect(await replaceAroundPlaying(host.fb, ONLINE, 1)).toBe(false);
+    expect(host.callsTo('playlist.insertTracks')).toEqual([]);
   });
 });
 

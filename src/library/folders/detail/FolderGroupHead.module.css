@@ -16,6 +16,20 @@
   font: inherit;
   padding: var(--spacingVerticalXS) var(--spacingHorizontalXS);
 }
+.toggle {
+  justify-content: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--borderRadiusMedium);
+}
+.toggle:hover {
+  background: var(--state-hover);
+}
+.toggle:active {
+  background: var(--state-pressed);
+}
 .toggle[data-expanded] svg {
   transition: transform var(--motion-fast) var(--curveDecelerateMid);
 }

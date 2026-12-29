@@ -1,4 +1,5 @@
-import { ScrollMenu as Menu, ScrollMenuPopover as MenuPopover } from '../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../theme/MenuSurface.tsx';
+import { Menu } from '../motion/Surfaces.tsx';
 import {
   mergeClasses,
   MenuButton,
@@ -7,10 +8,10 @@ import {
   MenuItemRadio,
   MenuList,
   MenuTrigger,
-  Tooltip,
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
+import { Tooltip } from '../kit/Tooltip.tsx';
 import { BookInformation20Regular, Code16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { Fragment } from 'react';
@@ -130,7 +131,7 @@ export function QueryScopeMenu({
           </MenuButton>
         </Tooltip>
       </MenuTrigger>
-      <MenuPopover>
+      <MenuSurface>
         {active && advanced ? (
           <MenuList aria-label={t('query.mode')}>
             <MenuItem
@@ -170,7 +171,7 @@ export function QueryScopeMenu({
             )}
           </MenuList>
         )}
-      </MenuPopover>
+      </MenuSurface>
     </Menu>
   );
 }

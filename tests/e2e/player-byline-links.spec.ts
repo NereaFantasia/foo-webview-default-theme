@@ -27,6 +27,20 @@ for (const [style, surface] of FORMS) {
     await expect(artist).toHaveAttribute('aria-current', 'page');
   });
 
+  test(`${style} 曲名可点，点了去它的单曲页；没有单曲页的网络流只显示`, async ({ page }) => {
+    await choosePlayerBar(page, style);
+    const { host, state } = await openPlayer(page);
+    const title = page
+      .locator(surface)
+      .getByRole('button', { name: PLAYING_TRACK.title, exact: true });
+    await title.click();
+    await expect(title).toHaveAttribute('aria-current', 'page');
+    state.track = makeTrack({ title: '电台', path: 'http://radio.example/live' });
+    await host.emit('playback:trackChanged', state.track);
+    await expect(page.locator(surface)).toContainText('电台');
+    await expect(page.locator(surface).getByRole('button', { name: '电台' })).toHaveCount(0);
+  });
+
   test(`${style} 署名放不下：截断，仍可点`, async ({ page }) => {
     await choosePlayerBar(page, style);
     await openPlayer(page, {

@@ -52,9 +52,11 @@ describe('lyrics motion', () => {
     const store = createStore();
     const main = atom<LyricsPlacement>({ alignAnchor: 'top', alignPosition: 0.2 });
     const immersive = atom<LyricsPlacement>({ alignAnchor: 'bottom', alignPosition: 0.8 });
+    const mini = atom<LyricsPlacement>({ alignAnchor: 'center', alignPosition: 0.4 });
     const service = startLyricsMotion(store, host.fb, createMemoryConfigWriter(host.fb), {
       main,
       immersive,
+      mini,
     });
     onTestFinished(() => service.dispose());
     await service.ready;

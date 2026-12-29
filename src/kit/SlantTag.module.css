@@ -1,0 +1,53 @@
+/* 斜边占去左侧一个三角，左内边距加斜边宽度的一半，使文字到斜边中线的距离等于右内边距 */
+.tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 0 var(--tag-pad) 0 calc(var(--tag-pad) + var(--tag-slant) / 2);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--bg-view-control);
+  clip-path: polygon(var(--tag-slant) 0, 100% 0, var(--tag-end, 100%) 100%, 0 100%);
+  color: var(--text-secondary);
+  font-weight: var(--fontWeightSemibold);
+  white-space: nowrap;
+}
+
+.tag[data-size='small'] {
+  --tag-pad: 5px;
+  --tag-slant: 4px;
+  font-size: var(--fontSizeBase100);
+  line-height: 16px;
+}
+
+.tag[data-size='medium'] {
+  --tag-pad: var(--spacingHorizontalSNudge);
+  --tag-slant: 5px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* 相邻的几枚拼成一条：前一枚的右边按同一斜度切，后一枚左移到只留一道等宽的斜缝。放它们的容器不设间距 */
+.tag:has(+ .tag) {
+  --tag-end: calc(100% - var(--tag-slant));
+  padding-inline-end: calc(var(--tag-pad) + var(--tag-slant) / 2);
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.tag + .tag {
+  margin-inline-start: calc(var(--spacingHorizontalXXS) - var(--tag-slant));
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+/* 强制颜色模式不画底色，改用描边分出边界 */
+@media (forced-colors: active) {
+  .tag {
+    border: var(--strokeWidthThin) solid CanvasText;
+    clip-path: none;
+  }
+
+  .tag + .tag {
+    margin-inline-start: var(--spacingHorizontalXXS);
+  }
+}

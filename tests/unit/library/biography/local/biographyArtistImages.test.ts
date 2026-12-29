@@ -60,13 +60,13 @@ function setup() {
 }
 
 describe('相似艺人的本地小头像', () => {
-  it('按年份找第一张可解码的 artist 图，限 64 像素，不取客串、陌生人或合辑艺术家', async () => {
+  it('按年份找第一张可解码的 artist 图，限 256 像素，不取客串、陌生人或合辑艺术家', async () => {
     const env = setup();
     await tick();
     expect([...env.state()]).toEqual([['David Bowie', 'fb2k://artwork/E:\\Later.flac']]);
     expect(env.host.callsTo('artwork.getFb2kUrlByPath')).toEqual([
-      { path: 'E:\\Early.flac', type: 'artist', maxSize: 64 },
-      { path: 'E:\\Later.flac', type: 'artist', maxSize: 64 },
+      { path: 'E:\\Early.flac', type: 'artist', maxSize: 256 },
+      { path: 'E:\\Later.flac', type: 'artist', maxSize: 256 },
     ]);
     expect(env.host.callsTo('artwork.getForTrack')).toEqual([]);
     expect(env.host.callsTo('http.get')).toEqual([]);
@@ -108,7 +108,7 @@ describe('相似艺人的本地小头像', () => {
     expect(env.state().size).toBe(0);
     expect(env.probe).not.toHaveBeenCalled();
     if (action === '换人') {
-      expect(held.pending).toEqual([{ path: 'E:\\Other.flac', type: 'artist', maxSize: 64 }]);
+      expect(held.pending).toEqual([{ path: 'E:\\Other.flac', type: 'artist', maxSize: 256 }]);
       held.respond(0);
       await tick();
       expect([...env.state()]).toEqual([['Other', 'fb2k://artwork/E:\\Other.flac']]);

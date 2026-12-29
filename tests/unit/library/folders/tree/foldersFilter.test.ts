@@ -9,6 +9,7 @@ import {
   startFoldersTree,
 } from '../../../../../src/library/folders/tree/foldersTree.ts';
 import { foldersSubject } from '../../../../../src/library/folders/tree/foldersModel.ts';
+import { startLibraryRoots } from '../../../../../src/library/albums/libraryRoots.ts';
 import { UnitHost } from '../../../../fixtures/unitHost.ts';
 import { foldersAnswers, FOLDER_ROOT, FOLDER_TRACKS } from '../../../../fixtures/foldersLibrary.ts';
 import { hostFailure } from '../../../../fixtures/hostAnswers.ts';
@@ -17,11 +18,13 @@ const key = (pathId = '') => foldersSubject({ rootId: FOLDER_ROOT.id, pathId });
 async function setup() {
   const host = new UnitHost({ answers: foldersAnswers() });
   const store = createStore();
-  const tree = startFoldersTree(store, host.fb);
+  const roots = startLibraryRoots(store, host.fb);
+  const tree = startFoldersTree(store, roots, host.fb);
   const filter = startFoldersFilter(store, tree, host.fb);
   onTestFinished(() => {
     filter.dispose();
     tree.dispose();
+    roots.dispose();
     host.dispose();
   });
   tree.want();

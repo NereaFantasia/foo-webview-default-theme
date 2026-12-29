@@ -4,8 +4,15 @@ import { CURVE, durationVar } from './timing.ts';
 /**
  * 列表行状态变化的样式，照 WinUI 列表项。行底色（悬停、按下、选中）83 ms 线性过渡，同 WinUI 列表项与按钮底色的
  * BrushTransition。文字色不过渡：深浅色切换时别处的字都当场换色，行里的字不该慢一拍
- *
- * 选中指示条画在行的 `::before` 上，3 × 16 px，贴在行首、竖向居中（`ListViewBaseItemChrome` 的
+ */
+export const LIST_ROW_FILL_MOTION: GriffelStyle = {
+  transitionProperty: 'background-color',
+  transitionDuration: durationVar('faster'),
+  transitionTimingFunction: CURVE.linear.css,
+};
+
+/**
+ * 带选中指示条的行。指示条画在行的 `::before` 上，3 × 16 px，贴在行首、竖向居中（`ListViewBaseItemChrome` 的
  * `s_selectionIndicatorSize`）。选中时 83 ms 淡入，同时竖向从 0 放大到全高，167 ms、`(0.167,0.167,0,1)`、
  * 以中心为原点；取消选中只淡出，淡完再缩回去（`ListViewBaseItemPresenter` 的选中指示条动画）
  *
@@ -13,9 +20,7 @@ import { CURVE, durationVar } from './timing.ts';
  * 选中的样子，不在滚动时一行行地播。减弱动效时时长变量是 1 ms。行要自己是定位元素，指示条按它摆
  */
 export const LIST_ROW_MOTION: GriffelStyle = {
-  transitionProperty: 'background-color',
-  transitionDuration: durationVar('faster'),
-  transitionTimingFunction: CURVE.linear.css,
+  ...LIST_ROW_FILL_MOTION,
   '::before': {
     content: '""',
     position: 'absolute',

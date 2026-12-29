@@ -3,7 +3,7 @@ import type { LibraryTrack } from 'foo-webview-sdk';
 import { LIBRARY_VIEW_PLAYLIST } from '../../src/playback/libraryView.ts';
 import { albumsAnswer, albumTracksAnswer } from './albumLibrary.ts';
 import type { AnswerTable, HostParams } from './fakeHost.ts';
-import { numberParam, stringParam } from './hostAnswers.ts';
+import { libraryLists, numberParam, stringParam } from './hostAnswers.ts';
 import { albumRow, albumTrackRow, playlistRow } from './libraryRows.ts';
 import { collectPageErrors, installPageHost } from './pageHost.ts';
 import { wholeLibrary } from './wholeLibrary.ts';
@@ -73,8 +73,23 @@ export function genresAnswers(): AnswerTable {
   // 专用列表此刻的内容（handle），起播前核对行时照它答
   let filled: string[] = [];
   const view = playlistRow(1, LIBRARY_VIEW_PLAYLIST);
+  // 列表交整行：整库曲目也按列表读。没给排序串时按库序，与宿主一致
+  const lists = libraryLists(
+    (query, sort) => {
+      const found = new Set(hits({ query, sort }));
+      return sort
+        ? hits({ query, sort }).map(
+            (handle) => GENRES_TRACKS.find((row) => row.handle === handle) ?? handle,
+          )
+        : GENRES_TRACKS.filter((row) => found.has(row.handle));
+    },
+    (handles) => {
+      filled = [...filled, ...handles];
+    },
+  );
   return {
     library: {
+      ...lists.answers,
       getAlbums: albumsAnswer(ALBUMS),
       getAlbumTracks: albumTracksAnswer,
       search: wholeLibrary(GENRES_TRACKS),

@@ -24,6 +24,14 @@ const stateAtom = atom<WindowActivityState>({
 
 export const windowActivityAtom: Atom<WindowActivityState> = atom((get) => get(stateAtom));
 
+/** 离开窗口至少这么久再回来才计一次，毫秒；短暂切走不值得重新核对 */
+export const WINDOW_AWAY_MS = 60_000;
+
+const returnsAtom = atom(0);
+
+/** 窗口失焦、最小化或藏起满 `WINDOW_AWAY_MS` 后每次回来加一，页面据此核对可能在别处改过的内容 */
+export const windowReturnsAtom: Atom<number> = atom((get) => get(returnsAtom));
+
 export interface WindowActivityService {
   dispose(): void;
 }
@@ -39,6 +47,8 @@ export function startWindowActivity(
   let disposed = false;
   let documentVisible = !(source?.document.hidden ?? false);
   let browserFocused = source?.document.hasFocus() ?? true;
+  /** 离开窗口的时刻，在窗口里时为 null */
+  let leftAt: number | null = null;
 
   function publish(): void {
     if (disposed) return;
@@ -53,6 +63,12 @@ export function startWindowActivity(
       previous.focused !== focused
     ) {
       store.set(stateAtom, { documentVisible, minimized, focused });
+    }
+    if (!documentVisible || minimized || !focused) leftAt ??= Date.now();
+    else if (leftAt !== null) {
+      const away = Date.now() - leftAt;
+      leftAt = null;
+      if (away >= WINDOW_AWAY_MS) store.set(returnsAtom, (count) => count + 1);
     }
   }
 

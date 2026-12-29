@@ -51,7 +51,7 @@ function linearOf(css: string): Linear {
 
 /**
  * 图纸的封面底色：当前封面贴在一张慢慢变形的网格上、重度模糊后铺满场景（画法见 `coverWarp.ts`），压在纸面染色之上、
- * 山脊图之下。颜色直接来自封面，形状被变形与模糊打散，认不出人脸与文字。偏好选了「关」时上层不挂这一件
+ * 山脊图之下。颜色直接来自封面，形状被变形与模糊打散，认不出人脸与文字。偏好选了「不显示」时现有的层淡出，随后由上层卸下
  *
  * 两档（`washMode.ts`）：WebGL 可用时是流动档（`PaperCoverFlow`），只在播放时流动、暂停定格；WebGL 不可用、跑不动、
  * 开了减弱动效或偏好选了静态档时是静态档（`PaperCoverStatic`）。流动档出过一次问题，本次运行里就一直用静态档
@@ -59,13 +59,14 @@ function linearOf(css: string): Linear {
  * 画面不透明、自己混入纸面色：纸面色是 `--paper-tint` 算好的值换成线性光，比例按深浅取 `WASH_STRENGTH`，封面 ramp
  * 与深浅变了都重读。源图跟着罗盘那份封面走（`coverSource.ts`），下一首是同一张图时身份不变，底色层照留
  *
- * 换层按 `washLayers.ts`：新源图先挂成不可见的一层，画出第一帧才在旧层之上淡入（`--motion-faster`，线性），
+ * 换层按 `washLayers.ts`：新源图先挂成不可见的一层，画出第一帧才在旧层之上淡入（`--motion-slow`，线性），
  * 淡入走完再撤旧层；没有新封面时现有的层淡出。减弱动效下过渡缩到 1 ms，同样等落定一帧再撤
  */
 export function PaperCoverWash() {
   const store = useStore();
-  const source = useAtomValueRawSync(coverSourceAtom);
   const choice = useAtomValueRawSync(immersiveWashAtom);
+  const cover = useAtomValueRawSync(coverSourceAtom);
+  const source = choice === 'off' ? null : cover;
   const unavailable = useAtomValueRawSync(flowUnavailableAtom);
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const playing = useAtomValueRawSync(playingAtom);
@@ -76,7 +77,7 @@ export function PaperCoverWash() {
   const mode = washModeOf(reduced, unavailable, choice === 'static');
   const strength = WASH_STRENGTH[scheme];
   // 减弱动效下过渡是 1 ms，也等新层落定一帧再撤，免得撤旧层跑在新层显出来之前
-  const retireMs = (reduced ? 1 : DURATION_MS.faster) + SETTLE_MS;
+  const retireMs = (reduced ? 1 : DURATION_MS.slow) + SETTLE_MS;
   const root = useRef<HTMLDivElement>(null);
   const [paper, setPaper] = useState<Linear>(NO_PAPER);
   const [layers, setLayers] = useState<WashLayer[]>([]);

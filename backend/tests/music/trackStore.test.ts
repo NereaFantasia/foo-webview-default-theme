@@ -70,7 +70,7 @@ describe('曲目库', () => {
 
   it('超过体积上限时从最久没用到的删起', async () => {
     const size = JSON.stringify(track('1')).length + 'wy:1'.length;
-    const store = open(await file(), size * 2 + 1);
+    const store = open(await file(), size * 2.5);
     store.put('wy', [['1', track('1')]]);
     await tick();
     store.put('wy', [['2', track('2')]]);

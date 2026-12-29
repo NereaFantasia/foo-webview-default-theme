@@ -1,9 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { makeRow } from '../fixtures/fakePlaylists.ts';
-import { albumTracks, openPlaylist, type PlaylistPage } from '../fixtures/playlistPage.ts';
+import {
+  albumTracks,
+  openPlaylist,
+  PLAYLIST_LISTS,
+  type PlaylistPage,
+} from '../fixtures/playlistPage.ts';
 
 // 播放列表页从外面来的定位：F2 定位正在播放（折起的组先展开、过滤挡住先清过滤，不改选中、不起播），
-// 打字即跳（找到第一页之外的行，只选它）。
+// 正在播放的那一行滚出视口时右下角的定位键，打字即跳（找到第一页之外的行，只选它）。
 
 /** 宿主开始放这张列表的第 `row` 行：替身记下位置，再推一条换曲事件，页面据此认得正在播放的那一首。 */
 async function playRow(view: PlaylistPage, row: number): Promise<void> {
@@ -69,5 +74,60 @@ test('打字即跳：按专辑艺术家找到第一页之外的那一首，只�
   await expect(row('Mix 251')).toHaveAttribute('data-row-focus', 'true');
   await expect(row('Mix 251')).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => view.lists.content.selection(guid)).toEqual([250]);
+  expect(errors).toEqual([]);
+});
+
+/** 打开宿主正在播放的 Mix，200 首，正在播放的那一行要滚动才看得到 */
+async function openPlayingMix(page: Page): Promise<PlaylistPage> {
+  const lists = PLAYLIST_LISTS.map((list) =>
+    list.name === 'Mix' ? { ...list, isPlaying: true } : list,
+  );
+  const tracks = Array.from({ length: 200 }, (_, at) => makeRow('Mix', at));
+  return openPlaylist(page, 'Mix', tracks, lists);
+}
+
+test('定位键：正在播放的那一行在视口外时出现，点击后焦点落到那一行、键隐藏，选中与播放都不动', async ({
+  page,
+}) => {
+  const view = await openPlayingMix(page);
+  const { host, lists, guid, grid, row, errors } = view;
+  const key = view.view.locator('[data-table-locate]');
+  await row('Mix 2').click();
+  await expect.poll(() => lists.content.selection(guid)).toEqual([1]);
+  await playRow(view, 150);
+  await expect(key).toHaveAttribute('data-table-locate', 'shown');
+
+  await key.locator('button').click();
+  await expect(row('Mix 151')).toHaveAttribute('data-row-focus', 'true');
+  await expect(row('Mix 151')).toBeInViewport();
+  await expect(grid).toBeFocused();
+  await expect(key).toHaveAttribute('data-table-locate', 'hidden');
+  expect(lists.content.selection(guid)).toEqual([1]);
+  expect(host.callsTo('playlist.playTrack')).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('定位键：筛选生效时与停止播放后都不出现', async ({ page }) => {
+  const view = await openPlayingMix(page);
+  const { host, errors } = view;
+  const key = view.view.locator('[data-table-locate]');
+  await playRow(view, 150);
+  await expect(key).toHaveAttribute('data-table-locate', 'shown');
+
+  const filter = view.view.getByRole('searchbox', { name: '在此播放列表中搜索' });
+  await filter.fill('Mix 2');
+  await expect(view.view.locator('[data-playlist-subtitle]')).toContainText('匹配');
+  await expect(key).toHaveAttribute('data-table-locate', 'hidden');
+  await filter.fill('');
+  await expect(key).toHaveAttribute('data-table-locate', 'shown');
+
+  await host.emit('playback:stateChanged', {
+    hostTime: Date.now(),
+    state: 'stopped',
+    position: 0,
+    duration: 0,
+    canSeek: false,
+  });
+  await expect(key).toHaveAttribute('data-table-locate', 'hidden');
   expect(errors).toEqual([]);
 });

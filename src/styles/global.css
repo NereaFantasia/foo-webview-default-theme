@@ -1,4 +1,19 @@
 /* 全局只放与 token 无关的基础样式；Fluent 变量在 FluentProvider 之下才有定义 */
+
+/* 用法见下面的按键一节。必须在根上定义：只写成 `var()` 的后备值时，外层后来加上这个变量，浏览器不重算里面的元素 */
+:root {
+  --press-layer: transform;
+  /* 样式表里的平移动画带的缩放，两端的关键帧都写。用途与取值见 `motion/steadyText.ts` 的 `STEADY_SCALE` */
+  --steady-scale: 0.9999;
+}
+
+/* 列表行悬停与按下的底色。渐变图过渡不了，过渡的是它取的这个颜色 */
+@property --hover-tint {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 html,
 body,
 #root {
@@ -17,6 +32,37 @@ body {
   background: transparent;
   /* 界面文字默认不能选：Ctrl+A、拖动都不会把整页选中。要让人复制的文字单独写 user-select: text */
   user-select: none;
+}
+
+/* 按键按住时缩小（`motion/pressMotion.ts`）。静止的文字对齐整像素，缩放中不对齐，切换的一刻会跳将近 1 像素；
+   图层常驻，静止与缩放就用同一张画好的图。临时加图层，加上的那一刻照样跳
+   封面磁贴的键里只有图片，一屏又有几十张，不占这份显存
+
+   下面两种情形在各自的样式里把变量改成 auto：
+   - 卡片与行里用 `opacity: 0` 藏着的键，没露出时。透明的图层照样拖慢滚动；悬停先于按下，键露出时
+     建好图层，按下时不跳
+   - 整幅缩放的舞台与三维场景。常驻的图层不随场景重画，放大后会发虚 */
+button:not(.fui-Link),
+.fui-Dropdown,
+[role^='menuitem'] {
+  will-change: var(--press-layer);
+}
+
+/* 图层让下拉框自成一层，直接画在框里的列表（`inlinePopup`）盖不住后面的控件，展开时把整框抬高 */
+.fui-Dropdown:has([aria-expanded='true']) {
+  z-index: 1;
+}
+
+button:is([data-tile-face], [data-press]) {
+  will-change: auto;
+}
+
+/* 封面与跟着它缩的按键层逐帧写缩放（`motion/pressMotion.ts`），静止时也带着极小的缩放。带缩放时画面不对齐整像素，
+   静止时不带的话，按下第一帧与弹回结束时各挪一次，键上可见 1 设备像素的跳动 */
+[data-press-art],
+[data-tile-face],
+[data-press-follow] {
+  scale: 1.00001;
 }
 
 /* 输入框里的文字照常能选、能 Ctrl+A */
@@ -42,9 +88,15 @@ textarea,
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-/* 菜单、Popover 开着时页面不接指针（`useBlockPage`）；`*` 加 `!important` 是为了连写了 pointer-events: auto 的
-   悬停键之类一并压住 */
-#root[data-outside-blocked],
-#root[data-outside-blocked] * {
-  pointer-events: none !important;
+/* 主题根自成堆叠上下文。末尾的透明层盖住页面，浮层仍在根容器外的 Portal 里接收指针
+   只切换这一层的命中状态，避免开关菜单时整页重算继承的 pointer-events */
+#root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#root[data-outside-blocked]::after {
+  pointer-events: auto;
 }

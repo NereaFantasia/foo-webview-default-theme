@@ -11,9 +11,12 @@ import {
   dismissedCountAtom,
   hasBlockingAtom,
   infoBannerAtom,
+  infoKeyAtom,
   infoMessagesAtom,
   startInfoCenter,
   preferenceSaveSummaryAtom,
+  type ReminderSources,
+  type SourcedNotice,
   type UpdateNotice,
 } from '../../../src/host/infoCenter.ts';
 import { defineConfigPref, startConfigPrefs } from '../../../src/host/configPref.ts';
@@ -72,6 +75,60 @@ async function start(host: UnitHost) {
   };
 }
 
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** 带更新来源的一份：更新器的几个操作是替身，状态由用例写 */
+async function startUpdates({
+  version = REQUIRED_HOST_VERSION,
+  ...sources
+}: Partial<ReminderSources> & { readonly version?: string } = {}) {
+  const host = installFakeHost();
+  versionIs(host, version);
+  const store = createStore();
+  const notice = atom<UpdateNotice | null>(null);
+  const failure = atom<string | null>(null);
+  const backendFailed = atom(false);
+  const update = {
+    restart: vi.fn(async () => true),
+    check: vi.fn(async () => {}),
+    install: vi.fn(async () => {}),
+    reset: vi.fn(async () => {}),
+    showChangelog: vi.fn(),
+    showModules: vi.fn(),
+  };
+  const service = startInfoCenter(
+    store,
+    { ...REMINDERS, ...sources },
+    host.fb,
+    createMemoryConfigWriter(host.fb),
+    undefined,
+    undefined,
+    {
+      notice,
+      failure,
+      ...update,
+      backend: { failed: backendFailed, retry: async () => store.set(backendFailed, false) },
+    },
+  );
+  onTestFinished(() => service.dispose());
+  await service.ready;
+  return {
+    ...update,
+    store,
+    service,
+    notice,
+    failure,
+    backendFailed,
+    messages: () => store.get(infoMessagesAtom),
+  };
+}
+
 /** 缺省组件清单为空，提醒应判为未安装 */
 async function probePlaycount(host: UnitHost, store: ReturnType<typeof createStore>) {
   const stats = startPlayStats(store, host.fb);
@@ -114,7 +171,7 @@ describe('startInfoCenter', () => {
     local.setItem('default-theme.example.v1', 'width');
     await local.settled();
     expect(store.get(infoMessagesAtom)).toEqual([
-      { kind: 'preferencesUnsaved', level: 'reminder', params: { count: 2 } },
+      { kind: 'preferencesUnsaved', level: 'warning', params: { count: 2 } },
     ]);
     expect(store.get(infoBannerAtom)).toEqual([]);
     host.answer('config.set', (params) => {
@@ -236,18 +293,19 @@ describe('startInfoCenter', () => {
     });
   });
 
-  it('版本核对只认最后发出的那一次；释放之后晚到的应答不写', async () => {
+  it('再核对一次途中消息留在原位、连点只问一次；释放之后晚到的应答不写', async () => {
     const host = installFakeHost();
     host.answer('config.getVersionInfo', hostFailure('OPERATION_FAILED'));
-    const { service, kinds } = await start(host);
+    const { store: checking, service, kinds } = await start(host);
     const checks = host.hold('config.getVersionInfo');
     service.retry();
     service.retry();
-    expect(checks.pending).toHaveLength(2);
+    expect(checks.pending).toHaveLength(1);
+    expect(checking.get(infoMessagesAtom)).toEqual([
+      { kind: 'hostVersionUnreadable', level: 'blocking', params: {}, busy: true },
+    ]);
     versionIs(host, HOST_VERSION);
-    checks.respond(1);
-    await settle();
-    checks.respond(0, hostFailure('OPERATION_FAILED'));
+    checks.respond(0);
     await settle();
     expect(kinds()).toEqual([]);
 
@@ -276,6 +334,25 @@ describe('startInfoCenter', () => {
     expect(store.get(infoMessagesAtom).map((message) => message.kind)).toEqual([
       'hostVersionUnreadable',
     ]);
+  });
+
+  it('收听记录没有落盘时出一条消息，不能「不再提示」，落盘后随即消失', async () => {
+    const host = installFakeHost();
+    const store = createStore();
+    const unsaved = atom(true);
+    const service = startInfoCenter(
+      store,
+      { ...REMINDERS, listenHistoryUnsaved: unsaved },
+      host.fb,
+      createMemoryConfigWriter(host.fb),
+    );
+    onTestFinished(() => service.dispose());
+    await service.ready;
+    expect(store.get(infoMessagesAtom)).toEqual([
+      { kind: 'listenHistoryUnsaved', level: 'warning', params: {} },
+    ]);
+    store.set(unsaved, false);
+    expect(store.get(infoMessagesAtom)).toEqual([]);
   });
 
   it('普通浏览器里打开、等不到宿主：什么都不报，也不问版本', async () => {
@@ -372,18 +449,101 @@ describe('startInfoCenter', () => {
     albums.dispose();
   });
 
-  it('横幅关掉后本次运行不再出，信息中心里照留；之后新出的阻断级照常出横幅', async () => {
+  it('缺全景声组件的提醒排在媒体库之前，点「不再提示」后不再出现', async () => {
     const host = installFakeHost();
-    versionIs(host, '1.12.3');
+    const store = createStore();
+    const service = startInfoCenter(
+      store,
+      { ...REMINDERS, atmosComponentMissing: atom(true), libraryNotConfigured: atom(true) },
+      host.fb,
+      createMemoryConfigWriter(host.fb),
+    );
+    onTestFinished(() => service.dispose());
+    await service.ready;
+    const kinds = () => store.get(infoMessagesAtom).map((message) => message.kind);
+    expect(kinds()).toEqual(['atmosComponentMissing', 'libraryNotConfigured']);
+    service.dismissReminder('atmosComponentMissing');
+    expect(kinds()).toEqual(['libraryNotConfigured']);
+  });
+
+  it('横幅关掉后本次运行不再出，消息中心里照留；之后新出的阻断级照常出横幅', async () => {
+    const host = installFakeHost();
+    host.answer('config.getVersionInfo', hostFailure('OPERATION_FAILED'));
     const { service, kinds, banner } = await start(host);
     service.closeBanner();
     expect(banner()).toEqual([]);
-    expect(kinds()).toEqual(['hostTooOld']);
+    expect(kinds()).toEqual(['hostVersionUnreadable']);
     await hostSettle(async () => {
       throw methodNotFound('ui.setMaximizeButtonRegion');
     });
     expect(banner()).toEqual(['hostMethodMissing']);
-    expect(kinds()).toEqual(['hostTooOld', 'hostMethodMissing']);
+    expect(kinds()).toEqual(['hostVersionUnreadable', 'hostMethodMissing']);
+  });
+
+  it('组件版本过低时，宿主不认的方法不另出一条', async () => {
+    const host = installFakeHost();
+    versionIs(host, '1.12.3');
+    const { kinds } = await start(host);
+    await hostSettle(async () => {
+      throw methodNotFound('ui.setMaximizeButtonRegion');
+    });
+    expect(kinds()).toEqual(['hostTooOld']);
+  });
+
+  it('只剩提醒时看过一次就收起信息键，恢复提醒后再出；要处理的消息看过照出', async () => {
+    const host = installFakeHost();
+    const store = createStore();
+    const unsaved = atom(false);
+    const notices = atom<readonly SourcedNotice[]>([]);
+    const service = startInfoCenter(
+      store,
+      { ...REMINDERS, libraryNotConfigured: atom(true), listenHistoryUnsaved: unsaved, notices },
+      host.fb,
+      createMemoryConfigWriter(host.fb),
+    );
+    onTestFinished(() => service.dispose());
+    await service.ready;
+    expect(store.get(infoKeyAtom)).toBe(true);
+    service.markSeen();
+    expect(store.get(infoKeyAtom)).toBe(false);
+    expect(store.get(infoMessagesAtom)).toHaveLength(1);
+    // 没有可做的操作的一条，看过也收起
+    store.set(unsaved, true);
+    expect(store.get(infoKeyAtom)).toBe(true);
+    service.markSeen();
+    expect(store.get(infoKeyAtom)).toBe(false);
+    store.set(notices, [{ kind: 'loginExpired' }]);
+    service.markSeen();
+    expect(store.get(infoKeyAtom)).toBe(true);
+    store.set(notices, []);
+    store.set(unsaved, false);
+    expect(store.get(infoKeyAtom)).toBe(false);
+    service.restoreReminders();
+    expect(store.get(infoKeyAtom)).toBe(true);
+  });
+
+  it('启动等待层收起之前不出信息键与横幅', async () => {
+    const host = installFakeHost();
+    versionIs(host, '1.12.3');
+    const store = createStore();
+    const shown = deferred();
+    const service = startInfoCenter(
+      store,
+      REMINDERS,
+      host.fb,
+      createMemoryConfigWriter(host.fb),
+      undefined,
+      { failed: atom(false), retry: async () => {}, shown: shown.promise },
+    );
+    onTestFinished(() => service.dispose());
+    await service.ready;
+    expect(store.get(infoMessagesAtom)).toHaveLength(1);
+    expect(store.get(infoKeyAtom)).toBe(false);
+    expect(store.get(infoBannerAtom)).toEqual([]);
+    shown.resolve();
+    await settle();
+    expect(store.get(infoKeyAtom)).toBe(true);
+    expect(store.get(infoBannerAtom)).toHaveLength(1);
   });
 
   it('「不再提示」按种类与插件版本记进 config；同一版本下次启动不提示，换了版本再提示', async () => {
@@ -400,7 +560,7 @@ describe('startInfoCenter', () => {
     await probePlaycount(host, again.store);
     expect(again.kinds()).toEqual([]);
 
-    versionIs(host, '2.3.0');
+    versionIs(host, '2.5.0');
     const upgraded = await start(host);
     await probePlaycount(host, upgraded.store);
     expect(upgraded.kinds()).toEqual(['playcountMissing']);
@@ -457,59 +617,132 @@ describe('startInfoCenter', () => {
     expect(kinds()).toEqual(['playcountMissing']);
   });
 
-  it('更新提示随装配层给的状态出现与消失，重启与重试交给更新器', async () => {
-    const host = installFakeHost();
-    versionIs(host, REQUIRED_HOST_VERSION);
-    const store = createStore();
-    const notice = atom<UpdateNotice | null>(null);
-    const restart = vi.fn(async () => true);
-    const check = vi.fn(async () => {});
-    const install = vi.fn(async () => {});
-    const showChangelog = vi.fn();
-    const failed = atom(true);
-    const retry = async () => {
-      store.set(failed, false);
-    };
-    const service = startInfoCenter(
-      store,
-      REMINDERS,
-      host.fb,
-      createMemoryConfigWriter(host.fb),
-      undefined,
-      undefined,
-      { notice, restart, check, install, showChangelog, backend: { failed, retry } },
-    );
-    onTestFinished(() => service.dispose());
-    await service.ready;
-    const updates = () =>
-      store.get(infoMessagesAtom).filter((message) => message.kind.startsWith('update'));
-    expect(updates()).toEqual([]);
-    expect(
-      store.get(infoMessagesAtom).some((message) => message.kind === 'backendUnavailable'),
-    ).toBe(true);
-    service.retryBackend();
-    expect(
-      store.get(infoMessagesAtom).some((message) => message.kind === 'backendUnavailable'),
-    ).toBe(false);
-    store.set(notice, { kind: 'updatePlugin', latest: '0.3.0', required: '2.4.0' });
-    expect(updates()).toEqual([
-      { kind: 'updatePlugin', level: 'reminder', params: { latest: '0.3.0', required: '2.4.0' } },
+  it('按级别排：严重、更新、要处理的、提醒；主题的更新要先更新组件时，不另报组件有新版本', async () => {
+    const { store, notice } = await startUpdates({
+      notices: atom<readonly SourcedNotice[]>([
+        { kind: 'downloadsPaused', detail: 'info.downloadsOffline' },
+        { kind: 'moduleAvailable', params: { modules: 'QQ 音乐' } },
+        { kind: 'pluginAvailable', params: { version: '2.5.0' } },
+      ]),
+      libraryNotConfigured: atom(true),
+      version: '1.12.3',
+    });
+    const kinds = () => store.get(infoMessagesAtom).map(({ kind, level }) => `${level} ${kind}`);
+    store.set(notice, { kind: 'updateManual' });
+    expect(kinds()).toEqual([
+      'blocking hostTooOld',
+      'update pluginAvailable',
+      'update moduleAvailable',
+      'warning downloadsPaused',
+      'warning updateManual',
+      'reminder libraryNotConfigured',
     ]);
-    expect(store.get(hasBlockingAtom)).toBe(false);
-    service.restartForUpdate();
-    service.retryUpdate();
+    store.set(notice, { kind: 'updatePlugin', latest: '0.3.0', required: '2.4.0' });
+    expect(kinds()).toEqual([
+      'blocking hostTooOld',
+      'update updatePlugin',
+      'update moduleAvailable',
+      'warning downloadsPaused',
+      'reminder libraryNotConfigured',
+    ]);
+    expect(store.get(infoMessagesAtom)[1]?.params).toEqual({ latest: '0.3.0', required: '2.4.0' });
+  });
+
+  it('模块的新版本已下载时也能就地重启，没重启成时写在这一条上', async () => {
+    const params = { modules: 'QQ 音乐' };
+    const env = await startUpdates({
+      notices: atom<readonly SourcedNotice[]>([{ kind: 'moduleReady', params }]),
+    });
+    env.restart.mockResolvedValueOnce(false);
+    env.service.restartForUpdate('moduleReady');
+    const ready = { kind: 'moduleReady', level: 'update', params };
+    expect(env.messages()).toEqual([{ ...ready, busy: true }]);
+    await settle();
+    expect(env.messages()).toEqual([{ ...ready, detail: 'info.restartFailed', failed: true }]);
+    env.service.showModules();
+    expect(env.showModules).toHaveBeenCalledTimes(1);
+  });
+
+  it('重启途中留在原位，没重启成时说明并可再试', async () => {
+    const env = await startUpdates();
+    env.store.set(env.notice, { kind: 'updateReady', version: '0.5.0' });
+    env.restart.mockResolvedValueOnce(false);
+    env.service.restartForUpdate('updateReady');
+    env.service.restartForUpdate('updateReady');
+    const ready = { kind: 'updateReady', level: 'update', params: { version: '0.5.0' } };
+    expect(env.messages()).toEqual([{ ...ready, busy: true }]);
+    expect(env.restart).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(env.messages()).toEqual([{ ...ready, detail: 'info.restartFailed', failed: true }]);
+    env.service.restartForUpdate('updateReady');
+    expect(env.messages()).toEqual([{ ...ready, busy: true }]);
+    await settle();
+    expect(env.messages()).toEqual([ready]);
+  });
+
+  it('下载更新途中来源不再报它，消息仍留着；没下成时写原因，下好了换成待重启', async () => {
+    const env = await startUpdates();
+    const { store, notice, failure, service } = env;
+    const params = { version: '0.5.0', title: '新功能' };
+    const available = { kind: 'updateAvailable', level: 'update', params };
+    store.set(notice, { kind: 'updateAvailable', ...params });
+    let finish = deferred();
+    env.install.mockImplementation(() => finish.promise);
     service.installUpdate();
-    service.showChangelog();
-    expect(restart).toHaveBeenCalledTimes(1);
-    expect(check).toHaveBeenCalledTimes(1);
-    expect(install).toHaveBeenCalledTimes(1);
-    expect(showChangelog).toHaveBeenCalledTimes(1);
     store.set(notice, null);
-    expect(updates()).toEqual([]);
-    service.dispose();
-    service.restartForUpdate();
-    service.showChangelog();
-    expect(restart).toHaveBeenCalledTimes(1);
-    expect(showChangelog).toHaveBeenCalledTimes(1);
+    expect(env.messages()).toEqual([{ ...available, busy: true }]);
+    store.set(failure, '无法连接更新服务器');
+    finish.resolve();
+    await settle();
+    expect(env.messages()).toEqual([
+      {
+        ...available,
+        params: { ...params, reason: '无法连接更新服务器' },
+        detail: 'info.updateNotDownloaded',
+        failed: true,
+      },
+    ]);
+    finish = deferred();
+    service.installUpdate();
+    expect(env.install).toHaveBeenCalledTimes(2);
+    store.set(failure, null);
+    store.set(notice, { kind: 'updateReady', version: '0.5.0' });
+    expect(env.messages().map(({ kind }) => kind)).toEqual(['updateReady']);
+    finish.resolve();
+    await settle();
+    expect(env.messages().map(({ kind }) => kind)).toEqual(['updateReady']);
+  });
+
+  it('不是从消息中心下载的更新，失败与下载途中都不出消息', async () => {
+    const env = await startUpdates();
+    env.store.set(env.failure, '无法连接更新服务器');
+    expect(env.messages()).toEqual([]);
+  });
+
+  it('重试、重置与更新日志交给更新器；释放之后不再转交', async () => {
+    const env = await startUpdates();
+    env.store.set(env.notice, { kind: 'updateFailed', reason: '更新包有误' });
+    env.service.retryUpdate();
+    expect(env.check).toHaveBeenCalledTimes(1);
+    await settle();
+    env.store.set(env.notice, { kind: 'updateStateBroken' });
+    env.service.resetUpdate();
+    expect(env.reset).toHaveBeenCalledTimes(1);
+    env.service.showChangelog();
+    env.service.dispose();
+    env.service.showChangelog();
+    env.service.retryUpdate();
+    expect(env.showChangelog).toHaveBeenCalledTimes(1);
+    expect(env.check).toHaveBeenCalledTimes(1);
+  });
+
+  it('本地服务没有就绪时出一条，重试成功后消失', async () => {
+    const env = await startUpdates();
+    env.store.set(env.backendFailed, true);
+    expect(env.messages().map(({ kind }) => kind)).toEqual(['backendUnavailable']);
+    env.service.retryBackend();
+    expect(env.messages()).toMatchObject([{ kind: 'backendUnavailable', busy: true }]);
+    await settle();
+    expect(env.messages()).toEqual([]);
   });
 });

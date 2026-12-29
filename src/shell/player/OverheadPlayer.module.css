@@ -1,0 +1,455 @@
+/* 外层的一段是尺寸容器（`NavRow.module.css` 的 `.slot`），宽度按它算。长条是卡片的八成宽：两层随外框等比缩放，
+   宽度差得太少就看不出缩放。长条最宽 640、不窄于 320，右边要让出 `--slot-reserve` 时可以更窄；卡片因此在
+   400 到 800 之间，窄时会盖住两侧的键
+   展开、收起时布局直接换到终点，途中的样子由 `overheadMorph.ts` 画 */
+.root {
+  --bar-fill: var(--key-float-fill);
+  --free-width: calc(100cqi - var(--slot-reserve, 0px));
+  --bar-width: min(var(--free-width), max(320px, min(640px, 80cqi)));
+  --card-width: calc(var(--bar-width) * 1.25);
+  --card-height: 170px;
+  /* 卡片右上角「接下来」的宽 */
+  --next-width: 232px;
+  /* 两端的键占的宽度，按档位里的键数算 */
+  --controls-width: 140px;
+  --tools-width: 64px;
+  --favorite-width: 0px;
+  --bar-pad: calc(var(--spacingHorizontalXXS) + var(--strokeWidthThin));
+  /* 播放控制的键比工具键窄 4，起点多让 2，两端图标离外框的距离才相等 */
+  --controls-start: calc(var(--bar-pad) + var(--spacingHorizontalXXS));
+  /* 未播的一段取前景色：缺省的浅白轨道在浅色的底上看不见 */
+  --player-rail: color-mix(in srgb, var(--colorNeutralForeground1) 20%, transparent);
+  --outer-width: var(--bar-width);
+  /* 收紧时外壳每端往里挤多少，占长条宽度的比例；两端的键平移同样的距离，用同一组时长与曲线 */
+  --squeeze-ratio: 0;
+  --squeeze-ms: var(--spring-change-ms);
+  --squeeze-curve: var(--spring-change);
+  position: absolute;
+  top: 0;
+  left: min((100cqi - var(--outer-width)) / 2, var(--free-width) - var(--bar-width));
+  z-index: 1;
+  box-sizing: border-box;
+  width: var(--outer-width);
+  height: 36px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 圆角是长条高的一半，卡片用同一个值，变形途中四角不必变化
+   外壳只有底、描边与背景模糊，内容在另一层。收紧时缩放的只是外壳，封面与文字留在原处：文字跟着慢慢缩放，笔画会
+   忽粗忽细。用缩放而不改宽度，改宽度会逐帧落到整像素，与平滑移动的键错动 */
+.shell,
+.content {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+}
+
+.shell {
+  backdrop-filter: var(--capsule-filter);
+  scale: calc(1 - 2 * var(--squeeze-ratio)) 1;
+  transition:
+    scale var(--squeeze-ms) var(--squeeze-curve),
+    background-color var(--motion-fast) var(--curveLinear);
+}
+
+.content {
+  overflow: hidden;
+  /* 图层常驻，动画开始与停下的一刻文字不跳 */
+  will-change: transform;
+}
+
+/* 铺满 `.content`，变形途中与它反向平移（`overheadMorph.ts`） */
+.layers {
+  position: absolute;
+  inset: 0;
+}
+
+/* 曲目有视频时多一个视频键 */
+.root:has(.tools > [data-video-entry]):is([data-tier='full'], [data-tier='tools']) {
+  --tools-width: 96px;
+}
+
+.favorite,
+.quality {
+  display: contents;
+}
+
+/* 在线曲目多一个收藏键 */
+.root:has(.favorite > button) {
+  --favorite-width: 32px;
+}
+
+.root[data-tier='title'] {
+  --tools-width: 32px;
+}
+
+.root:is([data-tier='basic'], [data-tier='title']) {
+  --controls-width: 84px;
+}
+
+/* 卡片面积大，会压在封面上，着色比长条厚 */
+.root[data-open] {
+  --bar-fill: var(--key-panel-fill);
+  --outer-width: var(--card-width);
+  height: var(--card-height);
+}
+
+/* 变形途中代替外壳的几层副本 */
+.shell[data-part] {
+  pointer-events: none;
+  scale: 1;
+  transition: none;
+}
+
+.shell:is([data-part='glass'], [data-part='gloss']) {
+  box-shadow: none;
+}
+
+.shell:is([data-part='glass'], [data-part='paint'])::before {
+  display: none;
+}
+
+/* 没有背景模糊时，半透明的底会把页面清楚地透上来，卡片在同一层着色下面垫实底 */
+.root[data-open][data-solid] {
+  --bar-fill: var(--bg-panel-overlay);
+}
+
+.root[data-open][data-solid] .shell {
+  background-image: linear-gradient(var(--key-float-fill) 0 0);
+}
+
+/* 收紧：悬停展开时在等待的时间里，点击展开时在按住的时间里 */
+.root:not([data-open])[data-pressed] {
+  --squeeze-ratio: 0.02;
+  --squeeze-ms: var(--spring-press-ms);
+  --squeeze-curve: var(--spring-press);
+}
+
+/* 两层都以外框顶边的正中为准。缩放与外框同一条弹簧、同样的比例，内容因此始终与外框一样宽。
+   进场的一层晚 50 毫秒变清，退场的一层立刻糊掉 */
+.strip,
+.card {
+  position: absolute;
+  top: 0;
+  transition-property: scale, translate, opacity, filter;
+  transition-duration:
+    var(--spring-change-ms), var(--spring-change-ms), var(--spring-show-ms), var(--spring-show-ms);
+  transition-timing-function:
+    var(--spring-change), var(--spring-change), var(--spring-show), var(--spring-show);
+}
+
+.strip {
+  left: calc(50% - var(--bar-width) / 2);
+  width: var(--bar-width);
+  height: 36px;
+  transition-delay: 0s, 0s, 50ms, 50ms;
+}
+
+/* 长条放大的同时移到卡片的正中 */
+.root[data-open] .strip {
+  opacity: 0;
+  filter: blur(8px);
+  scale: 1.25;
+  translate: 0 calc((var(--card-height) - 36px) / 2);
+}
+
+.card {
+  left: calc(50% - var(--card-width) / 2);
+  width: var(--card-width);
+  height: var(--card-height);
+  transform-origin: 50% 0;
+  opacity: 0;
+  filter: blur(8px);
+  scale: 0.8;
+}
+
+.root[data-open] .card {
+  opacity: 1;
+  filter: none;
+  scale: 1;
+  transition-delay: 0s, 0s, 50ms, 50ms;
+}
+
+.root[data-open] .strip,
+.root:not([data-open]) .card {
+  transition-duration:
+    var(--spring-change-ms), var(--spring-change-ms), var(--spring-hide-ms), var(--spring-hide-ms);
+  transition-timing-function:
+    var(--spring-change), var(--spring-change), var(--spring-hide), var(--spring-hide);
+  transition-delay: 0s;
+}
+
+/* 键盘展开时卡片与展开同时挂上 */
+@starting-style {
+  .root[data-open] .card {
+    opacity: 0;
+    filter: blur(8px);
+    scale: 0.8;
+  }
+}
+
+/* 长条下面的歌词。没有底，压在图片上时靠一圈页面底色的阴影与画面分开，译文的颜色也提亮一级
+   阴影用滤镜画在外层：每一行自己裁剪溢出，`text-shadow` 会被一起裁成直边
+   排在外壳前面，因此画在长条后面：从长条里钻出来，由糊变清；等长条助跑完再起跑 */
+.lyrics {
+  --text-secondary: var(--colorNeutralForeground2);
+  --lyrics-shadow: drop-shadow(0 0 1px var(--colorNeutralBackground1))
+    drop-shadow(0 0 2px var(--colorNeutralBackground1));
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  width: var(--bar-width);
+  translate: -50% 0;
+  transform-origin: 50% 0;
+  filter: var(--lyrics-shadow) blur(0);
+  pointer-events: none;
+  transition-property: translate, scale, transform, opacity, filter;
+  transition-duration:
+    var(--spring-fly-ms), var(--spring-grow-ms), var(--spring-jelly-ms), var(--spring-hide-ms),
+    var(--spring-show-ms);
+  transition-timing-function:
+    var(--spring-fly), var(--spring-grow), var(--spring-jelly), var(--spring-hide),
+    var(--spring-show);
+  transition-delay: var(--lyrics-launch);
+}
+
+/* 藏在长条后面，纵向拉长：弹出、缩回的途中因此像被甩长。缩回撞上长条之后才淡掉 */
+.lyrics[data-tucked],
+.root[data-open] .lyrics,
+.root:has([data-cover-popout-source][data-out]) .lyrics {
+  translate: -50% -40px;
+  scale: 0.45;
+  /* 值要带 var()：写成字面量时，打包用的 CSS 压缩器会删掉上面的 translate 与 scale */
+  transform: scaleY(var(--tuck-stretch, 1.5));
+  opacity: 0;
+  filter: var(--lyrics-shadow) blur(4px);
+  transition-duration:
+    var(--spring-dive-ms), var(--spring-dive-ms), var(--spring-dive-ms), var(--spring-hide-ms),
+    var(--spring-dive-ms);
+  transition-timing-function:
+    var(--spring-dive), var(--spring-dive), var(--spring-dive), var(--spring-hide),
+    var(--spring-dive);
+  transition-delay: 0s, 0s, 0s, 190ms, 0s;
+}
+
+.controls,
+.tools,
+.extra,
+.volume {
+  /* 键的悬停与按下底取胶囊键的那一套 */
+  --state-hover: var(--key-hover);
+  --state-pressed: var(--key-pressed);
+  position: absolute;
+  display: flex;
+  align-items: center;
+}
+
+.strip > :is(.controls, .tools) {
+  top: 0;
+  height: 36px;
+  translate: calc(var(--bar-width) * var(--squeeze-ratio) * var(--inward)) 0;
+  transition: translate var(--squeeze-ms) var(--squeeze-curve);
+}
+
+.strip > .controls {
+  --inward: 1;
+  left: var(--controls-start);
+}
+
+.strip > .tools {
+  --inward: -1;
+  right: var(--bar-pad);
+}
+
+/* 中间一段：从控制键右边 16 到工具键左边 12，封面与文字排成一行 */
+.info {
+  position: absolute;
+  inset: 0
+    calc(var(--bar-pad) + var(--tools-width) + var(--favorite-width) + var(--spacingHorizontalM)) 0
+    calc(var(--controls-start) + var(--controls-width) + var(--spacingHorizontalL));
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalMNudge);
+}
+
+/* 进度线贴着长条的底边，平时粗 2，指针停在上面、拖动与键盘聚焦时粗 4。命中区只往上伸，封面叠在它上面 */
+.info > .edge {
+  position: absolute;
+  inset: auto 0 0;
+  padding: var(--spacingVerticalSNudge) 0 0;
+}
+
+.line {
+  transform: scaleY(0.5);
+  transform-origin: bottom;
+  transition: transform var(--motion-fast) var(--curveDecelerateMid);
+}
+
+.edge:not([aria-disabled]):is(:hover, [data-dragging]) > .line {
+  transform: none;
+}
+
+/* 抬高后焦点框的下沿才不被长条裁掉 */
+.edge:focus-visible:not([data-pointer-focus]) > .line {
+  translate: 0 calc(-1 * var(--spacingVerticalXS));
+  transform: none;
+}
+
+/* 曲目信息与音质徽章，换曲时一起淡出淡入 */
+.words {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+  height: 100%;
+}
+
+/* 高占满长条，整段都是展开卡片的命中区；行高与长条同高，里面仍按基线对齐 */
+.brief {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+  height: 100%;
+  padding-top: var(--spacingVerticalS);
+  box-sizing: border-box;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase300);
+}
+
+.title[data-idle] {
+  color: var(--text-secondary);
+}
+
+/* 放不下时先截署名 */
+.byline {
+  flex: 0 1000 auto;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+/* 上外边距抵掉所在一行的上内边距，标记按长条的整个高度居中 */
+.badge {
+  flex: none;
+  align-self: center;
+  margin-block-start: calc(-1 * var(--spacingVerticalS));
+  margin-inline-start: auto;
+}
+
+/* 点击展开时，署名里的链接在长条里不接点击，免得想展开时跳到艺人页 */
+.root[data-expand='click'] .brief {
+  cursor: pointer;
+}
+
+.root[data-expand='click'] .brief > .byline {
+  pointer-events: none;
+}
+
+.cover {
+  position: absolute;
+  top: var(--spacingHorizontalM);
+  left: var(--spacingHorizontalM);
+}
+
+/* 曲名、署名与标记三行，在封面右边与它等高 */
+.detail {
+  position: absolute;
+  inset: var(--spacingHorizontalM) var(--spacingHorizontalM) auto
+    calc(84px + 2 * var(--spacingHorizontalM));
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: var(--spacingVerticalXS);
+  height: 84px;
+}
+
+.detail > .title {
+  font-size: var(--fontSizeBase400);
+  line-height: var(--lineHeightBase400);
+}
+
+.root:is([data-tier='full'], [data-tier='tools']) .detail > .title {
+  --title-mark-size: 0.75em;
+
+  font-size: var(--fontSizeBase500);
+  line-height: var(--lineHeightBase500);
+}
+
+.root:is([data-tier='full'], [data-tier='tools']) .detail > .byline {
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+/* 右上角让给「接下来」 */
+.card:has([data-up-next]) .detail {
+  right: calc(var(--next-width) + var(--spacingHorizontalL));
+}
+
+.badges {
+  --rating-empty-color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  height: 20px;
+}
+
+.seek {
+  position: absolute;
+  inset: 100px var(--spacingHorizontalM) auto;
+}
+
+/* 底下一行：左边是音量或视图键，正中是播放控制，右边是工具键。两侧键的图标与封面、进度条的边缘对齐 */
+.card > :is(.controls, .tools, .extra, .volume) {
+  top: 122px;
+  height: 40px;
+}
+
+.card > .controls {
+  left: 50%;
+  translate: -50% 0;
+}
+
+.card > .tools {
+  right: var(--spacingHorizontalSNudge);
+}
+
+.extra,
+.volume {
+  left: var(--spacingHorizontalSNudge);
+}
+
+/* 悬停进度条时，歌词预览占用封面右边这一块，原有内容淡到 35% 并模糊 */
+.upper {
+  position: absolute;
+  inset: var(--spacingHorizontalM) var(--spacingHorizontalM) auto
+    calc(84px + 2 * var(--spacingHorizontalM));
+  height: 84px;
+  pointer-events: none;
+}
+
+.detail {
+  transition:
+    opacity var(--motion-faster) var(--curveLinear),
+    filter var(--motion-faster) var(--curveLinear);
+}
+
+.card:has([data-seek-takeover][data-visible]) :is(.detail, [data-up-next]) {
+  opacity: 0.35;
+  filter: blur(4px);
+  pointer-events: none;
+}

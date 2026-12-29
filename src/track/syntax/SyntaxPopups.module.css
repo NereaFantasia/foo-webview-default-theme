@@ -17,12 +17,25 @@
   height: 32px;
   padding: 0 var(--spacingHorizontalMNudge);
   border-radius: var(--borderRadiusMedium);
+  background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
+/* 活动项的底与悬停、按下的状态层分画在两层上，活动项悬停时照样有反馈 */
 .row[data-on] {
-  background: var(--bg-selected);
+  background-color: var(--bg-selected);
 }
-.row:hover:not([data-on]) {
-  background: var(--state-hover);
+.row:hover {
+  --hover-tint: var(--state-hover);
+}
+.row:active {
+  --hover-tint: var(--state-pressed);
+}
+/* 强制颜色下底色会被系统换掉，活动项另在底边画一道系统高亮色 */
+@media (forced-colors: active) {
+  .row[data-on] {
+    box-sizing: border-box;
+    border-block-end: var(--strokeWidthThick) solid Highlight;
+  }
 }
 .name {
   font-family: var(--fontFamilyMonospace);
@@ -51,8 +64,8 @@
   align-items: center;
   gap: var(--spacingHorizontalXXS);
   padding: 0 var(--spacingHorizontalXS);
-  border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
   border-radius: var(--borderRadiusSmall);
+  background: var(--bg-view-control);
   color: var(--text-secondary);
   font-size: var(--fontSizeBase100);
   line-height: var(--lineHeightBase100);
@@ -60,7 +73,6 @@
 }
 /* 组件没装：警示色加图标，颜色之外还有形状 */
 .tag[data-missing] {
-  border-color: var(--colorPaletteMarigoldBorder2);
   color: var(--colorPaletteMarigoldForeground2);
 }
 .kind {
@@ -71,10 +83,12 @@
   font-size: var(--fontSizeBase100);
 }
 
-/* 选中项的签名、说明与示例，写在列表底部 */
+/* 选中项的签名、说明与示例，写在列表底部。条目最多三行，高度按三行固定，换高亮项时浮层不跳 */
 .detail {
   display: grid;
   flex: none;
+  align-content: start;
+  min-height: calc(3 * var(--lineHeightBase300) + 2 * var(--spacingVerticalXXS));
   gap: var(--spacingVerticalXXS);
   margin: var(--spacingVerticalXS) var(--spacingHorizontalXS) var(--spacingVerticalXXS);
   padding: var(--spacingVerticalS) var(--spacingHorizontalMNudge) var(--spacingVerticalXS);

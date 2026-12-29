@@ -7,6 +7,11 @@ import {
   type MusicPlatform,
 } from './musicObjects.ts';
 
+/** lxserver 能提供的平台：网易云只走 NCM，B 站与 Apple Music 只有来源包提供 */
+export const LX_PLATFORMS: readonly MusicPlatform[] = MUSIC_PLATFORMS.filter(
+  (platform) => platform !== 'wy' && platform !== 'bl' && platform !== 'am',
+);
+
 export const MUSIC_LX_HEALTH_STATUSES = ['ok', 'failed', 'unknown'] as const;
 /** 脚本未给出播放地址为 script，给出地址但连接失败为 unreachable，缺少可用样本曲目为 no-sample */
 export const MUSIC_LX_HEALTH_REASONS = ['no-sample', 'script', 'unreachable', 'timeout'] as const;
@@ -75,7 +80,7 @@ function readLxSource(value: unknown): MusicLxSource | null {
   )
     return null;
   const offered = value.platforms;
-  const platforms = MUSIC_PLATFORMS.filter((item) => item !== 'wy' && offered.includes(item));
+  const platforms = LX_PLATFORMS.filter((item) => offered.includes(item));
   if (platforms.length !== offered.length) return null;
   // 兼容缺少 error 与 health 字段的旧版后端，视为无错误且未检测
   const error = value.error ?? null;

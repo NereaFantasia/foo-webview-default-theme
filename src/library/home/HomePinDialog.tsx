@@ -1,21 +1,20 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
   DialogSurface,
   DialogTitle,
-  Input,
   Tab,
-  TabList,
   ToggleButton,
-  Tooltip,
 } from '@fluentui/react-components';
-import { Pin20Regular, PinOff20Regular } from '@fluentui/react-icons';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+import { Dialog, TabList } from '../../motion/Surfaces.tsx';
+import { Pin20Filled, Pin20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
+import { FindBox } from '../../kit/FindBox.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { useHomeServices } from './homeContext.ts';
 import { HOME_PIN_LIMIT, homePinKey, type HomePin } from './homePins.ts';
@@ -68,24 +67,21 @@ export function HomePinDialog({
               <Tab value="channel">{t('home.channels')}</Tab>
             </TabList>
             <div className={styles.search}>
-              <Input
-                aria-label={t('home.findPin')}
-                placeholder={t('home.findPin')}
-                value={search}
-                onChange={(_, data) => setSearch(data.value)}
-              />
+              <FindBox label={t('home.findPin')} value={search} onText={setSearch} />
             </div>
             <div className={styles.choices}>
               {filtered.slice(0, 50).map((pin) => {
                 const checked = pinned.has(homePinKey(pin));
                 return (
                   <div key={homePinKey(pin)} className={styles.row}>
-                    <span className={styles.name} title={pin.name}>
+                    <span className={styles.name} data-tip={pin.name}>
                       {pin.name}
                     </span>
                     <Tooltip content={t(checked ? 'home.unpin' : 'home.pin')} relationship="label">
                       <ToggleButton
-                        icon={checked ? <PinOff20Regular /> : <Pin20Regular />}
+                        appearance="subtle"
+                        className={viewControls.icon}
+                        icon={checked ? <Pin20Filled /> : <Pin20Regular />}
                         checked={checked}
                         aria-label={`${t(checked ? 'home.unpin' : 'home.pin')} ${pin.name}`}
                         disabled={
@@ -105,7 +101,9 @@ export function HomePinDialog({
             )}
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>{t('home.done')}</Button>
+            <Button className={viewControls.field} onClick={onClose}>
+              {t('home.done')}
+            </Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

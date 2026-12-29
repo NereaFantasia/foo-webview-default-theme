@@ -6,6 +6,7 @@ import { createElement, StrictMode, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DesktopLyricsWindow } from '../lyrics/desktop/DesktopLyricsWindow.tsx';
 import { startDesktopLyricsPopup } from '../lyrics/desktop/desktopLyricsPopup.ts';
+import { preventHostContextMenu } from '../kit/swallowContextMenu.ts';
 import { reducedMotionAtom, watchReducedMotion } from '../motion/reducedMotion.ts';
 import { MOTION_VARIABLES, REDUCED_MOTION_VARIABLES } from '../motion/timing.ts';
 import { browserMatchMedia } from '../theme/mediaQuery.ts';
@@ -43,6 +44,7 @@ function Root(props: Parameters<typeof DesktopLyricsWindow>[0]) {
 const container = document.getElementById('root');
 if (!container) throw new Error('desktop-lyrics.html 缺少 #root');
 const store = createStore();
+const releaseMenu = preventHostContextMenu();
 const stopMotion = watchReducedMotion(store, browserMatchMedia());
 const clock = new PlaybackClock();
 const popup = startDesktopLyricsPopup(store);
@@ -60,4 +62,5 @@ if (import.meta.hot)
     popup.dispose();
     clock.dispose();
     stopMotion();
+    releaseMenu();
   });

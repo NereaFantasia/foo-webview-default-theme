@@ -2,8 +2,11 @@ import type { PlaylistInfo } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { hostCommand, settle } from '../host/hostCall.ts';
-import { playKeepingQueue, type QueueCommandsFace } from '../host/queueCommands.ts';
+import { uniqueName } from '../host/hostPlaylists.ts';
+import type { QueueCommandsFace } from '../host/queueCommands.ts';
 import { translateAtom } from '../i18n/locale.ts';
+import { exclusive, playCopyOf } from '../playback/libraryView.ts';
+import { LIST_TRIES, launchOnline } from '../playback/onlineLaunch.ts';
 import type { PlaybackSourceService } from '../playback/playbackSource.ts';
 import type { Store } from '../kit/store.ts';
 import type { PlaylistPlaces } from './playlistPlaces.ts';
@@ -58,16 +61,6 @@ export const MAIN_COMMANDS = {
   /** 「裁剪」：只留宿主选中的那些，删掉列表里其余的曲目 */
   cropSelection: '{383D4E8D-7E30-4FB8-B5DD-8C975D89E58E}',
 } as const;
-
-/** 新列表的名字：重名就加「 (2)」「 (3)」…，直到不重 */
-export function uniqueName(base: string, taken: Iterable<string>): string {
-  const names = new Set(taken);
-  if (!names.has(base)) return base;
-  for (let n = 2; ; n += 1) {
-    const candidate = `${base} (${n})`;
-    if (!names.has(candidate)) return candidate;
-  }
-}
 
 /**
  * 最近一次动作为什么没成：`command` 是宿主只说了「没成」；`convert` 是那张智能列表归别的组件管，
@@ -241,19 +234,31 @@ export function createPlaylistActions(
     },
     clear: (guid) => on(guid, unlocked, () => host.playlist.clear(guid)),
     async play(guid, row = 0) {
-      const entry = lists().items.find((item) => item.guid === guid);
-      const ok = await on(
-        guid,
-        (item) => Number.isInteger(row) && row >= 0 && item.trackCount > row,
-        async () => {
-          places.open(guid);
-          return { success: await playKeepingQueue(host, guid, row) };
-        },
+      const start = async (from: number) => {
+        const entry = lists().items.find((item) => item.guid === guid);
+        const ok = await on(
+          guid,
+          (item) => Number.isInteger(from) && from >= 0 && item.trackCount > from,
+          async () => {
+            places.open(guid);
+            // 播的是这张列表的副本（播放序列），见 `playCopyOf`
+            const played = await exclusive(store, () => playCopyOf(host, guid, from));
+            return { success: played === true };
+          },
+        );
+        if (ok && entry) {
+          source?.record({ kind: 'playlist', subject: guid, name: entry.name });
+        }
+        return ok;
+      };
+      if (!Number.isInteger(row) || row < 0) return start(row);
+      // 从第一行起播时多读几行，第一首打不开时往后找
+      const count = row === 0 ? LIST_TRIES : 1;
+      const page = await settle(() =>
+        host.playlist.getTracks(guid, row, count, undefined, ['path']),
       );
-      if (ok && entry) {
-        source?.record({ kind: 'playlist', subject: guid, name: entry.name });
-      }
-      return ok;
+      const paths = page?.success === true ? page.tracks.map((track) => track.path ?? '') : [];
+      return launchOnline(store, paths, 0, (at) => start(row + at));
     },
     async convertToPlain(guid) {
       const entry = lists().items.find((item) => item.guid === guid);
@@ -272,13 +277,13 @@ export function createPlaylistActions(
       ),
     async reorder(guid, slot) {
       if (reordering || (staleAt !== null && lists().revision <= staleAt)) return false;
-      const { items, hiddenIndices } = lists();
+      const { items, hidden } = lists();
       const from = items.findIndex((item) => item.guid === guid);
       if (from < 0) return fail();
       const moved = moveOrder(items.length, from, slot);
       if (!moved) return false;
       const listed = items.map((item) => item.index);
-      const order = hostOrder(moved, listed, items.length + hiddenIndices.length);
+      const order = hostOrder(moved, listed, items.length + hidden.length);
       reordering = true;
       try {
         const ok = await run(() => host.playlist.reorderPlaylists(order));

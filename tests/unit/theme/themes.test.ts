@@ -13,6 +13,14 @@ describe('themes', () => {
     expect(darkTheme.colorBrandForeground1).toBe(tealBrand[100]);
   });
 
+  // 半透明菜单压在深色画面上时底色接近中灰，实色的浅灰字与底分不开
+  it('浅色档的禁用字色带透明度，自定义 ramp 同样', () => {
+    const custom = themeWithRamp('light', rampFrom({ hue: 340, chroma: 60 }));
+    for (const theme of [lightTheme, custom])
+      expect(theme.colorNeutralForegroundDisabled).toContain('transparent');
+    expect(darkTheme.colorNeutralForegroundDisabled).not.toContain('transparent');
+  });
+
   it('按深浅选档', () => {
     expect(themeFor('light')).toBe(lightTheme);
     expect(themeFor('dark')).toBe(darkTheme);

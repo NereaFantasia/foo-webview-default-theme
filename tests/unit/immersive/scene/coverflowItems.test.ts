@@ -6,12 +6,13 @@ import {
   selectedIndexOf,
   type CoverflowSources,
 } from '../../../../src/immersive/scene/coverflowItems.ts';
+import { trackKeyOf } from '../../../../src/playback/playbackContract.ts';
 import type { QueueEntry } from '../../../../src/playback/queue/queueState.ts';
 import type { UpNextRow } from '../../../../src/playback/queue/upNextModel.ts';
 import { makeTrack } from '../../../fixtures/tracks.ts';
 
 const track = (name: string) => makeTrack({ path: `file://E:/Music/${name}.flac`, title: name });
-const played = (name: string) => ({ key: `r-${name}`, track: track(name) });
+const played = (name: string) => ({ key: `r-${name}`, track: track(name), at: 0 });
 const queued = (name: string): QueueEntry => ({ key: `${name}#0`, track: track(name), spot: null });
 const upNextRow = (name: string, offset: number): UpNextRow => ({
   key: `u-${name}`,
@@ -32,6 +33,8 @@ function sources(patch: Partial<CoverflowSources> = {}): CoverflowSources {
 }
 
 const LIST = { guid: 'guid-1', index: 0, name: 'main' };
+/** 来源列表第 `row` 行的曲目在条目表里的键 */
+const listKey = (row: number, name: string) => `list:guid-1:${row}:${trackKeyOf(track(name))}`;
 
 describe('coverflowItems：条目表的拼接', () => {
   it('按已播、正在播放、队列、接下来排，键带段名', () => {
@@ -55,8 +58,8 @@ describe('coverflowItems：条目表的拼接', () => {
       'played:r-b',
       currentKeyOf(track('now')),
       'queued:q1#0',
-      'list:u-u0',
-      'list:u-u1',
+      listKey(10, 'u0'),
+      listKey(11, 'u1'),
     ]);
   });
 
@@ -103,8 +106,8 @@ describe('coverflowItems：条目表的拼接', () => {
       sources({ upNext: { list: LIST, rows: [upNextRow('u1', 1), upNextRow('u0', 0)] } }),
     );
     expect(items.filter((item) => item.kind === 'upNext').map((item) => item.key)).toEqual([
-      'list:u-u0',
-      'list:u-u1',
+      listKey(10, 'u0'),
+      listKey(11, 'u1'),
     ]);
   });
 
@@ -115,7 +118,7 @@ describe('coverflowItems：条目表的拼接', () => {
 
   it('同一首排在已播与队列里，两条的键不撞', () => {
     const items = coverflowItems(
-      sources({ review: [{ key: 'x', track: track('a') }], queue: [queued('a')] }),
+      sources({ review: [{ key: 'x', track: track('a'), at: 0 }], queue: [queued('a')] }),
     );
     expect(new Set(items.map((item) => item.key)).size).toBe(items.length);
   });
@@ -130,8 +133,8 @@ describe('coverflowItems：左边跟正在播放的列表顺序', () => {
     track: track(name),
   });
   const rows = [0, 1, 2, 3, 4].map((offset) => earlierRow(`e${offset}`, offset));
-  // 正在播放的是列表里的一行时，它的键由列表、前面有几首和曲目句柄拼成，与它做「接下来」时的行键同一种
-  const listCurrent = (total: number) => `list:guid-1:${total}:${track('now').handle}`;
+  // 正在播放的是列表里的一行时，它的键由列表、前面有几首和曲目身份拼成，与它做「接下来」时的行键同一种
+  const listCurrent = (total: number) => listKey(total, 'now');
 
   it('有之前的曲目时左边按列表顺序排，紧接着当前曲目，播放记录不出', () => {
     const items = coverflowItems(
@@ -142,11 +145,11 @@ describe('coverflowItems：左边跟正在播放的列表顺序', () => {
       }),
     );
     expect(items.map((item) => item.key)).toEqual([
-      'list:e-e0',
-      'list:e-e1',
-      'list:e-e2',
-      'list:e-e3',
-      'list:e-e4',
+      listKey(0, 'e0'),
+      listKey(1, 'e1'),
+      listKey(2, 'e2'),
+      listKey(3, 'e3'),
+      listKey(4, 'e4'),
       listCurrent(5),
       'queued:q1#0',
     ]);
@@ -160,7 +163,11 @@ describe('coverflowItems：左边跟正在播放的列表顺序', () => {
         earlier: { list: LIST, rows: [rows[0]!, rows[1]!, rows[3]!, rows[4]!], total: 5 },
       }),
     );
-    expect(items.map((item) => item.key)).toEqual(['list:e-e3', 'list:e-e4', listCurrent(5)]);
+    expect(items.map((item) => item.key)).toEqual([
+      listKey(3, 'e3'),
+      listKey(4, 'e4'),
+      listCurrent(5),
+    ]);
   });
 
   it('还没读到任何一行时左边先空着，不拿播放记录凑', () => {
@@ -168,6 +175,31 @@ describe('coverflowItems：左边跟正在播放的列表顺序', () => {
       sources({ review: [played('a')], earlier: { list: LIST, rows: [], total: 5 } }),
     );
     expect(items.map((item) => item.kind)).toEqual(['current']);
+  });
+
+  it('正在播放列表第一首时左边留空，不拿播放记录凑', () => {
+    const items = coverflowItems(
+      sources({ review: [played('a')], earlier: { list: LIST, rows: [], total: 0 } }),
+    );
+    expect(items.map((item) => item.key)).toEqual([listCurrent(0)]);
+  });
+
+  it('正在播放列表外的曲目时，它的键不占用下一首的行号', () => {
+    // 刚播完第 4 行，插进来的正好是下一首（第 5 行）的同一个文件
+    const next: UpNextRow = {
+      key: `guid-1:5:${track('now').handle}`,
+      row: 5,
+      offset: 0,
+      track: track('now'),
+    };
+    const items = coverflowItems(
+      sources({
+        earlier: { list: LIST, rows, total: 5 },
+        upNext: { list: LIST, rows: [next] },
+      }),
+    );
+    expect(items).toHaveLength(7);
+    expect(new Set(items.map((item) => item.key)).size).toBe(7);
   });
 
   it('起播列表里靠后的一首：它与被跳过的几首换了段，键不变，引擎认得是同一批卡', () => {
@@ -208,19 +240,15 @@ describe('coverflowItems：左边跟正在播放的列表顺序', () => {
     for (const name of ['b', 'c', 'd', 'f']) {
       expect(keyOf(after, name)).toBe(keyOf(before, name));
     }
-    expect(keyOf(after, 'f')).toBe(`list:guid-1:9:${track('f').handle}`);
+    expect(keyOf(after, 'f')).toBe(listKey(9, 'f'));
     expect(after.find((item) => item.kind === 'current')?.track?.handle).toBe(track('f').handle);
   });
 
-  it('没有列表顺序可跟时（没有来源列表或之前没有曲目）左边用播放记录', () => {
+  it('没有列表顺序可跟时左边用播放记录', () => {
     const noList = coverflowItems(
       sources({ review: [played('a')], earlier: { list: null, rows, total: 5 } }),
     );
     expect(noList.map((item) => item.kind)).toEqual(['played', 'current']);
-    const first = coverflowItems(
-      sources({ review: [played('a')], earlier: { list: LIST, rows: [], total: 0 } }),
-    );
-    expect(first.map((item) => item.kind)).toEqual(['played', 'current']);
   });
 });
 

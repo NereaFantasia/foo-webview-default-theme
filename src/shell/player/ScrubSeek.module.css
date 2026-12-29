@@ -36,7 +36,7 @@
 }
 
 .hit[aria-disabled] .line {
-  opacity: 0.35;
+  opacity: var(--disabled-line-opacity, 0.35);
 }
 
 /* 时间覆盖在轨道上方，不参与宽度分配，也不阻断指针进入和离开命中区 */
@@ -48,6 +48,7 @@
   display: flex;
   justify-content: space-between;
   gap: var(--spacingHorizontalS);
+  padding-inline: var(--scrub-pad, 0px);
   color: var(--text-primary);
   font-size: var(--fontSizeBase100);
   line-height: var(--lineHeightBase100);
@@ -79,6 +80,11 @@
   pointer-events: none;
 }
 
+/* 小档的显示屏只有 44 高：歌词只留主行，与两端的时间同在一行，不顶到显示屏上沿。档位记在显示屏的根上 */
+[data-now-playing][data-size='small'] .lyrics [data-lyrics-sub] {
+  display: none;
+}
+
 .total:empty {
   display: none;
 }
@@ -90,16 +96,23 @@
   white-space: nowrap;
 }
 
+/* 与线等宽的一层，从线的左侧往右平移，右缘落在竖条的位置，不伸出线的右端 */
+.follow {
+  position: absolute;
+  inset: 0 100% 0 -100%;
+  pointer-events: none;
+}
+
 .marker {
   position: absolute;
   top: 50%;
+  left: 100%;
   width: var(--strokeWidthThick);
   height: 14px;
   border-radius: var(--borderRadiusSmall);
   background: var(--text-primary);
   translate: -50% -50%;
   opacity: 0;
-  pointer-events: none;
   transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
@@ -113,11 +126,37 @@
   transition: none;
 }
 
+/* 显示屏里：自封面右缘铺到显示屏右缘（`--lcd-side` 是封面边长），两端渐隐：左端自封面右缘渐入，
+   线像从封面里长出来；右端收在圆角里，不顶出去。悬停时线抬高，不会顶出圆角，
+   两端的渐隐都取消；两端的时间离封面与右缘各留 `--scrub-pad`，与文字的左右内边距一致 */
 .root[data-form='lcd'] {
   --scrub-scale: 0.5;
+  --scrub-pad: var(--spacingHorizontalM);
 
-  right: var(--spacingHorizontalM);
-  left: var(--spacingHorizontalM);
+  /* 命中区高 18、轨道高 6 乘缩放：静止时轨道的下沿与显示屏下沿齐平，不留间距 */
+  right: 0;
+  bottom: calc(var(--scrub-scale) * 3px - 9px);
+  left: var(--lcd-side);
+}
+
+.root[data-form='lcd'] .line {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--colorNeutralForeground1) var(--spacingHorizontalL),
+    var(--colorNeutralForeground1) calc(100% - var(--spacingHorizontalXXL)),
+    transparent
+  );
+}
+
+.root[data-form='lcd'][data-scrub='on'] .line {
+  mask-image: none;
+}
+
+/* 键盘聚焦而没展开时只画焦点框：线按展开时的粗细画、取消两端渐隐，焦点框才不被缩放压扁、不被遮罩裁掉 */
+.root .hit:focus-visible:not([data-pointer-focus]) .line {
+  transform: scaleY(1);
+  mask-image: none;
 }
 
 /* 胶囊按描边内侧定位，保留封面和圆角处的留白 */
@@ -126,4 +165,12 @@
 
   right: calc(var(--spacingHorizontalXXXL) - var(--strokeWidthThin));
   left: calc(2 * var(--spacingHorizontalS) + 48px - var(--strokeWidthThin));
+}
+
+/* 小档：封面 44、离外缘 6，文字区右端到 ⋯ 键之前 */
+.root[data-form='capsule'][data-size='small'] {
+  right: calc(var(--spacingHorizontalXL) - var(--strokeWidthThin));
+  left: calc(
+    var(--spacingHorizontalSNudge) + 44px + var(--spacingHorizontalM) - var(--strokeWidthThin)
+  );
 }

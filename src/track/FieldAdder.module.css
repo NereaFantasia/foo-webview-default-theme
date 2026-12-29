@@ -1,0 +1,11 @@
+.adder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+}
+
+.invalid {
+  color: var(--colorPaletteRedForeground1);
+  font-size: var(--fontSizeBase200);
+}

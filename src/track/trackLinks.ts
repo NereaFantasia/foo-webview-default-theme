@@ -1,15 +1,21 @@
 import type { Track } from 'foo-webview-sdk';
 import {
   albumArtistOf,
-  trackAlbumKeyOf,
+  groupedAlbumKeyOf,
   type Album,
+  type AlbumGroups,
   type TrackAlbumFields,
 } from '../host/libraryContract.ts';
 import type { ObjectRef } from '../nav/objectRef.ts';
 import { isPlainGenre } from '../nav/places.ts';
 import { onlineInfoOf } from '../playback/onlineTracks.ts';
-import type { MusicArtistCredit, MusicRef, MusicTrack } from '../server/musicObjects.ts';
-import { trackOrigin } from '../host/trackOrigin.ts';
+import {
+  isMvTrack,
+  type MusicArtistCredit,
+  type MusicRef,
+  type MusicTrack,
+} from '../server/musicObjects.ts';
+import { trackAbilities, trackOrigin } from '../host/trackOrigin.ts';
 
 /** 可链接展示文本段；`ref` 为 null 时作为纯文本展示且不可点击 */
 export interface LinkedName {
@@ -17,19 +23,25 @@ export interface LinkedName {
   readonly ref: ObjectRef | null;
 }
 
-/** 曲目关联的可跳转对象集合：包含专辑与已去重的艺人列表（保持标签顺序） */
+/** 曲目关联的可跳转对象集合：包含单曲页、专辑与已去重的艺人列表（保持标签顺序） */
 export interface TrackLinks {
+  /** 宿主能在本地打开的曲目与取到了展示信息的在线曲目才有；MV 没有单曲页 */
+  readonly song?: LinkedName;
   readonly album: LinkedName | null;
   readonly artists: readonly LinkedName[];
 }
 
 /** 允许字段缺失的曲目输入类型；兼容检索命中等仅拉取部分元数据的场景 */
-export type LinkableTrack = TrackAlbumFields & Partial<Pick<Track, 'artist'>>;
+export type LinkableTrack = TrackAlbumFields & Partial<Pick<Track, 'artist' | 'handle' | 'title'>>;
 
 /** 基于 WeakMap 缓存计算结果，避免虚拟滚动高频渲染重复解析 */
 const memo = new WeakMap<
   LinkableTrack,
-  { readonly online: ReadonlyMap<string, MusicTrack | null>; readonly links: TrackLinks }
+  {
+    readonly online: ReadonlyMap<string, MusicTrack | null>;
+    readonly groups: AlbumGroups | null;
+    readonly links: TrackLinks;
+  }
 >();
 
 /**
@@ -40,14 +52,15 @@ const memo = new WeakMap<
 export function trackLinks(
   track: LinkableTrack,
   online: ReadonlyMap<string, MusicTrack | null>,
+  groups: AlbumGroups | null,
 ): TrackLinks {
   const cached = memo.get(track);
-  if (cached && cached.online === online) return cached.links;
+  if (cached && cached.online === online && cached.groups === groups) return cached.links;
   const links =
     track.path !== undefined && trackOrigin(track.path) === 'online'
       ? onlineLinks(track, onlineInfoOf(track.path, online))
-      : localLinks(track);
-  memo.set(track, { online, links });
+      : localLinks(track, groups);
+  memo.set(track, { online, groups, links });
   return links;
 }
 
@@ -76,10 +89,14 @@ export function albumGenreLink(album: Pick<Album, 'genre'>): LinkedName | null {
   return isPlainGenre(text) && text.trim() ? { text, ref: { kind: 'genre', value: text } } : null;
 }
 
-function localLinks(track: LinkableTrack): TrackLinks {
-  const key = trackAlbumKeyOf(track);
+function localLinks(track: LinkableTrack, groups: AlbumGroups | null): TrackLinks {
+  const key = groupedAlbumKeyOf(track, groups);
   const names = unique(track.artists ?? []);
+  const { handle, title = '' } = track;
   return {
+    ...(handle && track.path !== undefined && trackAbilities(track.path).opensLocally
+      ? { song: { text: title, ref: { kind: 'song' as const, song: { handle, title } } } }
+      : {}),
     album: track.album ? { text: track.album, ref: key ? { kind: 'album', key } : null } : null,
     artists: names.length
       ? names.map((name) => ({ text: name, ref: { kind: 'artist', name } }))
@@ -99,15 +116,21 @@ function onlineLinks(track: LinkableTrack, info: MusicTrack | null): TrackLinks 
 
 /**
  * 手上已有在线曲目的展示信息时的可跳对象（搜索结果、在线列表页的行）：艺人按署名逐位去重，没有平台 ID 的只显示；
- * 专辑没有名字或平台 ID 时没有或只显示
+ * 专辑没有名字或平台 ID 时没有或只显示。`library` 为真时专辑按从资料库打开
  */
-export function musicTrackLinks(info: MusicTrack): TrackLinks {
+export function musicTrackLinks(info: MusicTrack, library = false): TrackLinks {
   const artists = musicArtistLinks(info.artists);
-  const album = info.album;
+  const { album, ref, title } = info;
   return {
+    ...(isMvTrack(ref)
+      ? {}
+      : { song: { text: title, ref: { kind: 'song', song: { ref, title } } } }),
     album:
       album && album.title.trim()
-        ? { text: album.title, ref: album.ref && onlineList('album', album.ref, album.title) }
+        ? {
+            text: album.title,
+            ref: album.ref && onlineList('album', album.ref, album.title, library),
+          }
         : null,
     artists,
   };
@@ -128,8 +151,13 @@ export function musicArtistLinks(credits: readonly MusicArtistCredit[]): readonl
   return artists;
 }
 
-function onlineList(kind: 'artist' | 'album', ref: MusicRef, title: string): ObjectRef {
-  return { kind: 'onlineList', list: { kind, ref, title } };
+function onlineList(
+  kind: 'artist' | 'album',
+  ref: MusicRef,
+  title: string,
+  library = false,
+): ObjectRef {
+  return { kind: 'onlineList', list: { kind, ref, title, ...(library ? { library } : {}) } };
 }
 
 /** 过滤空值与空白字符串，并保留首个出现的唯一名称 */

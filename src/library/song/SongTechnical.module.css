@@ -1,0 +1,60 @@
+.readings:not(:empty) {
+  margin-top: var(--spacingVerticalM);
+}
+
+.spans {
+  margin-top: var(--spacingVerticalSNudge);
+}
+
+.track {
+  position: relative;
+  overflow: hidden;
+  height: 4px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--line-subtle);
+}
+
+.track > span {
+  position: absolute;
+  inset-block: 0;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.caption {
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.gain {
+  width: 100%;
+  margin-top: var(--spacingVerticalL);
+  border-collapse: collapse;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lineHeightBase200);
+}
+
+.gain :is(th, td) {
+  padding: var(--spacingVerticalSNudge) 0;
+  font-weight: var(--fontWeightRegular);
+  text-align: end;
+}
+
+.gain :is(th, td):not(:first-child) {
+  width: 88px;
+}
+
+.gain th {
+  color: var(--text-secondary);
+}
+
+.gain th:first-child {
+  text-align: start;
+}
+
+.gain tbody tr {
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}

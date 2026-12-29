@@ -34,3 +34,18 @@ export function swallowNextContextMenu(
   target.addEventListener('blur', release);
   return release;
 }
+
+/**
+ * 整页不弹宿主的原生右键菜单。宿主注入每个页面的脚本在 document 的冒泡阶段监听 contextmenu，缺省没被拦下时
+ * 弹出 foobar2000 的主窗口菜单（插件仓库 `src/webview/BridgeBootstrapScript.inl`）。这里挂在根元素的冒泡阶段：
+ * 页面自己的右键处理都已跑完，宿主那一条还没跑。不挂在捕获阶段，因为 Fluent 的 `openOnContext` 菜单见到缺省
+ * 已被拦下就不打开
+ * @returns 撤销拦截的函数
+ */
+export function preventHostContextMenu(
+  root: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> = document.documentElement,
+): () => void {
+  const prevent = (event: Event) => event.preventDefault();
+  root.addEventListener('contextmenu', prevent);
+  return () => root.removeEventListener('contextmenu', prevent);
+}

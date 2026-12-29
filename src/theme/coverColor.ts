@@ -1,18 +1,19 @@
+import { fetchImage } from '../host/fetchImage.ts';
 import { isCoverProfile, type CoverProfile, type CoverSeed } from './coverPalette.ts';
 export { seedFromPixels, type CoverSeed } from './coverPalette.ts';
 
 export const SAMPLE_SIZE = 64;
 
 /**
- * 必须 fetch 后解码位图：直接把 fb2k 协议的 img 画进 canvas 会导致像素读取被安全策略拒绝
- * 非 2xx 或没有上下文时答 null；网络和解码失败时 reject
+ * 读取图片并缩放到边长 `size` 的正方形，返回其像素。通过 fetch 读取，因为 fb2k 协议的 img 绘制到 canvas 后，安全策略禁止读取像素。
+ * 响应状态不是 2xx 或无法创建上下文时返回 null，网络或解码失败时 reject
  */
 export async function samplePixels(
   url: string,
   size = SAMPLE_SIZE,
   signal?: AbortSignal,
 ): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
-  const response = await fetch(url, { signal });
+  const response = await fetchImage(url, signal);
   if (!response.ok) return null;
   const bitmap = await createImageBitmap(await response.blob());
   try {
@@ -20,6 +21,8 @@ export async function samplePixels(
     const canvas = new OffscreenCanvas(size, size);
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return null;
+    // 缺省的缩放质量会隔着像素取点，细节密集的封面取到的颜色因此不稳定
+    context.imageSmoothingQuality = 'high';
     context.drawImage(bitmap, 0, 0, size, size);
     return context.getImageData(0, 0, size, size).data;
   } finally {
@@ -27,7 +30,7 @@ export async function samplePixels(
   }
 }
 
-/** Worker 完成或失败后立即释放；超时不能让换曲请求永久悬挂 */
+/** 读取图片的强调色，响应失败或没有可靠的强调色时为 null */
 export async function seedFromUrl(url: string): Promise<CoverSeed | null> {
   const pixels = await samplePixels(url);
   if (!pixels) return null;
@@ -35,7 +38,10 @@ export async function seedFromUrl(url: string): Promise<CoverSeed | null> {
   return accent ? { hue: accent.hue, chroma: accent.chroma } : null;
 }
 
-/** 输入缓冲会转移给 Worker；需要保留像素时由调用方先复制 */
+/**
+ * 在 Worker 中分析封面颜色，完成、取消或失败后立即释放 Worker，10 秒内未完成时 reject。
+ * `pixels` 的缓冲会转移给 Worker，需要保留像素时应先复制
+ */
 export function analyzeCoverPixels(
   pixels: Uint8ClampedArray<ArrayBuffer>,
   signal?: AbortSignal,

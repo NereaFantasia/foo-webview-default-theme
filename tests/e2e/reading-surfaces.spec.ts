@@ -3,7 +3,6 @@ import { openPlayer } from '../fixtures/playerPage.ts';
 import { enterSettings, backgroundCard } from '../fixtures/settingsPage.ts';
 import { openGenres } from '../fixtures/genresPage.ts';
 import { openFolders } from '../fixtures/foldersPage.ts';
-import { openSongs } from '../fixtures/songsPage.ts';
 import { openRightCardPage } from '../fixtures/rightCardPage.ts';
 
 test.use({ screenshot: 'off' });
@@ -65,10 +64,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(surface.locator('canvas')).toHaveCount(0);
       const edge = surface.locator('[data-reading-edge]');
       await expect(edge).toHaveCSS('mask-composite', 'exclude, exclude');
-      await expect(edge).toHaveCSS(
-        'backdrop-filter',
-        scheme === 'dark' ? 'blur(6px) saturate(1.25) brightness(1.35)' : 'blur(6px)',
-      );
+      // 带边框的主视图只画细线，不再取样背景
+      await expect(edge).toHaveCSS('backdrop-filter', 'none');
       expect(
         await edge.evaluate((node) => {
           const parent = node.parentElement;
@@ -115,6 +112,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(right).toHaveCount(0);
       await expect(opener).toBeFocused();
 
+      // 641 以上侧边栏有图标栏，键用来藏起它，不开浮层
+      if (width > 640) continue;
       const sidebarKey = page.locator('[data-sidebar-key]');
       await sidebarKey.click();
       const sidebar = page.locator('[data-sidebar-overlay]');
@@ -124,7 +123,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(box.y).toBeCloseTo(rightBox.y, 0);
       expect(box.height).toBeCloseTo(rightBox.height, 0);
       expect(box.x - hostBox.x).toBeCloseTo(hostBox.right - rightBox.x - rightBox.width, 0);
-      if (width <= 640) expect(box.width).toBeCloseTo(rightBox.width, 0);
+      expect(box.width).toBeCloseTo(rightBox.width, 0);
       await page.mouse.click(width - 4, 160);
       await expect(sidebar).toHaveCount(0);
       await sidebarKey.click();
@@ -168,9 +167,10 @@ for (const scheme of ['light', 'dark'] as const) {
 
   test(`${scheme} 筛选浮层保持实色，阅读面浓度调到 0 也不透出表格`, async ({ page }) => {
     await prepare(page, scheme, 0);
-    const songs = await openSongs(page);
-    await songs.view.locator('[data-filter-toggle]').click();
+    const env = await openFolders(page);
+    await env.folder('Alpha').click();
+    await env.view.locator('[data-filter-toggle]').click();
     await expectOpaque(page.locator('[data-filter-surface]'), scheme);
-    expect(songs.errors).toEqual([]);
+    expect(env.errors).toEqual([]);
   });
 }

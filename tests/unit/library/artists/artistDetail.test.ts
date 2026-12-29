@@ -17,7 +17,9 @@ import {
 } from '../../../fixtures/artistsLibrary.ts';
 import type { HostParams } from '../../../fixtures/fakeHost.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
+import { albumRow } from '../../../fixtures/libraryRows.ts';
 import { installFakeHost } from '../../../fixtures/unitHost.ts';
+import { albumKeyOf, type AlbumKey } from '../../../../src/host/libraryContract.ts';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -110,10 +112,30 @@ describe('艺人右半', () => {
     expect(env.state()).toMatchObject({ status: 'ready', refreshFailed: false });
   });
   it('「专辑」节是专辑艺术家等于他的，「参与」节是他署名过的其余专辑，都按年份排', () => {
-    const sections = artistSections('Nujabes', ARTIST_ALBUMS, NUJABES_CREDITS);
+    const sections = artistSections('Nujabes', ARTIST_ALBUMS, NUJABES_CREDITS, null);
     expect(sections.own.map((album) => album.name)).toEqual(['Metaphorical Music', 'Modal Soul']);
     expect(sections.guest.map((album) => album.name)).toEqual(['Luv(sic) Hexalogy']);
-    expect(artistSections('Nujabes', ARTIST_ALBUMS, undefined).guest).toEqual([]);
+    expect(artistSections('Nujabes', ARTIST_ALBUMS, undefined, null).guest).toEqual([]);
+  });
+
+  it('按归并字符串归并后，「参与」节照样认出含他署名曲目的那张：署名表的键经专辑各曲的宿主规则键对上', () => {
+    const merged = { ...albumRow('Luv(sic) Hexalogy', 'Shing02'), key: '\0Luv' };
+    const groups = {
+      byTrack: new Map<string, AlbumKey>(),
+      byBuiltin: new Map<string, AlbumKey>(),
+      builtinsByAlbum: new Map([
+        [
+          '\0Luv' as AlbumKey,
+          [
+            albumKeyOf({ name: 'Luv(sic) Hexalogy', albumArtist: 'Shing02' }),
+            albumKeyOf({ name: 'Luv(sic) Hexalogy', albumArtist: 'Nujabes feat. Shing02' }),
+          ],
+        ],
+      ]),
+    };
+    const albums = [...ARTIST_ALBUMS.filter((album) => album.artist !== 'Shing02'), merged];
+    expect(artistSections('Nujabes', albums, NUJABES_CREDITS, groups).guest).toEqual([merged]);
+    expect(artistSections('Nujabes', albums, NUJABES_CREDITS, null).guest).toEqual([]);
   });
 
   it('统计与常合作：常合作按一起署名的曲目数，不含他自己', () => {

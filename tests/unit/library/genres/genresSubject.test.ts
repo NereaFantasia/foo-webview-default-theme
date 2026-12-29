@@ -20,10 +20,10 @@ it('单选主体保持标签名；多选来源去重并可还原，包括没有�
 });
 it('多选来源合并曲目去重；任意一个主体移除即失效，不悄悄变成剩下的流派', () => {
   const track = trackRow('', 'Shared');
-  const entries = buildGenres([track], new Map([[track.handle, ['Rock', 'Jazz']]]), []);
+  const entries = buildGenres([track], new Map([[track.handle, ['Rock', 'Jazz']]]), [], null);
   const subject = genresSubject(['Rock', 'Jazz']);
-  expect(genreEntryOf(entries, subject)?.tracks).toEqual([track]);
-  expect(genreEntryOf(entries.slice(0, 1), subject)).toBeUndefined();
+  expect(genreEntryOf(entries, subject, null)?.tracks).toEqual([track]);
+  expect(genreEntryOf(entries.slice(0, 1), subject, null)).toBeUndefined();
 });
 
 it('多选统计按曲目算专辑数，不依赖专辑清单是否已读回', () => {
@@ -35,8 +35,9 @@ it('多选统计按曲目算专辑数，不依赖专辑清单是否已读回', (
       [tracks[1]!.handle, ['Jazz']],
     ]),
     [],
+    null,
   );
-  const entry = genreEntryOf(entries, genresSubject(['Rock', 'Jazz']));
+  const entry = genreEntryOf(entries, genresSubject(['Rock', 'Jazz']), null);
   expect(entry?.tracks).toHaveLength(2);
   expect(entry?.albumCount).toBe(2);
 });

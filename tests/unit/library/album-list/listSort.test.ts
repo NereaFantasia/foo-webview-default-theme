@@ -100,6 +100,22 @@ describe('sortListAlbums', () => {
     expect(names(albums)).toEqual(['Kind of Blue', 'Blue Train']);
   });
 
+  it('自定义字符串按排序串的值排：数字按大小比，没有值的升降序都在最后', () => {
+    const values: Record<string, string> = { 'Blue Train': 'Vol. 10', 'Kind of Blue': 'Vol. 2' };
+    const custom = { ...context({}), customOf: (album: Album) => values[album.name] };
+    const albums = [MOANIN, BLUE, KIND];
+    expect(names(sortListAlbums(albums, { field: 'custom', descending: false }, custom))).toEqual([
+      'Kind of Blue',
+      'Blue Train',
+      'Moanin',
+    ]);
+    expect(names(sortListAlbums(albums, { field: 'custom', descending: true }, custom))).toEqual([
+      'Blue Train',
+      'Kind of Blue',
+      'Moanin',
+    ]);
+  });
+
   it('随机：同一个种子排出同一个顺序，与入参顺序无关；方向不起作用', () => {
     const many = Array.from({ length: 30 }, (_, at) => albumRow(`Album ${at}`, 'Artist'));
     const shuffle = (seed: number, list: readonly Album[], descending = false) =>

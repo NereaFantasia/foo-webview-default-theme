@@ -1,20 +1,20 @@
-import { SegmentedTabs } from '../../kit/SegmentedTabs.tsx';
 import { SortMenu } from '../../kit/SortMenu.tsx';
-import { mergeClasses, Button, Input, makeStyles, tokens } from '@fluentui/react-components';
+import { mergeClasses, Button, Tab, makeStyles, tokens } from '@fluentui/react-components';
 import {
   ChevronRight20Regular,
   MoreHorizontal20Regular,
   Play20Regular,
   Add20Regular,
-  RecordRegular,
   TextNumberListLtr16Regular,
 } from '@fluentui/react-icons';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
 import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
+import { TabList } from '../../motion/Surfaces.tsx';
+import { AlbumIcon } from '../../kit/albumIcons.ts';
 import type { KeyedSelection } from '../../kit/keyedSelection.ts';
 import { EMPTY_GENRE } from '../../nav/places.ts';
 import { genresQuery, type GenreEntry } from './genresModel.ts';
@@ -24,7 +24,9 @@ import { GenresMenu } from './GenresMenu.tsx';
 import { useGenresList } from './useGenresList.ts';
 import styles from './GenresList.module.css';
 import { useService } from '../../kit/useService.ts';
+import { useStableCallback } from '../../kit/useStableCallback.ts';
 import { genresKey } from './genresServices.ts';
+import { FindBox } from '../../kit/FindBox.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 
 /** 流派列表可选的排序字段，菜单按这个顺序列 */
@@ -51,12 +53,123 @@ export interface GenresListProps {
   readonly onSelect: () => void;
 }
 
-export function GenresList(props: GenresListProps) {
+interface GenreRowProps {
+  readonly id: string;
+  readonly index: number;
+  readonly top: number;
+  readonly entry: GenreEntry;
+  readonly selected: boolean;
+  readonly focused: boolean;
+  readonly current: boolean;
+  readonly compact: boolean;
+  /** 整理页这一项的问题说明，给了时代替专辑数与曲目数 */
+  readonly issue: string | undefined;
+  onOpen(entry: GenreEntry, ctrl: boolean, shift: boolean): void;
+  onMenu(key: string, x: number, y: number): void;
+  onSelect(key: string): void;
+}
+
+/** 列表随滚动重渲染时，传参没变的行不重画，所以三个回调要是固定的函数 */
+const GenreRow = memo(function GenreRow(props: GenreRowProps) {
+  const { entry, issue } = props;
   const controls = useViewControlStyles();
+  const classes = useStyles();
+  const genres = useService(genresKey);
+  const t = useAtomValueRawSync(translateAtom);
+  const plural = useAtomValueRawSync(pluralAtom);
+  const name = entry.key === EMPTY_GENRE ? t('genres.unknown') : entry.key;
+  const disabled = genresQuery([entry.key]) === null;
+  return (
+    <div
+      id={props.id}
+      role="row"
+      aria-rowindex={props.index + 1}
+      aria-selected={props.selected}
+      className={styles.row}
+      data-focused={props.focused || undefined}
+      data-current={props.current || undefined}
+      data-genre-name={name}
+      data-press-menu
+      style={{ transform: `translateY(${props.top}px)` }}
+      onClick={(event) => props.onOpen(entry, event.ctrlKey || event.metaKey, event.shiftKey)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        props.onMenu(entry.key, event.clientX, event.clientY);
+      }}
+    >
+      <div role="gridcell" className={styles.text}>
+        <span className={styles.name} data-tip={name}>
+          {name}
+        </span>
+        <Metadata className={styles.count}>
+          {issue ?? (
+            <>
+              <MetadataItem icon={<AlbumIcon />}>
+                {t(plural(entry.albumCount, 'album.countOne', 'album.count'), {
+                  count: entry.albumCount,
+                })}
+              </MetadataItem>
+              <MetadataItem icon={<TextNumberListLtr16Regular />}>
+                {t(plural(entry.tracks.length, 'album.menuTracksOne', 'album.menuTracks'), {
+                  count: entry.tracks.length,
+                })}
+              </MetadataItem>
+            </>
+          )}
+        </Metadata>
+      </div>
+      <div role="gridcell" className={styles.actions} onClick={(event) => event.stopPropagation()}>
+        {props.compact ? (
+          <Button
+            className={controls.icon}
+            appearance="subtle"
+            tabIndex={-1}
+            icon={<ChevronRight20Regular />}
+            aria-label={name}
+            onClick={() => props.onSelect(entry.key)}
+          />
+        ) : (
+          <>
+            <Button
+              className={mergeClasses(classes.action, controls.icon)}
+              appearance="subtle"
+              tabIndex={-1}
+              disabled={disabled}
+              icon={<Play20Regular />}
+              aria-label={t('genres.play')}
+              data-tip={t('genres.play')}
+              onClick={() => void genres.actions.play([entry.key], name)}
+            />
+            <Button
+              className={mergeClasses(classes.action, controls.icon)}
+              appearance="subtle"
+              tabIndex={-1}
+              disabled={disabled}
+              icon={<Add20Regular />}
+              aria-label={t('genres.autoplaylist')}
+              data-tip={t('genres.autoplaylist')}
+              onClick={() => void genres.actions.send([entry.key], name, true)}
+            />
+            <Button
+              className={mergeClasses(classes.action, controls.icon)}
+              appearance="subtle"
+              tabIndex={-1}
+              icon={<MoreHorizontal20Regular />}
+              aria-label={t('common.more')}
+              data-tip={t('common.more')}
+              onClick={(event) => props.onMenu(entry.key, event.clientX, event.clientY)}
+            />
+          </>
+        )}
+      </div>
+    </div>
+  );
+});
+
+export function GenresList(props: GenresListProps) {
   const genres = useService(genresKey);
   const t = useAtomValueRawSync(translateAtom);
   const locale = useAtomValueRawSync(localeAtom);
-  const plural = useAtomValueRawSync(pluralAtom);
   const prefs = useAtomValueRawSync(genresPrefsAtom);
   const classes = useStyles();
   const issueText = (issue: GenreIssue) =>
@@ -112,6 +225,11 @@ export function GenresList(props: GenresListProps) {
     list.select(entry.key, { ctrl, shift });
     if (props.compact && !ctrl && !shift) select(entry.key);
   };
+  const openRow = useStableCallback(open);
+  const openMenu = useStableCallback((key: string, x: number, y: number) =>
+    list.openMenu(key, x, y),
+  );
+  const selectRow = useStableCallback(select);
   return (
     <aside
       className={styles.root}
@@ -120,15 +238,14 @@ export function GenresList(props: GenresListProps) {
     >
       <div className={styles.tools}>
         <div className={styles.sort}>
-          <Input
-            className={mergeClasses(classes.input, controls.field)}
+          <FindBox
+            className={classes.input}
             value={props.text}
-            onChange={(_, data) => props.onText(data.value)}
-            placeholder={t('genres.filter')}
-            aria-label={t('genres.filter')}
+            onText={props.onText}
+            label={t('genres.filter')}
           />
           <SortMenu
-            directionKey={false}
+            tool={{ labelled: false }}
             groups={[
               {
                 options: SORTS.map((value) => ({ value, label: t(`genres.sort.${value}`) })),
@@ -144,15 +261,15 @@ export function GenresList(props: GenresListProps) {
             onDescending={(descending) => genres.prefs.update({ descending })}
           />
         </div>
-        <SegmentedTabs
-          label={t('genres.title')}
-          value={props.tidy ? 'tidy' : 'all'}
-          options={[
-            { value: 'all', label: t('genres.all') },
-            { value: 'tidy', label: t('genres.tidy') },
-          ]}
-          onChange={(value) => props.onTidy(value === 'tidy')}
-        />
+        <TabList
+          size="small"
+          aria-label={t('genres.title')}
+          selectedValue={props.tidy ? 'tidy' : 'all'}
+          onTabSelect={(_, data) => props.onTidy(data.value === 'tidy')}
+        >
+          <Tab value="all">{t('genres.all')}</Tab>
+          <Tab value="tidy">{t('genres.tidy')}</Tab>
+        </TabList>
       </div>
       <div
         ref={props.scroll}
@@ -176,97 +293,23 @@ export function GenresList(props: GenresListProps) {
           {virtual.getVirtualItems().map((item) => {
             const entry = props.entries[item.index];
             if (!entry) return null;
-            const name = entry.key === EMPTY_GENRE ? t('genres.unknown') : entry.key;
-            const disabled = genresQuery([entry.key]) === null;
             const issue = props.tidy ? props.issues.get(entry.key)?.[0] : undefined;
             return (
-              <div
+              <GenreRow
                 key={item.key}
                 id={`${id}-${item.index}`}
-                role="row"
-                aria-rowindex={item.index + 1}
-                aria-selected={list.selection.selected.has(entry.key)}
-                className={styles.row}
-                data-focused={list.focus === entry.key || undefined}
-                data-current={props.selected === entry.key || undefined}
-                data-genre-name={name}
-                style={{ transform: `translateY(${item.start}px)` }}
-                onClick={(event) => open(entry, event.ctrlKey || event.metaKey, event.shiftKey)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  list.openMenu(entry.key, event.clientX, event.clientY);
-                }}
-              >
-                <div role="gridcell" className={styles.text}>
-                  <span className={styles.name} title={name}>
-                    {name}
-                  </span>
-                  <Metadata className={styles.count}>
-                    {issue ? (
-                      issueText(issue)
-                    ) : (
-                      <>
-                        <MetadataItem icon={<RecordRegular />}>
-                          {t(plural(entry.albumCount, 'album.countOne', 'album.count'), {
-                            count: entry.albumCount,
-                          })}
-                        </MetadataItem>
-                        <MetadataItem icon={<TextNumberListLtr16Regular />}>
-                          {t(
-                            plural(entry.tracks.length, 'album.menuTracksOne', 'album.menuTracks'),
-                            { count: entry.tracks.length },
-                          )}
-                        </MetadataItem>
-                      </>
-                    )}
-                  </Metadata>
-                </div>
-                <div
-                  role="gridcell"
-                  className={styles.actions}
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  {props.compact ? (
-                    <Button
-                      className={controls.icon}
-                      appearance="subtle"
-                      tabIndex={-1}
-                      icon={<ChevronRight20Regular />}
-                      aria-label={name}
-                      onClick={() => select(entry.key)}
-                    />
-                  ) : (
-                    <>
-                      <Button
-                        className={mergeClasses(classes.action, controls.icon)}
-                        appearance="subtle"
-                        tabIndex={-1}
-                        disabled={disabled}
-                        icon={<Play20Regular />}
-                        aria-label={t('genres.play')}
-                        onClick={() => void genres.actions.play([entry.key], name)}
-                      />
-                      <Button
-                        className={mergeClasses(classes.action, controls.icon)}
-                        appearance="subtle"
-                        tabIndex={-1}
-                        disabled={disabled}
-                        icon={<Add20Regular />}
-                        aria-label={t('genres.autoplaylist')}
-                        onClick={() => void genres.actions.send([entry.key], name, true)}
-                      />
-                      <Button
-                        className={mergeClasses(classes.action, controls.icon)}
-                        appearance="subtle"
-                        tabIndex={-1}
-                        icon={<MoreHorizontal20Regular />}
-                        aria-label={t('genres.more')}
-                        onClick={(event) => list.openMenu(entry.key, event.clientX, event.clientY)}
-                      />
-                    </>
-                  )}
-                </div>
-              </div>
+                index={item.index}
+                top={item.start}
+                entry={entry}
+                selected={list.selection.selected.has(entry.key)}
+                focused={list.focus === entry.key}
+                current={props.selected === entry.key}
+                compact={props.compact}
+                issue={issue && issueText(issue)}
+                onOpen={openRow}
+                onMenu={openMenu}
+                onSelect={selectRow}
+              />
             );
           })}
         </div>

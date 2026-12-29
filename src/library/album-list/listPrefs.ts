@@ -21,6 +21,7 @@ import {
   type ListSortField,
   type SectionOrder,
 } from './listSort.ts';
+import { albumPatternsAtom, usableListSort } from '../albumPatterns.ts';
 
 /** 随机种子的取值区间：32 位无符号整数 */
 const SEED_RANGE = 2 ** 32;
@@ -74,7 +75,7 @@ export interface ListPrefs {
 }
 
 export const listPrefsAtom: Atom<ListPrefs> = atom((get) => ({
-  sort: get(SORT.atom),
+  sort: usableListSort(get(SORT.atom), get(albumPatternsAtom).sort),
   seed: get(SEED.atom),
   sectionOrder: get(SECTION_ORDER.atom),
   albumGroups: get(ALBUM_GROUPS.atom),
@@ -115,11 +116,11 @@ export function startListPrefs(
     ready: prefs.ready,
     persistence: prefs,
     setField(field) {
-      if (field === 'random') prefs.set(SEED, Math.floor(random() * SEED_RANGE) % SEED_RANGE);
+      if (field === 'random') void prefs.set(SEED, Math.floor(random() * SEED_RANGE) % SEED_RANGE);
       const current = store.get(SORT.atom);
       // 同一个字段再点（随机重洗）不动方向；换字段取新字段的缺省方向
       const descending = current.field === field ? current.descending : startsDescending(field);
-      prefs.set(SORT, { field, descending });
+      void prefs.set(SORT, { field, descending });
     },
     setDescending: (descending) => prefs.set(SORT, { ...store.get(SORT.atom), descending }),
     setSectionOrder: (order) => prefs.set(SECTION_ORDER, order),
@@ -127,11 +128,11 @@ export function startListPrefs(
     setAlbumGroups: (grouped) => prefs.set(ALBUM_GROUPS, grouped),
     setTrackSort(sort) {
       if (isTrackSortColumn(sort.column))
-        prefs.set(TRACK_SORT, { column: sort.column, descending: sort.descending });
+        void prefs.set(TRACK_SORT, { column: sort.column, descending: sort.descending });
     },
     sortTracks(column) {
       if (!isTrackSortColumn(column)) return;
-      prefs.set(TRACK_SORT, nextTrackSort(store.get(TRACK_SORT.atom), column));
+      void prefs.set(TRACK_SORT, nextTrackSort(store.get(TRACK_SORT.atom), column));
     },
     dispose: () => prefs.dispose(),
   };

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ObjectLink } from '../../nav/ObjectLink.tsx';
 import type { ObjectRef } from '../../nav/objectRef.ts';
+import { Marked } from '../../track/TitleMarks.tsx';
 import styles from './TileLabels.module.css';
 
 /**
@@ -13,6 +14,7 @@ export function TileLabels({
   subtitleTo,
   subtitleContent,
   aside,
+  titleMark,
 }: {
   readonly title: string;
   /** 副标题文本；省略时仅渲染单行主标题 */
@@ -23,18 +25,22 @@ export function TileLabels({
   readonly subtitleContent?: ReactNode;
   /** 副标题行右侧辅助简标（如专辑类型）；空间不足时优先截断副标题文本 */
   readonly aside?: string;
+  /** 主标题后的标记；空间不足时截断标题 */
+  readonly titleMark?: ReactNode;
 }) {
   const artist = subtitle !== undefined && (
-    <span className={styles.artist} title={subtitle}>
+    <span className={styles.artist} data-tip={subtitle}>
       {subtitleContent ??
         (subtitleTo ? <ObjectLink to={subtitleTo}>{subtitle}</ObjectLink> : subtitle)}
     </span>
   );
   return (
     <>
-      <span className={styles.name} title={title}>
-        {title}
-      </span>
+      <Marked mark={titleMark}>
+        <span className={styles.name} data-tip={title}>
+          {title}
+        </span>
+      </Marked>
       {artist &&
         (aside === undefined ? (
           artist

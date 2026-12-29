@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { albumKeyOf } from '../../../src/host/libraryContract.ts';
+import { albumKeyOf, type AlbumKey } from '../../../src/host/libraryContract.ts';
 import { onlineKey } from '../../../src/playback/onlineTracks.ts';
 import type { MusicTrack } from '../../../src/server/musicObjects.ts';
 import { onlineAddress } from '../../../src/server/onlineAddress.ts';
@@ -48,8 +48,27 @@ function info(fields: Partial<MusicTrack> = {}): MusicTrack {
 }
 
 describe('trackLinks', () => {
+  it('单曲页：宿主能在本地打开的曲目与认得出的在线曲目有', () => {
+    const song = { handle: 'D:\\Music\\a.flac', title: 'T' };
+    expect(trackLinks(local(song), NONE, null).song).toEqual({
+      text: 'T',
+      ref: { kind: 'song', song },
+    });
+    expect(trackLinks(local({ ...song, path: 'https://radio.example/' }), NONE, null).song).toBe(
+      undefined,
+    );
+    // 在线曲目取到展示信息后才有；MV 没有
+    const online = local({ ...song, path: ONLINE_PATH });
+    expect(trackLinks(online, NONE, null).song).toBe(undefined);
+    expect(trackLinks(online, new Map([[onlineKey(REF), info()]]), null).song).toEqual({
+      text: 'T',
+      ref: { kind: 'song', song: { ref: REF, title: 'T' } },
+    });
+    expect(musicTrackLinks(info({ ref: { platform: 'wy', id: 'mv_7' } })).song).toBe(undefined);
+  });
+
   it('本地曲目：专辑按专辑键，艺人按多值标签逐个', () => {
-    expect(trackLinks(local(), NONE)).toEqual({
+    expect(trackLinks(local(), NONE, null)).toEqual({
       album: {
         text: 'Album',
         ref: {
@@ -64,35 +83,55 @@ describe('trackLinks', () => {
     });
   });
 
+  it('按归并字符串归并时，专辑链接指向分组表里这一首所在的专辑', () => {
+    const track = local({ handle: 'D:\\Music\\a.flac' });
+    const groups = {
+      byTrack: new Map([['D:\\Music\\a.flac', '\0Album' as AlbumKey]]),
+      byBuiltin: new Map<string, AlbumKey>(),
+      builtinsByAlbum: new Map<AlbumKey, readonly AlbumKey[]>(),
+    };
+    expect(trackLinks(track, NONE, groups).album?.ref).toEqual({ kind: 'album', key: '\0Album' });
+    expect(trackLinks(track, NONE, null).album?.ref).toEqual({
+      kind: 'album',
+      key: albumKeyOf({ name: 'Album', albumArtist: 'A' }),
+    });
+  });
+
   it('宿主给了专辑 ID 时用它作键', () => {
-    const links = trackLinks(local({ albumId: 'id-1' }), NONE);
+    const links = trackLinks(local({ albumId: 'id-1' }), NONE, null);
     expect(links.album?.ref).toEqual({ kind: 'album', key: 'id-1' });
   });
 
   it('艺人名原样作身份：不拆 feat. 与分隔符，去掉空名与重名', () => {
-    const links = trackLinks(local({ artists: ['X feat. Y', ' ', '', 'X feat. Y', 'C/D'] }), NONE);
+    const links = trackLinks(
+      local({ artists: ['X feat. Y', ' ', '', 'X feat. Y', 'C/D'] }),
+      NONE,
+      null,
+    );
     expect(links.artists.map((item) => item.text)).toEqual(['X feat. Y', 'C/D']);
   });
 
   it('没有多值艺人标签时整串只显示，不当成一位艺人', () => {
-    const links = trackLinks(local({ artists: undefined }), NONE);
+    const links = trackLinks(local({ artists: undefined }), NONE, null);
     expect(links.artists).toEqual([{ text: 'A, B', ref: null }]);
   });
 
   it('多值艺人标签为空或全是空白时，整串署名只显示', () => {
     for (const artists of [[], ['', ' ']]) {
-      expect(trackLinks(local({ artists }), NONE).artists).toEqual([{ text: 'A, B', ref: null }]);
+      expect(trackLinks(local({ artists }), NONE, null).artists).toEqual([
+        { text: 'A, B', ref: null },
+      ]);
     }
   });
 
   it('没有专辑名时没有专辑，没有艺人时艺人为空', () => {
-    const links = trackLinks(local({ album: '', artists: [], artist: '' }), NONE);
+    const links = trackLinks(local({ album: '', artists: [], artist: '' }), NONE, null);
     expect(links).toEqual({ album: null, artists: [] });
   });
 
   it('在线曲目按后端署名链到在线列表，没有平台 ID 的只显示', () => {
     const online = new Map([[onlineKey(REF), info()]]);
-    const links = trackLinks(local({ path: ONLINE_PATH }), online);
+    const links = trackLinks(local({ path: ONLINE_PATH }), online, null);
     expect(links.album).toEqual({
       text: '专辑',
       ref: {
@@ -114,19 +153,19 @@ describe('trackLinks', () => {
 
   it('在线曲目的展示信息还没到或后端答没有时只显示标签', () => {
     const track = local({ path: ONLINE_PATH });
-    const pending = trackLinks(track, NONE);
+    const pending = trackLinks(track, NONE, null);
     expect(pending).toEqual({
       album: { text: 'Album', ref: null },
       artists: [{ text: 'A, B', ref: null }],
     });
-    expect(trackLinks(track, new Map([[onlineKey(REF), null]]))).toEqual(pending);
+    expect(trackLinks(track, new Map([[onlineKey(REF), null]]), null)).toEqual(pending);
   });
 
   it('同一行在同一份在线信息下复用结果，在线信息换了重算', () => {
     const track = local({ path: ONLINE_PATH });
-    const first = trackLinks(track, NONE);
-    expect(trackLinks(track, NONE)).toBe(first);
-    const arrived = trackLinks(track, new Map([[onlineKey(REF), info()]]));
+    const first = trackLinks(track, NONE, null);
+    expect(trackLinks(track, NONE, null)).toBe(first);
+    const arrived = trackLinks(track, new Map([[onlineKey(REF), info()]]), null);
     expect(arrived).not.toBe(first);
     expect(arrived.artists[0]?.ref).not.toBeNull();
   });

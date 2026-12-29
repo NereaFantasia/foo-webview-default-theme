@@ -1,0 +1,117 @@
+/* 上面一段左边是分类入口、右边是一排竖卡，下面是最近添加的封面 */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXL);
+  min-width: 0;
+  padding-top: var(--spacingVerticalM);
+}
+
+.lead {
+  display: flex;
+  align-items: stretch;
+  gap: var(--spacingHorizontalXXXL);
+  min-width: 0;
+}
+
+/* 分类入口不铺底，靠大字与细分隔线分开；几行平分竖卡的高度 */
+.list {
+  display: flex;
+  flex: 0 0 clamp(200px, 28%, 300px);
+  flex-direction: column;
+  min-width: 0;
+}
+
+.list:only-child {
+  flex: 1;
+}
+
+.row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-faster) var(--curveLinear);
+}
+
+.row:hover {
+  background-color: var(--state-hover);
+}
+
+.row:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.icon {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  color: var(--accent);
+}
+
+/* 分隔线从文字起头，不画在图标下面 */
+.label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--spacingHorizontalS);
+  min-width: 0;
+  border-bottom: var(--strokeWidthThin) solid var(--line-subtle);
+  font-size: var(--fontSizeBase500);
+  line-height: var(--lineHeightBase500);
+}
+
+.row:last-child .label,
+.row:hover .label {
+  border-bottom-color: transparent;
+}
+
+.count {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  font-variant-numeric: tabular-nums;
+}
+
+.label svg {
+  flex: none;
+  margin-inline-end: var(--spacingHorizontalXS);
+  color: var(--text-secondary);
+}
+
+.cards {
+  flex: 1;
+  min-width: 0;
+}
+
+.heading {
+  margin: 0 0 var(--spacingVerticalM);
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+
+/* 两栏放不下时入口在上、竖卡在下 */
+[data-tier='medium'] .lead,
+[data-tier='narrow'] .lead {
+  flex-direction: column;
+  gap: var(--spacingVerticalXL);
+}
+
+[data-tier='medium'] .list,
+[data-tier='narrow'] .list,
+[data-tier='medium'] .cards,
+[data-tier='narrow'] .cards {
+  flex: none;
+}

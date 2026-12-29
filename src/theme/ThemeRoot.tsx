@@ -1,32 +1,58 @@
-import { FluentProvider, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
-import { useAtomValueRawSync } from 'jotai/react';
-import { useEffect, useId, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
-import { createDarkTheme, createLightTheme } from '@fluentui/react-components';
+import {
+  AriaLiveAnnouncer,
+  FluentProvider,
+  makeStyles,
+  mergeClasses,
+  tokens,
+  type Theme,
+} from '@fluentui/react-components';
+import { MotionBehaviourProvider } from '@fluentui/react-motion';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { localeAtom } from '../i18n/locale.ts';
 import { reducedMotionAtom } from '../motion/reducedMotion.ts';
-import { MOTION_VARIABLES, REDUCED_MOTION_VARIABLES } from '../motion/timing.ts';
-import { materialAtom, backdropSolidAtom } from './backdrop.ts';
+import { TextTips } from '../kit/TextTips.tsx';
+import { watchTooltipPress } from '../kit/Tooltip.tsx';
+import { watchPress } from '../motion/pressMotion.ts';
+import {
+  MOTION_VARIABLES,
+  REDUCED_FLUENT_CSS,
+  REDUCED_MOTION_VARIABLES,
+} from '../motion/timing.ts';
+import { materialAtom, windowTransparentAtom, type BackdropEffect } from './backdrop.ts';
 import { colorSchemeAtom } from './colorScheme.ts';
 import { fontChoiceAtom } from './fontChoice.ts';
 import { fontStack, menuFontStack } from './fontStack.ts';
-import { ACRYLIC_ROLES, ROLE_VALUES, roleProperties } from './roles.ts';
-import { accentRampAtom, globalAccentToneAtom } from './accentState.ts';
-import {
-  backgroundCoverAtom,
-  backgroundParametersAtom,
-  backgroundSourceAtom,
-  backgroundTransportAtom,
-} from './background/windowBackground.ts';
+import { ACRYLIC_ROLES, DARK_SCHEME_ROLES, ROLE_VALUES, roleProperties } from './roles.ts';
+import { accentRampAtom } from './accentState.ts';
+import { backgroundParametersAtom, backgroundSourceAtom } from './background/windowBackground.ts';
 import { backgroundAppearanceAtom, tintedSurface } from './background/backgroundAppearance.ts';
 import { WindowBackground } from './background/WindowBackground.tsx';
-import { CAPSULE_FILTER, CAPSULE_GRAIN, capsuleTint } from './capsuleMaterial.ts';
+import {
+  CAPSULE_BAR_TINT,
+  CAPSULE_BODY_TINT_PERCENT,
+  CAPSULE_FILTER,
+  CAPSULE_WINDOW_FILTER,
+  CAPSULE_GRAIN,
+  capsuleTint,
+} from './capsuleMaterial.ts';
 import { capsuleBlurAtom } from './playerBarStyle.ts';
 import { themeBackgroundTintAtom } from './background/themeBackground.ts';
 import { SCROLLBAR_CSS_RULES, SCROLLBAR_STYLES } from './scrollbarStyles.ts';
 import { useScrollbarActivity } from './useScrollbarActivity.ts';
-import { MenuBackgroundContext } from './MenuSurface.tsx';
+import { MenuBackgroundContext, WindowMenuThemeContext } from './MenuSurface.tsx';
 import { PanelBackgroundContext } from './PopoverSurface.tsx';
 import { surfaceTintAtom } from './surfaceTint.ts';
+import { createTheme, type ColorScheme } from './themes.ts';
+import { windowSurfaceAtom } from './windowSurface.ts';
 
 /** 迷你窗口外框的亚克力着色浓度：比条栏的 45%、面板的 60% 实得多，透出场景的色调但压得住前景文字 */
 const FRAME_ACRYLIC_PERCENT = 85;
@@ -46,6 +72,8 @@ const useStyles = makeStyles({
     ...MOTION_VARIABLES,
     '--surface-stroke': tokens.colorNeutralStroke2,
     '--reading-stroke': tokens.colorNeutralStrokeAlpha,
+    // 浮在内容上的胶囊与显示屏，上沿的一线高光；浅色底上白色高光几乎看不见，不另分档
+    '--edge-highlight': `color-mix(in srgb, ${tokens.colorNeutralForegroundStaticInverted} 10%, transparent)`,
     '--reading-edge-filter': 'none',
     '--reading-shadow': `${tokens.shadow4}, ${tokens.shadow8}`,
     '--surface-filter': 'none',
@@ -55,8 +83,9 @@ const useStyles = makeStyles({
     '& *': SCROLLBAR_STYLES,
   },
   // 表单控件这类由浏览器自绘的部分跟着深浅走
-  light: { colorScheme: 'light' },
-  dark: { colorScheme: 'dark' },
+  // 不可定位的进度线：浅色底上要比深色档的缺省值实
+  light: { colorScheme: 'light', '--disabled-line-opacity': '0.55' },
+  dark: { colorScheme: 'dark', ...roleProperties(DARK_SCHEME_ROLES) },
   reducedMotion: REDUCED_MOTION_VARIABLES,
   acrylicLight: roleProperties(ACRYLIC_ROLES.light),
   acrylicDark: roleProperties(ACRYLIC_ROLES.dark),
@@ -84,12 +113,44 @@ export interface ThemeRootProps {
 }
 
 /**
+ * 系统材质本身的大致颜色。材质由宿主画，页面读不到，实际颜色随桌面与窗口是否聚焦浮动：
+ * 深色 Acrylic 实测聚焦约 114、失焦约 84，取靠近聚焦的一档
+ * 垫底用它，半透明的面模糊后与旁边直接叠在材质上的同一个面颜色一致；用面自己的底色会显出一条更实的色带
+ */
+function materialColor(theme: Theme, scheme: ColorScheme, material: BackdropEffect | null): string {
+  if (scheme === 'light')
+    return material === 'mica-alt' ? theme.colorNeutralBackground6 : theme.colorNeutralBackground3;
+  if (material === 'acrylic') return theme.colorNeutralStroke1Selected;
+  return material === 'mica-alt' ? theme.colorNeutralBackground4 : theme.colorNeutralBackground2;
+}
+
+const BLUR_BED_ID = 'blur-bed';
+
+/** 接在背景模糊后面的滤镜：把模糊的结果合到不透明的 `color` 上。用处见 `CAPSULE_WINDOW_FILTER` */
+function BlurBed({ color }: { readonly color: string }) {
+  return (
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
+      <filter id={BLUR_BED_ID} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+        <feFlood floodColor={color} result="bed" />
+        <feMerge>
+          <feMergeNode in="bed" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+    </svg>
+  );
+}
+
+/**
  * 主题根：按系统深浅选档，挂上语义变量与动效变量，并按宿主实际用的材质调底色浓度
  * 页面语言跟着界面语言走：读屏按它选发音，中日韩文字按它选字形
  */
 export function ThemeRoot({ children }: ThemeRootProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   useScrollbarActivity(rootRef);
+  const store = useStore();
+  useEffect(() => watchPress(document, () => store.get(reducedMotionAtom)), [store]);
+  useEffect(() => watchTooltipPress(document), []);
   const panelScope = `panel-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const ramp = useAtomValueRawSync(accentRampAtom);
   const scheme = useAtomValueRawSync(colorSchemeAtom);
@@ -97,30 +158,19 @@ export function ThemeRoot({ children }: ThemeRootProps) {
   const material = useAtomValueRawSync(materialAtom);
   const acrylic = material === 'acrylic';
   const source = useAtomValueRawSync(backgroundSourceAtom);
-  const drawn = source !== 'material';
-  const solid = useAtomValueRawSync(backdropSolidAtom);
-  const themed = solid && !drawn;
-  const accentTone = useAtomValueRawSync(globalAccentToneAtom);
+  const { drawn, themed, tone, tint, saturation, panelBackground, menuBackground } =
+    useAtomValueRawSync(windowSurfaceAtom);
   const themeTint = useAtomValueRawSync(themeBackgroundTintAtom);
   const font = useAtomValueRawSync(fontChoiceAtom);
   const surfaceTint = useAtomValueRawSync(surfaceTintAtom);
-  const { content } = useAtomValueRawSync(backgroundParametersAtom);
+  const { content, blur } = useAtomValueRawSync(backgroundParametersAtom);
   const appearance = useAtomValueRawSync(backgroundAppearanceAtom);
   const capsuleBlur = useAtomValueRawSync(capsuleBlurAtom);
-  const cover = useAtomValueRawSync(backgroundCoverAtom);
-  const transport = useAtomValueRawSync(backgroundTransportAtom);
-  const profile = transport === 'stopped' ? null : cover.profile;
-  const tone = themed
-    ? accentTone
-    : (source === 'palette' || source === 'cover') && cover.url
-      ? (profile?.dominant ?? null)
-      : null;
-  const tint = themed ? themeTint : appearance.tint;
-  const saturation = themed ? 100 : appearance.saturation;
+  const transparent = useAtomValueRawSync(windowTransparentAtom);
   const locale = useAtomValueRawSync(localeAtom).active;
   const styles = useStyles();
   const theme = useMemo(() => {
-    const next = scheme === 'dark' ? createDarkTheme(ramp) : createLightTheme(ramp);
+    const next = createTheme(scheme, ramp);
     next.fontFamilyBase = fontStack(font);
     if (drawn || themed) {
       const neutral =
@@ -130,13 +180,6 @@ export function ThemeRoot({ children }: ThemeRootProps) {
     }
     return next;
   }, [scheme, ramp, drawn, themed, content, tone, tint, saturation, font]);
-  const surfaceNeutral =
-    (drawn || themed) && scheme === 'dark'
-      ? theme.colorNeutralBackground3
-      : theme.colorNeutralBackground1;
-  const surfaceBackground = tintedSurface(surfaceNeutral, tone, scheme, { tint, saturation });
-  const panelBackground = surfaceTint.panels ? surfaceBackground : surfaceNeutral;
-  const menuBackground = surfaceTint.menus ? surfaceBackground : surfaceNeutral;
   // 盖在场景上的迷你窗口（浏览面板）用：内容卡是不透明的阅读面，深色取 Background4；外框深色取窗口底的
   // Background2，平时是不太透的亚克力，透出场景又不抢内容，性能降级或减弱透明度时回到不透明实底。层次与染色同主窗，
   // 单一中性灰会在饱和的背景上发脏。浅色沿用覆盖面板的实底，不做亚克力
@@ -151,27 +194,39 @@ export function ThemeRoot({ children }: ThemeRootProps) {
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+  // 样式表里的循环动画与滚动动画没有时长可缩，按这个属性停下
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-reduced-motion', reduced);
+  }, [reduced]);
   const className = mergeClasses(
     panelScope,
     styles.root,
     scheme === 'dark' ? styles.dark : styles.light,
     reduced && styles.reducedMotion,
     acrylic && (scheme === 'dark' ? styles.acrylicDark : styles.acrylicLight),
-    solid && !drawn && styles.solid,
+    themed && styles.solid,
     drawn && styles.drawn,
     drawn && scheme === 'dark' && styles.drawnDark,
+  );
+  const windowMenu = useMemo(
+    () => ({ theme, className, background: menuBackground, panelBackground }),
+    [theme, className, menuBackground, panelBackground],
   );
   const menuFont = menuFontStack(font);
   const style: CSSProperties & Record<`--${string}`, string | number> = {
     isolation: 'isolate',
     '--menu-font-family': menuFont,
   };
-  const surfaceFilter = appearance.surfaceBlur
-    ? `blur(${appearance.surfaceBlur}px) saturate(1.1)`
-    : 'none';
-  if ((drawn || material === 'none') && capsuleBlur) {
+  // 背景本身已足够平滑时不加滤镜：再模糊一层看不出差别，而带 `backdrop-filter` 的半透明面在 Chromium
+  // 局部重绘时会被叠画两次，菜单、浮层一展开，旁边的面板就闪
+  const smooth = themed || source === 'palette' || blur >= 2 * appearance.surfaceBlur;
+  const surfaceFilter = smooth ? 'none' : `blur(${appearance.surfaceBlur}px) saturate(1.1)`;
+  if (capsuleBlur) {
     style['--bg-player-overlay'] = capsuleTint(theme.colorNeutralBackground1);
-    style['--capsule-filter'] = CAPSULE_FILTER;
+    style['--bg-capsule'] = capsuleTint(theme.colorNeutralBackground1, CAPSULE_BODY_TINT_PERCENT);
+    style['--capsule-body-percent'] = `${CAPSULE_BODY_TINT_PERCENT}%`;
+    // 播放栏关了取色时悬浮栏改用条栏的浅着色（`useCapsuleTint`）
+    style['--bg-capsule-bar'] = CAPSULE_BAR_TINT;
     style['--capsule-grain'] = CAPSULE_GRAIN;
   }
   if (drawn || themed) {
@@ -182,17 +237,29 @@ export function ThemeRoot({ children }: ThemeRootProps) {
     scheme === 'dark' ? 'blur(6px) saturate(1.25) brightness(1.35)' : 'blur(6px)';
   return (
     <FluentProvider ref={rootRef} theme={theme} className={className} style={style}>
-      {/* Portal 复制类名而不复制行内变量；作用域规则让覆盖面板共享同一份不透明底色 */}
-      <style>{`.${panelScope}.${panelScope} { --bg-panel-overlay: ${panelBackground}; --bg-frame-solid: ${frameSolid}; --bg-frame-acrylic: ${frameAcrylic}; --acrylic-filter: ${frameFilter}; --bg-card-solid: ${cardSolid}; --menu-font-family: ${menuFont}; }\n${SCROLLBAR_CSS_RULES}`}</style>
+      {/* Portal 复制类名而不复制行内变量；挂在 Portal 里的面要用的变量写在这条作用域规则里 */}
+      <style>{`.${panelScope}.${panelScope} { --bg-panel-overlay: ${panelBackground}; --bg-frame-solid: ${frameSolid}; --bg-frame-acrylic: ${frameAcrylic}; --acrylic-filter: ${frameFilter}; --bg-card-solid: ${cardSolid}; --menu-font-family: ${menuFont};${transparent ? ` --blur-bed: url(#${BLUR_BED_ID});` : ''}${capsuleBlur ? ` --capsule-filter: ${CAPSULE_WINDOW_FILTER};` : ''} }\n${SCROLLBAR_CSS_RULES}`}</style>
+      {reduced && <style>{REDUCED_FLUENT_CSS}</style>}
+      {transparent && <BlurBed color={materialColor(theme, scheme, material)} />}
       <WindowBackground
         solidColor={tintedSurface(tokens.colorNeutralBackground2, tone, scheme, {
           tint: themeTint,
           saturation: 100,
         })}
       />
-      <PanelBackgroundContext value={panelBackground}>
-        <MenuBackgroundContext value={menuBackground}>{children}</MenuBackgroundContext>
-      </PanelBackgroundContext>
+      {/* MessageBar 经 useAnnounce 播报，要有这个播报器才生效 */}
+      <AriaLiveAnnouncer>
+        <PanelBackgroundContext value={panelBackground}>
+          <MenuBackgroundContext value={menuBackground}>
+            <WindowMenuThemeContext value={windowMenu}>
+              <MotionBehaviourProvider value={reduced ? 'skip' : 'default'}>
+                {children}
+              </MotionBehaviourProvider>
+            </WindowMenuThemeContext>
+            <TextTips />
+          </MenuBackgroundContext>
+        </PanelBackgroundContext>
+      </AriaLiveAnnouncer>
     </FluentProvider>
   );
 }

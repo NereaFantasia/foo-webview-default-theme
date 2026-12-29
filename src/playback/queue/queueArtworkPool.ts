@@ -1,14 +1,18 @@
 /** 图片内容相同才共享对象地址；不同路径和不同专辑名不作为内容相同的证据 */
 export interface QueueImageIO {
+  /** 没有这张图（应答 404）时为 null；暂时读不到时 reject */
   read(url: string): Promise<Blob | null>;
   create(blob: Blob): string;
   revoke(url: string): void;
 }
 
 export const QUEUE_IMAGE_IO: QueueImageIO = {
+  // 宿主没有这张图时答 404；队列满或请求被撤销答 503，过一会儿再要还能取到
   async read(url) {
     const response = await fetch(url);
-    return response.ok ? response.blob() : null;
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`封面暂时读不到：${response.status}`);
+    return response.blob();
   },
   create: (blob) => URL.createObjectURL(blob),
   revoke: (url) => URL.revokeObjectURL(url),
@@ -27,7 +31,11 @@ export function createQueueArtworkPool(io: QueueImageIO = QUEUE_IMAGE_IO) {
   let count = 0;
   let disposed = false;
   return {
-    async load(source: string): Promise<string | null> {
+    /**
+     * 图的对象地址；没有这张图或单张超过字节上限时为 null，暂时读不到时为 undefined。
+     * 在线封面读不到字节时交回原地址：有的图床不答 CORS 许可（如 QQ 音乐），`<img>` 直接显示不受这个限制
+     */
+    async load(source: string): Promise<string | null | undefined> {
       try {
         const blob = await io.read(source);
         if (!blob || disposed || blob.size > MAX_BYTES) return null;
@@ -51,7 +59,7 @@ export function createQueueArtworkPool(io: QueueImageIO = QUEUE_IMAGE_IO) {
         count++;
         return url;
       } catch {
-        return null;
+        return /^https?:\/\//.test(source) ? source : undefined;
       }
     },
     trim(pinned: ReadonlySet<string>): string[] {

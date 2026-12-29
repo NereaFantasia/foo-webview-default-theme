@@ -1,0 +1,32 @@
+.tail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacingHorizontalXS);
+}
+
+/* 经典大档的两簇之间隔 16，其余的键一律隔 4 */
+.tail[data-large] {
+  gap: var(--spacingHorizontalL);
+}
+
+/* LCD 样式的右外边距取 -4，与左端的控制键对齐，见 `PlayerBarTail.module.css` */
+.tail:not([data-large]) {
+  margin-inline-end: calc(-1 * var(--spacingHorizontalXS));
+}
+
+.cluster {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
+.volume {
+  display: flex;
+  flex: none;
+}
+
+/* 只为认出焦点在不在里面，不参与版式 */
+.slot {
+  display: contents;
+}

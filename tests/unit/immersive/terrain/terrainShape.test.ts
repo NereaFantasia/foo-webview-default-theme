@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { BinsFrame } from '../../../../src/immersive/spectrum/spectrumBins.ts';
+import type { BinsFrame } from '../../../../src/playback/spectrum/spectrumBins.ts';
 import { compressionExponent } from '../../../../src/immersive/terrain/terrainFilters.ts';
 import { TERRAIN_CHAIN_POINTS } from '../../../../src/immersive/terrain/terrainHistory.ts';
 import {

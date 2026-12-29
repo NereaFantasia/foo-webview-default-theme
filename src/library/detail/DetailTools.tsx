@@ -1,18 +1,17 @@
 import { Menu } from '../../motion/Surfaces.tsx';
-import { MenuSurface as MenuPopover } from '../../theme/MenuSurface.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import {
   Button,
   MenuButton,
   MenuItemRadio,
   MenuList,
   MenuTrigger,
-  SearchBox,
-  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
   shorthands,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   ArrowDown16Regular,
   ArrowSortDownLines16Regular,
@@ -26,10 +25,10 @@ import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import { durationVar, motionDuration } from '../../motion/timing.ts';
 import { useCommand } from '../../nav/useCommand.ts';
-import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { FindBox } from '../../kit/FindBox.tsx';
+import { ENABLED_CONTROL, useViewControlStyles } from '../../theme/controlStyles.ts';
 import styles from './DetailTools.module.css';
 
-const ENABLED_CONTROL = '&:not(:disabled, [aria-disabled="true"]):not(:has(> :disabled))';
 const CHIP_SURFACE = {
   '@media (forced-colors: none)': {
     [ENABLED_CONTROL]: { backgroundColor: 'var(--bg-chip)' },
@@ -68,15 +67,6 @@ const useStyles = makeStyles({
     width: '100%',
     minWidth: 0,
     maxWidth: '100%',
-    height: '32px',
-    borderRadius: tokens.borderRadiusCircular,
-    '@media (forced-colors: none)': {
-      [ENABLED_CONTROL]: {
-        backgroundColor: 'var(--bg-chip)',
-        ':focus-within': { ...shorthands.borderColor(tokens.colorBrandStroke1) },
-      },
-      '::after': { display: 'none' },
-    },
   },
   menu: { minWidth: '176px' },
   surface: {
@@ -153,7 +143,9 @@ export function DetailTools<F extends string>({
   const sort = sortLabel ?? t('albumDetail.sort');
   const direction = t(descending ? 'albumList.descending' : 'albumList.ascending');
   const finding = searchOpen || query !== '';
-  const motionStyle: CSSProperties & Record<'--tool-open' | '--tool-close', string> = {
+  const motionStyle: CSSProperties &
+    Record<'--tool-open' | '--tool-close' | '--device-pixel', string> = {
+    '--device-pixel': `${1 / (window.devicePixelRatio || 1)}px`,
     '--tool-open': `${motionDuration(200, reduced)}ms`,
     '--tool-close': `${motionDuration(100, reduced)}ms`,
   };
@@ -212,16 +204,12 @@ export function DetailTools<F extends string>({
           }}
         >
           <div className={styles.input} inert={!finding} aria-hidden={!finding}>
-            <SearchBox
+            <FindBox
               ref={search}
-              className={mergeClasses(classes.surface, classes.search)}
-              appearance="filled-darker"
-              contentBefore={<Search16Regular />}
+              className={classes.search}
               value={query}
-              placeholder={find}
-              aria-label={find}
-              dismiss={{ 'aria-label': t('query.clear') }}
-              onChange={(_, data) => onQuery(data.value)}
+              label={find}
+              onText={onQuery}
               data-detail-find
             />
           </div>
@@ -230,7 +218,6 @@ export function DetailTools<F extends string>({
               <Button
                 ref={searchButton}
                 appearance="subtle"
-                shape="circular"
                 className={mergeClasses(viewControls.icon, classes.icon)}
                 icon={<Search16Regular />}
                 aria-label={find}
@@ -255,7 +242,6 @@ export function DetailTools<F extends string>({
               <Button
                 ref={sortButton}
                 appearance="subtle"
-                shape="circular"
                 className={mergeClasses(
                   viewControls.icon,
                   classes.icon,
@@ -288,7 +274,6 @@ export function DetailTools<F extends string>({
               <MenuTrigger disableButtonEnhancement>
                 <MenuButton
                   appearance="subtle"
-                  shape="circular"
                   className={mergeClasses(classes.surface, classes.field)}
                   aria-label={t('albumDetail.sortField')}
                   data-detail-sort-field
@@ -296,7 +281,7 @@ export function DetailTools<F extends string>({
                   {label(field)}
                 </MenuButton>
               </MenuTrigger>
-              <MenuPopover className={classes.menu}>
+              <MenuSurface className={classes.menu}>
                 <MenuList aria-label={t('albumDetail.sortField')}>
                   {fields.map((value) => (
                     <MenuItemRadio key={value} name="field" value={value}>
@@ -304,12 +289,11 @@ export function DetailTools<F extends string>({
                     </MenuItemRadio>
                   ))}
                 </MenuList>
-              </MenuPopover>
+              </MenuSurface>
             </Menu>
             <Tooltip content={direction} relationship="label">
               <Button
                 appearance="subtle"
-                shape="circular"
                 className={mergeClasses(classes.surface, classes.direction)}
                 icon={descending ? <ArrowDown16Regular /> : <ArrowUp16Regular />}
                 aria-label={direction}

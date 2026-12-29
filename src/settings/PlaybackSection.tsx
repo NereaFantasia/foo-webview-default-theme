@@ -22,6 +22,7 @@ import { SettingsCard } from './SettingsCard.tsx';
 import { SettingsSubheading } from './SettingsSubheading.tsx';
 import { LocalSaveNotice } from './SettingsSaveNotice.tsx';
 import { SettingsSelect } from './SettingsSelect.tsx';
+import { SleepTimerCard } from './SleepTimerCard.tsx';
 
 const SCALE_LABELS: Readonly<Record<VolumeScale, MessageKey>> = {
   perceptual: 'settings.volumeScalePerceptual',
@@ -53,7 +54,7 @@ function VolumeScaleCard() {
 }
 
 /**
- * 「播放」一组：声音相关的设置。输出设备、ReplayGain、DSP 预设与输出缓冲是 foobar2000 自己的设置，改了
+ * 「播放」一组：声音相关的设置与睡眠定时。输出设备、ReplayGain、DSP 预设与输出缓冲是 foobar2000 自己的设置，改了
  * 即时生效；音量刻度只改音量条上的换算
  */
 export function PlaybackSection() {
@@ -70,6 +71,8 @@ export function PlaybackSection() {
       <SettingsSubheading>{t('settings.subVolume')}</SettingsSubheading>
       <ReplayGainExpander />
       <VolumeScaleCard />
+      <SettingsSubheading>{t('settings.subTimer')}</SettingsSubheading>
+      <SleepTimerCard />
     </>
   );
 }

@@ -27,7 +27,7 @@ export interface TrackFilterService {
   clearConditions(): void;
   /** 全部清掉：框里的字、预设与分面 */
   clear(): void;
-  /** 后退回来时把快照里的那一份换回来 */
+  /** 整份换成给的这一份：后退回来时的快照，或筛选栏里一次改几项 */
   restore(filter: TrackFilter): void;
   /** 分面的取值换了一份：勾选里已经不在清单上的值剔掉 */
   pruneFacets(options: TrackFacetOptions): void;

@@ -1,0 +1,30 @@
+.lines p {
+  margin: 0;
+  padding-block: var(--spacingVerticalXS);
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+
+.lines small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightRegular);
+  line-height: var(--lineHeightBase300);
+}
+
+/* 最后两行渐隐，提示后面还有内容 */
+.lines[data-folded] {
+  margin-bottom: var(--spacingVerticalM);
+  mask-image: linear-gradient(
+    to bottom,
+    var(--colorNeutralForeground1) calc(100% - 72px),
+    transparent
+  );
+}
+
+.waiting {
+  height: 288px;
+}

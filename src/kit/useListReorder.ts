@@ -31,10 +31,16 @@ export interface ListReorder {
 
 /** 拖到边缘时自动滚动的间隔，每次滚一行，毫秒 */
 const EDGE_STEP_MS = 100;
+/**
+ * 各行的上下沿与位置。按视口渲染时只画了一段，行外那一层标着 `data-index`（清单里的位置）；没有这一层时
+ * 按文档顺序数
+ */
 function rowEdges(list: HTMLElement, row: string): RowEdges[] {
-  return [...list.querySelectorAll<HTMLElement>(row)].map((row) => {
+  return [...list.querySelectorAll<HTMLElement>(row)].map((row, position) => {
     const box = row.getBoundingClientRect();
-    return { top: box.top, bottom: box.bottom };
+    const slot = row.closest('[data-index]');
+    const index = slot && list.contains(slot) ? Number(slot.getAttribute('data-index')) : position;
+    return { top: box.top, bottom: box.bottom, index };
   });
 }
 

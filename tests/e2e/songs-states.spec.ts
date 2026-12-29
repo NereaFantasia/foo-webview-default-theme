@@ -69,9 +69,9 @@ test('去详情页再后退，过滤词、条件与焦点恢复，前进仍到�
   await songs.view.locator('[data-filter-toggle]').click();
   await songs.view
     .locator('[data-facet-column="genre"]')
-    .getByRole('checkbox', { name: 'Trip-Hop' })
-    .check();
-  await page.keyboard.press('Escape');
+    .getByRole('option', { name: /^Trip-Hop/ })
+    .click();
+  await songs.view.locator('[data-filter-toggle]').click();
   await songs.row('Teardrop').click();
   await songs.row('Teardrop').getByRole('button', { name: 'Mezzanine' }).click();
   await expect(page.locator('[data-page="album"]')).toBeVisible();
@@ -82,6 +82,50 @@ test('去详情页再后退，过滤词、条件与焦点恢复，前进仍到�
   await expect(songs.subtitle).toHaveText(/^2 首/);
   await page.keyboard.press('Alt+ArrowRight');
   await expect(page.locator('[data-page="album"]')).toBeVisible();
+  expect(songs.errors).toEqual([]);
+});
+
+test('后退、前进回来恢复多选：键盘后退描出焦点环，点后退键只有选中底色；从侧边栏进入与刷新都不带选中', async ({
+  page,
+}) => {
+  const songs = await openSongs(page);
+  const selected = songs.grid.locator('[role="row"][aria-selected="true"]');
+  const sidebar = page.getByRole('navigation', { name: '侧边栏' });
+  const leave = async () => {
+    await sidebar.getByRole('button', { name: '专辑', exact: true }).click();
+    // 连离场中的那一层也等它移走，回来时歌曲页是重新挂上的
+    await expect(page.locator('[data-page="songs"]')).toHaveCount(0);
+  };
+  await songs.row('Angel').click();
+  await songs.row('Teardrop').click({ modifiers: ['Control'] });
+  await expect(selected).toHaveCount(2);
+
+  await leave();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(songs.row('Angel')).toHaveAttribute('aria-selected', 'true');
+  await expect(songs.row('Teardrop')).toHaveAttribute('aria-selected', 'true');
+  await expect(selected).toHaveCount(2);
+  await expect(songs.row('Teardrop')).toHaveAttribute('data-row-focus', 'true');
+  await expect(songs.grid).toBeFocused();
+  await expect(songs.grid).toHaveAttribute('data-fui-focus-visible');
+
+  await leave();
+  await page.getByRole('button', { name: /^后退/ }).click();
+  await expect(selected).toHaveCount(2);
+  await expect(songs.grid).not.toHaveAttribute('data-fui-focus-visible');
+
+  // 去别处再从侧边栏进入：停在歌曲页时点「歌曲」不新增记录
+  await leave();
+  await sidebar.getByRole('button', { name: '歌曲', exact: true }).click();
+  await expect(songs.row('Angel')).toBeVisible();
+  await expect(selected).toHaveCount(0);
+
+  await songs.row('Angel').click();
+  await songs.row('Teardrop').click({ modifiers: ['Control'] });
+  await expect(selected).toHaveCount(2);
+  await page.reload();
+  await expect(songs.row('Teardrop')).toHaveAttribute('data-row-focus', 'true');
+  await expect(selected).toHaveCount(0);
   expect(songs.errors).toEqual([]);
 });
 
@@ -115,8 +159,10 @@ test('右键单选「播放」与回车、双击同一条：沿整个结果从�
   await page.locator('[data-track-menu] [data-action="play"]').click();
   await expect.poll(() => songs.host.callsTo('playlist.playTrack')).toHaveLength(1);
   expect(songs.host.callsTo('playlist.playTrack')[0]).toMatchObject({ index: 3 });
-  const whole = songs.host.callsTo('library.addToPlaylist').at(-1);
-  expect(Array.isArray(whole?.['paths']) && whole['paths'].length).toBeGreaterThan(1);
+  // 整个结果留在宿主建的列表里整份加入，不传路径
+  expect(songs.host.callsTo('library.addListToPlaylist')).toHaveLength(1);
+  expect(songs.host.callsTo('library.addListToPlaylist')[0]?.['indices']).toBeUndefined();
+  expect(songs.host.callsTo('library.addToPlaylist')).toEqual([]);
 
   await songs.row('Angel').click();
   await songs.row('Teardrop').click({ modifiers: ['Control'] });
@@ -194,14 +240,27 @@ for (const colorScheme of ['dark', 'light'] as const) {
         ).toBeTruthy();
       }
       await expect(songs.subtitle).toHaveText(width === 390 ? '8 首' : /^8 首\d+ 分钟$/);
-      await expect(songs.subtitle).toHaveAttribute('title', /^8 首 · \d+ 分钟$/);
+      await expect(songs.subtitle).toHaveAttribute('data-tip', /^8 首 · \d+ 分钟$/);
     }
     await songs.view.locator('[data-filter-toggle]').click();
     const chips = page.locator('[data-preset-chips]');
-    for (const preset of ['highRated', 'lossless', 'hiRes', 'long', 'missingTags']) {
+    await page.locator('[data-filter-rating]').getByRole('radio').nth(3).check({ force: true });
+    for (const preset of ['lossless', 'hiRes']) {
       await chips.locator(`[data-preset="${preset}"]`).click();
     }
+    await chips.locator('[data-preset-more]').click();
+    for (const preset of ['long', 'missingTags']) {
+      const item = page.getByRole('menu').locator(`[data-preset="${preset}"]`);
+      await item.click();
+      await expect(item).toHaveAttribute('aria-checked', 'true');
+      await expect(chips.locator(`[data-preset="${preset}"]`)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    }
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await page.getByRole('dialog', { name: '筛选' }).getByRole('button', { name: '关闭' }).click();
     const more = songs.view.locator('[data-query-condition-overflow]');
     await expect(more).toBeVisible();
     await expect

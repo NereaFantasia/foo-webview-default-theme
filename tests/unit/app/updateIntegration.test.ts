@@ -7,6 +7,7 @@ import {
   updateNotice,
 } from '../../../src/app/updateIntegration.ts';
 import { createTranslate } from '../../../src/i18n/translate.ts';
+import { en } from '../../../src/i18n/en.ts';
 import { zhCN } from '../../../src/i18n/zhCN.ts';
 import type { StartupBlock } from '../../../src/update/loaderConfirmation.ts';
 import type { UpdateStatus, UpdateMode } from '../../../src/update/updater.ts';
@@ -23,7 +24,7 @@ function noticeOf(
 }
 
 describe('更新提示的映射', () => {
-  it('只把要用户处理的状态交给信息中心', () => {
+  it('只把要用户处理的状态交给消息中心', () => {
     expect(
       noticeOf({
         phase: 'ready',
@@ -50,13 +51,16 @@ describe('更新提示的映射', () => {
       noticeOf({ phase: 'blocked', latest: '0.3.0', limit: 'stone', pluginRange: null }),
     ).toEqual({ kind: 'updateManual' });
     expect(noticeOf({ phase: 'manual', reason: 'trust' })).toEqual({ kind: 'updateManual' });
+    expect(noticeOf({ phase: 'manual', reason: 'state' })).toEqual({ kind: 'updateStateBroken' });
+    expect(noticeOf({ phase: 'manual', reason: 'pointer' })).toEqual({ kind: 'updateFilesBroken' });
     expect(noticeOf({ phase: 'shared' })).toEqual({ kind: 'updateShared' });
     expect(noticeOf({ phase: 'idle', checkedAt: 1, failure: 'hash', gaveUp: true })).toEqual({
       kind: 'updateFailed',
+      reason: en['update.failedDownload'],
     });
   });
 
-  it('可用更新只在提醒档进入信息中心，并采用日志的语言回退标题', () => {
+  it('可用更新只在提醒档进入消息中心，并采用日志的语言回退标题', () => {
     const status = {
       phase: 'available',
       version: '0.2.0',
@@ -79,10 +83,15 @@ describe('更新提示的映射', () => {
           },
         ],
       }),
-    ).toEqual({ kind: 'updateAvailable', version: '0.2.0', title: '新的更新方式' });
+    ).toEqual({
+      kind: 'updateAvailable',
+      version: '0.2.0',
+      title: '新的更新方式',
+      detail: 'update.infoAvailableDetail',
+    });
   });
 
-  it('暂时性失败、检查中与已是最新都不进信息中心', () => {
+  it('暂时性失败、检查中与已是最新都不进消息中心', () => {
     for (const status of [
       { phase: 'off' },
       { phase: 'checking' },

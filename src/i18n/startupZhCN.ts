@@ -13,6 +13,8 @@ export const startupZhCN = {
   'startup.failedDetail': '请检查 foobar2000 是否响应，以及 foo_ui_webview2 版本是否符合要求。',
   'startup.startFailedTitle': '主题启动失败',
   'startup.startFailedDetail': '若重新加载后仍无法启动，请重新安装完整主题包。',
+  'startup.crashedTitle': '界面出错，无法继续显示',
+  'startup.crashedDetail': '重新加载后将打开首页。',
   'startup.retry': '重新检查',
   'startup.reload': '重新加载',
   'startup.copy': '复制运行日志',

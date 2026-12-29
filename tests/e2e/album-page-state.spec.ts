@@ -55,7 +55,15 @@ async function settledScrollTop(page: Page): Promise<number> {
 
 /** 滚到 `top`，等虚拟滚动把那一段的图块画出来 */
 async function scrollTo(page: Page, top: number): Promise<void> {
-  await grid(page).evaluate((element, value) => element.scrollTo({ top: value }), top);
+  await grid(page).evaluate(
+    (element, value) =>
+      new Promise<void>((resolve) => {
+        element.scrollTo({ top: value });
+        // 滚动事件在下一帧派发，图块随它换掉，再下一帧已画好
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+    top,
+  );
   await expect.poll(() => scrollTop(page)).toBe(top);
 }
 
@@ -70,9 +78,23 @@ test('切到列表形态再切回来：滚动、焦点、筛选词都还在，�
   await scrollTo(page, 1200);
   const focused = tiles(page).nth(8);
   const name = (await focused.locator('span').first().textContent()) ?? '';
-  // 点中的那块若不在视口里，点击会先把它滚进来；单击还会展开它的下拉，放不下时视口跟着展开滚
-  // 以滚完之后的位置为准
+  // 点中的那块若不在视口里，点击会先把它滚进来；单击还会展开它的下拉，放不下时视口跟着展开滚，
+  // 曲目到了改高时再跟着滚一段。以滚完之后的位置为准：先等曲目画出来、面板展开到位，再等滚动停下，
+  // 只等滚动停一小会儿会停在两段之间
   await focused.click();
+  const slot = page.locator('[data-fold-slot]');
+  await expect(slot.locator('[data-dropdown-track]').first()).toBeVisible();
+  await expect
+    .poll(() =>
+      slot.evaluate((element) => {
+        const wall = element.closest('[data-album-wall]');
+        const moving = wall
+          ?.getAnimations({ subtree: true })
+          .some((one) => one.playState === 'running' && one.effect?.getTiming().fill === 'both');
+        return moving === false;
+      }),
+    )
+    .toBe(true);
   const top = await settledScrollTop(page);
   expect(top).toBeGreaterThan(0);
 
@@ -219,6 +241,62 @@ test('离开专辑页再从历史回来：筛选词、滚动与焦点交还', as
   await expect(page.locator(`[id="${active}"]`)).toContainText(name);
 });
 
+test('下拉里选中的曲目：滚出视口、离开再从历史回来都还在，收起再点开没有选中', async ({ page }) => {
+  await start(page);
+  const album = tile(page, 'Album 00020');
+  const tracks = page.locator('[data-dropdown-track]');
+  const selected = page.locator('[data-dropdown-track][aria-selected="true"]');
+  await album.scrollIntoViewIfNeeded();
+  await album.click();
+  await tracks.nth(1).click();
+  await expect(selected).toContainText('Album 00020 2');
+  const top = await settledScrollTop(page);
+
+  await scrollTo(page, top + 3000);
+  await expect(tracks).toHaveCount(0);
+  await scrollTo(page, top);
+  await expect(selected).toContainText('Album 00020 2');
+
+  const sidebar = page.getByRole('navigation', { name: '侧边栏' });
+  await sidebar.getByRole('button', { name: '歌曲', exact: true }).click();
+  await expect(page.locator('[data-page="albums"]')).toHaveCount(0);
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(selected).toContainText('Album 00020 2');
+  await expect.poll(() => scrollTop(page)).toBe(top);
+
+  await album.click();
+  await expect(tracks).toHaveCount(0);
+  await album.click();
+  await expect(tracks).toHaveCount(2);
+  await expect(selected).toHaveCount(0);
+});
+
+test('封面墙的多选：从侧边栏重新进入没有选中，后退回原来那条记录时恢复', async ({ page }) => {
+  await start(page);
+  const selected = page.locator('[data-album-tile][aria-selected="true"]');
+  const sidebar = page.getByRole('navigation', { name: '侧边栏' });
+  await tiles(page).nth(0).click();
+  await tiles(page)
+    .nth(1)
+    .click({ modifiers: ['Shift'] });
+  await expect(selected).toHaveCount(2);
+  const names = await selected.evaluateAll((items) => items.map((item) => item.textContent ?? ''));
+
+  await sidebar.getByRole('button', { name: '歌曲', exact: true }).click();
+  await expect(page.locator('[data-page="albums"]')).toHaveCount(0);
+  await sidebar.getByRole('button', { name: '专辑', exact: true }).click();
+  await expect(tiles(page).first()).toBeVisible();
+  await expect(selected).toHaveCount(0);
+
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(page.locator('[data-page="songs"]')).toBeVisible();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(selected).toHaveCount(2);
+  expect(
+    await selected.evaluateAll((items) => items.map((item) => item.textContent ?? '')),
+  ).toEqual(names);
+});
+
 test('高级查询：含命中曲目的整张专辑留下，认不出时留着上一份并出提示条，从历史回来模式与语句都在', async ({
   page,
 }) => {
@@ -297,7 +375,7 @@ test('回来时过滤词与眼下不同、曲目级命中晚到：等命中并�
   });
   await filter(page).fill('0000');
   await expect(tiles(page).nth(10)).toContainText('Album 00100');
-  await scrollTo(page, 1500);
+  await scrollTo(page, 2000);
   const focused = tiles(page).nth(8);
   const name = (await focused.locator('span').first().textContent()) ?? '';
   await focused.click({ button: 'right' });
@@ -349,42 +427,51 @@ test('Esc 在筛选框里清空筛选词；框是空的时不认领', async ({ p
   expect(await claimed()).toBe('false');
 });
 
-test('筛选浮层：按流派勾选，数字是张数；勾中的值列成标签，去掉后恢复', async ({ page }) => {
+test('筛选栏：上面的选择收窄下面的取值，换选去掉对不上的；收起后列成条件，可以逐个移除', async ({
+  page,
+}) => {
   await start(page, SAMPLE_ALBUMS);
-  await page.locator('[data-page="albums"] [data-filter-toggle]').click();
-  const jazz = page
-    .locator('[data-facet-column="genre"]')
-    .getByRole('checkbox', { name: 'Jazz', exact: true });
-  await expect(jazz.locator('..').locator('..')).toContainText('4');
-  await jazz.check();
-  await page.keyboard.press('Escape');
+  const view = page.locator('[data-page="albums"]');
+  const toggle = view.locator('[data-filter-toggle]');
+  const section = (id: string) => page.locator(`[data-facet-column="${id}"]`);
+  await expect(page.locator('[data-filter-pane]')).toHaveCount(0);
+  await toggle.click();
+  await expect(section('albumArtist').getByRole('option')).toHaveCount(7);
+  await section('genre').getByRole('option', { name: /Rock/ }).click();
   await expect(tiles(page)).toHaveCount(4);
-  await page.getByRole('button', { name: /移除 Jazz/ }).click();
+  await expect(section('albumArtist').getByRole('option')).toHaveCount(3);
+  await section('albumArtist')
+    .getByRole('option', { name: /The Beatles/ })
+    .click();
+  await expect(tiles(page)).toHaveCount(2);
+  await section('genre').getByRole('option', { name: /Jazz/ }).click();
+  await expect(tiles(page)).toHaveCount(4);
+  await expect(section('albumArtist').getByRole('option', { selected: true })).toHaveCount(0);
+  await toggle.click();
+  await expect(page.locator('[data-filter-pane]')).toHaveCount(0);
+  await view.getByRole('button', { name: /移除 Jazz/ }).click();
   await expect(tiles(page)).toHaveCount(SAMPLE_ALBUMS.length);
 });
 
-test('专辑筛选复用三栏搜索与窄窗标签页，嵌入形态独立保存', async ({ page }) => {
+test('筛选栏的开合记住；窄窗改用抽屉，不改记住的开合', async ({ page }) => {
   await start(page, SAMPLE_ALBUMS);
-  const view = page.locator('[data-page="albums"]');
-  await view.locator('[data-filter-toggle]').click();
-  const panel = view.locator('[data-filter-surface]');
-  await expect(panel.locator('[data-facet-column]')).toHaveCount(3);
-  await panel.getByRole('textbox', { name: '筛选专辑艺人' }).fill('Coltrane');
-  await expect(
-    panel.locator('[data-facet-column="albumArtist"]').getByRole('checkbox'),
-  ).toHaveCount(1);
-  await panel.locator('[data-filter-dock]').click();
-  await expect(panel).toHaveAttribute('data-filter-surface', 'docked');
+  const toggle = page.locator('[data-page="albums"] [data-filter-toggle]');
+  const pane = page.locator('[data-filter-pane]');
+  await toggle.click();
+  await expect(pane).toBeVisible();
   await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('default-theme.albums-filter.v1')))
-    .toBe('docked');
-  await panel.locator('[data-filter-undock]').click();
-  await expect(panel).toHaveAttribute('data-filter-surface', 'popover');
-  await page.setViewportSize({ width: 550, height: 800 });
-  await expect(panel).toHaveAttribute('data-narrow', 'true');
-  await expect(panel.locator('[data-filter-dock]')).toHaveCount(0);
-  await panel.getByRole('tab', { name: '年代', exact: true }).click();
-  await expect(panel.locator('[data-facet-column]')).toHaveCount(1);
-  await expect(panel.locator('[data-facet-column="decade"]')).toBeVisible();
-  expect(errors).toEqual([]);
+    .poll(() => page.evaluate(() => localStorage.getItem('default-theme.albums-filter-open.v1')))
+    .toBe('on');
+  await page.reload();
+  await expect(pane).toBeVisible();
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(pane).toHaveCount(0);
+  await toggle.click();
+  const drawer = page.getByRole('dialog', { name: '筛选' });
+  await expect(drawer.locator('[data-facet-column]')).toHaveCount(3);
+  await drawer.getByRole('button', { name: '关闭' }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(pane).toBeVisible();
 });

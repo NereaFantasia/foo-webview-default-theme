@@ -1,5 +1,5 @@
 import { Button } from '@fluentui/react-components';
-import { Alert20Regular, ArrowCounterclockwise16Regular } from '@fluentui/react-icons';
+import { Alert20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useId } from 'react';
 import { dismissedCountAtom, infoCenterKey } from '../host/infoCenter.ts';
@@ -35,8 +35,6 @@ export function RemindersCard() {
         <Button
           className={viewControls.field}
           id={buttonId}
-          icon={<ArrowCounterclockwise16Regular />}
-          iconPosition="after"
           disabledFocusable={count === 0}
           aria-labelledby={`${buttonId} ${labelId}`}
           aria-describedby={descriptionId}

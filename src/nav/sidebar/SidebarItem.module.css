@@ -19,6 +19,15 @@
   opacity: 1;
 }
 
+/* 强制颜色下背景色会被系统换成底色，竖条改取系统高亮色。Fluent 自带的选中标记画在 `::after` 上，
+   已在 useSidebarItemStyles 里藏掉，这根竖条是高对比度下唯一的选中标记 */
+@media (forced-colors: active) {
+  .indicator {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+}
+
 .label {
   flex: 1 1 auto;
   min-width: 0;

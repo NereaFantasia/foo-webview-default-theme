@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { MenuCommand } from 'foo-webview-sdk';
+import { LIBRARY_VIEW_PLAYLIST } from '../../src/playback/libraryView.ts';
 import { makeRow } from '../fixtures/fakePlaylists.ts';
 import { hostFailure } from '../fixtures/hostAnswers.ts';
 import { openPlaylist } from '../fixtures/playlistPage.ts';
@@ -41,7 +42,7 @@ test('枚举区仅禁用已有专门入口的功能，没有 GUID 的其他命�
   await expect(menu).toHaveCount(0);
 });
 
-test('单选「播放」沿原列表从右键落点继续，菜单里没有单列的「从此处播放」；播放所选只复制选区并保留重复分轨', async ({
+test('单选「播放」把列表复制成播放序列、从右键落点起播，菜单里没有单列的「从此处播放」；播放所选只复制选区并保留重复分轨', async ({
   page,
 }) => {
   const path = 'file://E:/Music/Disc.cue';
@@ -54,9 +55,13 @@ test('单选「播放」沿原列表从右键落点继续，菜单里没有单�
   await expect(menu.locator('[data-action="play-from-here"]')).toHaveCount(0);
   await expect(menu.locator('[data-action="play"]')).toContainText('播放');
   await menu.locator('[data-action="play"]').click();
-  await expect
-    .poll(() => host.callsTo('playlist.playTrack').at(-1))
-    .toMatchObject({ playlistGuid: guid, index: 3 });
+  await expect.poll(() => host.callsTo('playlist.playTrack').at(-1)).toMatchObject({ index: 3 });
+  expect(host.callsTo('playlist.duplicate')).toEqual([
+    { playlistGuid: guid, name: LIBRARY_VIEW_PLAYLIST },
+  ]);
+  expect(host.callsTo('playlist.playTrack').at(-1)?.['playlistGuid']).toBe(
+    lists.guid(LIBRARY_VIEW_PLAYLIST),
+  );
   expect(host.callsTo('library.addToPlaylist')).toEqual([]);
   await row('Mix 2').click();
   await row('Mix 4').click({ modifiers: ['Control'] });
@@ -68,6 +73,12 @@ test('单选「播放」沿原列表从右键落点继续，菜单里没有单�
     .toMatchObject([{ paths: [`${path}|subsong:2`, `${path}|subsong:2`] }]);
   await expect.poll(() => host.callsTo('playlist.playTrack').at(-1)).toMatchObject({ index: 0 });
   await expect.poll(() => lists.content.selection(guid)).toEqual([1, 3]);
+});
+
+test('登记过按键的命令在右侧写出快捷键：从列表中移除写 Delete', async ({ page }) => {
+  const { row } = await openPlaylist(page, 'Mix');
+  await row('Mix 2').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: /^从列表中移除/ })).toContainText('Delete');
 });
 
 test('扩展失败可原位重试；选区变化关闭绑定旧对象的菜单', async ({ page }) => {

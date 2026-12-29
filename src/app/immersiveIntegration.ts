@@ -3,6 +3,7 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { miniWindowAtom } from '../host/miniWindow.ts';
 import type { WindowShellService } from '../host/windowShell.ts';
 import { windowActivityAtom } from '../host/windowActivity.ts';
+import { shelfSearchOpenAtom } from '../immersive/jewel-case/albumShelf.ts';
 import { registerImmersiveCommands } from '../immersive/page/immersiveKeys.ts';
 import { immersiveHostFullscreenAtom } from '../immersive/page/immersivePrefs.ts';
 import {
@@ -35,6 +36,8 @@ export function startImmersiveIntegration(
     readonly playback: Pick<PlaybackService, 'playOrPause' | 'seek' | 'stepVolume'>;
     /** 视图盖住标题栏的这段时间不向宿主报最大化键的矩形，右上角悬停才不会弹出贴靠布局 */
     readonly windowShell: Pick<WindowShellService, 'coverMaximizeButton'>;
+    /** 刷新前沉浸视图开着：交给刷新后第一次打开的外壳 */
+    readonly resumed?: { readonly fullscreenOwned: boolean };
   },
   host: ImmersiveHost = fb,
 ) {
@@ -49,6 +52,7 @@ export function startImmersiveIntegration(
     );
   });
   let disposed = false;
+  let resumed = deps.resumed;
   let session: {
     entry: HistoryEntry;
     shell: ImmersiveShell;
@@ -120,14 +124,16 @@ export function startImmersiveIntegration(
       const shell = startImmersiveShell(store, {
         host,
         history: deps.history,
-        hold: deps.browser.open,
+        hold: atom((get) => get(deps.browser.open) || get(shelfSearchOpenAtom)),
         fullscreenOnEnter: () => store.get(immersiveHostFullscreenAtom),
+        resumed,
         fullscreenManaged: () => {
           const mini = store.get(miniWindowAtom);
           return mini.active || mini.busy;
         },
         active,
       });
+      resumed = undefined;
       session = { entry, shell, active, end: () => store.set(alive, false) };
       deps.windowShell.coverMaximizeButton(true);
       session.resources = startResources?.(active);

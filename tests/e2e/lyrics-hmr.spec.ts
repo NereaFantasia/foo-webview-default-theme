@@ -14,17 +14,19 @@ test('歌词服务热更新后整页重建，沉浸仍显示当前歌词', async
   try {
     await server.listen();
     const page = await context.newPage();
-    const env = await openPlayer(page, { state: { state: 'paused' } });
-    env.host.answer('lyrics.get', {
-      success: true,
-      available: true,
-      source: 'embedded',
-      path: '',
-      lyrics: '[00:01]当前歌词\n[00:50]下一句',
-      synced: true,
+    const env = await openPlayer(page, {
+      state: { state: 'paused' },
+      configure: (host) =>
+        host.answer('lyrics.get', {
+          success: true,
+          available: true,
+          source: 'embedded',
+          path: '',
+          lyrics: '[00:01]当前歌词\n[00:50]下一句',
+          synced: true,
+        }),
     });
     await page.locator('[data-right-card-key="lyrics"]').click();
-    await page.getByRole('button', { name: '重新读取歌词' }).click();
     const entry = page.locator('[data-player-key="cover"]').first();
     await entry.click();
     await expect(page.locator('[data-field="lyric-main"]')).toHaveText('当前歌词');

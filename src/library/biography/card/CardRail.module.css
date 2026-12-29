@@ -1,0 +1,19 @@
+/* 横排行按所在容器的宽度算图块，容器须是这一栏而不是整页 */
+.rail {
+  container-type: inline-size;
+  margin-top: var(--spacingVerticalM);
+}
+
+/* 键比标题高，超出的部分伸进上下的间距里，标题行与别节同高；图标与右边缘对齐 */
+.pager {
+  display: flex;
+  align-self: center;
+  margin-block: calc(-1 * var(--spacingVerticalS));
+  margin-inline-end: calc(-1 * var(--spacingHorizontalS));
+}
+
+.page {
+  width: 32px;
+  min-width: 32px;
+  height: 28px;
+}

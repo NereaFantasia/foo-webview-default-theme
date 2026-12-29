@@ -1,53 +1,64 @@
 .root {
   min-width: 0;
   overflow-anchor: none;
+  container-type: inline-size;
 }
-.heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacingHorizontalM);
-  margin-bottom: var(--spacingVerticalM);
-}
-.heading h3 {
-  margin: 0;
-  font-size: var(--fontSizeBase400);
-  line-height: var(--lineHeightBase400);
-  font-weight: var(--fontWeightSemibold);
-}
-.provider {
-  color: var(--colorNeutralForeground2);
-  background: var(--colorNeutralBackground3);
-  border-radius: var(--borderRadiusMedium);
-  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
-  font-size: var(--fontSizeBase200);
-}
-.body {
+
+/* 没有正文时资料独占左栏 */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  align-items: start;
+  gap: var(--spacingVerticalXL) calc(var(--spacingHorizontalXXXL) * 2);
   margin-top: var(--spacingVerticalS);
+}
+
+.facts:first-child {
+  max-width: 420px;
+}
+
+.facts dl {
+  margin: 0;
   font-size: var(--fontSizeBase300);
-  line-height: var(--lineHeightBase400);
-  white-space: pre-line;
+  line-height: var(--lineHeightBase300);
+}
+
+.facts dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacingHorizontalL);
+  padding-block: var(--spacingVerticalS);
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.facts dl:first-child > div:first-child {
+  border-top: none;
+}
+
+.facts dt {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  text-align: end;
   overflow-wrap: anywhere;
 }
-.text p {
-  margin: 0 0 var(--spacingVerticalM);
+
+.facts dd button {
+  color: inherit;
+  font-size: inherit;
 }
-.text p:last-child {
-  margin-bottom: 0;
-}
-.after {
-  margin-top: var(--spacingVerticalS);
-}
-.sources {
-  display: grid;
-  gap: var(--spacingVerticalXS);
-  margin-top: var(--spacingVerticalL);
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase300);
-  color: var(--colorNeutralForeground3);
-}
-.links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacingHorizontalM);
+
+@container (max-width: 720px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .facts:first-child {
+    max-width: none;
+  }
 }

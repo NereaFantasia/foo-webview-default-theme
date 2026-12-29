@@ -1,25 +1,25 @@
-import { Button, makeStyles, Spinner } from '@fluentui/react-components';
+import { Button, mergeClasses, Spinner } from '@fluentui/react-components';
+import { Tooltip } from '../../../kit/Tooltip.tsx';
 import {
-  ChevronRight20Regular,
-  MoreHorizontal20Regular,
+  CalendarLtr16Regular,
+  ChevronRight24Regular,
+  Guitar16Regular,
+  MoreHorizontal24Regular,
   Pause20Filled,
   Play20Filled,
-  CalendarLtr16Regular,
-  Clock16Regular,
-  Pulse20Regular,
-  Tag16Regular,
-  TextNumberListLtr16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { memo, type AnimationEvent } from 'react';
+import { memo } from 'react';
 import { translateAtom } from '../../../i18n/locale.ts';
 import { PrimaryPlayButton } from '../../../theme/PrimaryPlayButton.tsx';
 import { pluralAtom } from '../../../i18n/plural.ts';
 import styles from './AlbumDropdown.module.css';
+import { DropdownCover } from './AlbumDropdownArt.tsx';
 import { AlbumDropdownTracks } from './AlbumDropdownTracks.tsx';
 import { albumDetailPendingAtom } from '../../album-detail/albumDetailOpen.ts';
 import { dropdownTracksAtom } from './albumDropdownTracks.ts';
 import type { MenuPoint } from '../../albumMenu.ts';
+import type { TracksMemory } from './useTracksMemory.ts';
 import {
   albumArtistOf,
   albumKeyOf,
@@ -29,16 +29,19 @@ import {
 import { playbackPausedAtom, playingAlbumKeyAtom } from '../../playingAlbum.ts';
 import { AlbumColorTheme } from '../../AlbumColorTheme.tsx';
 import { useService } from '../../../kit/useService.ts';
+import { beginTrackDrag } from '../../../track/drop/beginTrackDrag.ts';
+import { dropsKey } from '../../../track/drop/drops.ts';
 import { albumsKey } from '../../albumServices.ts';
+import { dragTracks } from '../../trackDrag.ts';
 import { playbackKey } from '../../../playback/playbackContract.ts';
 import { albumDetailKey } from '../../album-detail/albumDetail.ts';
-import { useViewControlStyles } from '../../../theme/controlStyles.ts';
-import { Metadata, MetadataItem } from '../../../kit/Metadata.tsx';
-import { durationText } from '../../../table/cellText.ts';
 import { ObjectLink } from '../../../nav/ObjectLink.tsx';
 import { albumArtistLink } from '../../../track/trackLinks.ts';
-
-const useStyles = makeStyles({ spinner: { alignSelf: 'center' } });
+import { DetailChips } from '../../detail/DetailChips.tsx';
+import { useDetailHeaderStyles } from '../../detail/DetailHeader.tsx';
+import { dropdownFrame, dropdownTracksWidth } from '../albumDropdown.ts';
+import { colorSchemeAtom } from '../../../theme/colorScheme.ts';
+import { useKeyTrayVarStyles } from '../../../theme/keyTray.ts';
 
 export interface AlbumDropdownContentProps {
   readonly album: Album;
@@ -46,30 +49,35 @@ export interface AlbumDropdownContentProps {
   readonly moving: boolean;
   /** 异步加载遮罩态：同排切换专辑等待曲目期间压暗并呈现加载指示器 */
   readonly dim: boolean;
-  /** 同排切换专辑时的滑入或滑出过渡方向 */
-  readonly enter?: 'left' | 'right';
-  readonly leave?: 'left' | 'right';
-  readonly onLeft?: () => void;
+  /** 面板的宽与高，CSS 像素：曲目区的宽与最多露出的高按它们算 */
+  readonly panelWidth: number;
+  readonly panelHeight: number;
+  /** 同排切换专辑：正换进来、正换出去的一份。封面盖着旧的淡入，其余各自错开淡变，由 `AlbumDropdown` 逐帧推进 */
+  readonly enter: boolean;
+  readonly leave: boolean;
+  /** 与封面墙交接曲目区的样子；正收起的与正被换下去的给 null */
+  readonly memory: TracksMemory | null;
   /** 触发专辑或曲目快捷操作菜单回调 */
   readonly onMenu: (point: MenuPoint) => void;
 }
 
 /**
- * 专辑墙内嵌下拉面板内容区
- *
- * 展示专辑元数据、快捷操作键（播放/暂停、更多操作、详情跳转）、曲目列表与汇总信息；
- * 同排切换时新旧内容执行同向平滑滑动转场；视口重排期间保持内容实例稳定
+ * 专辑墙下拉卡片的内容：封面右边上面是头部（专辑名，艺人与信息块，动作键），下面是曲目区。
+ * 视口重排期间保持内容实例稳定
  */
 export const AlbumDropdownContent = memo(function AlbumDropdownContent(
   props: AlbumDropdownContentProps,
 ) {
   const { album, onMenu } = props;
   const t = useAtomValueRawSync(translateAtom);
-  const classes = useStyles();
-  const controls = useViewControlStyles();
+  const header = useDetailHeaderStyles();
+  // 键的质感变量在挂的那一层取强调色，挂在封面主题里面才是这张封面的颜色
+  const keyVars = useKeyTrayVarStyles();
+  const scheme = useAtomValueRawSync(colorSchemeAtom);
   const plural = useAtomValueRawSync(pluralAtom);
   const albums = useService(albumsKey);
   const playback = useService(playbackKey);
+  const drops = useService(dropsKey);
   const albumDetail = useService(albumDetailKey);
   const key = albumKeyOf(album);
   const pending = useAtomValueRawSync(albumDetailPendingAtom);
@@ -80,7 +88,13 @@ export const AlbumDropdownContent = memo(function AlbumDropdownContent(
   const paused = useAtomValueRawSync(playbackPausedAtom);
   const codecs = [...new Set((tracks ?? []).map((track) => track.codec).filter(Boolean))];
   const total = tracks?.length ?? album.trackCount;
-  const year = albumYearOf(album);
+  const seconds = tracks ? tracks.reduce((sum, track) => sum + track.duration, 0) : album.duration;
+  // 总时长按分钟四舍五入，写成「44 分钟」「2 小时 5 分钟」
+  const minutes = Math.round(Math.max(0, seconds) / 60);
+  const span =
+    minutes >= 60
+      ? t('album.dropdownHours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
+      : t('album.dropdownMinutes', { minutes });
   const playLabel = playing
     ? t(paused ? 'album.tileResume' : 'album.tilePause')
     : t('album.tilePlay');
@@ -88,103 +102,104 @@ export const AlbumDropdownContent = memo(function AlbumDropdownContent(
     void albums.menu.prepare([album]);
     onMenu(point);
   };
-  const leftOver = (event: AnimationEvent) => {
-    if (event.target === event.currentTarget) props.onLeft?.();
-  };
+  const chips = [
+    { text: albumYearOf(album), icon: <CalendarLtr16Regular /> },
+    { text: album.genre, icon: <Guitar16Regular /> },
+    ...codecs.map((codec) => ({ text: codec })),
+  ];
+  const { padding, head } = dropdownFrame(props.panelWidth);
+  const part = props.enter ? 'in' : props.leave ? 'out' : undefined;
   return (
     <AlbumColorTheme album={album}>
       <div
-        className={styles.content}
-        data-enter={props.enter}
-        data-leave={props.leave}
+        className={mergeClasses(styles.content, keyVars[scheme])}
+        data-leave={props.leave || undefined}
         data-dim={props.dim || undefined}
         aria-hidden={props.leave ? true : undefined}
-        onAnimationEnd={leftOver}
       >
-        <div className={styles.head}>
-          <div className={styles.titles}>
-            <span className={styles.name} title={album.name}>
+        <DropdownCover album={album} enter={props.enter} />
+        <div className={styles.head} data-swap={part}>
+          <div className={styles.identity}>
+            <span className={styles.name} data-tip={album.name}>
               {album.name}
             </span>
-            <span className={styles.artist} title={albumArtistOf(album)}>
-              <ObjectLink to={albumArtistLink(album)?.ref ?? null}>
-                {albumArtistOf(album)}
-              </ObjectLink>
-            </span>
+            <div className={styles.facts}>
+              <span className={styles.artist} data-tip={albumArtistOf(album)}>
+                <ObjectLink to={albumArtistLink(album)?.ref ?? null}>
+                  {albumArtistOf(album)}
+                </ObjectLink>
+              </span>
+              <DetailChips chips={chips} oneLine />
+              <span className={styles.summary}>
+                {t('album.dropdownSummary', {
+                  songs: t(plural(total, 'album.dropdownSongsOne', 'album.dropdownSongs'), {
+                    count: total,
+                  }),
+                  span,
+                })}
+              </span>
+            </div>
           </div>
-          {props.dim && <Spinner size="tiny" className={classes.spinner} />}
           <div className={styles.keys}>
+            {props.dim && (
+              <Spinner size="tiny" className={styles.spinner} aria-label={t('album.loading')} />
+            )}
             <PrimaryPlayButton
+              raised
+              className={header.action}
               shape="circular"
-              size="large"
               icon={playing && !paused ? <Pause20Filled /> : <Play20Filled />}
-              aria-label={playLabel}
               data-dropdown-play
               onClick={() => void (playing ? playback.playOrPause() : albums.actions.play(album))}
-            />
-            <Button
-              appearance="subtle"
-              className={controls.icon}
-              shape="circular"
-              size="large"
-              icon={<MoreHorizontal20Regular />}
-              aria-label={t('album.tileMore')}
-              data-dropdown-more
-              onClick={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                openMenu({ x: box.left, y: box.bottom });
-              }}
-            />
-            <Button
-              appearance="subtle"
-              className={controls.icon}
-              shape="circular"
-              size="large"
-              icon={opening ? <Spinner size="extra-tiny" /> : <ChevronRight20Regular />}
-              aria-label={t('album.openDetail')}
-              aria-busy={opening || undefined}
-              data-dropdown-detail
-              onClick={() => albumDetail.open(album, 'dropdown')}
-            />
+            >
+              {playLabel}
+            </PrimaryPlayButton>
+            <Tooltip content={t('common.more')} relationship="label">
+              <Button
+                appearance="subtle"
+                shape="circular"
+                className={header.key}
+                icon={<MoreHorizontal24Regular />}
+                data-dropdown-more
+                data-key-shell
+                onClick={(event) => {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  openMenu({ x: box.left, y: box.bottom });
+                }}
+              />
+            </Tooltip>
+            <Tooltip content={t('album.openDetail')} relationship="label">
+              <Button
+                appearance="subtle"
+                shape="circular"
+                className={header.key}
+                icon={opening ? <Spinner size="extra-tiny" /> : <ChevronRight24Regular />}
+                aria-busy={opening || undefined}
+                data-dropdown-detail
+                onClick={() => albumDetail.open(album, 'dropdown')}
+              />
+            </Tooltip>
           </div>
         </div>
-        <AlbumDropdownTracks
-          key={key}
-          album={album}
-          tracks={tracks}
-          failed={tracksState.failed.has(key)}
-          skeleton={!props.moving}
-          onPlay={(index) => void albums.actions.play(album, index)}
-          onMenu={(selected, index, point, ratingStamp) => {
-            void albums.menu.prepareTracks(album, selected, index, ratingStamp);
-            onMenu(point);
-          }}
-        />
-        <Metadata className={styles.foot}>
-          {year && (
-            <MetadataItem icon={<CalendarLtr16Regular />} label={t('table.year')}>
-              {year}
-            </MetadataItem>
-          )}
-          {album.genre && (
-            <MetadataItem icon={<Tag16Regular />} label={t('table.genre')} title={album.genre}>
-              {album.genre}
-            </MetadataItem>
-          )}
-          <MetadataItem icon={<TextNumberListLtr16Regular />}>
-            {t(plural(total, 'album.menuTracksOne', 'album.menuTracks'), { count: total })}
-          </MetadataItem>
-          {album.duration > 0 && (
-            <MetadataItem icon={<Clock16Regular />} label={t('table.duration')}>
-              {durationText(album.duration)}
-            </MetadataItem>
-          )}
-          {codecs.map((codec) => (
-            <MetadataItem key={codec} icon={<Pulse20Regular />} label={t('trackInfo.codec')}>
-              {codec}
-            </MetadataItem>
-          ))}
-        </Metadata>
+        <div className={styles.list} data-swap={part}>
+          <AlbumDropdownTracks
+            album={album}
+            memory={props.memory}
+            tracks={tracks}
+            failed={tracksState.failed.has(key)}
+            skeleton={!props.moving}
+            width={dropdownTracksWidth(props.panelWidth)}
+            height={props.panelHeight - 2 * padding - head}
+            onPlay={(index) => void albums.actions.play(album, index)}
+            onMenu={(selected, index, point, ratingStamp) => {
+              void albums.menu.prepareTracks(album, selected, index, ratingStamp);
+              onMenu(point);
+            }}
+            onDrag={(chosen, lead, event) =>
+              beginTrackDrag(drops, event, dragTracks(chosen, t, lead))
+            }
+          />
+        </div>
       </div>
     </AlbumColorTheme>
   );

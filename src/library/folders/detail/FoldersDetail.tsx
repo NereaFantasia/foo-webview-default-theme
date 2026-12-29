@@ -15,6 +15,7 @@ import type { TablePoint } from '../../../table/tableItems.ts';
 import { TrackTable, type TrackTableHandle } from '../../../table/TrackTable.tsx';
 import type { TableSort } from '../../../table/TrackTableHeader.tsx';
 import type { FoldersTarget } from '../actions/foldersActions.ts';
+import { dragTracks } from '../../trackDrag.ts';
 import { FolderGroupHead } from './FolderGroupHead.tsx';
 import { FolderCards } from './FolderCards.tsx';
 import { FoldersConditions } from './FoldersConditions.tsx';
@@ -22,7 +23,10 @@ import { FoldersFacets } from './FoldersFacets.tsx';
 import type { FoldersView } from './useFoldersView.ts';
 import styles from './FoldersDetail.module.css';
 import { useService } from '../../../kit/useService.ts';
+import { PageNotice } from '../../../kit/PageNotice.tsx';
 import { foldersKey } from '../foldersServices.ts';
+import { foldersSubjects } from '../tree/foldersModel.ts';
+import { useViewSwitch } from '../../../motion/useViewSwitch.ts';
 import { nextTrackSort } from '../../../track/trackSort.ts';
 
 export interface FoldersDetailProps {
@@ -51,6 +55,7 @@ export function FoldersDetail(props: FoldersDetailProps) {
     },
     [scroll],
   );
+  useViewSwitch(scroll, preview.node && foldersSubjects(preview.nodes));
   const tracks = structure.tracks;
   const target = { nodes: preview.nodes, tracks };
   const toggle = (index: number) => {
@@ -115,7 +120,7 @@ export function FoldersDetail(props: FoldersDetailProps) {
           playcount={available}
           onToggle={folders.results.togglePreset}
         />
-        <FoldersFacets tracks={model.scopeTracks} filter={model.conditions} tabs={surface.narrow} />
+        <FoldersFacets tracks={model.scopeTracks} tabs={surface.narrow} />
       </FilterSurface>
       <FoldersConditions
         filter={model.conditions}
@@ -125,20 +130,22 @@ export function FoldersDetail(props: FoldersDetailProps) {
         {!preview.node && <div className={styles.empty}>{t('folders.pick')}</div>}
         {preview.status === 'loading' && <Spinner size="small" label={t('folders.loading')} />}
         {model.statsFailed && (
-          <div role="alert" className={styles.notice}>
+          <PageNotice
+            className={styles.failure}
+            intent="error"
+            action={{ label: t('folders.retry'), run: model.retryStats }}
+          >
             {t(model.statsFailed)}
-            <Button className={controls.field} onClick={model.retryStats}>
-              {t('folders.retry')}
-            </Button>
-          </div>
+          </PageNotice>
         )}
         {preview.status === 'failed' && (
-          <div role="alert" className={styles.notice}>
+          <PageNotice
+            className={styles.failure}
+            intent="error"
+            action={{ label: t('folders.retry'), run: folders.preview.retry }}
+          >
             {t('folders.previewFailed')}
-            <Button className={controls.field} onClick={folders.preview.retry}>
-              {t('folders.retry')}
-            </Button>
-          </div>
+          </PageNotice>
         )}
         {preview.status === 'limited' && (
           <>
@@ -157,6 +164,7 @@ export function FoldersDetail(props: FoldersDetailProps) {
                 label={t('folders.tracks')}
                 scrollParent={scroller}
                 handle={handle}
+                locate="items"
                 rowHeight={model.rowHeight}
                 ratingStamp={preview.stamp}
                 numberText={trackNumberText}
@@ -220,6 +228,19 @@ export function FoldersDetail(props: FoldersDetailProps) {
                       },
                       'play',
                     );
+                }}
+                onDrag={(dragged) => {
+                  const item = items[dragged.index];
+                  if (dragged.kind === 'group') {
+                    if (item?.kind !== 'group') return null;
+                    const { own, group } = item.data;
+                    return dragTracks(own ? group.direct : group.tracks, t);
+                  }
+                  return dragTracks(
+                    rowsOf(dragged.rows).flatMap((index) => tracks[index] ?? []),
+                    t,
+                    item?.kind === 'row' ? tracks[item.order] : undefined,
+                  );
                 }}
                 onMenu={(selectedTarget, point) => {
                   if (!model.playable) return;

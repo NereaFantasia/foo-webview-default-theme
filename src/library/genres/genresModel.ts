@@ -1,8 +1,9 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import {
   albumKeyOf,
-  trackAlbumKeyOf,
+  groupedAlbumKeyOf,
   type Album,
+  type AlbumGroups,
   type AlbumKey,
 } from '../../host/libraryContract.ts';
 import { EMPTY_GENRE } from '../../nav/places.ts';
@@ -23,6 +24,7 @@ export function buildGenres(
   tracks: readonly LibraryTrack[],
   values: ReadonlyMap<string, readonly string[]>,
   albums: readonly Album[],
+  groups: AlbumGroups | null,
 ): readonly GenreEntry[] {
   const grouped = new Map<string, LibraryTrack[]>();
   const knownAlbums = new Map(albums.map((album) => [albumKeyOf(album), album]));
@@ -39,7 +41,7 @@ export function buildGenres(
     const artists = new Map<string, number>();
     let duration = 0;
     for (const track of rows) {
-      const album = trackAlbumKeyOf(track);
+      const album = groupedAlbumKeyOf(track, groups);
       if (album) counts.set(album, (counts.get(album) ?? 0) + 1);
       duration += track.duration;
       for (const artist of new Set(track.artists))

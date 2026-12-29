@@ -6,6 +6,7 @@ import {
   seedFromPixels,
   seedFromUrl,
 } from '../../../src/theme/coverColor.ts';
+import { profileFromPixels } from '../../../src/theme/coverPalette.ts';
 import { argbFromRgb, Hct } from '@material/material-color-utilities';
 import { stubColorWorker } from '../../fixtures/colorWorker.ts';
 
@@ -31,13 +32,31 @@ describe('seedFromPixels', () => {
     expect(seedFromPixels(pixels(fill([255, 255, 255], 100)))).toBeNull();
   });
 
-  test('低于面积门槛的强色和全透明图没有强调色', () => {
+  test('零星几个强色像素和全透明图没有强调色', () => {
     expect(
-      seedFromPixels(pixels(fill([0, 0, 0], 49), fill([255, 255, 255], 49), fill([255, 0, 0], 2))),
+      seedFromPixels(
+        pixels(fill([0, 0, 0], 499), fill([255, 255, 255], 499), fill([255, 0, 0], 2)),
+      ),
     ).toBeNull();
     // 全透明等于没有像素。
     expect(seedFromPixels(pixels(fill([200, 30, 30], 50, 0)))).toBeNull();
     expect(seedFromPixels(new Uint8ClampedArray(0))).toBeNull();
+  });
+
+  test('整体偏暖棕的近黑封面取这种色调，明度提到中等，按钮不退回基础强调色', () => {
+    const umber: [number, number, number] = [31, 28, 24];
+    const { accent } = profileFromPixels(pixels(fill(umber, 990), fill([219, 213, 193], 10)));
+    const hue = Hct.fromInt(argbFromRgb(...umber)).hue;
+    expect(Math.abs((accent?.hue ?? NaN) - hue)).toBeLessThan(12);
+    expect(accent?.chroma).toBeGreaterThan(6);
+    expect(accent?.chroma).toBeLessThan(16);
+    expect(accent?.tone).toBeCloseTo(55, 0);
+  });
+
+  test('整体色调只在一致且可辨认时采用：偏色轻微的黑白封面、色调相反的两半、近黑封面都不取色', () => {
+    expect(seedFromPixels(pixels(fill([60, 59, 62], 500), fill([200, 198, 202], 500)))).toBeNull();
+    expect(seedFromPixels(pixels(fill([34, 29, 27], 500), fill([25, 31, 32], 500)))).toBeNull();
+    expect(seedFromPixels(pixels(fill([20, 16, 22], 1000)))).toBeNull();
   });
 
   test('相近的两团红色仍选出红色候选', () => {

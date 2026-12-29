@@ -2,10 +2,10 @@ import {
   Button,
   Link,
   Title2,
-  Tooltip,
   makeStyles,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   ArrowShuffle20Regular,
   ChevronRight12Regular,
@@ -13,7 +13,7 @@ import {
   Filter16Regular,
   MoreHorizontal20Regular,
   PanelLeft20Regular,
-  Play20Regular,
+  Play20Filled,
   TextNumberListLtr16Regular,
   Video16Regular,
 } from '@fluentui/react-icons';
@@ -40,6 +40,8 @@ import { useService } from '../../kit/useService.ts';
 import { foldersKey } from './foldersServices.ts';
 import { foldersTreeAtom } from './tree/foldersTree.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
+import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
 
 const useStyles = makeStyles({
   title: { margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -93,15 +95,22 @@ export function FoldersHeader(props: FoldersHeaderProps) {
       ? (model.full.groups[0]?.children.length ?? 0)
       : model.full.groups.length;
   const loading = preview.status === 'loading' || results.status === 'loading';
+  const total = preview.status === 'ready' ? results.total : (node?.count ?? 0);
+  const directoriesText = t(
+    plural(directoryCount, 'folders.directoryCountOne', 'folders.directoryCount'),
+    { count: directoryCount },
+  );
+  const totalText = t(
+    model.media === 'video'
+      ? plural(total, 'folders.videoCountOne', 'folders.videoCount')
+      : plural(total, 'album.menuTracksOne', 'album.menuTracks'),
+    { count: total },
+  );
   const count = loading
     ? t('folders.loading')
     : results.filtered
       ? t('folders.matches', { count: results.tracks.length, total: results.total })
-      : t('folders.summary', {
-          directories: directoryCount,
-          count: preview.status === 'ready' ? results.total : (node?.count ?? 0),
-        });
-  const total = preview.status === 'ready' ? results.total : (node?.count ?? 0);
+      : `${directoriesText} · ${totalText}`;
   const target: FoldersTarget = { nodes: preview.nodes, tracks: structure.tracks };
   function play(shuffle: boolean) {
     const tracks = [...structure.tracks];
@@ -167,7 +176,8 @@ export function FoldersHeader(props: FoldersHeaderProps) {
               <span key={part.key} className={styles.crumb}>
                 <button
                   type="button"
-                  title={part.absolutePath}
+                  data-tip={part.absolutePath}
+                  aria-description={part.absolutePath}
                   onClick={() => void folders.visit(part.key)}
                 >
                   {part.name}
@@ -177,35 +187,24 @@ export function FoldersHeader(props: FoldersHeaderProps) {
             ))}
           </nav>
           <div className={styles.titles}>
-            <Title2 as="h1" className={classes.title} title={title}>
+            <Title2 as="h1" className={classes.title} data-tip={title}>
               {title}
             </Title2>
-            <Metadata className={styles.count} title={count}>
+            <Metadata className={styles.count} data-tip={count}>
               {loading ? (
                 count
               ) : results.filtered ? (
                 <MetadataItem icon={<Filter16Regular />}>{count}</MetadataItem>
               ) : (
                 <>
-                  <MetadataItem icon={<Folder16Regular />}>
-                    {t(
-                      plural(directoryCount, 'folders.directoryCountOne', 'folders.directoryCount'),
-                      { count: directoryCount },
-                    )}
+                  <MetadataItem icon={<Folder16Regular />}>{directoriesText}</MetadataItem>
+                  <MetadataItem
+                    icon={
+                      model.media === 'video' ? <Video16Regular /> : <TextNumberListLtr16Regular />
+                    }
+                  >
+                    {totalText}
                   </MetadataItem>
-                  {model.media === 'video' ? (
-                    <MetadataItem icon={<Video16Regular />}>
-                      {t(plural(total, 'folders.videoCountOne', 'folders.videoCount'), {
-                        count: total,
-                      })}
-                    </MetadataItem>
-                  ) : (
-                    <MetadataItem icon={<TextNumberListLtr16Regular />}>
-                      {t(plural(total, 'album.menuTracksOne', 'album.menuTracks'), {
-                        count: total,
-                      })}
-                    </MetadataItem>
-                  )}
                 </>
               )}
             </Metadata>
@@ -213,14 +212,15 @@ export function FoldersHeader(props: FoldersHeaderProps) {
         </div>
         <div className={styles.actions}>
           <Tooltip content={playLabel} relationship="label">
-            <Button
-              appearance="primary"
-              icon={<Play20Regular />}
+            <PrimaryPlayButton
+              raised
+              shape="circular"
+              icon={<Play20Filled />}
               disabled={!playable}
               onClick={() => play(false)}
             >
               {actionLabels ? playLabel : undefined}
-            </Button>
+            </PrimaryPlayButton>
           </Tooltip>
           <Tooltip content={t('folders.shuffle')} relationship="label">
             <Button
@@ -233,7 +233,7 @@ export function FoldersHeader(props: FoldersHeaderProps) {
               {actionLabels ? t('folders.shuffle') : undefined}
             </Button>
           </Tooltip>
-          <Tooltip content={t('folders.more')} relationship="label">
+          <Tooltip content={t('common.more')} relationship="label">
             <Button
               className={controls.icon}
               appearance="subtle"
@@ -286,10 +286,14 @@ export function FoldersHeader(props: FoldersHeaderProps) {
         }
       />
       {results.status === 'failed' && (
-        <div className={styles.error} role="alert">
-          <span>{t(results.invalid ? 'folders.invalidQuery' : 'folders.resultFailed')}</span>
+        <PageNotice
+          intent="error"
+          action={{ label: t('folders.retry'), run: folders.results.flush }}
+        >
+          {t(results.invalid ? 'folders.invalidQuery' : 'folders.resultFailed')}{' '}
           <Link
             as="button"
+            inline
             onClick={() => {
               input.current?.focus();
               setQueryOpen(true);
@@ -297,10 +301,7 @@ export function FoldersHeader(props: FoldersHeaderProps) {
           >
             {t('songs.queryHelp')}
           </Link>
-          <Button className={controls.field} size="small" onClick={folders.results.flush}>
-            {t('folders.retry')}
-          </Button>
-        </div>
+        </PageNotice>
       )}
     </header>
   );

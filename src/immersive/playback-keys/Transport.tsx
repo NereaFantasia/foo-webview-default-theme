@@ -1,10 +1,6 @@
-import { Button, Tooltip, mergeClasses } from '@fluentui/react-components';
-import {
-  Next24Regular,
-  Pause24Filled,
-  Play24Filled,
-  Previous24Regular,
-} from '@fluentui/react-icons';
+import { Button, mergeClasses } from '@fluentui/react-components';
+import { Tooltip } from '../../kit/Tooltip.tsx';
+import { Next24Filled, Pause24Filled, Play24Filled, Previous24Filled } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import type { ReactElement } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -16,6 +12,8 @@ import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { keyClass, useKeyStyles, type KeySize } from './keyStyles.ts';
 import { SwapIcon } from './SwapIcon.tsx';
 import styles from './Transport.module.css';
+import { keyHint } from '../../nav/commandRegistry.ts';
+import { PLAY_PAUSE_KEYS } from '../../playback/playPauseCommand.ts';
 
 export interface KeysProps {
   /** 播控按键尺寸档位，默认为 regular（40px） */
@@ -47,7 +45,7 @@ export function Transport({ size = 'regular' }: KeysProps) {
       <Key
         name="previous"
         label={t('player.previous')}
-        icon={<Previous24Regular />}
+        icon={<Previous24Filled />}
         className={key}
         disabled={skipDisabled}
         onClick={() => void playback.previous()}
@@ -55,6 +53,7 @@ export function Transport({ size = 'regular' }: KeysProps) {
       <Key
         name="play"
         label={audible ? t('player.pause') : t('player.play')}
+        keys={keyHint(PLAY_PAUSE_KEYS)}
         icon={
           <SwapIcon id={audible ? 'pause' : 'play'}>
             {audible ? <Pause24Filled /> : <Play24Filled />}
@@ -67,7 +66,7 @@ export function Transport({ size = 'regular' }: KeysProps) {
       <Key
         name="next"
         label={t('player.next')}
-        icon={<Next24Regular />}
+        icon={<Next24Filled />}
         className={key}
         disabled={skipDisabled}
         onClick={() => void playback.next()}
@@ -79,15 +78,17 @@ export function Transport({ size = 'regular' }: KeysProps) {
 interface KeyProps {
   readonly name: string;
   readonly label: string;
+  /** 快捷键，写在提示里 */
+  readonly keys?: string | undefined;
   readonly icon: ReactElement;
   readonly className: string;
   readonly disabled: boolean;
   readonly onClick: () => void;
 }
 
-function Key({ name, label, icon, className, disabled, onClick }: KeyProps) {
+function Key({ name, label, keys, icon, className, disabled, onClick }: KeyProps) {
   return (
-    <Tooltip content={label} relationship="label">
+    <Tooltip content={label} keys={keys} relationship="label">
       <Button
         appearance="subtle"
         shape="rounded"

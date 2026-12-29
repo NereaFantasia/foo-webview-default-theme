@@ -77,6 +77,22 @@
   height: 16px;
 }
 
+/* 项目自己的图标 20 见方；单色的当遮罩，取图块的文字色 */
+.logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.mono {
+  width: 20px;
+  height: 20px;
+  background-color: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
 .text {
   display: flex;
   flex-direction: column;

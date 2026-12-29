@@ -84,6 +84,14 @@ describe('useLightDismiss 在外面按下', () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  it('按在标了 data-menu-layer 的菜单里不收：搜索下拉的平台菜单挂在浮层的组件树之外', () => {
+    const onDismiss = vi.fn();
+    mount({ onDismiss });
+    const item = element('<div data-menu-layer><button>哔哩哔哩</button></div>');
+    pointerDown(item.querySelector('button') ?? item);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it('按在浮层自己里面不收', () => {
     const onDismiss = vi.fn();
     mount({ onDismiss });

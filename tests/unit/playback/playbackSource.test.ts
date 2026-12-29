@@ -15,7 +15,7 @@ import {
 } from '../../../src/playback/playbackSource.ts';
 import { createConfigWriter } from '../../../src/host/configWrite.ts';
 import { placeOf } from '../../../src/nav/objectRef.ts';
-import { onlineListSubject } from '../../../src/nav/places.ts';
+import { categorySubject, onlineListSubject, searchSubject } from '../../../src/nav/places.ts';
 import type { DataWriter } from '../../../src/kit/dataWrite.ts';
 import { createMemoryDataWriter, occupyWriteLock } from '../../fixtures/dataWriter.ts';
 import type { HostResponse } from '../../fixtures/fakeHost.ts';
@@ -122,6 +122,48 @@ describe('startPlaybackSource', () => {
     expect(refOfSource(home)).toBeNull();
   });
 
+  it('类别页起播的来源落盘读回照旧，家是那个类别的页面', async () => {
+    const subject = categorySubject({ ref: { platform: 'am', id: '1' }, title: '国语流行' });
+    const category: RecordedSource = { kind: 'category', subject, name: '国语流行' };
+    const host = installFakeHost({
+      config: { [KEY]: category },
+      answers: { playlist: { getPlaying: LIBRARY_VIEW_PLAYING } },
+    });
+    const { source } = await start(host);
+    expect(source()).toEqual(category);
+    expect(sourceHome(category)).toEqual({ id: 'category', subject });
+    expect(refOfSource(category)).toBeNull();
+  });
+
+  it('电台来源落盘读回照旧，家是首页，没有可打开的对象', async () => {
+    const radio: RecordedSource = { kind: 'radio', subject: 'wy', name: '私人 FM' };
+    const host = installFakeHost({
+      config: { [KEY]: radio },
+      answers: { playlist: { getPlaying: LIBRARY_VIEW_PLAYING } },
+    });
+    const { source } = await start(host);
+    expect(source()).toEqual(radio);
+    expect(sourceHome(radio)).toEqual({ id: 'home' });
+    expect(refOfSource(radio)).toBeNull();
+  });
+
+  it.each([
+    ['https://example.test/station.jpg', 'https://example.test/station.jpg'],
+    ['javascript:alert(1)', undefined],
+  ])('电台存档里的封面地址读回：只认网页地址（%s）', async (stored, read) => {
+    const host = installFakeHost({
+      config: { [KEY]: { kind: 'radio', subject: 'am:ra.1', name: '电台', artwork: stored } },
+      answers: { playlist: { getPlaying: LIBRARY_VIEW_PLAYING } },
+    });
+    const { source } = await start(host);
+    expect(source()).toEqual({
+      kind: 'radio',
+      subject: 'am:ra.1',
+      name: '电台',
+      ...(read ? { artwork: read } : {}),
+    });
+  });
+
   it('流派来源可落盘与读回，专用列表换曲仍保留，家是选中该流派的流派页', async () => {
     const genre: RecordedSource = { kind: 'genre', subject: 'Hip-Hop', name: 'Hip-Hop' };
     const host = installFakeHost({
@@ -153,18 +195,18 @@ describe('startPlaybackSource', () => {
     expect(host.config.get(KEY)).toEqual({ kind: 'playlist', subject: CHILL, name: 'Chill' });
   });
 
-  it('在播的是专用列表而主题没有记录：媒体库；来源是别的列表时同样写媒体库', async () => {
+  it('在播的是专用列表而主题没有记录：媒体库；播放列表复制进专用列表起播后，来源仍是那张播放列表', async () => {
     const host = installFakeHost({ answers: { playlist: { getPlaying: LIBRARY_VIEW_PLAYING } } });
     const { service, source } = await start(host);
     expect(source()).toEqual({ kind: 'library' });
     service.record({ kind: 'playlist', subject: NIGHT, name: 'Night' });
     hostStarts(host);
     await settle();
-    expect(source()).toEqual({ kind: 'library' });
+    expect(source()).toEqual({ kind: 'playlist', subject: NIGHT, name: 'Night' });
     expect(sourceHome({ kind: 'library' })).toEqual({ id: 'albums' });
     expect(sourceHome({ kind: 'online', subject: 'Nujabes', name: 'Nujabes' })).toEqual({
       id: 'search',
-      subject: 'Nujabes',
+      subject: searchSubject({ text: 'Nujabes', category: 'tracks', scope: 'online' }),
     });
     for (const kind of ['onlineAlbum', 'onlinePlaylist', 'onlineArtist'] as const)
       expect(sourceHome({ kind, subject: '["wy","album","5","X"]', name: 'X' })).toEqual({
@@ -173,10 +215,13 @@ describe('startPlaybackSource', () => {
       });
   });
 
-  it('收藏来源：主体固定写 track、名字可以是空串，家是收藏页，没有对应对象', () => {
-    const favorites = { kind: 'onlineFavorites', subject: 'track', name: '' } as const;
-    expect(sourceHome(favorites)).toEqual({ id: 'favorites' });
-    expect(refOfSource(favorites)).toBeNull();
+  it('收藏与下载来源：主体固定写 track、名字可以是空串，家是各自的页面，没有对应对象', () => {
+    const homes = { onlineFavorites: 'favorites', downloads: 'downloads' } as const;
+    for (const kind of ['onlineFavorites', 'downloads'] as const) {
+      const source = { kind, subject: 'track', name: '' };
+      expect(sourceHome(source)).toEqual({ id: homes[kind] });
+      expect(refOfSource(source)).toBeNull();
+    }
   });
 
   it('宿主答没有在播的表（停止之后）不改来源', async () => {

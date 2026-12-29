@@ -14,10 +14,8 @@ import { useState } from 'react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import { FacetConditions } from '../../kit/FacetConditions.tsx';
-import {
-  ScrollMenu as Menu,
-  ScrollMenuPopover as MenuPopover,
-} from '../../kit/ScrollMenuPopover.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { Menu } from '../../motion/Surfaces.tsx';
 import type { MusicAlbumSubType } from '../../server/musicObjects.ts';
 import { FilterToggle } from '../../track/FilterSurface.tsx';
 import { DetailTools } from '../detail/DetailTools.tsx';
@@ -142,7 +140,7 @@ export function ArtistReleaseTools({ releases }: { readonly releases: ArtistRele
               <MenuTrigger disableButtonEnhancement>
                 <FilterToggle open={open} count={chips.length} labelled={false} />
               </MenuTrigger>
-              <MenuPopover>
+              <MenuSurface>
                 <MenuList aria-label={t('album.facets')}>
                   {columns.map((column, index) => (
                     <MenuGroup key={column.id}>
@@ -167,7 +165,7 @@ export function ArtistReleaseTools({ releases }: { readonly releases: ArtistRele
                     {t('album.facetClear')}
                   </MenuItem>
                 </MenuList>
-              </MenuPopover>
+              </MenuSurface>
             </Menu>
           ) : undefined
         }

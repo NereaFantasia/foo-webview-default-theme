@@ -2,13 +2,27 @@
 import { act, createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CoverProfile } from '../../../src/theme/coverPalette.ts';
 
 interface ActEnvironment {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
 }
 
-/** 光晕的内容是 `.bloom` 与 `.grain` 两层，没挂上时外框里是空的 */
+/** 光晕的内容是一层光（头图模式下是模糊的头图）加一层颗粒，没挂上时外框里是空的 */
 const LAYERS = 2;
+
+/** 只有一种颜色的封面 */
+function profileOf(hue: number): CoverProfile {
+  const color = { hue, chroma: 48, tone: 50, argb: 0xff000000 };
+  return {
+    accent: color,
+    dominant: color,
+    secondary: [],
+    gray: false,
+    pixelCount: 4096,
+    lightness: { min: 50, max: 50, mean: 50 },
+  };
+}
 
 /** jsdom 不实现 canvas 的 2d 上下文：换成只记 `drawImage` 的替身，用完还原 */
 const GET_CONTEXT = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
@@ -53,12 +67,18 @@ describe('光晕的入场与跟随', () => {
     const { CoverGlow } = await import('../../../src/covers/CoverGlow.tsx');
     const { CoverVisualContext } = await import('../../../src/covers/CoverTheme.tsx');
     return (
-      visual: { url: string; video?: HTMLVideoElement },
+      visual: { url: string; video?: HTMLVideoElement; profile?: CoverProfile | null },
       props: { synced?: boolean } = {},
     ): ReactElement =>
       createElement(
         CoverVisualContext,
-        { value: { url: visual.url, profile: null, video: visual.video ?? null } },
+        {
+          value: {
+            url: visual.url,
+            profile: visual.profile === undefined ? profileOf(30) : visual.profile,
+            video: visual.video ?? null,
+          },
+        },
         createElement(CoverGlow, props),
       );
   }
@@ -79,6 +99,28 @@ describe('光晕的入场与跟随', () => {
     expect(layers()).toBe(LAYERS);
   });
 
+  it('换了封面：新颜色取到之前留着旧的光，取到后新旧交叉淡变，淡完只剩新的；没有封面时不画', async () => {
+    const element = await glow();
+    // 第一层装着光，第二层是颗粒
+    const lights = () => [...(outer()?.firstElementChild?.children ?? [])];
+    act(() => root.render(element({ url: 'a.png' })));
+    act(() => void vi.advanceTimersByTime(1000));
+    const [before] = lights();
+    expect(before).toBeDefined();
+    act(() => root.render(element({ url: 'b.png', profile: null })));
+    expect(lights()).toEqual([before]);
+    act(() => root.render(element({ url: 'b.png', profile: profileOf(250) })));
+    expect(lights()).toHaveLength(2);
+    expect(lights()[0]).toBe(before);
+    expect(lights().map((light) => light.hasAttribute('data-out'))).toEqual([true, false]);
+    const after = lights()[1];
+    act(() => void after?.dispatchEvent(new Event('animationend', { bubbles: true })));
+    expect(lights()).toHaveLength(1);
+    expect(lights()[0]).toBe(after);
+    act(() => root.render(element({ url: '', profile: null })));
+    expect(layers()).toBe(0);
+  });
+
   it('跟着头图出的光晕不按时间等：挂上就在，等自己的图就位才淡入', async () => {
     const element = await glow();
     act(() => root.render(element({ url: 'hero.png' }, { synced: true })));
@@ -97,7 +139,6 @@ describe('光晕的入场与跟随', () => {
     // 先是普通光晕，画着封面
     act(() => root.render(element({ url: 'cover.png' })));
     act(() => void vi.advanceTimersByTime(1000));
-    act(() => void host.querySelector('img')?.dispatchEvent(new Event('load')));
     expect(outer()?.hasAttribute('data-hold')).toBe(false);
     // 头图能画了：切到头图模式、换成头图，新图没到之前隐着
     act(() => root.render(element({ url: 'hero.png' }, { synced: true })));

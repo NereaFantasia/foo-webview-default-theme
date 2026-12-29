@@ -8,11 +8,44 @@
 
 /* 分区名就是这一页的大标题 */
 .title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   margin: 0 0 var(--spacingVerticalXS);
   color: var(--text-primary);
-  font-size: var(--fontSizeBase600);
+  font-size: var(--fontSizeHero700);
   font-weight: var(--fontWeightSemibold);
-  line-height: var(--lineHeightBase600);
+  line-height: var(--lineHeightHero700);
+}
+
+/* 子页的标题：上级分区是一个键，用次要文字色，与子页名之间一个向右的箭头 */
+.parent {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.parent:hover {
+  color: var(--text-primary);
+}
+
+.parent:active {
+  color: var(--text-muted);
+}
+
+.parent:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.separator {
+  flex: none;
+  margin-inline: var(--spacingHorizontalS);
+  color: var(--text-secondary);
 }
 
 /* 焦点是跳转时程序给的，不画焦点环；键盘走不到这里 */

@@ -13,6 +13,26 @@ interface HistoryOptions<P, K> {
   readonly limit?: number;
   /** 起始记录沿用这个身份：页面按记录存的快照随之共用，地点与来时的过渡仍各自独立 */
   readonly first?: HistoryEntry;
+  /** 按刷新前导出的栈重建，停在其中的 `index`；记录都用新身份。为空或下标越界时从 `start` 起 */
+  readonly initial?: HistoryStack<P, K>;
+}
+
+/** 一个栈的全部记录与当前下标，刷新前导出、刷新后重建用 */
+export interface HistoryStack<P, K> {
+  readonly index: number;
+  readonly entries: readonly StackEntry<P, K>[];
+}
+
+export interface StackEntry<P, K> {
+  readonly place: P;
+  readonly arrivedBy: K;
+  /** 各具名槽编码后的快照，按槽名存；读回时由槽自己的编解码校验 */
+  readonly snapshots?: Readonly<Record<string, unknown>>;
+}
+
+/** 导出时每条另带记录身份，页面按它存的快照据此取出 */
+export interface ExportedStack<P, K> extends HistoryStack<P, K> {
+  readonly entries: readonly (StackEntry<P, K> & { readonly entry: HistoryEntry })[];
 }
 
 /** 历史里的一条记录，对外只当身份用：页面按它登记快照钩子，中央区域按它区分新旧两层 */
@@ -57,17 +77,70 @@ export interface SubjectHooks {
   /** 页面此刻的主体。去这个地点没指明主体、离开时改写这条记录，都按它 */
   current?(): string | null;
   exists(subject: string): boolean;
+  /**
+   * 主体的清单已经读回，`exists` 答的是实情。刷新后重建的当前记录等它为真才核对主体在不在；
+   * 不给时不核对，页面按直接去这个地点时的样子处理
+   */
+  settled?(): boolean;
   /** 后退、前进回到这个主体时调，例如在宿主里重新激活那张列表。直接去一个地点时由调用方自己做 */
   enter?(subject: string): void;
+}
+
+/** 快照写进刷新记录与读回的方法。读回的是未知值，认不出时答 undefined，这一页按缺省打开 */
+export interface SnapshotCodec<S> {
+  /** 转成纯 JSON 值：集合写成数组 */
+  encode(snapshot: S): unknown;
+  decode(value: unknown): S | undefined;
 }
 
 /** 放一种快照的地方：页面模块里建一个，快照按记录存在里面，形状由页面自己定 */
 export interface SnapshotSlot<S extends object> {
   readonly values: WeakMap<HistoryEntry, S>;
+  /** 有名字与编解码的槽，快照随刷新记录写出、读回；名字全站唯一 */
+  readonly persist?: { readonly name: string; readonly codec: SnapshotCodec<S> };
 }
 
-export function createSnapshotSlot<S extends object>(): SnapshotSlot<S> {
-  return { values: new WeakMap() };
+// 具名槽按名字找到当前的那一个；开发服务器热更新重新执行页面模块时，新建的槽顶替旧的
+const persistedSlots = new Map<string, (entry: HistoryEntry) => unknown>();
+// 刷新后还没解码的快照：页面模块按需加载，槽建好、页面来取时才解码
+const pendingSnapshots = new WeakMap<HistoryEntry, Map<string, unknown>>();
+
+export function createSnapshotSlot<S extends object>(
+  persist?: SnapshotSlot<S>['persist'],
+): SnapshotSlot<S> {
+  const values = new WeakMap<HistoryEntry, S>();
+  if (persist)
+    persistedSlots.set(persist.name, (entry) => {
+      const value = values.get(entry);
+      return value === undefined ? undefined : persist.codec.encode(value);
+    });
+  return persist ? { values, persist } : { values };
+}
+
+/** 取一条记录在这个槽里的快照；刷新后第一次取时由槽解码，认不出就当没有 */
+export function readSnapshot<S extends object>(
+  slot: SnapshotSlot<S>,
+  entry: HistoryEntry,
+): S | undefined {
+  const value = slot.values.get(entry);
+  if (value !== undefined || !slot.persist) return value;
+  const pending = pendingSnapshots.get(entry);
+  const raw = pending?.get(slot.persist.name);
+  if (raw === undefined) return undefined;
+  pending?.delete(slot.persist.name);
+  const decoded = slot.persist.codec.decode(raw);
+  if (decoded !== undefined) slot.values.set(entry, decoded);
+  return decoded;
+}
+
+// 还没解码的原样带上：那一页刷新后没打开过，再刷新一次也不丢
+function exportSnapshots(entry: HistoryEntry): Readonly<Record<string, unknown>> | undefined {
+  const out: Record<string, unknown> = Object.fromEntries(pendingSnapshots.get(entry) ?? []);
+  for (const [name, encode] of persistedSlots) {
+    const encoded = encode(entry);
+    if (encoded !== undefined) out[name] = encoded;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export interface SnapshotHooks<S extends object> {
@@ -91,6 +164,11 @@ export interface HistoryService<P extends HistoryPlace, K extends string> {
   peek(direction: NavDirection): { readonly entry: HistoryEntry; readonly place: P } | null;
   /** 取一次当前记录的页面快照，不离开它；把这条记录交给别的栈之前调 */
   captureCurrent(): void;
+  /**
+   * 全部记录与当前下标，带上具名槽的快照：当前这条先按页面此刻的主体改写、先取一次快照。
+   * 刷新前与保存重启记录时导出，交给 `initial` 重建
+   */
+  exportStack(): ExportedStack<P, K>;
   /**
    * 对当前记录的主体再调一次 `enter`。一个栈从停着变成在用时调：停着的这段时间，主体的主人侧的状态
    * （例如宿主里激活的那张列表）可能被别处改走
@@ -130,11 +208,22 @@ export function startHistory<P extends HistoryPlace, K extends string>(
   start: P,
   options: HistoryOptions<P, K>,
 ): HistoryService<P, K> {
-  const { same, transition, limit = 50 } = options;
-  let entries: Entry<P, K>[] = [
-    { id: options.first ?? newIdentity(), place: start, arrivedBy: transition(start) },
-  ];
-  let index = 0;
+  const { same, transition, limit = 50, initial } = options;
+  const restoring =
+    initial !== undefined &&
+    initial.entries.length > 0 &&
+    initial.index >= 0 &&
+    initial.index < initial.entries.length;
+  let entries: Entry<P, K>[] = restoring
+    ? initial.entries.map(({ place, arrivedBy, snapshots }) => {
+        const id = newIdentity();
+        if (snapshots) pendingSnapshots.set(id, new Map(Object.entries(snapshots)));
+        return { id, place, arrivedBy };
+      })
+    : [{ id: options.first ?? newIdentity(), place: start, arrivedBy: transition(start) }];
+  let index = restoring ? initial.index : 0;
+  // 重建的当前记录带主体时，等主体的主人读回清单再核对一次，不在就退到还在的记录
+  let unchecked = restoring && entries[index]?.place.subject !== undefined;
   const subjects = new Map<P['id'], SubjectHooks>();
   const bindings = new Map<HistoryEntry, Set<Binding>>();
   // 这一次回到当前记录之后已经交还过快照的槽
@@ -272,6 +361,31 @@ export function startHistory<P extends HistoryPlace, K extends string>(
     return true;
   }
 
+  function checkRestored(): void {
+    if (!unchecked) return;
+    const { id, subject } = at(index).place;
+    const hooks = subjects.get(id);
+    if (subject === undefined || !hooks) return;
+    if (!hooks.settled) {
+      unchecked = false;
+      return;
+    }
+    if (!hooks.settled()) return;
+    unchecked = false;
+    if (hooks.exists(subject)) {
+      enterSubject(at(index).place);
+      return;
+    }
+    const target = targetOf('back');
+    if (target !== null) {
+      enterSubject(at(target).place);
+      arrive(target, null);
+      return;
+    }
+    entries[index] = { id: newIdentity(), place: start, arrivedBy: transition(start) };
+    arrive(index, null);
+  }
+
   publish(null);
 
   return {
@@ -306,6 +420,23 @@ export function startHistory<P extends HistoryPlace, K extends string>(
       return { entry: entry.id, place: entry.place };
     },
     captureCurrent: () => capture(at(index)),
+    exportStack() {
+      syncSubject();
+      publish(store.get(stateAtom).arrival);
+      capture(at(index));
+      return {
+        index,
+        entries: entries.map((entry) => {
+          const snapshots = exportSnapshots(entry.id);
+          return {
+            entry: entry.id,
+            place: entry.place,
+            arrivedBy: entry.arrivedBy,
+            ...(snapshots ? { snapshots } : {}),
+          };
+        }),
+      };
+    },
     reenter() {
       enterSubject(at(index).place);
       settlePending();
@@ -314,6 +445,7 @@ export function startHistory<P extends HistoryPlace, K extends string>(
     forward: () => step('forward'),
     registerSubject(id, hooks) {
       subjects.set(id, hooks);
+      checkRestored();
       publish(store.get(stateAtom).arrival);
       return () => {
         if (subjects.get(id) === hooks) subjects.delete(id);
@@ -325,6 +457,7 @@ export function startHistory<P extends HistoryPlace, K extends string>(
         return;
       }
       syncSubject();
+      checkRestored();
       publish(store.get(stateAtom).arrival);
     },
     registerSnapshot(entry, slot, hooks) {
@@ -332,7 +465,7 @@ export function startHistory<P extends HistoryPlace, K extends string>(
         slot,
         capture: () => slot.values.set(entry, hooks.capture()),
         restore: () => {
-          const snapshot = slot.values.get(entry);
+          const snapshot = readSnapshot(slot, entry);
           if (snapshot) hooks.restore(snapshot);
         },
       };

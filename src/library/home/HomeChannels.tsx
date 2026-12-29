@@ -1,169 +1,277 @@
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
   DialogSurface,
   DialogTitle,
-  Tooltip,
+  MenuButton,
+  MenuDivider,
+  MenuItem,
+  MenuList,
+  MenuTrigger,
+  makeStyles,
+  tokens,
 } from '@fluentui/react-components';
+import { Bone } from '../../kit/Bone.tsx';
+import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   Add20Regular,
-  Delete20Regular,
-  Edit20Regular,
-  Library20Regular,
-  MoreHorizontal20Regular,
+  Delete16Regular,
+  Edit16Regular,
+  EyeOff16Regular,
+  Library16Regular,
+  Pin16Regular,
+  PinOff16Regular,
+  Play16Regular,
+  Save16Regular,
 } from '@fluentui/react-icons';
-import { useAtomValueRawSync } from 'jotai/react';
-import { useState } from 'react';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
+import { useCallback, useMemo, useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { ContextMenu } from '../../kit/context-menu/ContextMenu.tsx';
+import type { ContextMenuEntry } from '../../kit/context-menu/contextMenuItems.ts';
+import { Dialog, Menu } from '../../motion/Surfaces.tsx';
+import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import type { TablePoint } from '../../table/tableItems.ts';
-import type { HomeChannel } from './homeChannels.ts';
-import { useHomeServices } from './homeContext.ts';
-import { HomeChannelDialog } from './HomeChannelDialog.tsx';
-import { HOME_CHANNEL_TEMPLATES, type HomeChannelDraft } from './homeChannelTemplates.ts';
-import styles from './HomeChannels.module.css';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { PageNotice } from '../../kit/PageNotice.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import {
+  CHANNEL_LIMIT,
+  canAddChannel,
+  channelWithQuery,
+  type HomeChannel,
+} from './homeChannels.ts';
+import { HomeChannelCard, type ChannelCard } from './HomeChannelCard.tsx';
+import { HomeChannelDialog } from './HomeChannelDialog.tsx';
+import {
+  HOME_CHANNEL_TEMPLATES,
+  hiddenTemplatesAtom,
+  hideTemplate,
+  templateChannel,
+  type HomeChannelDraft,
+} from './homeChannelTemplates.ts';
+import { useHomeServices } from './homeContext.ts';
+import { HOME_PIN_LIMIT } from './homePins.ts';
+import { HomeRail } from './HomeRail.tsx';
+import { HomeRow } from './HomeRow.tsx';
+import { SkeletonRail } from './HomeSkeleton.tsx';
+import { TALL_SHAPE } from './HomeTallCard.tsx';
 
-export function HomeChannels() {
+const useStyles = makeStyles({ notice: { marginBottom: tokens.spacingVerticalM } });
+const keyOf = (card: ChannelCard) => card.channel.id;
+
+interface CardMenu {
+  readonly card: ChannelCard;
+  readonly at: TablePoint;
+  /** 卡上的结果还没取到或为空时不给，菜单里的播放置灰 */
+  readonly play?: () => void;
+}
+
+/**
+ * 我的频道：已保存的频道在前，照保存的次序；模板在后，已有同一查询的频道或设为不在首页显示的模板不出。
+ * 新建频道在行尾的菜单里，可从任一模板起草
+ */
+export function HomeChannels({ rowWidth }: { readonly rowWidth: number }) {
   const viewControls = useViewControlStyles();
+  const classes = useStyles();
   const home = useHomeServices();
+  const store = useStore();
   const t = useAtomValueRawSync(translateAtom);
   const channels = useAtomValueRawSync(home.channels.state);
+  const pins = useAtomValueRawSync(home.pins.state);
   const busy = useAtomValueRawSync(home.busy);
   const feed = useAtomValueRawSync(home.feed.state);
+  const hidden = useAtomValueRawSync(hiddenTemplatesAtom);
   const [draft, setDraft] = useState<HomeChannelDraft | undefined>();
   const [editing, edit] = useState<HomeChannel | null | undefined>(undefined);
   const [deleting, remove] = useState<HomeChannel | null>(null);
-  const [menu, setMenu] = useState<{ channel: HomeChannel; at: TablePoint } | null>(null);
-  const target = menu?.channel;
-  return (
-    <section aria-label={t('home.channels')} data-home-section="channels">
-      <header className={styles.header}>
-        <h2>{t('home.channels')}</h2>
-        <Button
-          className={viewControls.field}
-          icon={<Add20Regular />}
-          disabled={channels.status !== 'ready' || channels.saving || channels.items.length >= 100}
-          onClick={() => {
-            setDraft(undefined);
-            edit(null);
-          }}
-        >
-          {t('home.newChannel')}
-        </Button>
-      </header>
-      <div className={styles.templates} aria-label={t('home.templates')}>
-        {HOME_CHANNEL_TEMPLATES.map((template) => (
-          <Tooltip
-            key={template.id}
-            content={t(
-              template.statistics && feed.available !== true
-                ? 'query.needsPlaycount'
-                : 'home.newChannel',
-            )}
-            relationship="description"
-          >
-            <Button
-              className={viewControls.field}
-              icon={<Add20Regular />}
-              disabledFocusable={
-                channels.status !== 'ready' ||
-                channels.saving ||
-                channels.items.length >= 100 ||
-                (template.statistics && feed.available !== true)
+  const [menu, setMenu] = useState<CardMenu | null>(null);
+  // 开关菜单时沿用原来的卡片和渲染函数，避免重画整排拼图与倒影
+  const { usable, saved, cards } = useMemo(() => {
+    // 要播放统计的模板只在装了统计组件时出
+    const usable = HOME_CHANNEL_TEMPLATES.filter(
+      (template) => !template.statistics || feed.available === true,
+    );
+    const saved = channels.status === 'ready' ? channels.items : [];
+    const cards: ChannelCard[] = [
+      ...saved.map((channel) => ({ channel })),
+      ...usable
+        .filter(
+          (template) => !hidden.includes(template.id) && !channelWithQuery(saved, template.query),
+        )
+        .map((template) => ({ channel: templateChannel(template, t(template.label)), template })),
+    ];
+    return { usable, saved, cards };
+  }, [channels, feed.available, hidden, t]);
+  const renderCard = useCallback(
+    (card: ChannelCard) => (
+      <HomeChannelCard card={card} onMenu={(at, play) => setMenu({ card, at, play })} />
+    ),
+    [],
+  );
+  const full = !canAddChannel(channels);
+  const fullReason =
+    saved.length >= CHANNEL_LIMIT ? t('home.channelsFull', { count: CHANNEL_LIMIT }) : undefined;
+  const create = (next: HomeChannelDraft | undefined) => {
+    setDraft(next);
+    edit(null);
+  };
+  const target = menu?.card;
+  const pinned =
+    !!target &&
+    pins.items.some((pin) => pin.kind === 'channel' && pin.subject === target.channel.id);
+  const pinsFull = !pinned && pins.items.length >= HOME_PIN_LIMIT;
+  const commands = (card: ChannelCard, play: (() => void) | undefined): ContextMenuEntry[] => {
+    const { channel, template } = card;
+    const playItem: ContextMenuEntry = {
+      kind: 'command',
+      id: 'play',
+      label: t('album.play'),
+      icon: <Play16Regular />,
+      disabled: !play || busy,
+      onSelect: () => play?.(),
+    };
+    if (template)
+      return [
+        playItem,
+        {
+          kind: 'command',
+          id: 'save',
+          label: t('home.saveAsChannel'),
+          icon: <Save16Regular />,
+          disabled: full,
+          reason: fullReason,
+          onSelect: () => create({ name: channel.name, query: channel.query, sort: channel.sort }),
+        },
+        {
+          kind: 'command',
+          id: 'hide',
+          label: t('home.hideTemplate'),
+          icon: <EyeOff16Regular />,
+          onSelect: () => hideTemplate(store, template.id),
+        },
+      ];
+    return [
+      playItem,
+      {
+        kind: 'command',
+        id: 'pin',
+        label: t(pinned ? 'home.unpin' : 'home.pinToHome'),
+        icon: pinned ? <PinOff16Regular /> : <Pin16Regular />,
+        disabled: pins.readFailed || pinsFull,
+        reason: pinsFull ? t('home.pinLimit', { count: HOME_PIN_LIMIT }) : undefined,
+        onSelect: () =>
+          void home.pins.toggle({ kind: 'channel', subject: channel.id, name: channel.name }),
+      },
+      {
+        kind: 'command',
+        id: 'edit',
+        label: t('home.editChannel'),
+        icon: <Edit16Regular />,
+        disabled: channels.saving,
+        onSelect: () => edit(channel),
+      },
+      {
+        kind: 'command',
+        id: 'delete',
+        label: t('home.deleteChannel'),
+        icon: <Delete16Regular />,
+        disabled: channels.saving,
+        onSelect: () => remove(channel),
+      },
+      {
+        kind: 'command',
+        id: 'autoplaylist',
+        label: t('home.autoplaylist'),
+        icon: <Library16Regular />,
+        disabled: busy,
+        onSelect: () => void home.createAutoplaylist(channel),
+      },
+    ];
+  };
+  const newChannel = (
+    <MenuButton className={viewControls.field} icon={<Add20Regular />} disabledFocusable={full}>
+      {t('home.newChannel')}
+    </MenuButton>
+  );
+  const tail = (
+    <Menu surfaceMotion={MENU_SURFACE_MOTION}>
+      <MenuTrigger disableButtonEnhancement>
+        {fullReason ? (
+          <Tooltip content={fullReason} relationship="description">
+            {newChannel}
+          </Tooltip>
+        ) : (
+          newChannel
+        )}
+      </MenuTrigger>
+      <MenuSurface>
+        <MenuList aria-label={t('home.newChannel')}>
+          {usable.map((template) => (
+            <MenuItem
+              key={template.id}
+              onClick={() =>
+                create({ name: t(template.label), query: template.query, sort: 'random' })
               }
-              onClick={() => {
-                setDraft({ name: t(template.label), query: template.query, sort: 'random' });
-                edit(null);
-              }}
             >
               {t(template.label)}
-            </Button>
-          </Tooltip>
-        ))}
-      </div>
+            </MenuItem>
+          ))}
+          <MenuDivider />
+          <MenuItem onClick={() => create(undefined)}>{t('home.templateCustom')}</MenuItem>
+        </MenuList>
+      </MenuSurface>
+    </Menu>
+  );
+  return (
+    <HomeRow section="channels" title={t('home.channels')} tail={tail}>
       {channels.status === 'failed' && (
-        <p role="alert">
-          {t('home.channelsFailed')}{' '}
-          <Button className={viewControls.field} onClick={() => void home.channels.retry()}>
-            {t('album.retry')}
-          </Button>
-        </p>
+        <PageNotice
+          className={classes.notice}
+          intent="error"
+          action={{ label: t('album.retry'), run: () => void home.channels.retry() }}
+        >
+          {t('home.channelsFailed')}
+        </PageNotice>
       )}
-      {channels.status === 'loading' && <p role="status">{t('album.loading')}</p>}
-      {channels.status === 'ready' && !channels.items.length && <p>{t('home.noChannels')}</p>}
-      <div className={styles.list}>
-        {channels.items.map((channel) => (
-          <div key={channel.id} className={styles.row} data-home-item={channel.id}>
-            <Library20Regular aria-hidden />
-            <div className={styles.metadata}>
-              <button
-                type="button"
-                className={styles.name}
-                onClick={() => home.openChannel(channel)}
-                title={channel.name}
-              >
-                {channel.name}
-              </button>
-              <span className={styles.query} title={channel.query}>
-                {channel.query}
-              </span>
-            </div>
-            <Tooltip content={t('menu.more')} relationship="label">
-              <Button
-                appearance="subtle"
-                className={viewControls.icon}
-                icon={<MoreHorizontal20Regular />}
-                aria-label={t('menu.more')}
-                onClick={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  setMenu({ channel, at: { x: rect.left, y: rect.bottom } });
-                }}
-              />
-            </Tooltip>
-          </div>
-        ))}
-      </div>
+      {channels.status === 'loading' ? (
+        <SkeletonRail
+          id="channels"
+          label={t('home.channels')}
+          rowWidth={rowWidth}
+          shape={TALL_SHAPE}
+          items={TALL_SHAPE.per + 1}
+        >
+          <Bone
+            width="var(--rail-item)"
+            height="calc(var(--rail-item) * 4 / 3)"
+            radius="var(--radius-card)"
+          />
+        </SkeletonRail>
+      ) : cards.length ? (
+        <HomeRail
+          id="channels"
+          label={t('home.channels')}
+          rowWidth={rowWidth}
+          shape={TALL_SHAPE}
+          items={cards}
+          keyOf={keyOf}
+          render={renderCard}
+        />
+      ) : (
+        channels.status === 'ready' && <p>{t('home.noChannels')}</p>
+      )}
       <ContextMenu
+        modal
         at={menu?.at ?? null}
-        title={target?.name ?? ''}
-        targetKey={target?.id ?? ''}
+        title={target?.channel.name ?? ''}
+        targetKey={target?.channel.id ?? ''}
         backLabel={t('context.back')}
         onClose={() => setMenu(null)}
-        isCurrent={() => !!target && channels.items.includes(target)}
-        items={
-          target
-            ? [
-                {
-                  kind: 'command',
-                  id: 'edit',
-                  label: t('home.editChannel'),
-                  icon: <Edit20Regular />,
-                  disabled: channels.saving,
-                  onSelect: () => edit(target),
-                },
-                {
-                  kind: 'command',
-                  id: 'delete',
-                  label: t('home.deleteChannel'),
-                  icon: <Delete20Regular />,
-                  disabled: channels.saving,
-                  onSelect: () => remove(target),
-                },
-                {
-                  kind: 'command',
-                  id: 'autoplaylist',
-                  label: t('home.autoplaylist'),
-                  icon: <Library20Regular />,
-                  disabled: busy,
-                  onSelect: () => void home.createAutoplaylist(target),
-                },
-              ]
-            : []
-        }
+        isCurrent={() => !!target && cards.some((card) => card.channel.id === target.channel.id)}
+        items={menu ? commands(menu.card, menu.play) : []}
       />
       {editing !== undefined && (
         <HomeChannelDialog channel={editing} draft={draft} onClose={() => edit(undefined)} />
@@ -182,9 +290,6 @@ export function HomeChannels() {
               {channels.saveFailed && <p role="alert">{t('home.savedFailed')}</p>}
             </DialogContent>
             <DialogActions>
-              <Button disabled={channels.saving} onClick={() => remove(null)}>
-                {t('common.cancel')}
-              </Button>
               <Button
                 appearance="primary"
                 disabled={channels.saving}
@@ -197,10 +302,18 @@ export function HomeChannels() {
               >
                 {t('home.deleteChannel')}
               </Button>
+              <Button
+                className={viewControls.field}
+                data-dialog-focus
+                disabled={channels.saving}
+                onClick={() => remove(null)}
+              >
+                {t('common.cancel')}
+              </Button>
             </DialogActions>
           </DialogBody>
         </DialogSurface>
       </Dialog>
-    </section>
+    </HomeRow>
   );
 }

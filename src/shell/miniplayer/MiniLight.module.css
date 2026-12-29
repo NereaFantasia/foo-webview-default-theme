@@ -1,0 +1,79 @@
+/* 光的高度。停稳后写像素，换形态时跟着窗口过渡；进出途中按窗口的比例，铺满时一起变
+   只写在光这一层：可继承的变量在根上过渡时，每一帧都要重算歌词、列表等全部后代的样式 */
+@property --mini-rise {
+  syntax: '<length-percentage>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* 颗粒按柔光混合，与光放在同一层里：混合时取得到底色，纯黑与纯白处不留颗粒 */
+.lights {
+  --mini-rise: 178px;
+
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  isolation: isolate;
+  pointer-events: none;
+  transition: --mini-rise var(--motion-slow) var(--motion-curve-point-to-point);
+}
+
+.lights[data-form='compact'] {
+  --mini-rise: 99px;
+}
+
+.lights[data-moving] {
+  --mini-rise: 44%;
+
+  transition: none;
+}
+
+.lights[data-moving][data-form='compact'] {
+  --mini-rise: 80%;
+}
+
+.lights[data-moving][data-form='panel'] {
+  --mini-rise: 37%;
+}
+
+.lights[data-moving][data-form='bleed'] {
+  --mini-rise: 58%;
+}
+
+.light {
+  position: absolute;
+  inset: 0;
+}
+
+/* 换曲时新的一层盖在旧的上面淡入。单独一层时不播，进出的淡变由 `miniTransition.ts` 负责 */
+.light + .light {
+  animation: arrive var(--motion-slow) var(--curveLinear);
+}
+
+/* 随拍亮起的两层，平时是暗的 */
+.glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.grain {
+  position: absolute;
+  inset: 0;
+  background-image: url('/cover-grain.png');
+  opacity: 0.1;
+  mix-blend-mode: soft-light;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .lights {
+    display: none;
+  }
+}

@@ -1,22 +1,33 @@
 import { atom } from 'jotai/vanilla';
 import { fb } from 'foo-webview-sdk/bridge';
 import type { MessageKey } from '../i18n/en.ts';
-import { albumKeyOf, trackAlbumArtistOf, trackPathOf } from '../host/libraryContract.ts';
+import {
+  albumGroupsAtom,
+  albumKeyOf,
+  builtinAlbumKeyOf,
+  resolveAlbumKey,
+  trackAlbumArtistOf,
+  trackPathOf,
+  type AlbumKey,
+} from '../host/libraryContract.ts';
 import { albumsAtom } from '../library/albums.ts';
 import { libraryTracksAtom } from '../library/libraryTracks.ts';
+import { readRecentListens } from '../playback/listenHistory.ts';
 import { playlistsAtom } from '../playback/playlists.ts';
 import { historyAtom } from '../nav/navHistory.ts';
 import { exclusive, PLAY_LIMIT } from '../playback/libraryView.ts';
 import { createQueryAutoplaylist, playByQuery } from '../library/libraryQueryFill.ts';
-import { CHANNEL_PREVIEW_LIMIT, startChannelQuery } from '../library/home/channelQuery.ts';
+import { startChannelQuery } from '../library/home/channelQuery.ts';
+import { loadHiddenTemplates } from '../library/home/homeChannelTemplates.ts';
 import { CHANNEL_SORT_PATTERNS, startHomeChannels } from '../library/home/homeChannels.ts';
 import { startHomeFeed } from '../library/home/homeFeed.ts';
-import type { LibraryMirrorService } from '../library/mirror/libraryMirror.ts';
 import { startHomeOnline, type HomeOnlineDeps } from '../library/home/homeOnline.ts';
 import { startHomeOverview } from '../library/home/homeOverview.ts';
 import { startHomeRecent } from '../library/home/homeRecent.ts';
+import { HOME_LISTENS_READ } from '../library/home/homeListened.ts';
 import { homePinKey, startHomePins, type HomePin } from '../library/home/homePins.ts';
 import { loadHomeSections } from '../library/home/homeSections.ts';
+import { lastListened } from '../library/home/homeSeed.ts';
 import { homeGemQuery } from '../library/home/homeModel.ts';
 import type { HomeServices } from '../library/home/homeContext.ts';
 import type { AppServices } from './services.ts';
@@ -36,23 +47,36 @@ export function startHomeIntegration(
     | 'playbackSource'
     | 'history'
     | 'songs'
+    | 'rightCard'
     | 'configWriter'
     | 'backend'
   >,
   /** 在线音乐的请求入口与状态，供首页的在线行使用 */
   music: Omit<HomeOnlineDeps, 'now'>,
-  mirror: Pick<LibraryMirrorService, 'enabled' | 'ready'>,
 ): HomeServices {
   const { store, albums, trackActions, albumList, playbackSource, history, songs } = services;
+  const { card } = services.rightCard;
   loadHomeSections(store);
-  const feed = startHomeFeed(store, albumList.tracks, fb, {
-    ...services.backend,
-    enabled: mirror.enabled,
-    ready: mirror.ready,
-  });
+  loadHiddenTemplates(store);
+  const feed = startHomeFeed(store, albumList.tracks, albumList.stats, fb);
   const recent = startHomeRecent(store);
   const overview = startHomeOverview(store);
-  const online = startHomeOnline(store, music);
+  const online = startHomeOnline(store, {
+    ...music,
+    listens: (signal) =>
+      readRecentListens(services.backend, { limit: HOME_LISTENS_READ, online: true }, { signal }),
+    lastListened: (signal) =>
+      lastListened(
+        store,
+        {
+          feed: feed.state,
+          client: music.client,
+          lastEntry: async (abort) =>
+            (await readRecentListens(services.backend, { limit: 1 }, { signal: abort }))[0],
+        },
+        signal,
+      ),
+  });
   const pins = startHomePins(store);
   const channels = startHomeChannels(store, undefined, services.configWriter);
   const pinChoices = atom<readonly HomePin[]>((get) => {
@@ -63,7 +87,7 @@ export function startHomeIntegration(
       ...(catalog.status === 'ready'
         ? catalog.albums.map((album): HomePin => ({
             kind: 'album',
-            subject: albumKeyOf(album),
+            subject: builtinAlbumKeyOf(album),
             name: album.name,
           }))
         : []),
@@ -85,6 +109,10 @@ export function startHomeIntegration(
   });
   const notice = atom<MessageKey | null>(null);
   const busy = atom(false);
+  const editing = atom((get) => get(card.view).lent);
+  const stopEditing = store.sub(historyAtom, () => {
+    if (store.get(editing) && store.get(historyAtom).place.id !== 'home') card.lend(false);
+  });
   let disposed = false;
 
   async function run(action: (current: () => boolean) => Promise<boolean>) {
@@ -118,8 +146,26 @@ export function startHomeIntegration(
       if (!disposed) store.set(notice, message);
     },
     busy,
-    createQuery: (preview = false) =>
-      startChannelQuery(store, preview ? CHANNEL_PREVIEW_LIMIT : undefined),
+    editing,
+    edit: card.lend,
+    createQuery: (limit) => startChannelQuery(store, limit),
+    playChannel: (channel, start) =>
+      run((current) =>
+        trackActions.playWith(
+          () =>
+            playByQuery(
+              fb,
+              {
+                query: channel.query,
+                sort: CHANNEL_SORT_PATTERNS[channel.sort],
+                descending: false,
+              },
+              start ?? 'shuffle',
+              current,
+            ),
+          { kind: 'songs', subject: channel.query, name: channel.name },
+        ),
+      ),
     playAlbum: (album) => run(() => albums.actions.play(album)),
     playGem: (track, mode) =>
       run(() =>
@@ -188,16 +234,21 @@ export function startHomeIntegration(
     },
     openChannel: (channel) => history.navigate({ id: 'channel', subject: channel.id }),
     openPin(pin) {
+      if (pin.kind === 'album') {
+        // 固定时记的是宿主规则的键，经分组表换成当前清单的键
+        const key = resolveAlbumKey(pin.subject as AlbumKey, store.get(albumGroupsAtom));
+        const album = store.get(albumsAtom).albums.find((item) => albumKeyOf(item) === key);
+        if (album) services.albumDetail.open(album);
+        return;
+      }
       if (!store.get(pinChoices).some((item) => homePinKey(item) === homePinKey(pin))) return;
       if (pin.kind === 'playlist') services.playlistPlaces.open(pin.subject);
-      else if (pin.kind === 'channel') history.navigate({ id: 'channel', subject: pin.subject });
-      else {
-        const album = store.get(albumsAtom).albums.find((item) => albumKeyOf(item) === pin.subject);
-        if (album) services.albumDetail.open(album);
-      }
+      else history.navigate({ id: 'channel', subject: pin.subject });
     },
     dispose() {
       disposed = true;
+      stopEditing();
+      card.lend(false);
       feed.dispose();
       recent.dispose();
       overview.dispose();

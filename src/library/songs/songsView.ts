@@ -1,5 +1,10 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
-import { albumKeyOf, trackAlbumKeyOf, type Album } from '../../host/libraryContract.ts';
+import {
+  albumKeyOf,
+  groupedAlbumKeyOf,
+  type Album,
+  type AlbumGroups,
+} from '../../host/libraryContract.ts';
 import type { TableRowItem, TableTrack } from '../../table/tableItems.ts';
 import type { TrackStats } from '../album-list/listSort.ts';
 import { withStats } from '../playStats.ts';
@@ -42,11 +47,12 @@ export function buildSongsView(
 export function albumLookupOf(
   albums: readonly Album[],
   byHandle: ReadonlyMap<string, LibraryTrack>,
+  groups: AlbumGroups | null,
 ): (track: TableTrack) => Album | undefined {
   const index = new Map(albums.map((album) => [albumKeyOf(album), album]));
   return (track) => {
     const full = byHandle.get(track.handle);
-    const key = full ? trackAlbumKeyOf(full) : null;
+    const key = full ? groupedAlbumKeyOf(full, groups) : null;
     return key ? index.get(key) : undefined;
   };
 }

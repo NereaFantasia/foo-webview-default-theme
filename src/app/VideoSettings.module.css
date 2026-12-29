@@ -1,0 +1,17 @@
+/* 行的左内边距多让出图标列，比右边宽；预览的排布区向左伸进这一截，左右到卡边等距 */
+.stage {
+  margin-left: calc(var(--settings-row-end) - var(--settings-row-start));
+}
+
+/* 预览代替视频画面：21:9，最大 560×240，窄时随排布区缩小，宽时相对卡片居中。图是固定的湖山风景，
+   雪山与倒影居中，上沿是亮的天空与暗的树林，下沿是亮的倒影夹在暗的树影之间，字幕在上在下都同时压着
+   亮处与暗处；深浅主题用同一张 */
+.preview {
+  position: relative;
+  max-width: 560px;
+  margin-inline: auto;
+  aspect-ratio: 21 / 9;
+  overflow: hidden;
+  border-radius: var(--borderRadiusMedium);
+  background: url('/subtitle-preview.jpg') center / cover no-repeat;
+}

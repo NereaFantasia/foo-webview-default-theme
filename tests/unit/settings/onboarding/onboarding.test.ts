@@ -122,11 +122,11 @@ describe('新人引导：换步与收尾', () => {
     service.next();
     service.next();
     service.next();
-    expect(store.get(service.state)).toMatchObject({ step: 'update', direction: 'forward' });
+    expect(store.get(service.state)).toMatchObject({ step: 'online', direction: 'forward' });
     service.next();
-    expect(store.get(service.state).step).toBe('update');
+    expect(store.get(service.state).step).toBe('online');
     service.back();
-    expect(store.get(service.state)).toMatchObject({ step: 'tray', direction: 'back' });
+    expect(store.get(service.state)).toMatchObject({ step: 'system', direction: 'back' });
   });
 
   it('完成时关掉并写下带版本的记录', async () => {
@@ -160,19 +160,5 @@ describe('新人引导：换步与收尾', () => {
     void service.finish('skipped');
     service.next();
     expect(store.get(service.state)).toMatchObject({ open: false, step: 'library' });
-  });
-});
-
-describe('新人引导：重启前先写记录', () => {
-  it('save 只写记录、引导还开着；之后完成只关掉，不再写', async () => {
-    const env = setup();
-    await vi.waitFor(() => expect(env.store.get(env.service.state).open).toBe(true));
-    await expect(env.service.save('completed')).resolves.toBe(true);
-    expect(env.store.get(env.service.state).open).toBe(true);
-    expect(env.host.config.get(ONBOARDING_KEY)).toEqual({ version: 1, outcome: 'completed' });
-    await expect(env.service.finish('skipped')).resolves.toBe(true);
-    expect(env.store.get(env.service.state).open).toBe(false);
-    expect(env.host.config.get(ONBOARDING_KEY)).toEqual({ version: 1, outcome: 'completed' });
-    expect(env.host.callsTo('config.set')).toHaveLength(1);
   });
 });

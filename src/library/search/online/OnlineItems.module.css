@@ -1,30 +1,38 @@
-/* 曲目表：封面、标题、艺人、专辑、音质、时长；列头与行共用这一套列宽 */
+/* 曲目表：封面、标题、艺人、专辑、音质、时长；列头与分列的行共用这一套列宽 */
 .header,
-.row {
+.columns {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 56px 28px 44px;
+  grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 72px 28px 44px;
   align-items: center;
   gap: var(--spacingHorizontalM);
   padding: 0 var(--spacingHorizontalM);
-}
-/* 在线列表：前面多序号，行尾多 ⋯；专辑那一种不出封面与专辑 */
-.header[data-layout='list'],
-.row[data-layout='list'] {
-  grid-template-columns:
-    28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr)
-    56px 28px 44px 24px;
-}
-.header[data-layout='album'],
-.row[data-layout='album'] {
-  grid-template-columns: 28px minmax(0, 5fr) minmax(0, 3fr) 56px 28px 44px 24px;
 }
 /* 收藏页：序号、封面、标题、艺人、专辑、收藏时间、音质、心形、时长、⋯ */
 .header[data-layout='favorites'],
 .row[data-layout='favorites'] {
   grid-template-columns:
     28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(96px, 1fr)
-    56px 28px 44px 24px;
+    72px 28px 44px 24px;
+}
+/* 资料库：没有收藏时间一列 */
+.header[data-layout='library'],
+.row[data-layout='library'] {
+  grid-template-columns:
+    28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr)
+    72px 28px 44px 24px;
+}
+/* 本地收藏：心形前多一列平台 */
+.header[data-layout='localFavorites'],
+.row[data-layout='localFavorites'] {
+  grid-template-columns:
+    28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(96px, 1fr)
+    72px 20px 28px 44px 24px;
+}
+.platform {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .added {
   overflow: hidden;
@@ -34,21 +42,37 @@
   white-space: nowrap;
 }
 /* 内容区放不下时先收收藏时间与音质，再收专辑；档位由页面根上的 data-tier 给 */
-[data-tier='medium'] .header[data-layout='favorites'],
-[data-tier='medium'] .row[data-layout='favorites'],
-[data-tier='narrow'] .header[data-layout='favorites'],
-[data-tier='narrow'] .row[data-layout='favorites'] {
+[data-tier='medium'] .header:is([data-layout='favorites'], [data-layout='library']),
+[data-tier='medium'] .row:is([data-layout='favorites'], [data-layout='library']) {
   grid-template-columns: 28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 28px 44px 24px;
 }
-[data-tier='narrow'] .header[data-layout='favorites'],
-[data-tier='narrow'] .row[data-layout='favorites'] {
+[data-tier='narrow'] .header:is([data-layout='favorites'], [data-layout='library']),
+[data-tier='narrow'] .row:is([data-layout='favorites'], [data-layout='library']) {
   grid-template-columns: 28px 32px minmax(0, 3fr) minmax(0, 2fr) 28px 44px 24px;
+}
+[data-tier='medium'] .header[data-layout='localFavorites'],
+[data-tier='medium'] .row[data-layout='localFavorites'] {
+  grid-template-columns:
+    28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 20px 28px 44px
+    24px;
+}
+[data-tier='narrow'] .header[data-layout='localFavorites'],
+[data-tier='narrow'] .row[data-layout='localFavorites'] {
+  grid-template-columns: 28px 32px minmax(0, 3fr) minmax(0, 2fr) 20px 28px 44px 24px;
 }
 [data-tier='medium'] [data-layout='favorites'] .added,
 [data-tier='medium'] [data-layout='favorites'] .quality,
 [data-tier='narrow'] [data-layout='favorites'] .added,
 [data-tier='narrow'] [data-layout='favorites'] .quality,
-[data-tier='narrow'] [data-layout='favorites'] .album {
+[data-tier='narrow'] [data-layout='favorites'] .album,
+[data-tier='medium'] [data-layout='library'] .quality,
+[data-tier='narrow'] [data-layout='library'] .quality,
+[data-tier='narrow'] [data-layout='library'] .album,
+[data-tier='medium'] [data-layout='localFavorites'] .added,
+[data-tier='medium'] [data-layout='localFavorites'] .quality,
+[data-tier='narrow'] [data-layout='localFavorites'] .added,
+[data-tier='narrow'] [data-layout='localFavorites'] .quality,
+[data-tier='narrow'] [data-layout='localFavorites'] .album {
   display: none;
 }
 .number {
@@ -84,6 +108,10 @@
 .row[data-selected] .more,
 .row[data-focused] .more {
   opacity: 1;
+}
+/* 没露出时不占图层，见 `global.css` */
+.row:not(:hover) .more {
+  --press-layer: auto;
 }
 .more:hover {
   background-color: var(--state-hover);
@@ -130,8 +158,20 @@
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
-.row {
+.columns {
   height: 40px;
+}
+/* 概览里的行，行高与 `TrackColumns` 一致 */
+.compact {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  min-width: 0;
+  gap: var(--spacingHorizontalM);
+  padding: 0 var(--spacingHorizontalS);
+}
+.row {
   border-radius: var(--borderRadiusMedium);
   color: var(--colorNeutralForeground2);
   font-size: var(--fontSizeBase300);
@@ -155,7 +195,7 @@
 .row .title {
   color: var(--colorNeutralForeground1);
 }
-/* 置灰在前、正在播放在后：两者同时成立时文字写强调色，封面与徽标仍是变淡的样子，两种状态都看得出 */
+/* 置灰在前、正在播放在后：两者同时成立时文字写强调色，封面仍是变淡的样子，两种状态都看得出 */
 .row[data-dimmed] {
   color: var(--colorNeutralForegroundDisabled);
 }
@@ -163,16 +203,13 @@
 .row[data-dimmed] .quality {
   color: inherit;
 }
-.row[data-dimmed] .badge {
-  border-color: var(--colorNeutralStrokeDisabled);
-  color: var(--colorNeutralForegroundDisabled);
-}
 .row[data-dimmed] .cover {
   opacity: 0.4;
 }
 .row[data-playing],
 .row[data-playing] .title,
 .row[data-playing] .quality {
+  --format-badge-text: var(--colorBrandForeground1);
   color: var(--colorBrandForeground1);
 }
 @media (forced-colors: active) {
@@ -188,7 +225,7 @@
 }
 .title {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   min-width: 0;
   gap: var(--spacingHorizontalS);
 }
@@ -198,15 +235,19 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.badge {
-  flex: none;
-  padding: 0 var(--spacingHorizontalXS);
-  border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
-  border-radius: var(--borderRadiusSmall);
-  color: var(--colorNeutralForeground2);
-  font-size: var(--fontSizeBase100);
-  font-weight: var(--fontWeightSemibold);
-  line-height: var(--lineHeightBase100);
+/* 放不下时先截断这一段，曲名后截断 */
+.coverOf {
+  flex: 0 9999 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row[data-dimmed] .coverOf,
+.row[data-playing] .coverOf {
+  color: inherit;
 }
 /* 补全图标与标记同一位置；只有图形，名字与说明在无障碍名称和悬停提示里 */
 .unblocked {
@@ -244,14 +285,13 @@
   height: 50%;
   color: var(--text-muted);
 }
-/* 最佳匹配与下拉里的在线曲目：与本地结果页的行同高，左图 40 */
-.suggestion,
-.best {
+/* 下拉里的行：与媒体库的行同高，左图 40 */
+.suggestion {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   width: 100%;
-  height: 56px;
+  height: 52px;
   gap: var(--spacingHorizontalM);
   padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
   border: none;
@@ -260,22 +300,6 @@
   color: var(--colorNeutralForeground1);
   font: inherit;
   text-align: start;
-}
-button.best {
-  cursor: pointer;
-  transition: background-color var(--motion-faster) var(--curveLinear);
-}
-button.best:hover {
-  background-color: var(--state-hover);
-}
-button.best:active {
-  background-color: var(--state-pressed);
-}
-button.best:focus-visible {
-  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
-  outline-offset: -2px;
-}
-.suggestion {
   cursor: pointer;
   transition: background-color var(--motion-faster) var(--curveLinear);
 }
@@ -288,6 +312,9 @@ button.best:focus-visible {
 .suggestion[data-selected] {
   background-image: linear-gradient(var(--bg-selected), var(--bg-selected));
 }
+.suggestion[data-playing] .name {
+  color: var(--colorBrandForeground1);
+}
 @media (forced-colors: active) {
   .suggestion[data-selected] {
     border-block-end: var(--strokeWidthThick) solid Highlight;
@@ -299,23 +326,22 @@ button.best:focus-visible {
   font-size: var(--fontSizeBase200);
   font-variant-numeric: tabular-nums;
 }
-.bestLabels {
+.labels {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   gap: var(--spacingVerticalXXS);
 }
-.bestTitle {
+.name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--fontSizeBase300);
-  font-weight: var(--fontWeightMedium);
   line-height: var(--lineHeightBase300);
 }
 /* 艺人与专辑只占一行：通用的元数据行会折行，这里改成不折、各项按宽截断，免得压到下一行 */
-.bestFields {
+.fields {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -325,18 +351,18 @@ button.best:focus-visible {
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
+.line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
 @media (max-width: 640px) {
   .header,
-  .row {
+  .columns {
     grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) 44px;
-  }
-  .header[data-layout='list'],
-  .row[data-layout='list'] {
-    grid-template-columns: 28px 32px minmax(0, 3fr) minmax(0, 2fr) 44px 24px;
-  }
-  .header[data-layout='album'],
-  .row[data-layout='album'] {
-    grid-template-columns: 28px minmax(0, 3fr) minmax(0, 2fr) 44px 24px;
   }
   .album,
   .quality {

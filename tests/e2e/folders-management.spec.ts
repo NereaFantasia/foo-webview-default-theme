@@ -323,6 +323,7 @@ test('选中曲目的回收站确认使用固定文件对象，取消不执行�
   await page.getByRole('menuitem', { name: '移入回收站…', exact: true }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByText(FOLDER_TRACKS[0]!.absolutePath, { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeFocused();
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   expect(env.host.callsTo('file.delete')).toEqual([]);
   await row.click({ button: 'right' });

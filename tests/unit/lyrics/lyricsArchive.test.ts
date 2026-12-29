@@ -2,6 +2,7 @@ import { parseLyricsText } from '../../../src/lyrics/lyricsText.ts';
 import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import {
+  LYRICS_ARCHIVE_LIMIT,
   lyricsVersion,
   readSavedLyrics,
   startLyricsArchive,
@@ -9,7 +10,7 @@ import {
 } from '../../../src/lyrics/lyricsArchive.ts';
 import type { LyricsTarget } from '../../../src/lyrics/lyricsService.ts';
 import { createMemoryConfigWriter } from '../../fixtures/dataWriter.ts';
-import { hostFailure } from '../../fixtures/hostAnswers.ts';
+import { hostFailure, type ConfigValue } from '../../fixtures/hostAnswers.ts';
 import { installFakeHost } from '../../fixtures/unitHost.ts';
 
 const track = (key = 'a', local = true): LyricsTarget => ({
@@ -47,8 +48,8 @@ const lyrics: LyricsReady = {
   },
 };
 
-function setup() {
-  const host = installFakeHost();
+function setup(config: Readonly<Record<string, ConfigValue>> = {}) {
+  const host = installFakeHost({ config });
   const store = createStore();
   const target = atom<LyricsTarget | null>(track());
   const service = startLyricsArchive(store, target, host.fb, createMemoryConfigWriter(host.fb));
@@ -227,5 +228,60 @@ describe('曲目歌词存档', () => {
     expect(
       readSavedLyrics(JSON.stringify({ ...lyrics, content: { kind: 'plain', lines: [4] } })),
     ).toBeNull();
+  });
+});
+
+describe('存档的上限、占用与清除', () => {
+  const keyOf = (name: string) => `defaultTheme.lyrics.track.${name}`;
+  const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+  it('占用只数歌词存档的键；没有存档时为零', async () => {
+    expect(await setup().service.usage()).toEqual({ count: 0, bytes: 0 });
+    const record = { selected: '', offsets: { v: 1 } };
+    const env = setup({ [keyOf('b')]: record, 'defaultTheme.other': { big: 'x'.repeat(100) } });
+    expect(await env.service.usage()).toEqual({ count: 1, bytes: bytesOf(record) });
+  });
+
+  it('读不出整份设置时占用失败', async () => {
+    const env = setup();
+    env.host.answer('config.getAll', hostFailure('OPERATION_FAILED'));
+    await expect(env.service.usage()).rejects.toThrow();
+  });
+
+  it('存满时新的默认歌词不写入并标出已满，校正照常保存', async () => {
+    const padding = { selected: '', offsets: {}, padding: 'x'.repeat(LYRICS_ARCHIVE_LIMIT - 100) };
+    const env = setup({ [keyOf('full')]: padding });
+    expect(await env.service.select('a', lyrics)).toBe(false);
+    expect(env.store.get(env.service.full)).toBe(true);
+    expect(env.host.config.get(keyOf('a'))).toBeUndefined();
+    expect(await env.service.setOffset('a', lyricsVersion(lyrics), 0.5)).toBe(true);
+    expect(env.host.config.get(keyOf('a'))).toMatchObject({ selected: '' });
+    env.service.dismissFull();
+    expect(env.store.get(env.service.full)).toBe(false);
+  });
+
+  it('数不出占用时照常设为默认', async () => {
+    const env = setup();
+    env.host.answer('config.getAll', hostFailure('OPERATION_FAILED'));
+    expect(await env.service.select('a', lyrics)).toBe(true);
+    expect(env.store.get(env.service.full)).toBe(false);
+  });
+
+  it('清除删掉全部存档，连同读不懂的记录；其他设置留着，当前曲目回到没有默认歌词', async () => {
+    const env = setup({ [keyOf('broken')]: 'not a record', 'defaultTheme.other': { on: true } });
+    await env.service.select('a', lyrics);
+    expect(env.store.get(env.service.selected)).not.toBeNull();
+    await env.service.clear();
+    expect([...env.host.config.keys()]).toEqual(['defaultTheme.other']);
+    expect(env.store.get(env.service.selected)).toBeNull();
+    expect(await env.service.usage()).toEqual({ count: 0, bytes: 0 });
+  });
+
+  it('读不出整份设置时清除失败，什么都不删', async () => {
+    const env = setup();
+    await env.service.select('a', lyrics);
+    env.host.answer('config.getAll', hostFailure('OPERATION_FAILED'));
+    await expect(env.service.clear()).rejects.toThrow();
+    expect(env.host.config.has(keyOf('a'))).toBe(true);
   });
 });

@@ -1,0 +1,116 @@
+/* 首页一行的缩小版，52 × 32。块的底色取前景色混入透明，叠在面板的行底上 */
+.thumb {
+  --part: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --bone: color-mix(in srgb, var(--text-primary) 20%, transparent);
+
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+  width: 52px;
+  height: 32px;
+}
+
+.art {
+  display: block;
+  flex: none;
+  border-radius: var(--borderRadiusSmall);
+  background: var(--bone) center / cover no-repeat;
+}
+
+.line {
+  display: none;
+  flex: 1;
+  height: 2px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--bone);
+}
+
+.thumb[data-form='tall'] .art {
+  height: 24px;
+}
+
+.thumb[data-form='tile'] .art {
+  aspect-ratio: 1;
+}
+
+.thumb[data-form='quick'],
+.thumb[data-form='track'] {
+  grid-template-columns: repeat(2, 1fr);
+  align-content: center;
+  gap: var(--spacingVerticalXS);
+}
+
+.thumb[data-form='quick'] .part,
+.thumb[data-form='track'] .part {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXXS);
+}
+
+.thumb[data-form='quick'] .part {
+  overflow: hidden;
+  padding-inline-end: var(--spacingHorizontalXXS);
+  border-radius: var(--borderRadiusSmall);
+  background: var(--part);
+}
+
+.thumb[data-form='quick'] .art {
+  border-radius: 0;
+}
+
+.thumb[data-form='quick'] .art,
+.thumb[data-form='track'] .art {
+  width: 11px;
+  height: 11px;
+}
+
+.thumb[data-form='quick'] .line,
+.thumb[data-form='track'] .line {
+  display: block;
+}
+
+.thumb[data-form='rank'] {
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--spacingHorizontalXXS);
+}
+
+.thumb[data-form='rank'] .part {
+  display: grid;
+  gap: var(--spacingHorizontalXXS);
+  padding: var(--spacingHorizontalXXS);
+  border-radius: var(--borderRadiusSmall);
+  background: var(--part);
+}
+
+.thumb[data-form='rank'] .art {
+  width: 12px;
+  height: 12px;
+}
+
+.thumb[data-form='rank'] .line {
+  display: block;
+}
+
+.thumb[data-form='stats'] {
+  grid-template-columns: repeat(4, 1fr);
+  align-items: end;
+  gap: var(--spacingHorizontalXXS);
+}
+
+.thumb[data-form='stats'] .art {
+  height: 14px;
+}
+
+.thumb[data-form='stats'] .part:nth-child(2) .art {
+  height: 24px;
+}
+
+.thumb[data-form='stats'] .part:nth-child(3) .art {
+  height: 9px;
+}
+
+.thumb[data-form='stats'] .part:nth-child(4) .art {
+  height: 18px;
+}
