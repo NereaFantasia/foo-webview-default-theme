@@ -40,6 +40,35 @@ test('靠近右边缘自动向左翻，悬停跨入时子菜单在上，指针�
   ).toBe(true);
 });
 
+test('键上没有文字时菜单与浮层盖在键上长出来，有文字时在键的下方展开；右键从指针处弹开', async ({
+  page,
+}) => {
+  await page.goto('/?keys');
+  const open = async (name: string, button: 'left' | 'right' = 'left') => {
+    const key = page.locator(`[data-key="${name}"]`);
+    const box = (await key.boundingBox())!;
+    await key.click({ button, position: { x: 12, y: 10 } });
+    const menu = page.locator(`[data-menu-of="${name}"]`);
+    await finish(menu);
+    const at = (await menu.boundingBox())!;
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    return { key: box, menu: at };
+  };
+  for (const name of ['icon', 'badge', 'popover-icon']) {
+    const { key, menu } = await open(name);
+    expect(Math.abs(menu.y - key.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(menu.x - key.x)).toBeLessThanOrEqual(1);
+  }
+  for (const name of ['text', 'popover-text']) {
+    const { key, menu } = await open(name);
+    expect(menu.y).toBeGreaterThanOrEqual(key.y + key.height - 1);
+  }
+  const context = await open('context', 'right');
+  expect(Math.abs(context.menu.x - context.key.x - 12)).toBeLessThanOrEqual(1);
+  expect(Math.abs(context.menu.y - context.key.y - 10)).toBeLessThanOrEqual(1);
+});
+
 test('右键菜单淡出期间对象失效，仍通知关闭并清除旧对象', async ({ page }) => {
   await page.route('**/src/main.tsx', (route) =>
     route.fulfill({

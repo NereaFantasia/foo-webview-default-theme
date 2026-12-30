@@ -28,7 +28,7 @@ import { startBiographyArtistImages } from '../library/biography/local/biography
 import { startBiographyOnlinePhoto } from '../library/biography/online/biographyOnlinePhoto.ts';
 import { ARTIST_MOTION_PREF } from '../library/biography/online/motionPref.ts';
 import { onlinePhotoOf, onlinePhotoReady } from '../library/biography/online/onlinePhotoSource.ts';
-import { startLastfmKey } from '../library/biography/lastfm-api/lastfmKey.ts';
+import { isLastfmKeyProblem, startLastfmKey } from '../library/biography/lastfm-api/lastfmKey.ts';
 import { localAlbumsOf, startBiographyInput } from '../library/biography/biographyInput.ts';
 import { startBiographyResources } from '../library/biography/biographyResources.ts';
 import { artistAlbumsKeyOf, type ArtistAlbumsService } from '../library/online/artistAlbums.ts';
@@ -56,7 +56,8 @@ export function startBiographyIntegration({
   artistAlbums,
   onlineLists,
   appleMusic,
-}: Pick<AppServices, 'store' | 'rightCard' | 'configWriter' | 'appleMusic'> & {
+  musicbrainz,
+}: Pick<AppServices, 'store' | 'rightCard' | 'configWriter' | 'appleMusic' | 'musicbrainz'> & {
   readonly settingsNav: Pick<SettingsNavService, 'open'>;
   /** 在线曲目的艺人按平台上的专辑认人时取名单 */
   readonly artistAlbums: Pick<ArtistAlbumsService, 'artists' | 'want' | 'retry'>;
@@ -76,6 +77,7 @@ export function startBiographyIntegration({
     undefined,
     () => store.get(lastfmKey.key),
     appleMusic,
+    musicbrainz,
   );
   const visible = atom(document.visibilityState !== 'hidden');
   const updateVisibility = () => store.set(visible, document.visibilityState !== 'hidden');
@@ -214,7 +216,7 @@ export function startBiographyIntegration({
     store.sub(text.state, () => {
       const { problem, detailsProblem, fallbackProblem } = store.get(text.state);
       for (const item of [problem, detailsProblem, fallbackProblem])
-        if (item === 'keyInvalid' || item === 'keySuspended') lastfmKey.report(item);
+        if (isLastfmKeyProblem(item)) lastfmKey.report(item);
     }),
     store.sub(candidates, () => {
       const name = store.get(picked);

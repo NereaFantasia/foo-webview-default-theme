@@ -55,9 +55,12 @@ const found: Search = async () => ({
 /** 不理会撤销、等测试放行才答的搜索：卸载要等它结束才开始删 */
 function stuck() {
   let release = () => {};
-  let seen: AbortSignal | null = null;
+  let started = false;
+  let aborted = false;
   const search: Search = (input, signal) => {
-    seen = signal;
+    started = true;
+    // 像真实来源那样监听：合并出来的信号没人监听时，Node 24.16 会在回收内存后丢掉撤销
+    signal.addEventListener('abort', () => (aborted = true));
     return new Promise((resolve) => {
       release = () => resolve(found(input, signal));
     });
@@ -65,8 +68,9 @@ function stuck() {
   return {
     search,
     release: () => release(),
+    started: () => vi.waitFor(() => expect(started).toBe(true), 5000),
     /** 卸载已经开始：它撤销了这次搜索 */
-    aborted: () => seen?.aborted === true,
+    aborted: () => aborted,
   };
 }
 
@@ -459,6 +463,7 @@ describe('卸载在线音乐组件', () => {
     const held = stuck();
     const env = await setup({ search: held.search });
     const searching = env.call('/music/search', SEARCH);
+    await held.started();
     const uninstalling = env.uninstall('lxserver');
     await vi.waitFor(() => expect(held.aborted()).toBe(true));
     const acting = env.call('/music/lx', {});
@@ -474,6 +479,7 @@ describe('卸载在线音乐组件', () => {
     const held = stuck();
     const env = await setup({ search: held.search });
     const searching = env.call('/music/search', SEARCH);
+    await held.started();
     const page = new AbortController();
     const uninstalling = env
       .call('/music/uninstall', { component: 'ncm', favorites: false, sources: false }, page.signal)

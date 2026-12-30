@@ -9,6 +9,7 @@ import {
   MUSIC_FAILURE_LIMIT,
   type MusicFailureCode,
   type MusicStreamFailure,
+  type MusicStreamFailures,
 } from '../server/musicProtocol.ts';
 import type { MusicRef } from '../server/musicObjects.ts';
 import { createFailedStarts } from './failedStarts.ts';
@@ -70,12 +71,12 @@ export const onlineSkipAtom: Atom<SkipNotice | null> = atom((get) => get(skipAto
 
 const unblockedAtom = atom<ReadonlySet<string>>(new Set<string>());
 
-/** 音频路由最近一次打开时取到第三方补全地址的在线曲目（`onlineKey`），页面载入以来 */
+/** 音频路由最近一次打开时取到第三方补全地址的在线曲目（`onlineKey`） */
 export const onlineUnblockedAtom: Atom<ReadonlySet<string>> = atom((get) => get(unblockedAtom));
 
 const localAtom = atom<ReadonlySet<string>>(new Set<string>());
 
-/** 音频路由最近一次打开时读的是已下载文件的在线曲目（`onlineKey`），页面载入以来 */
+/** 音频路由最近一次打开时读的是已下载文件的在线曲目（`onlineKey`） */
 export const onlineLocalAtom: Atom<ReadonlySet<string>> = atom((get) => get(localAtom));
 
 /**
@@ -129,6 +130,7 @@ export function startOnlineFailures(
   const starts = createFailedStarts();
   let running: Promise<void> | null = null;
   let queriedAt = 0;
+  let recovered = false;
   let announce = false;
   let observing: ReturnType<typeof setTimeout> | undefined;
   let observed = false;
@@ -232,7 +234,35 @@ export function startOnlineFailures(
     });
   }
 
+  function noteSources(sources: MusicStreamFailures['sources']): void {
+    if (!sources.length) return;
+    const unblocked = new Set(store.get(unblockedAtom));
+    const local = new Set(store.get(localAtom));
+    for (const item of sources) {
+      const key = onlineKey(item.ref);
+      if (item.unblocked) unblocked.add(key);
+      else unblocked.delete(key);
+      if (item.local) local.add(key);
+      else local.delete(key);
+    }
+    store.set(unblockedAtom, unblocked);
+    store.set(localAtom, local);
+  }
+
+  /**
+   * 页面载入时已在播放的一首，打开它的记录早于载入时刻，另问一次。那之前的失败与这次播放无关，不取。
+   * 换曲时「正在播」先变、事件随后到，等一拍让 `poll` 去问
+   */
+  async function recover(): Promise<void> {
+    await Promise.resolve();
+    if (recovered || store.get(playing) === null) return;
+    recovered = true;
+    const answer = await client.failures(0, { signal: lifetime.signal }).catch(() => null);
+    if (answer && !queriedAt && !lifetime.signal.aborted) noteSources(answer.sources);
+  }
+
   function poll(playbackEvent = false): Promise<void> {
+    recovered = true;
     announce ||= playbackEvent;
     if (running) {
       again = true;
@@ -255,19 +285,7 @@ export function startOnlineFailures(
         if (!answer || lifetime.signal.aborted) continue;
         queriedAt = requested;
         latest = Math.max(latest, answer.latest);
-        if (answer.sources.length) {
-          const unblocked = new Set(store.get(unblockedAtom));
-          const local = new Set(store.get(localAtom));
-          for (const item of answer.sources) {
-            const key = onlineKey(item.ref);
-            if (item.unblocked) unblocked.add(key);
-            else unblocked.delete(key);
-            if (item.local) local.add(key);
-            else local.delete(key);
-          }
-          store.set(unblockedAtom, unblocked);
-          store.set(localAtom, local);
-        }
+        noteSources(answer.sources);
         const current = store.get(playing);
         const now = Date.now();
         // 单独核对收听计数时，不能把后台入队失败报成跳过
@@ -368,7 +386,9 @@ export function startOnlineFailures(
       : null;
   });
   starts.progressed(store.get(audible));
+  void recover();
   offs.push(
+    store.sub(playing, () => void recover()),
     store.sub(audible, () => {
       const key = store.get(audible);
       if (key) reset();

@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   MenuDivider,
   MenuItem,
@@ -39,6 +38,7 @@ import { playlistActionsKey } from '../playlistActions.ts';
 import { keyHint } from '../../nav/commandRegistry.ts';
 import { RENAME_KEYS } from './usePlaylistKeys.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 
 /** 右键落在哪、针对哪一张（GUID）；落在清单空白处时 `guid` 为 null */
 export interface PlaylistMenuTarget {

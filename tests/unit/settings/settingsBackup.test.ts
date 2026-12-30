@@ -116,7 +116,7 @@ describe('设置的备份与还原', () => {
     expect(target.added).toEqual([['old', 'new']]);
   });
 
-  it('密钥、令牌、收听与登录的状态不写进备份；手改的备份里带着也不写回', async () => {
+  it('密钥、令牌、更新渠道、收听与登录的状态不写进备份；手改的备份里带着也不写回', async () => {
     const secrets = {
       local: {
         'default-theme.manual-backend.v1': '5000:token',
@@ -127,6 +127,7 @@ describe('设置的备份与还原', () => {
       },
       config: {
         'defaultTheme.online.lastfmKey': 'secret',
+        'defaultTheme.update.channel': 'nightly',
         'defaultTheme.searchHistory': 'q',
         'defaultTheme.lyrics.track.a': 'text',
         'otherTheme.locale': 'en',

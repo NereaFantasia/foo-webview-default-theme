@@ -167,6 +167,12 @@ To work against the live player, turn on **Use development server** on the Devel
 
 `vendor/applemusic-like-lyrics-core.tgz` is the lyrics core built from a pinned upstream commit; the commit, checksum and build steps are recorded in `vendor/applemusic-like-lyrics-core.json`.
 
+The source of the Apple Music module is in `sources/apple/` and builds on Windows only. The first build downloads the Go toolchain and dependencies, so it needs an internet connection. This command writes the module's zip and descriptor to `release/modules/`:
+
+```powershell
+node sources/build-package.mjs apple --out release/modules
+```
+
 ### Tech Stack
 
 | Layer | Technology |

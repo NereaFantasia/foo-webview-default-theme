@@ -97,6 +97,7 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
       'settings.musicCache',
       'settings.coverCache',
       'settings.analysisCache',
+      'albumBatch.store',
       'settings.listenOnline',
       'settings.listenLocal',
       'settings.listenHistory',
@@ -511,6 +512,7 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
         instead: 'online.defaultQuality',
       },
       'online.searchInclude',
+      { title: 'online.elsewhereShow', instead: 'online.searchInclude' },
       'online.unblock',
       {
         title: 'online.proxy',
@@ -588,6 +590,10 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
           {
             title: 'update.modeTitle',
             words: ['update.modeOff', 'update.modeNotify', 'update.modeAuto'],
+          },
+          {
+            title: 'update.channelTitle',
+            words: ['update.channelStable', 'update.channelNightly'],
           },
           'update.backendTitle',
           'update.pluginTitle',

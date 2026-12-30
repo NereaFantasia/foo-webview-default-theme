@@ -22,6 +22,7 @@ const TRACKS: readonly MusicTrack[] = [
   musicTrack('2', {
     title: 'Luv(sic) Pt3',
     subtitle: 'feat. Shing02',
+    aliases: ['feat. Shing02', '第三部'],
     artists: [artist('Nujabes'), artist('Shing02')],
     album: { ref: null, title: 'Modal Soul' },
     qualities: ['128k', '320k', 'flac', 'flac24bit'],
@@ -50,6 +51,7 @@ describe('在线曲目的字段与筛选', () => {
       ids(filterOnlineTracks(TRACKS, text, scope, EMPTY_ONLINE_FILTER, playable));
     expect(run('ARUARIAN dance', 'title')).toEqual(['1']);
     expect(run('luv shing02', 'title')).toEqual(['2']);
+    expect(run('第三部', 'title')).toEqual(['2']);
     expect(run('nujabes', 'artist')).toEqual(['1', '2']);
     expect(run('shing02', 'artist')).toEqual(['2']);
     expect(run('modal', 'album')).toEqual(['2']);

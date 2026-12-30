@@ -57,7 +57,7 @@ test('胶囊的键调到与宽窗相同的命令；进度线跟着宿主的进�
   expect(errors).toEqual([]);
 });
 
-test('胶囊的音量键点开朝上的浮层：静音键、滑条与数值；方向键调音量，Esc 收起、焦点回到音量键', async ({
+test('胶囊的音量键朝上长成浮层：静音键、滑条与数值；方向键调音量，Esc 收起、焦点回到音量键', async ({
   page,
 }) => {
   const { calls, errors } = await openPlayer(page, { width: 900 });
@@ -65,13 +65,13 @@ test('胶囊的音量键点开朝上的浮层：静音键、滑条与数值；�
   await volumeKey.click();
   const popover = page.locator('[data-volume-popover]');
   await expect(popover).toBeVisible();
-  // 入场动效带一段位移，播完再量
+  // 入场动效播完再量
   await popover.evaluate((element) =>
     Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
   );
   const keyBox = await boxOf(page, '[data-player-capsule] [data-player-key="volume"]');
   const popBox = await boxOf(page, '[data-volume-popover]');
-  expect(popBox.y + popBox.height).toBeLessThanOrEqual(keyBox.y);
+  expect(Math.abs(popBox.y + popBox.height - keyBox.y - keyBox.height)).toBeLessThanOrEqual(1);
   await expect(popover.getByRole('button', { name: '静音' })).toBeVisible();
   const slider = popover.getByRole('slider', { name: '音量' });
   const value = await slider.getAttribute('aria-valuenow');

@@ -434,7 +434,14 @@ export function startBiography(
   const stops = [deps.input, deps.enabled, deps.active].map((source) =>
     store.sub(source, () => schedule()),
   );
-  if (deps.sourceKey) stops.push(store.sub(deps.sourceKey, () => schedule(true)));
+  if (deps.sourceKey)
+    stops.push(
+      store.sub(deps.sourceKey, () => {
+        // 旧 key 的失败不能挡住换 key 后的请求
+        backoff.release();
+        schedule(true);
+      }),
+    );
   function forgetCurrent(): void {
     cacheGeneration += 1;
     clearedInput = JSON.stringify(store.get(deps.input));

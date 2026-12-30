@@ -88,6 +88,8 @@ Adjust ReplayGain, the DSP preset and the output buffer under **Settings > Playb
 
 The **Sleep timer** under **Settings > Playback** stops playback at the set time, by default after the current track finishes. It can also be set from the context menu of the track information in the player bar. Reloading the interface or exiting foobar2000 cancels the timer. The timer does not stop a video that is playing.
 
+Click **Output device** in the player bar to switch devices and to see the format of the current track, the state of ReplayGain and DSP, and the format sent to the device. When the player bar only has a volume button, click it and then the device name. **Bit-Perfect** appears below the device when foobar2000's built-in exclusive output is in use and the data sent to the device is identical to the source. It is not shown for other output components such as ASIO, for which this cannot be determined.
+
 When **Deep-suspend the WebView while the main window is hidden** is turned on in the component preferences, global hotkeys and the sleep timer do not work while the window is hidden.
 
 ### Home
@@ -260,7 +262,7 @@ Requests never include track titles, album names or local paths. These services 
 
 **Use Last.fm when Apple Music has no biography** is off by default. When it is on, the artist name and MusicBrainz ID of artists without an Apple Music biography are also sent to MusicBrainz and Last.fm.
 
-A Last.fm API key is not required to read biographies from web pages. When Last.fm is in use, a key can be entered in the online content settings; if it is left blank, Last.fm web pages are used.
+A Last.fm API key is not required to read biographies from web pages. When Last.fm is in use, a key can be entered in the online content settings; if it is left blank, Last.fm web pages are used. Since 1 December 2026, using an API key has required a Last.fm Pro subscription, and Last.fm web pages may refuse requests from the theme.
 
 ## Online Music
 
@@ -351,9 +353,9 @@ Do not share one theme folder between multiple foobar2000 instances. Automatic u
 
 ### Local service
 
-After the theme starts, it downloads the Node runtime and matching local-service files from CNB as needed, verifies them and starts the service. Node and npm do not need to be installed separately. Installed files that pass verification can be reused offline. The online music modules are not included and are downloaded separately on first use (see Online Music). The update mode does not affect the initial download of these files; they are also downloaded when **Check manually** is selected.
+After the theme starts, it downloads the Node runtime and matching local-service files from CNB as needed, verifies them and starts the service. Node and npm do not need to be installed separately. Installed files that pass verification can be reused offline. When the theme is updated online, the files for the new version are downloaded before the restart prompt appears. The online music modules are not included and are downloaded separately on first use (see Online Music). The update mode does not affect the initial download of these files; they are also downloaded when **Check manually** is selected.
 
-Check the status under **Settings > About > Local service**. If it is not ready, view diagnostic details or retry; music playback and the theme remain available.
+Check the status under **Settings > About > Local service**. If it is unavailable, view diagnostic details or retry, and see "The local service is unavailable" under Troubleshooting. Music playback and the theme remain available.
 
 ## Troubleshooting
 
@@ -386,6 +388,18 @@ When the updater is not running, the theme update under **Settings > About** sta
 | The theme is not loaded from a template folder, so updates are unavailable | The theme sits in the component folder with the complete package layout, or loads from a development server or a URL | Install it to `<profile>\webview-ui\<template name>\` |
 | Startup confirmation failed, so updates are unavailable for now | Startup confirmation hit an error | Click **Retry confirmation** in the message center, or restart foobar2000 |
 
+### The local service is unavailable
+
+The local service uses only the copy of Node that the theme downloads, not one installed on the system, so installing Node yourself does not resolve this problem.
+
+Expand **Diagnostic details** under **Settings > About > Local service**. The details are in Chinese. If they contain `未能启动` or `无法启动` (did not start), `自检超时` (self-check timed out) or `连接超时` (connection timed out), check whether security software blocked the theme's files or processes:
+
+1. In the security software's block history and quarantine, look for `node.exe` and `server.cjs` from the theme folder (`<profile>\webview-ui\<template name>\`), and restore any quarantined files.
+2. Add the theme folder to the security software's list of trusted folders.
+3. Restart foobar2000.
+
+If the service is still unavailable, submit the runtime log as described in Reporting a Problem, and name the security software in use.
+
 ### foobar2000 keeps running after closing the window
 
 Check **Close to tray** under **Settings > General > System tray**. When enabled, closing the window does not exit the player.
@@ -399,7 +413,7 @@ Check that local lyrics can be read. If none are available, enable **Online lyri
 Check **Online music service** under **Settings > About**:
 
 - **NetEase Cloud Music module** shows **Not downloaded**: go back to online music search and follow the prompt, or download it from **Online music modules** under **Settings > About**. If the download fails, the message says whether the module could not be fetched, does not match its release record, or could not be written to the theme folder.
-- The backend is **Not connected** or the service is **Unavailable**: see Local service above. The library remains available.
+- The backend is **Not connected** or the service is **Unavailable**: see "The local service is unavailable" above. The library remains available.
 - A message says that no enabled source supports the selected platform: import or enable a source script under **Settings > Online music**.
 - Individual tracks cannot be played: tracks marked **Unavailable** or **Paid** cannot be played. Tracks from other platforms also depend on the imported sources; click **Check all** in the source list.
 - Apple Music reports that the playback license was refused: the limit on authorized devices may have been reached. Remove unused devices in **Devices**.

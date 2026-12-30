@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import type { MusicArtistAlbumsRequest } from '../../src/server/musicArtistAlbums.ts';
 import {
   MUSIC_PROTOCOL,
   type MusicFailureCode,
@@ -32,13 +31,15 @@ import {
   accountFavoritesRequest,
   accountFavoriteWriteRequest,
   accountRequest,
-  artistAlbumsRequest,
+  catalogRequest,
   downloadRequest,
   empty,
   favoriteListRequest,
   favoriteRemoveRequest,
   favoriteWriteRequest,
   listRequest,
+  matchRequest,
+  matchWriteRequest,
   savedListRequest,
   nameRequest,
   platformRequest,
@@ -68,6 +69,7 @@ import {
   type SourceHooks,
 } from './sourcePackages.ts';
 import { openListStore } from './listStore.ts';
+import { openMatchStore } from './matchStore.ts';
 import { startTrackDownloads } from './trackDownload.ts';
 import { openTrackStore } from './trackStore.ts';
 import { openUpstreamCache } from './upstreamCache.ts';
@@ -86,8 +88,8 @@ export interface MusicServiceOptions {
 const MAX_BODY_BYTES = 16384;
 /** 加入与刷新收藏一次最多一百项，每项带一份展示快照 */
 const FAVORITES_BODY_BYTES = 512 * 1024;
-/** 根清单原文最长 2 MB，放进 JSON 字符串要转义 */
-const ROOT_BODY_BYTES = 4 * 1024 * 1024;
+/** 两份根清单，原文各最长 2 MB，放进 JSON 字符串要转义 */
+const ROOT_BODY_BYTES = 8 * 1024 * 1024;
 /** `LOCAL_FILES_LIMIT` 个文件，每个按 600 字节估计 */
 const LOCAL_FILES_BODY_BYTES = 12 * 1024 * 1024;
 /** 曲目缓存的有效期（毫秒）；过期后先答缓存里的，同时在后台重取 */
@@ -100,6 +102,8 @@ export const MUSIC_ACTIONS = [
   'tracks',
   'list',
   'artist-albums',
+  'match',
+  'match-save',
   'discover',
   'categories',
   'category',
@@ -161,9 +165,11 @@ export async function startMusicService(directory: string, options: MusicService
   const lists = openListStore(join(directory, 'music-lists.v1.sqlite'));
   /** 推荐、搜索与曲目资料的答复；个人推荐按账号存 */
   const replies = openUpstreamCache(join(directory, 'music-upstream.v1.sqlite'));
-  /** 删掉这些平台的列表存档与存着的推荐。删不掉时不抛出，登录与退出不因此失败 */
+  /** 跨平台核对的结论 */
+  const matches = openMatchStore(join(directory, 'music-matches.v1.sqlite'));
+  /** 删掉这些平台的列表存档、存着的推荐与核对结论。删不掉时不抛出，登录与退出不因此失败 */
   function forgetSaved(platforms: readonly MusicPlatform[]): void {
-    for (const saved of [lists, replies])
+    for (const saved of [lists, replies, matches])
       try {
         saved.remove(platforms);
       } catch {
@@ -316,12 +322,6 @@ export async function startMusicService(directory: string, options: MusicService
     return result;
   }
 
-  /** 分页获取艺人专辑列表 */
-  async function artistAlbums(input: MusicArtistAlbumsRequest, signal: AbortSignal) {
-    const owned = ownerOf(input.ref.platform);
-    return owned.artistAlbums(input, signal);
-  }
-
   async function resolve(
     ref: MusicRef,
     quality: MusicQuality,
@@ -344,6 +344,11 @@ export async function startMusicService(directory: string, options: MusicService
     resolve,
     shared,
     offered: ({ platform, id }) => store.get(platform, [id]).get(id)?.track?.qualities ?? [],
+    // 与单曲页、信息页读同一份资料，读过的有存档
+    loudness: async (ref, signal) => {
+      const { analysis } = await reads.about({ ref }, signal);
+      return analysis && { integrated: analysis.loudness, truePeak: analysis.truePeak };
+    },
     trustedOrigin: (platform) => sourceFor(packages, platform)?.trustedOrigin() ?? null,
     played: (platform, name, playable) => sourceFor(packages, platform)?.played(name, playable),
     files: {
@@ -367,6 +372,7 @@ export async function startMusicService(directory: string, options: MusicService
         if (platforms.includes('am')) options.appleDynamics?.clear();
         lists.remove(platforms);
         replies.remove(platforms);
+        matches.remove(platforms);
         void savedFavorites.forget(platforms);
       },
     },
@@ -414,8 +420,12 @@ export async function startMusicService(directory: string, options: MusicService
         const { kind, ref } = savedListRequest(body);
         return lists.saved(kind, ref);
       }
+      case 'match':
+        return matches.get(matchRequest(body));
+      case 'match-save':
+        matches.put(matchWriteRequest(body));
+        return {};
       case 'artist-albums':
-        return artistAlbums(artistAlbumsRequest(body), signal);
       case 'discover':
       case 'categories':
       case 'category':
@@ -612,7 +622,8 @@ export async function startMusicService(directory: string, options: MusicService
       case 'cache-stats': {
         empty(body);
         const tracks = store.stats();
-        const saved = lists.stats().bytes + replies.stats().bytes + (await savedFavorites.bytes());
+        const stores = [lists, replies, matches].reduce((sum, item) => sum + item.stats().bytes, 0);
+        const saved = stores + (await savedFavorites.bytes());
         const audio = (await shared.staleBytes()) + stream.heldDiskBytes();
         return { count: tracks.count, bytes: tracks.bytes + saved + audio };
       }
@@ -622,6 +633,7 @@ export async function startMusicService(directory: string, options: MusicService
         store.clear();
         lists.clear();
         replies.clear();
+        matches.clear();
         await Promise.all([savedFavorites.forget(MUSIC_PLATFORMS), stream.clearHeld()]);
         return {};
       case 'components':
@@ -630,9 +642,8 @@ export async function startMusicService(directory: string, options: MusicService
       case 'install':
         return installs.install(nameRequest(body));
       case 'module-catalog': {
-        const root = single(body, 'root');
-        if (typeof root !== 'string') throw new MusicError('invalid-request');
-        await installs.accept(root);
+        const { root, nightly } = catalogRequest(body);
+        await installs.accept(root, nightly);
         return {};
       }
       case 'uninstall':
@@ -720,6 +731,7 @@ export async function startMusicService(directory: string, options: MusicService
       store.close();
       lists.close();
       replies.close();
+      matches.close();
       stream.dispose();
       await shared.dispose();
       installs.dispose();

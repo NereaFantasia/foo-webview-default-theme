@@ -5,7 +5,7 @@ import {
   type MusicSearchRequest,
   type MusicSearchResult,
 } from '../server/musicProtocol.ts';
-import { sameSong } from '../track/sameRecording.ts';
+import { sameSong, sameTrack } from '../track/sameRecording.ts';
 import type { MusicStatusRead } from './musicStatus.ts';
 import { onlineInfoOf } from './onlineTracks.ts';
 import { preferredFirst } from './preferredPlatform.ts';
@@ -81,15 +81,21 @@ export function stationOrder(
   return preferredFirst(rest, seed.track?.ref.platform ?? null, itself);
 }
 
-/** 种子在 `platform` 上对应的曲目：同一平台的在线曲目就是它本身，其余按曲名与艺人搜，按同曲判定挑出那首；找不到时为 null */
+/**
+ * 种子在 `platform` 上对应的曲目：同一平台的在线曲目就是它本身，其余按曲名与艺人搜，按同曲判定挑出那首；
+ * 找不到时为 null，搜索失败时拒绝
+ */
 export async function findSeed(
   client: SeedSearch,
   platform: MusicPlatform,
   seed: StationSeed,
 ): Promise<MusicTrack | null> {
-  if (seed.track?.ref.platform === platform) return seed.track;
-  const query = `${seed.title} ${seed.artist}`.trim();
+  const { track, title, artist } = seed;
+  if (track?.ref.platform === platform) return track;
+  // 几位艺人一起搜时，各平台对客串艺人的写法不同，容易搜不到
+  const query = `${title} ${track?.artists[0]?.name ?? artist}`.trim();
   const found = await client.search({ platform, kind: 'track', query, cursor: null });
-  const local = { title: seed.title, artist: seed.artist, duration: seed.duration ?? undefined };
-  return found.items.find((track) => sameSong(local, track)) ?? null;
+  const local = { title, artist, duration: seed.duration ?? undefined };
+  const same = (item: MusicTrack) => (track ? sameTrack(track, item) : sameSong(local, item));
+  return found.items.find(same) ?? null;
 }

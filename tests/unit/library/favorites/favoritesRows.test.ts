@@ -119,8 +119,9 @@ describe('收藏页的查找与排序', () => {
     expect(
       names(wallRows(artists, '阿尔', DEFAULT_SORT, collator, artistText, (a) => a.name)),
     ).toEqual(['Alpha']);
-    const albums = [{ kind: 'album' as const, item: musicAlbum('9'), addedAt: 1 }];
-    expect(albumText(albums[0]!.item)).toContain('Nujabes');
+    const album = musicAlbum('9', { aliases: ['不告诉任何人'] });
+    expect(albumText(album)).toContain('Nujabes');
+    expect(albumText(album)).toContain('不告诉任何人');
   });
 
   it('平台不给收藏时间时，按平台列出的次序当作新到旧，升序反过来', () => {

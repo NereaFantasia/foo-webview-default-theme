@@ -340,7 +340,7 @@ test('深浅主题下视频浮层有底色、工具栏模糊及按钮位置正�
     const surface = page.locator('[data-volume-popover]');
     await expect(surface).toBeVisible();
     // 控件固定深色，弹出的音量浮层跟整窗的深浅，铺不透明的底
-    const surfaceStyle = await surface.evaluate((el) => {
+    const surfaceStyle = await surface.locator('[data-menu-backplate]').evaluate((el) => {
       const style = getComputedStyle(el);
       return { scheme: style.colorScheme, background: style.backgroundColor };
     });

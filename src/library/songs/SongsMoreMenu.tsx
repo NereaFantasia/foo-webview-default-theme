@@ -36,7 +36,7 @@ export function SongsMoreMenu({ model }: { readonly model: SongsPageModel }) {
 
   return (
     <>
-      <Menu origin="trigger">
+      <Menu>
         <MenuTrigger disableButtonEnhancement>
           <Tooltip content={t('common.more')} relationship="label">
             <Button

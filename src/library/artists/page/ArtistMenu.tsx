@@ -12,8 +12,11 @@ import {
   Person16Regular,
   Play16Regular,
   Rename16Regular,
+  TagAdd16Regular,
   TextBulletListTree16Regular,
 } from '@fluentui/react-icons';
+import { useService } from '../../../kit/useService.ts';
+import { albumInfoEntryKey } from '../../../track/albumInfoEntry.ts';
 import { fb } from 'foo-webview-sdk/bridge';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useState, type ReactElement } from 'react';
@@ -85,6 +88,8 @@ export function ArtistMenu(props: ArtistMenuProps) {
   const first = props.names[0] ?? '';
   const name = props.names.map((name) => name || t('artists.unknown')).join(', ');
   const available = !!tracks?.length && !busy;
+  const albumInfo = useService(albumInfoEntryKey);
+  const albums = tracks ? albumInfo.albumsOf(tracks) : [];
   const command = (
     id: string,
     label: string,
@@ -215,6 +220,13 @@ export function ArtistMenu(props: ArtistMenuProps) {
       <Copy16Regular />,
       () => void services.actions.copy(props.names),
     ),
+    ...(albums.length
+      ? [
+          command('album-info', t('albumInfo.title'), <TagAdd16Regular />, () =>
+            albumInfo.open(albums),
+          ),
+        ]
+      : []),
     ...(props.names.every(Boolean)
       ? [
           command(

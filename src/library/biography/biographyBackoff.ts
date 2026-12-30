@@ -11,6 +11,7 @@ const RELEASED: ReadonlySet<BiographyProblem> = new Set([
   'blocked',
   'keyInvalid',
   'keySuspended',
+  'keyNeedsPro',
 ]);
 
 /**

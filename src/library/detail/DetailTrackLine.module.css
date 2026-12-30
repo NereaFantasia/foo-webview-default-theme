@@ -173,12 +173,25 @@
   color: var(--text-secondary);
 }
 
+/* 译名跟着变淡的曲名变淡 */
+.line[data-dimmed] [data-track-subtitle] {
+  color: inherit;
+}
+
 /* 变淡在前、正在播放在后：两者同时成立时，记号与曲名仍取强调色 */
 .line[data-dimmed],
 .line[data-dimmed] .number,
 .line[data-dimmed] .title,
 .line[data-dimmed] .extra {
   color: var(--colorNeutralForegroundDisabled);
+}
+
+.line[data-reachable],
+.line[data-reachable] .number,
+.line[data-reachable] .title,
+.line[data-reachable] .credit,
+.line[data-reachable] .album {
+  color: var(--text-muted);
 }
 
 .line[data-playing] .number,

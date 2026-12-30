@@ -166,7 +166,7 @@ export function MoreMenu({
   const controls = useViewControlStyles();
   const t = useAtomValueRawSync(translateAtom);
   return (
-    <Menu {...statsMenuProps(stats)} origin="trigger">
+    <Menu {...statsMenuProps(stats)}>
       <MenuTrigger disableButtonEnhancement>
         <Tooltip content={t('common.more')} relationship="label">
           <Button

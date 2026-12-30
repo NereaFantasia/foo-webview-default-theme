@@ -26,7 +26,7 @@ export const tagEditEn = {
   'tagEdit.changed':
     'The file’s tags changed while you were editing, so nothing was written. Unedited fields are up to date. Review your changes again.',
   'tagEdit.ascii':
-    'WAV files can only store English letters, digits and common symbols in tags. Nothing was written.',
+    'Nothing was written. Changing the tags of a WAV file would turn Chinese, Japanese or accented characters into question marks. Convert it to FLAC to edit its tags.',
   'tagEdit.failed': 'Some fields weren’t written as entered. Those changes are still above.',
   'tagEdit.undoChanged': 'The tags changed after they were written, so nothing was undone',
   'tagEdit.undoFailed': 'The undo wasn’t written to the file',

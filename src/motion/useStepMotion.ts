@@ -11,6 +11,8 @@ export interface StepMotionTargets {
   readonly page: RefObject<HTMLElement | null>;
   /** 页脚：跟着底边走 */
   readonly footer: RefObject<HTMLElement | null>;
+  /** 正文里高度只由内容定的一层。给了它，同一步里内容变矮时底边也收上去；不给时直接到位 */
+  readonly content?: RefObject<HTMLElement | null>;
 }
 
 interface EdgeRun {
@@ -47,10 +49,19 @@ function settle(state: EdgeState, surface: HTMLElement): number {
   return surface.offsetHeight;
 }
 
+/** 不钉住时底板的高度；动画照播 */
+function restingHeight(surface: HTMLElement): number {
+  const pinned = surface.style.minHeight;
+  surface.style.minHeight = '';
+  const height = surface.offsetHeight;
+  surface.style.minHeight = pinned;
+  return height;
+}
+
 /**
  * 底边从 `from` 高移到布局此刻的高度。变高时布局已经到位，只用裁剪露出；变矮时先把底板钉回 `from`，
- * 播完再撤掉，布局一次换到终值。`allowShrink` 为假时变矮直接到位：在 ResizeObserver 的回调里改高度，
- * 会让同一帧再报一次尺寸变化
+ * 播完再撤掉，布局一次换到终值。`allowShrink` 为假时变矮直接到位：在 ResizeObserver 的回调里改被观察的
+ * 元素的高度，会让同一帧再报一次尺寸变化
  */
 function moveEdge(
   state: EdgeState,
@@ -62,6 +73,7 @@ function moveEdge(
 ): void {
   const surface = targets.surface.current;
   const footer = targets.footer.current;
+  const page = targets.page.current;
   if (!surface || !footer) return;
   const to = settle(state, surface);
   state.height = to;
@@ -72,6 +84,7 @@ function moveEdge(
   const animations = [
     surface.animate(move.surface.keyframes, move.surface.options),
     footer.animate(move.footer.keyframes, move.footer.options),
+    ...(page ? [page.animate(move.page.keyframes, move.page.options)] : []),
   ];
   const mine: EdgeRun = {
     from,
@@ -91,7 +104,7 @@ function moveEdge(
 
 /**
  * 分步对话框的换步与高度变化（换步配方）。`step` 变了：标题与正文按方向横移进来，底板与页脚 250 ms
- * 点到点到新高度；同一步里内容长高（插进一块、说明行换行）：底板与页脚 167 ms。布局不逐帧改
+ * 点到点到新高度；同一步里内容变高或变矮（插进一块、说明行换行、收起一块）：底板与页脚 167 ms。布局不逐帧改
  * 中途再变，从此刻看得见的高度接着走。打开时的第一步不播，那时对话框本身在入场。`active` 是对话框
  * 开着：底板只在开着时存在，开了才开始量
  */
@@ -127,22 +140,22 @@ export function useStepMotion(
     if (!active || !surface) return;
     const edge = state.current;
     edge.height = surface.offsetHeight;
+    const content = latest.current.targets.content?.current ?? null;
     const observer = new ResizeObserver(() => {
-      // 换步与钉住的高度由上面处理；这里只接同一步里内容自己变高变矮
-      if (edge.run) return;
+      // 换步由上面处理；这里只接同一步里内容自己变高变矮
+      if (edge.run && !content) return;
       const previous = edge.height;
-      const next = surface.offsetHeight;
-      if (previous === null || Math.abs(next - previous) < 1) return;
+      if (previous === null || Math.abs(restingHeight(surface) - previous) < 1) return;
       moveEdge(
         edge,
         latest.current.targets,
-        previous,
+        visibleHeight(edge, surface),
         DURATION_MS.fast,
         latest.current.reduced,
-        false,
+        content !== null,
       );
     });
-    observer.observe(surface);
+    observer.observe(content ?? surface);
     return () => {
       observer.disconnect();
       settle(edge, surface);

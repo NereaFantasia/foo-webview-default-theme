@@ -69,7 +69,7 @@ function matchesScope(track: MusicTrack, words: readonly string[], scope: Online
   if (scope === 'any' || words.length === 0) return true;
   const field =
     scope === 'title'
-      ? `${track.title} ${track.subtitle ?? ''}`
+      ? [track.title, track.subtitle ?? '', ...(track.aliases ?? [])].join(' ')
       : scope === 'artist'
         ? track.artists.map((artist) => artist.name).join(' ')
         : (track.album?.title ?? '');

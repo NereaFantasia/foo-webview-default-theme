@@ -271,6 +271,7 @@ export type MusicFailureCode =
   | 'authentication'
   /** 登录仍有效，平台要求重新登录后才放行这项操作 */
   | 'reauth-required'
+  | 'terms-required'
   | 'upstream-unavailable'
   /** 上游答「操作频繁」一类的限流。冷却期间后端不再为元数据请求向上游发起查询 */
   | 'rate-limited'
@@ -278,6 +279,8 @@ export type MusicFailureCode =
   | 'license-refused'
   | 'invalid-upstream'
   | 'unplayable'
+  | 'audio-too-large'
+  | 'no-compatible-audio'
   | 'membership-required'
   | 'unblock-missing'
   | 'settings-unavailable'
@@ -666,11 +669,14 @@ export const MUSIC_FAILURE_CODES: readonly MusicFailureCode[] = [
   'timeout',
   'authentication',
   'reauth-required',
+  'terms-required',
   'upstream-unavailable',
   'rate-limited',
   'license-refused',
   'invalid-upstream',
   'unplayable',
+  'audio-too-large',
+  'no-compatible-audio',
   'membership-required',
   'unblock-missing',
   'settings-unavailable',

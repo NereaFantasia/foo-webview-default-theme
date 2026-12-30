@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   requiredVersion,
   statusLine,
+  themeAfterRestart,
   updateLink,
   updateNotice,
 } from '../../../src/app/updateIntegration.ts';
@@ -22,6 +23,21 @@ function noticeOf(
     updateNotice({ status: atom(status), mode: atom(mode), changelog: atom(changelog) }),
   );
 }
+
+it('下次启动用的主题：正在安装或待重启的那一版；只是可以安装时不算', () => {
+  const offered = {
+    version: '0.5.2',
+    latest: '0.5.2',
+    limit: null,
+    pluginRange: null,
+  };
+  const current = '0.5.2026123001';
+  expect(themeAfterRestart({ ...offered, phase: 'ready', notes: {} }, current)).toBe('0.5.2');
+  expect(themeAfterRestart({ phase: 'downloading', version: '0.5.2' }, current)).toBe('0.5.2');
+  expect(themeAfterRestart({ ...offered, phase: 'available', rollback: true }, current)).toBe(
+    current,
+  );
+});
 
 describe('更新提示的映射', () => {
   it('只把要用户处理的状态交给消息中心', () => {
@@ -70,6 +86,7 @@ describe('更新提示的映射', () => {
     } as const;
     expect(noticeOf(status, 'off')).toBeNull();
     expect(noticeOf(status, 'auto')).toBeNull();
+    expect(noticeOf({ ...status, rollback: true }, 'notify')).toBeNull();
     expect(
       noticeOf(status, 'notify', {
         source: 'remote',
@@ -110,7 +127,7 @@ describe('更新提示的映射', () => {
   it('设置卡的说明行：只写状态与出错原因，失败标成错误', () => {
     const t = createTranslate(zhCN, {});
     const line = (status: UpdateStatus, block: StartupBlock | null = null) =>
-      statusLine(status, t, block);
+      statusLine(status, t, 'zh-CN', block);
     // 启动确认还没结束时没有原因可说
     expect(line({ phase: 'off' })).toEqual({ text: undefined, error: false });
     expect(line({ phase: 'off' }, { reason: 'layout' })).toEqual({
@@ -152,6 +169,9 @@ describe('更新提示的映射', () => {
     expect(line({ phase: 'idle', checkedAt: 0, failure: 'hash', gaveUp: true }).text).toBe(
       '下载的更新文件不完整。已停止对此版本的自动重试。',
     );
+    expect(
+      line({ phase: 'idle', checkedAt: 0, failure: 'status', gaveUp: false, nightly: true }),
+    ).toEqual({ text: '未能获取每日构建的更新信息', error: true });
     expect(line({ phase: 'downloading', version: '0.2.0' }).text).toBe('正在下载 0.2.0…');
     expect(
       line({
@@ -162,12 +182,36 @@ describe('更新提示的映射', () => {
         pluginRange: null,
       }),
     ).toEqual({ text: '可更新至 0.2.0', error: false });
+    expect(
+      line({
+        phase: 'available',
+        version: '0.5.1',
+        latest: '0.5.1',
+        limit: null,
+        pluginRange: null,
+        rollback: true,
+      }),
+    ).toEqual({ text: '正在使用每日构建，可安装正式版 0.5.1', error: false });
+    const MB = 1024 ** 2;
+    const working = { version: '0.2.0', progress: { done: MB * 1.4, total: MB * 2.9 } } as const;
+    expect(line({ phase: 'downloading', version: '0.2.0' }).text).toBe('正在下载 0.2.0…');
+    expect(line({ phase: 'downloading', ...working }).text).toBe('正在下载 0.2.0：1.4 / 2.9 MB');
+    const files = {
+      phase: 'installing',
+      version: '0.2.0',
+      progress: { done: 9, total: 20 },
+    } as const;
+    expect(line(files).text).toBe('正在安装 0.2.0：45%');
+    expect(line({ ...files, backend: true }).text).toBe('正在准备本地服务：45%');
+    expect(line({ phase: 'installing', version: '0.2.0', backend: true }).text).toBe(
+      '正在准备本地服务…',
+    );
     const ready = { phase: 'ready', version: '0.2.0', notes: {}, latest: '0.3.0' } as const;
     expect(line({ ...ready, limit: null, pluginRange: null }).text).toBe(
       '0.2.0 已下载，重启 foobar2000 后生效',
     );
     expect(line({ ...ready, limit: 'plugin', pluginRange: '>=2.4.0' }).text).toBe(
-      '0.2.0 已下载。升级至 0.3.0 需要 foo_ui_webview2 2.4.0 或更高版本。',
+      '0.2.0 已下载，重启后将继续更新至 0.3.0',
     );
     expect(line({ ...ready, limit: 'stone', pluginRange: null }).text).toBe(
       '0.2.0 已下载，重启后将继续更新至 0.3.0',

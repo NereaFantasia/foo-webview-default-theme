@@ -24,7 +24,7 @@ import { useEffect, useState } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { Popover } from '../motion/Surfaces.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
-import { PopoverSurface } from '../theme/PopoverSurface.tsx';
+import { KeyPopoverSurface } from '../theme/PopoverSurface.tsx';
 import styles from './ColorPicker.module.css';
 
 type Hsv = NonNullable<FluentColorPickerProps['color']>;
@@ -101,7 +101,7 @@ export function ColorPicker({ value, label, colors, onChange }: ColorPickerProps
           />
         </Tooltip>
       </PopoverTrigger>
-      <PopoverSurface aria-label={label}>
+      <KeyPopoverSurface aria-label={label}>
         <div className={styles.picker}>
           <SwatchPicker
             layout="grid"
@@ -146,7 +146,7 @@ export function ColorPicker({ value, label, colors, onChange }: ColorPickerProps
             onBlur={() => setDraft(value)}
           />
         </div>
-      </PopoverSurface>
+      </KeyPopoverSurface>
     </Popover>
   );
 }

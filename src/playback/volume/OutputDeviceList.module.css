@@ -1,34 +1,34 @@
-/* 最高 384，超出在列表里滚动；放进高度有限的浮层时跟着缩 */
+/* 最高 320，超出在列表里滚动；放进高度有限的浮层时跟着缩 */
 .root {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  max-height: 384px;
+  max-height: 320px;
   overflow-y: auto;
 }
 
-/* 组名：11 / 600、淡色，上 8 下 4、左右 12 */
 .group {
-  padding: var(--spacingVerticalS) var(--spacingHorizontalM) var(--spacingVerticalXS);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: var(--fontWeightSemibold);
-  line-height: 16px;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM) var(--spacingVerticalXXS);
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
 }
 
-/* 一行 32 高、左右 12，名字 14。当前设备铺选中底，左侧画强调色竖条 */
+/* 与菜单项同一种行：高 32，底色只画里面的 28 高，两行之间指针不落空。写了规格的一行按内容增高 */
 .device {
   position: relative;
   display: flex;
   flex: none;
   align-items: center;
+  box-sizing: border-box;
   width: 100%;
-  height: 32px;
-  padding: 0 var(--spacingHorizontalM);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
+  min-height: 32px;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
+  border: 0 solid transparent;
+  border-block-width: var(--strokeWidthThick);
+  border-radius: var(--borderRadiusMedium) / var(--borderRadiusLarge);
+  background: transparent padding-box;
   color: var(--text-primary);
   font: inherit;
   font-size: var(--fontSizeBase300);
@@ -42,12 +42,18 @@
     background-color: var(--state-hover);
   }
 
-  .device:active {
-    background-color: var(--state-pressed);
-  }
-
   .device[aria-current] {
-    background-image: linear-gradient(var(--bg-selected), var(--bg-selected));
+    background-image: linear-gradient(
+      color-mix(in oklab, var(--colorNeutralForeground1) 14%, transparent),
+      color-mix(in oklab, var(--colorNeutralForeground1) 14%, transparent)
+    );
+  }
+}
+
+/* 强制颜色下透明边框会显出颜色，改取背景色 */
+@media (forced-colors: active) {
+  .device {
+    border-color: Canvas;
   }
 }
 
@@ -73,14 +79,6 @@
     background-color: Highlight;
     forced-color-adjust: none;
   }
-}
-
-.name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .notice,

@@ -6,6 +6,7 @@ import { AlbumIcon48 } from '../../kit/albumIcons.ts';
 import { durationVar } from '../../motion/timing.ts';
 import { KEY_GLYPH_STATES, TRAY_SURFACE } from '../../theme/keyTray.ts';
 import { DetailChips, type DetailChip } from './DetailChips.tsx';
+import { useSubtitle } from '../../track/Subtitle.tsx';
 import { TitleMarks } from '../../track/TitleMarks.tsx';
 import styles from './DetailHeader.module.css';
 
@@ -162,10 +163,24 @@ export function DetailTitle({
   );
 }
 
+/** 名字下面的译名，只有一行，放不下时截断 */
+export function DetailTranslation({ text }: { readonly text: string | null | undefined }) {
+  const shown = useSubtitle(text);
+  return (
+    shown && (
+      <p className={styles.translation} data-tip={shown} data-detail-translation>
+        {shown}
+      </p>
+    )
+  );
+}
+
 export interface DetailHeaderProps {
   readonly cover: ReactNode;
   readonly title: string;
   readonly mark?: ReactNode;
+  /** 平台给的译名 */
+  readonly translation?: string | null | undefined;
   /** 名字下面一行，如专辑艺人的链接 */
   readonly subtitle?: ReactNode;
   /** 介绍，见 `DetailIntro` */
@@ -190,6 +205,7 @@ export function DetailHeader({
   cover,
   title,
   mark,
+  translation,
   subtitle,
   intro,
   chips,
@@ -209,6 +225,7 @@ export function DetailHeader({
       {cover}
       <div className={styles.identity} data-enter-parts>
         <DetailTitle name={title} copy={copy} mark={mark} />
+        <DetailTranslation text={translation} />
         {subtitle}
         {intro}
         <div className={styles.facts} data-detail-facts data-enter-step="facts">

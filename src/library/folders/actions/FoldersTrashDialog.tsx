@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { Dialog } from '../../../motion/Surfaces.tsx';
@@ -17,6 +16,7 @@ import { useService } from '../../../kit/useService.ts';
 import { ProgressBar } from '../../../kit/ProgressBar.tsx';
 import { foldersKey } from '../foldersServices.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
+import { DialogSurface } from '../../../theme/DialogSurface.tsx';
 
 export function FoldersTrashDialog() {
   const controls = useViewControlStyles();

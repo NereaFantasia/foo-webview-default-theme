@@ -58,10 +58,18 @@ describe('在线列表页的曲目行', () => {
     ]);
   });
 
-  it('查找不分大小写，每个词都要出现在标题、艺人或专辑里', () => {
+  it('查找不分大小写，每个词都要出现在标题、别名、艺人或专辑里', () => {
     expect(ids(onlineListRows(tracks, 'SAMURAI shing', null, collator))).toEqual(['3']);
     expect(ids(onlineListRows(tracks, '  modal  ', null, collator))).toEqual(['1', '4']);
     expect(onlineListRows(tracks, 'nothing', null, collator)).toEqual([]);
+    const translated = {
+      ...track('5', '桜流し'),
+      subtitle: '樱花纷飞',
+      aliases: ['樱花纷飞', 'Sakura'],
+    };
+    expect(ids(onlineListRows([...tracks, translated], '樱花 sakura', null, collator))).toEqual([
+      '5',
+    ]);
   });
 
   it('按标题排时值相同的保持列表顺序，降序也不颠倒', () => {

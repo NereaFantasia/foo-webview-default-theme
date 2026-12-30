@@ -3,7 +3,8 @@ import { MoreHorizontal16Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
-import { qualityLabel } from '../../playback/musicPlatforms.ts';
+import type { RankedTrack } from '../../playback/elsewhere.ts';
+import { platformName, qualityLabel } from '../../playback/musicPlatforms.ts';
 import { TierMark } from '../../playback/now-playing/SourceBadge.tsx';
 import { onlineKey } from '../../playback/onlineTracks.ts';
 import type { MusicTrack } from '../../server/musicObjects.ts';
@@ -16,6 +17,7 @@ import { LinkedAlbum } from '../../track/TrackCredits.tsx';
 import { musicTrackLinks } from '../../track/trackLinks.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import {
+  previewRows,
   TopTrackButton,
   TopTrackEnd,
   TopTrackItem,
@@ -24,14 +26,18 @@ import {
 } from '../detail/TopTrackList.tsx';
 import {
   bestQuality,
+  blockedReason,
   useBlockedTrack,
   Cover,
   OnlineTitleMarks,
 } from '../search/online/OnlineItems.tsx';
+import { ElsewhereMark } from '../search/online/ElsewhereMark.tsx';
+import { useElsewhere } from '../search/online/useElsewhere.ts';
 import styles from './OnlineArtistPage.module.css';
 
-/** 默认露出的行数上限：三栏时 12 首，超出时标题行右侧出「显示全部」 */
+/** 默认最多露出自己的 12 首（三栏时），补进来的不占名额；还有没露出的行时，标题行右侧出「显示全部」 */
 const PREVIEW_COUNT = 12;
+const NO_ADDED: readonly RankedTrack[] = [];
 
 /**
  * 艺人的热门歌曲：平台给的前 50 首，栏数与行样式同本地艺人页。双击、回车或点封面上的播放键从这一行起播，队列是已取到的全部热门歌曲；
@@ -39,6 +45,7 @@ const PREVIEW_COUNT = 12;
  */
 export function OnlineTopTracks({
   tracks,
+  added = NO_ADDED,
   playing,
   paused,
   unblock,
@@ -48,6 +55,8 @@ export function OnlineTopTracks({
   onPlayMv,
 }: {
   readonly tracks: readonly MusicTrack[];
+  /** 这个平台没有、别的平台有的歌，在那边排第几名就插到第几位；不计入总数，也不进起播的队列 */
+  readonly added?: readonly RankedTrack[];
   /** 正在播的在线曲目的键 */
   readonly playing: string | null;
   readonly paused: boolean;
@@ -63,7 +72,13 @@ export function OnlineTopTracks({
   const [expanded, setExpanded] = useState(false);
   if (tracks.length === 0) return null;
   const title = t('artistAlbums.tab.songs');
-  const overflow = tracks.length > PREVIEW_COUNT;
+  const rows: { readonly track: MusicTrack; readonly index: number }[] = tracks.map(
+    (track, index) => ({ track, index }),
+  );
+  for (const { track, rank } of [...added].sort((a, b) => a.rank - b.rank))
+    rows.splice(rank, 0, { track, index: -1 });
+  const addedAt = new Set(rows.flatMap((row, at) => (row.index < 0 ? [at] : [])));
+  const overflow = rows.length > previewRows(rows.length, addedAt, PREVIEW_COUNT);
   return (
     <section aria-label={title} data-online-artist-songs>
       <div className={styles.head}>
@@ -80,14 +95,15 @@ export function OnlineTopTracks({
           </Button>
         )}
       </div>
-      <TopTrackList count={tracks.length} label={title} expanded={expanded}>
-        {tracks.map((track, index) => {
+      <TopTrackList count={rows.length} added={addedAt} label={title} expanded={expanded}>
+        {rows.map(({ track, index }) => {
           // 专辑名能跳的可点，行里的单击、双击与按下都由链接自己接住，不触发起播
           const { album } = musicTrackLinks(track);
           const isPlaying = onlineKey(track.ref) === playing;
           return (
             <OnlineTopTrack
-              key={track.ref.id}
+              key={onlineKey(track.ref)}
+              foreign={index < 0}
               track={track}
               sub={album && <LinkedAlbum album={album} tabIndex={-1} />}
               playing={isPlaying ? (paused ? 'paused' : 'active') : 'none'}
@@ -104,9 +120,13 @@ export function OnlineTopTracks({
   );
 }
 
-/** 一行在线曲目：封面、曲名与副标题。放不了的曲目变灰，不起播 */
+/**
+ * 一行在线曲目：封面、曲名与副标题。无法播放的变灰，不起播；别的平台有这首时标出平台，单击打开那里，
+ * 封面上的播放键直接放那边的版本。`foreign` 的行本身就来自别的平台
+ */
 export function OnlineTopTrack({
   track,
+  foreign = false,
   sub,
   playing,
   unblock,
@@ -116,6 +136,7 @@ export function OnlineTopTrack({
   onPlayMv,
 }: {
   readonly track: MusicTrack;
+  readonly foreign?: boolean;
   readonly sub: ReactNode;
   readonly playing: PlayingState;
   readonly unblock: boolean | null;
@@ -126,37 +147,56 @@ export function OnlineTopTrack({
 }) {
   const t = useAtomValueRawSync(translateAtom);
   const controls = useViewControlStyles();
-  const dimmed = useBlockedTrack(unblock)(track);
+  const blocked = useBlockedTrack(unblock)(track);
+  const elsewhere = useElsewhere(track, { blocked, foreign });
+  const dimmed = blocked || foreign;
   const quality = bestQuality(track);
   const play = () => {
     if (!dimmed) onPlay();
   };
   return (
     <TopTrackItem
+      added={foreign}
       row={
         <TopTrackButton
           dimmed={dimmed}
+          reachable={elsewhere !== null}
           playing={playing !== 'none'}
           data-online-top-track={track.ref.id}
           data-press-menu
-          title={dimmed ? t('online.blockedHint') : undefined}
+          title={
+            elsewhere
+              ? t('online.openOn', { platform: platformName(t, elsewhere.track.ref.platform) })
+              : dimmed
+                ? blockedReason(t, track)
+                : undefined
+          }
           draggable
           onDragStart={onDragStart}
+          onClick={(event) => {
+            // 键盘的回车由下面的按键处理接手
+            if (event.detail > 0) elsewhere?.open();
+          }}
           onDoubleClick={play}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
-            play();
+            if (elsewhere) elsewhere.open();
+            else play();
           }}
           onContextMenu={(event) => {
             event.preventDefault();
             onMenu({ x: event.clientX, y: event.clientY });
           }}
         >
-          {dimmed ? (
+          {dimmed && !elsewhere ? (
             <Cover src={track.artwork} size={40} />
           ) : (
-            <CoverPlay playing={playing} opens={onlineKey(track.ref)} onPlay={play}>
+            <CoverPlay
+              playing={playing}
+              opens={onlineKey((elsewhere?.track ?? track).ref)}
+              onPlay={elsewhere ? elsewhere.play : play}
+            >
               <Cover src={track.artwork} size={40} />
             </CoverPlay>
           )}
@@ -170,13 +210,17 @@ export function OnlineTopTrack({
             {playing !== 'none' && (
               <PlayingMark active={playing === 'active'} label={t('table.nowPlaying')} />
             )}
-            {quality && (
-              <TierMark
-                platform={track.ref.platform}
-                quality={quality}
-                label={qualityLabel(t, track.ref.platform, quality)}
-                size="small"
-              />
+            {elsewhere ? (
+              <ElsewhereMark platform={elsewhere.track.ref.platform} />
+            ) : (
+              quality && (
+                <TierMark
+                  platform={track.ref.platform}
+                  quality={quality}
+                  label={qualityLabel(t, track.ref.platform, quality)}
+                  size="small"
+                />
+              )
             )}
             {track.durationMs !== null && <span>{durationText(track.durationMs / 1000)}</span>}
           </TopTrackEnd>

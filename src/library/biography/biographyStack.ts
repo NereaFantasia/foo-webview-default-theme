@@ -12,7 +12,7 @@ import { startBiographyMotion } from './online/biographyMotion.ts';
 import { startBiographyOnlinePhoto } from './online/biographyOnlinePhoto.ts';
 import { appleHeroOf } from './online/fetchApplePhoto.ts';
 import { onlinePhotoOf, onlinePhotoReady } from './online/onlinePhotoSource.ts';
-import type { LastfmKeyService } from './lastfm-api/lastfmKey.ts';
+import { isLastfmKeyProblem, type LastfmKeyService } from './lastfm-api/lastfmKey.ts';
 import { startLastfmFallback } from './lastfmFallback.ts';
 import { biographySearching } from './biographySearching.ts';
 
@@ -192,7 +192,7 @@ export function startBiographyStack(
     store.sub(text.state, () => {
       const state = store.get(text.state);
       for (const problem of [state.problem, state.detailsProblem, state.fallbackProblem])
-        if (problem === 'keyInvalid' || problem === 'keySuspended') deps.lastfmKey.report(problem);
+        if (isLastfmKeyProblem(problem)) deps.lastfmKey.report(problem);
     }),
     store.sub(deps.resources.textRevision, () => {
       onlinePhoto.clear();

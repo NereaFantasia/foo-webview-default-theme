@@ -44,9 +44,9 @@ export interface QualityChoice {
   readonly name: string;
   /** 这一档的规格，不含体积 */
   readonly spec: string;
-  /** 菜单右侧写的一个值：不能选时写「暂无」，有体积写体积，否则写规格；规格与徽章上的字相同时为空 */
+  /** 菜单右侧写的一个值：不能选时写原因（需要会员、暂无），有体积写体积，否则写规格；规格与徽章上的字相同时为空 */
   readonly detail: string;
-  /** 曲目没有这一档，或者请求了这一档、取到的更低 */
+  /** 曲目没有这一档、账号没有会员取不到，或者请求了这一档、取到的更低 */
   readonly disabled: boolean;
   /** 曲目没有这一档 */
   readonly missing: boolean;
@@ -93,6 +93,8 @@ export interface QualityMenuInput {
   readonly tiers?: readonly MusicQuality[] | undefined;
   /** 平台有自己的徽章，档位照徽章上的名称写 */
   readonly branded?: boolean;
+  /** 登录账号是不是会员；没登录或读不出时省略或为 null，会员档位不置灰 */
+  readonly member?: boolean | null | undefined;
 }
 
 export interface MixChoice {
@@ -227,14 +229,22 @@ export function qualityMenuModel(input: QualityMenuInput, t: Translate): Quality
       rank(current) < rank(quality) &&
       switching === null;
     const seconds = (info?.durationMs ?? 0) / 1000;
-    const disabled = missing || lowered;
-    const detail = disabled
-      ? t('online.qualityNone')
-      : size
-        ? `${megabytes(size)} MB`
-        : spec === nameOf(quality)
-          ? ''
-          : spec;
+    // 正在放的就是这一档或更高时（如读的是已下载文件），它显然取得到，不算锁住
+    const locked =
+      !missing &&
+      input.member === false &&
+      info?.memberQualities?.includes(quality) === true &&
+      !(actual && rank(quality) <= rank(actual.quality));
+    const disabled = missing || locked || lowered;
+    const detail = locked
+      ? t('online.qualityMember')
+      : disabled
+        ? t('online.qualityNone')
+        : size
+          ? `${megabytes(size)} MB`
+          : spec === nameOf(quality)
+            ? ''
+            : spec;
     return {
       quality,
       name: t(`online.qualityName.${quality}`),
@@ -338,6 +348,7 @@ export function useQualityMenu(row: Track | null): QualityMenu | null {
       preferredMix,
       report,
       branded: platform === 'am' || !!source?.brand?.stripes,
+      member: source?.account?.vip,
     },
     t,
   );

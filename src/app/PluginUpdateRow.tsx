@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { Dialog } from '../motion/Surfaces.tsx';
@@ -12,17 +11,20 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useState } from 'react';
 import { diagnosticsAtom } from '../host/infoCenter.ts';
 import type { MessageKey } from '../i18n/en.ts';
-import { translateAtom } from '../i18n/locale.ts';
+import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import type { Translate } from '../i18n/translate.ts';
 import { useService } from '../kit/useService.ts';
 import { runtimeLogReport } from '../settings/about.ts';
 import { SettingsRow } from '../settings/SettingsRow.tsx';
 import { useCopyAction } from '../settings/useCopyAction.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { pluginUpdaterKey, type PluginUpdateStatus } from '../update/pluginUpdater.ts';
+import { amountText } from '../update/progressText.ts';
+import { unfinished, updaterKey } from '../update/updater.ts';
 import styles from './PluginUpdateRow.module.css';
 
-function description(status: PluginUpdateStatus, t: Translate): string | undefined {
+function description(status: PluginUpdateStatus, t: Translate, locale: string): string | undefined {
   switch (status.phase) {
     case 'off':
       return undefined;
@@ -37,7 +39,12 @@ function description(status: PluginUpdateStatus, t: Translate): string | undefin
         version: status.version,
       });
     case 'downloading':
-      return t('update.downloading', { version: status.version });
+      return status.progress
+        ? t('update.downloadingAmount', {
+            version: status.version,
+            amount: amountText(locale, status.progress, true),
+          })
+        : t('update.downloading', { version: status.version });
     case 'preparing':
       return t('update.pluginPreparing', { version: status.version });
     case 'restarting':
@@ -69,8 +76,10 @@ function description(status: PluginUpdateStatus, t: Translate): string | undefin
 
 export function PluginUpdateRow() {
   const t = useAtomValueRawSync(translateAtom);
+  const locale = useAtomValueRawSync(localeAtom).active;
   const service = useService(pluginUpdaterKey);
   const status = useAtomValueRawSync(service.status);
+  const theme = useAtomValueRawSync(useService(updaterKey).status);
   const controls = useViewControlStyles();
   const diagnostics = useAtomValueRawSync(diagnosticsAtom);
   const { outcome, copy } = useCopyAction();
@@ -97,7 +106,7 @@ export function PluginUpdateRow() {
       <SettingsRow
         field
         title={t('update.pluginTitle')}
-        description={openFailed ? t('update.pluginOpenFailed') : description(status, t)}
+        description={openFailed ? t('update.pluginOpenFailed') : description(status, t, locale)}
         error={error || openFailed}
         feedback={
           detail ? (
@@ -168,6 +177,7 @@ export function PluginUpdateRow() {
             <DialogContent>
               <p>{t('update.pluginConfirmScope')}</p>
               <p>{t('update.pluginConfirmRisk')}</p>
+              {unfinished(theme) && <p>{t('update.pluginConfirmNext')}</p>}
             </DialogContent>
             <DialogActions>
               <Button

@@ -1,4 +1,4 @@
-/* 面板与浮层里根的排法由外面给（那一行的网格：图标列、滑条列、数值列），这里只定各件落在哪一列。
+/* 浮层里根的排法由外面给（那一行的网格：图标列、滑条列、数值列），这里只定各件落在哪一列。
    播放栏里静音键与轨道是一件，悬停与按下的底铺满整件 */
 .root[data-variant='bar'] {
   display: flex;
@@ -21,8 +21,7 @@
   }
 }
 
-/* 命中区比轨道高，好按；轨道 4，滑块中心落在音量的位置上。面板里没有数值列，滑条一直伸到行尾，右缘与
-   设备行的箭头对齐。 */
+/* 命中区比轨道高，好按；轨道 4，滑块中心落在音量的位置上 */
 .hit {
   position: relative;
   display: grid;
@@ -33,10 +32,6 @@
   cursor: pointer;
   touch-action: none;
   outline: none;
-}
-
-.root[data-variant='panel'] .hit {
-  grid-column: 2 / -1;
 }
 
 .root[data-variant='bar'] .hit {
@@ -64,36 +59,26 @@
   transform-origin: left center;
 }
 
-/* 滑块是一圈描边的圆，中间一点主色：面板里 12 圈 6 点，浮层里 16 圈 8 点。圈底取中性底 */
+/* 滑块是一圈描边的圆，中间一点主色 */
 .thumb {
   position: absolute;
   top: 50%;
   box-sizing: border-box;
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
   border: var(--strokeWidthThin) solid var(--line);
   border-radius: var(--borderRadiusCircular);
-  background: var(--bg-menu);
+  background: var(--bg-elevated);
   translate: -50% -50%;
   pointer-events: none;
 }
 
 .thumb::after {
   position: absolute;
-  inset: 2px;
+  inset: 3px;
   border-radius: var(--borderRadiusCircular);
   background: var(--accent);
   content: '';
-}
-
-.root[data-variant='flyout'] .thumb {
-  width: 16px;
-  height: 16px;
-  background: var(--bg-elevated);
-}
-
-.root[data-variant='flyout'] .thumb::after {
-  inset: 3px;
 }
 
 .hit:focus-visible .thumb,

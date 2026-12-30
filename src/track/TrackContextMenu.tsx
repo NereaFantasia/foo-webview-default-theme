@@ -1,4 +1,4 @@
-import { Bug16Regular, Copy16Regular } from '@fluentui/react-icons';
+import { Bug16Regular, Copy16Regular, TagAdd16Regular } from '@fluentui/react-icons';
 import type { MenuCommand, Track } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -6,15 +6,18 @@ import { createElement, useMemo } from 'react';
 import { settle } from '../host/hostCall.ts';
 import { batchAbilities } from '../host/trackOrigin.ts';
 import { knownCommandsOf, type ContextTree } from '../host/contextMenu.ts';
+import type { Album, TrackAlbumFields } from '../host/libraryContract.ts';
 import { contextExtensionEntries, type CoveredCommand } from '../host/contextMenuEntries.ts';
 import { translateAtom } from '../i18n/locale.ts';
 import { ContextMenu, type ContextMenuProps } from '../kit/context-menu/ContextMenu.tsx';
 import { openedWithShift } from '../kit/menuShift.ts';
+import { useService } from '../kit/useService.ts';
 import type { ContextMenuBranch } from '../kit/context-menu/contextMenuItems.ts';
 import { MENU_SURFACE_MOTION } from '../motion/MenuMotion.tsx';
 import { onlineTracksAtom } from '../playback/onlineTracks.ts';
 import { playNextBlockedAtom } from '../playback/playSequence.ts';
 import { trackSeed } from '../playback/radioSeed.ts';
+import { albumInfoEntryKey } from './albumInfoEntry.ts';
 import type { SendTarget } from './trackListActions.ts';
 import type { ObjectRef } from '../nav/objectRef.ts';
 import type { LinkableTrack } from './trackLinks.ts';
@@ -35,7 +38,7 @@ export interface TrackContextMenuProps extends Pick<
   ContextMenuProps,
   'at' | 'targetKey' | 'title' | 'subtitle' | 'surfaceAttributes' | 'isCurrent' | 'modal'
 > {
-  /** 各组的项：标准项写 id，本页的项直接写条目。最后一组由本菜单自己出：复制标题、属性与更多命令 */
+  /** 各组的项：标准项写 id，本页的项直接写条目。最后一组由本菜单自己出：复制标题、补全信息、属性与更多命令 */
   readonly groups: Omit<TrackMenuGroups, 'info'>;
   /** 作用对象已到手、可以执行；否则播放、入队与发送置灰 */
   readonly usable: boolean;
@@ -46,6 +49,9 @@ export interface TrackContextMenuProps extends Pick<
   readonly handlers: TrackMenuHandlers;
   /** 「转到专辑」「转到艺人」「创建电台」与「播放 MV」作用于这一首：右键点的那一首，多选时也是它 */
   readonly anchor?: (LinkableTrack & Partial<Pick<Track, 'title' | 'duration'>>) | null;
+  /** 「补全专辑信息」作用的曲目，取它们所在的专辑；缺省是 `anchor` 那一首。作用对象本身是专辑时直接给 `albums` */
+  readonly tracks?: readonly TrackAlbumFields[];
+  readonly albums?: readonly Album[];
   /** 跳转前所在表面要做的事，如离开迷你模式 */
   readonly beforeGoTo?: (ref: ObjectRef) => void;
   /** 项里有「评分」时必给 */
@@ -92,7 +98,7 @@ function itemId(item: TrackMenuItem): string | null {
 
 /**
  * 曲目右键菜单：标题与副标题由页面按自己的作用对象写；播放、入队、发送、转到、评分按 id 出标准项，
- * 本页独有的项写在各组里。属性与宿主的「更多命令」固定在最后
+ * 本页独有的项写在各组里。「补全专辑信息」、属性与宿主的「更多命令」固定在最后
  */
 export function TrackContextMenu(props: TrackContextMenuProps) {
   const t = useAtomValueRawSync(translateAtom);
@@ -103,6 +109,7 @@ export function TrackContextMenu(props: TrackContextMenuProps) {
   const station = useCreateStation(props.multiple ? null : trackSeed(props.anchor, online));
   const playMv = usePlayTrackMv(props.multiple ? null : props.anchor);
   const openSendTo = useSendToMore();
+  const albumInfo = useService(albumInfoEntryKey);
   // 打开时读一次：菜单开着时重新渲染，离那次右键已经过去很久
   const withShift = useMemo(() => props.at !== null && openedWithShift(), [props.at]);
   const known = knownCommandsOf(tree);
@@ -142,6 +149,21 @@ export function TrackContextMenu(props: TrackContextMenuProps) {
           },
         ]
       : [];
+  const incomplete =
+    props.at === null
+      ? []
+      : (props.albums ?? albumInfo.albumsOf(props.tracks ?? (props.anchor ? [props.anchor] : [])));
+  const fill: TrackMenuItem[] = incomplete.length
+    ? [
+        {
+          kind: 'command',
+          id: 'album-info',
+          label: t('albumInfo.title'),
+          icon: createElement(TagAdd16Regular),
+          onSelect: () => albumInfo.open(incomplete),
+        },
+      ]
+    : [];
   const diagnostics: TrackMenuItem[] =
     withShift && diagnose
       ? [
@@ -157,7 +179,7 @@ export function TrackContextMenu(props: TrackContextMenuProps) {
       : [];
   const arranged = arrangeTrackMenu({
     ...props.groups,
-    info: [...copy, 'properties', 'more-commands', ...diagnostics],
+    info: [...copy, ...fill, 'properties', 'more-commands', ...diagnostics],
   }).filter(shown);
   const items = trackMenuEntries(arranged, {
     t,

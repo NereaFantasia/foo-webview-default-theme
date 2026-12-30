@@ -10,24 +10,29 @@ import {
   outputDevicesKey,
 } from '../outputDevices.ts';
 import { useService } from '../../kit/useService.ts';
+import type { SignalPath } from '../signalPath.ts';
+import { OutputName } from './OutputReadout.tsx';
 
 export interface OutputDeviceListProps {
-  /** 切换成功后调用：宿主已接受并回读，勾已移到新设备上，外部据此收起列表。切换没有成功时不调用，列表保留，并在其中显示原因 */
-  onPicked?(): void;
+  readonly path: SignalPath;
+  /** 音量不是 0 dB 时写在正在用的设备下面 */
+  readonly volume: boolean;
+  /** 切换成功后调用：宿主已接受并回读，选中底已移到新设备上，外部据此收起列表。切换没有成功时不调用，列表保留，并在其中显示原因 */
+  onPicked(): void;
 }
 
 const ROW = '[data-output-device]';
 
 /**
- * 输出设备的完整列表：按输出模块分组，组名只是标题，不能折叠。当前设备打勾并铺选中底。最高 384（约 12 行），
- * 超出部分在列表里滚动，当前设备滚到中间，用户操作过列表后不再自动滚动。
- * 挂上时读取一次清单（插拔设备时宿主不发事件），并清除上一次切换留下的失败提示。名字过长时截断，悬停显示全名
+ * 输出设备的完整列表：按输出模块分组，组名只是标题，不能折叠。当前设备铺选中底，多一行送往它的规格。
+ * 超出高度的部分在列表里滚动，当前设备滚到中间，用户操作过列表后不再自动滚动。
+ * 挂上时读取一次清单（插拔设备时宿主不发事件），并清除上一次切换留下的失败提示
  *
  * 只有一行接受 Tab：当前设备那一行，没有当前设备时是第一行。弹出层打开时自动聚焦的也是它，不会把列表滚回顶部。
- * 行与行之间用上下键、Home、End 移动。选一行就发起切换，不做乐观更新：宿主回读之后，勾才移动。
+ * 行与行之间用上下键、Home、End 移动。选一行就发起切换，不做乐观更新：宿主回读之后，选中底才移动。
  * 切换失败时列表保持不变，顶部显示一行原因
  */
-export function OutputDeviceList({ onPicked }: OutputDeviceListProps) {
+export function OutputDeviceList({ path, volume, onPicked }: OutputDeviceListProps) {
   const t = useAtomValueRawSync(translateAtom);
   const { status, devices, current, selectFailed } = useAtomValueRawSync(outputDevicesAtom);
   const outputDevices = useService(outputDevicesKey);
@@ -67,7 +72,7 @@ export function OutputDeviceList({ onPicked }: OutputDeviceListProps) {
 
   const pick = (outputId: string, deviceId: string) => {
     void outputDevices.select(outputId, deviceId).then(() => {
-      if (mounted.current && !store.get(outputDevicesAtom).selectFailed) onPicked?.();
+      if (mounted.current && !store.get(outputDevicesAtom).selectFailed) onPicked();
     });
   };
 
@@ -104,7 +109,7 @@ export function OutputDeviceList({ onPicked }: OutputDeviceListProps) {
       )}
       {notice !== null && <p className={styles.notice}>{notice}</p>}
       {outputGroupsOf(devices).map((group, index) => (
-        <div key={group.outputId} role="group" aria-labelledby={`${prefix}-${index}`}>
+        <div key={group.key} role="group" aria-labelledby={`${prefix}-${index}`}>
           <div id={`${prefix}-${index}`} className={styles.group}>
             {group.outputName || t('player.outputUnknown')}
           </div>
@@ -115,13 +120,17 @@ export function OutputDeviceList({ onPicked }: OutputDeviceListProps) {
                 key={key}
                 type="button"
                 className={styles.device}
-                data-tip={device.name}
+                data-tip={device.label}
                 tabIndex={key === entryKey ? 0 : -1}
                 aria-current={key === currentKey || undefined}
                 data-output-device={key}
                 onClick={() => pick(device.outputId, device.deviceId)}
               >
-                <span className={styles.name}>{device.name}</span>
+                <OutputName
+                  device={device}
+                  path={key === currentKey ? path : undefined}
+                  volume={volume}
+                />
               </button>
             );
           })}

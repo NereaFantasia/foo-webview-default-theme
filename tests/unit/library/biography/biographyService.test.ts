@@ -1,3 +1,4 @@
+import { atom } from 'jotai/vanilla';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BIOGRAPHY_DEBOUNCE_MS } from '../../../../src/library/biography/biographyService.ts';
 import { fetchLastfmDetails } from '../../../../src/library/biography/details/fetchLastfmDetails.ts';
@@ -105,6 +106,35 @@ describe('简介服务', () => {
     expect(env.state().problem).toBeNull();
     expect(calls).toEqual(['zh', 'en', 'zh', 'zh', 'en']);
     expect(env.host.callsTo('http.get')).toHaveLength(0);
+  });
+  it('key 被拒后换一把 key，不等退避到期就重新取', async () => {
+    const key = atom('old');
+    let failing = true;
+    const env = setupBiography(
+      undefined,
+      true,
+      undefined,
+      async (artist, language) => {
+        if (failing) return { ok: false, problem: 'keyNeedsPro', retryAt: Date.now() + 900_000 };
+        const now = Date.now();
+        const document = biographyDocument(artist, language, 'API 正文');
+        const entry = { source: 'lastfm' as const, sourceId: artist, artist, language, document };
+        return {
+          ok: true,
+          store: true,
+          entry: { ...entry, fetchedAt: now, expiresAt: now + 60_000 },
+        };
+      },
+      key,
+    );
+    await env.service.ready;
+    env.store.set(env.enabled, true);
+    await tick();
+    expect(env.state().problem).toBe('keyNeedsPro');
+    failing = false;
+    env.store.set(key, '');
+    await tick();
+    expect(env.state()).toMatchObject({ problem: null, document: { paragraphs: ['API 正文'] } });
   });
   it('清理后立刻主动刷新会排在旧请求之后，旧正文不回填', async () => {
     const env = setupBiography();

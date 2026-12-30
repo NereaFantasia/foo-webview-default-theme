@@ -3,6 +3,7 @@ import { rootSigner, signRoot } from '../../fixtures/rootSigning.ts';
 import {
   pluginFits,
   selectPluginCandidate,
+  themeFits,
   verifyPluginRelease,
 } from '../../../src/update/pluginRelease.ts';
 import type { PluginCandidate } from '../../../src/update/contract.ts';
@@ -35,8 +36,22 @@ describe('插件发行契约', () => {
     expect(pluginFits(release, INSTALLED)).toBe(true);
     expect(pluginFits(release, { ...INSTALLED, arch: 'x86' })).toBe(false);
     expect(pluginFits(release, { ...INSTALLED, plugin: '2.0.1' })).toBe(false);
-    expect(pluginFits(release, { ...INSTALLED, theme: '0.3.0' })).toBe(false);
     await expect(verifyPluginRelease(text, [await rootSigner('other')])).rejects.toThrow('签名');
+  });
+
+  it('组件发布之后的主题也能更新组件；名单跳过的旧主题不能', () => {
+    const release = { themes: ['0.4.1', '0.5.0'] };
+    expect(
+      ['0.4.1', '0.5.0', '0.5.2', '0.5.2026123001', '0.6.0'].filter((v) => !themeFits(release, v)),
+    ).toEqual([]);
+    expect(['0.1.0', '0.4.0', '0.4.2'].filter((v) => themeFits(release, v))).toEqual([]);
+  });
+
+  it('名单里已有下一个正式版时，同一主、次版本的每日构建仍能更新组件', () => {
+    const release = { themes: ['0.5.2', '0.6.0'] };
+    expect(themeFits(release, '0.5.2026123001')).toBe(true);
+    expect(themeFits(release, '0.4.2026123001')).toBe(false);
+    expect(themeFits(release, '0.5.3')).toBe(false);
   });
 
   it.each([

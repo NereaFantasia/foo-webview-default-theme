@@ -23,6 +23,16 @@ describe('Last.fm 请求', () => {
     });
   });
 
+  it('以 200 返回的人机校验页按拒绝访问报，不算页面解析失败', async () => {
+    const host = installFakeHost();
+    const body = '<html><head><title>Client Challenge</title></head></html>';
+    host.answer('http.get', { success: true, status: 200, body, headers: {} });
+    expect(await fetchLastfmBiography('Queen', 'zh', host.fb, parseBiographySample)).toMatchObject({
+      ok: false,
+      problem: 'blocked',
+    });
+  });
+
   it('SDK 高层助手的 reject 被收成网络错误', async () => {
     const host = installFakeHost();
     host.answer('http.get', hostFailure('OPERATION_FAILED'));

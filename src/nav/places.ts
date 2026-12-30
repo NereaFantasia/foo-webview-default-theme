@@ -39,6 +39,8 @@ export const PLACES = {
   albums: { level: 1, subject: false },
   /** 主体是专辑键：专辑名 + `\0` + 专辑艺术家（缺则艺术家），与宿主折叠专辑的键同构 */
   album: { level: 2, subject: true },
+  /** 批量补全缺信息的专辑，从专辑页进 */
+  albumBatch: { level: 2, subject: false },
   songs: { level: 1, subject: false },
   /** 一首曲目；主体见 `songSubject` */
   song: { level: 2, subject: true },
@@ -87,6 +89,7 @@ export const PLACE_LABELS: Readonly<Record<PlaceId, MessageKey>> = {
   artists: 'place.artists',
   albums: 'place.albums',
   album: 'place.album',
+  albumBatch: 'albumInfo.title',
   songs: 'place.songs',
   song: 'place.song',
   genres: 'place.genres',

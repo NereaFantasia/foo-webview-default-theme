@@ -155,6 +155,7 @@ jotai 与 three 同时是主题的 npm 依赖，两者的 MIT 许可全文随前
 ## Apple Music 模块
 
 - 项目：https://github.com/SyngUp/amcore-hiro-go ，版本 v1.41.0
+- 模块源码：https://github.com/NereaFantasia/foo-webview-default-theme 的 `sources/apple/`，以 AGPL-3.0-only 发布；构建方法见 README 的「从源码构建」
 - 许可：GNU Affero General Public License v3.0（AGPL-3.0-only）；模块 `app/` 目录内附带 Go 运行时与各已链接依赖的许可原文
 - 用在：在线音乐的 Apple Music 目录与类别浏览、艺人资料补全、官方逐字歌词、云端媒体库与账号收藏读写、原生设备登录、ALAC 无损/Hi-Res 与杜比全景声双声道混音流式播放、MV 播放与识曲。模块将 Go 源码编译为 WebAssembly（`app/apple.wasm`），运行在后端隔离 Worker 中，不随主题自带账号凭据。
 - 包含的第三方依赖：

@@ -348,6 +348,7 @@ export function OnlineListHeader(props: OnlineListHeaderProps) {
         </DetailCoverFrame>
       }
       title={ownerName(owner)}
+      translation={'subtitle' in owner ? owner.subtitle : undefined}
       mark={
         'releaseDate' in owner ? (
           <>

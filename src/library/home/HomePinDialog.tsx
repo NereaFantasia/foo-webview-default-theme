@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Tab,
   ToggleButton,
@@ -16,6 +15,7 @@ import { useState } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { FindBox } from '../../kit/FindBox.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 import { useHomeServices } from './homeContext.ts';
 import { HOME_PIN_LIMIT, homePinKey, type HomePin } from './homePins.ts';
 import styles from './HomePinDialog.module.css';

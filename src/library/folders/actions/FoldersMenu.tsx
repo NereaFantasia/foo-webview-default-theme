@@ -202,6 +202,7 @@ export function FoldersMenu({ target, point, onClose, isCurrent }: FoldersMenuPr
         sendTo: ({ guid }) => void folders.actions.run(ready, { guid }),
       }}
       anchor={anchor ?? null}
+      tracks={menu.tracks ?? []}
       diagnose={anchor ? () => trackDiagnosis(anchor) : undefined}
       rating={rating}
       tree={menu.tree}

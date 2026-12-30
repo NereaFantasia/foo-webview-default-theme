@@ -11,11 +11,13 @@ import { onlineRadioKey, type OnlineRadioService } from '../../../src/playback/o
 import { onlineTracksKey, startOnlineTracks } from '../../../src/playback/onlineTracks.ts';
 import { QueueMenu } from '../../../src/playback/queue/QueueMenu.tsx';
 import { TrackContextMenu } from '../../../src/track/TrackContextMenu.tsx';
+import { albumInfoEntryKey } from '../../../src/track/albumInfoEntry.ts';
 import { trackRatingEntries } from '../../../src/track/trackMenuEntries.ts';
 import { installFakeQueue } from '../../fixtures/fakeQueue.ts';
 import { musicTrack } from '../../fixtures/music.ts';
 import { startSceneEnv } from '../../fixtures/sceneEnv.ts';
 import { startSceneQueue } from '../../fixtures/sceneQueue.ts';
+import { albumRow } from '../../fixtures/libraryRows.ts';
 import { makeTrack } from '../../fixtures/tracks.ts';
 
 // jsdom 没有这几个接口：浮层定位与动效要用。动画当即结束
@@ -215,4 +217,44 @@ it('来自播放列表的在线曲目照常能「发送到」，不出评分，�
   expect(menuItem(t('trackMenu.rating'))).toBeUndefined();
   expect(menuItem(t('online.copyTitle'))).toBeDefined();
   online.dispose();
+});
+
+it('作用的曲目在媒体库里有专辑时，菜单统一出「补全专辑信息」；没有专辑的不出', async () => {
+  const env = await startSceneEnv();
+  const album = albumRow('Alpha', 'FELT');
+  const open = vi.fn();
+  env.bind(
+    bindService(albumInfoEntryKey, {
+      albumsOf: (tracks) => (tracks.some((track) => track.album === 'Alpha') ? [album] : []),
+      open,
+    }),
+  );
+  const noop = () => {};
+  const mount = (tracks: readonly ReturnType<typeof makeTrack>[]) =>
+    env.mount(
+      <TrackContextMenu
+        at={{ x: 10, y: 10 }}
+        targetKey={String(tracks.length)}
+        title="曲目"
+        groups={{ play: ['play'] }}
+        usable
+        targets={[]}
+        handlers={{ play: noop, next: noop, enqueue: noop, sendTo: noop, sendToNew: noop }}
+        anchor={makeTrack({ album: '' })}
+        tracks={tracks}
+        tree={EMPTY_CONTEXT_TREE}
+        runCommand={noop}
+        onClose={noop}
+      />,
+    );
+  const name = env.store.get(translateAtom)('albumInfo.title');
+  const items = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((element) =>
+      element.textContent?.includes(name),
+    );
+  mount([makeTrack({ album: '' })]);
+  expect(items()).toHaveLength(0);
+  mount([makeTrack({ album: '' }), makeTrack({ album: 'Alpha' })]);
+  act(() => items()[0]?.click());
+  expect(open).toHaveBeenCalledWith([album]);
 });

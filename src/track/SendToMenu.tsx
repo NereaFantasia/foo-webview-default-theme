@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   DialogTrigger,
   MenuDivider,
@@ -22,6 +21,7 @@ import { ReasonTooltip } from '../kit/ReasonTooltip.tsx';
 import { Dialog } from '../motion/Surfaces.tsx';
 import { FindBox } from '../kit/FindBox.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import type { SendTarget } from './trackListActions.ts';
 import styles from './SendToMenu.module.css';
 

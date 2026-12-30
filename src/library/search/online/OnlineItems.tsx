@@ -11,6 +11,7 @@ import { memo, useCallback, useMemo, useState, type MouseEvent, type ReactNode }
 import { localeAtom, translateAtom } from '../../../i18n/locale.ts';
 import { pluralAtom } from '../../../i18n/plural.ts';
 import type { MessageKey } from '../../../i18n/en.ts';
+import type { Translate } from '../../../i18n/translate.ts';
 import { FadeImage } from '../../../kit/FadeImage.tsx';
 import { SlantTag } from '../../../kit/SlantTag.tsx';
 import { AlbumIcon48 } from '../../../kit/albumIcons.ts';
@@ -41,6 +42,7 @@ import {
 } from '../../../track/TitleMarks.tsx';
 import { PlayingMark } from '../../../track/PlayingMark.tsx';
 import { LinkedAlbum, LinkedArtists } from '../../../track/TrackCredits.tsx';
+import { TrackSubtitle, useSubtitle } from '../../../track/Subtitle.tsx';
 import { TrackMetadata } from '../../../track/TrackMetadata.tsx';
 import { downloadedPathsAtom } from '../../../track/download/service.ts';
 import { sourceMark } from '../../../track/download/tags.ts';
@@ -62,6 +64,8 @@ import {
 } from './onlineColumns.ts';
 import styles from './OnlineItems.module.css';
 import type { FavoritePlace } from '../../../playback/accountFavorites.ts';
+import { ElsewhereMark } from './ElsewhereMark.tsx';
+import { useElsewhere, type Elsewhere } from './useElsewhere.ts';
 
 /** 在线曲目、专辑的方形封面，没有封面或加载失败画占位 */
 export function Cover({
@@ -135,6 +139,9 @@ function AccessTag({
 export const artistNames = (track: Pick<MusicTrack, 'artists'>) =>
   track.artists.map((artist) => artist.name).join(', ');
 
+/** 第三方补全只在这个平台上起作用 */
+const UNBLOCKED_PLATFORM: MusicPlatform = 'wy';
+
 /** 「用第三方来源补全无法播放的曲目」开着没有；还没读到时为 null */
 export function useUnblock(): boolean | null {
   const status = useService(musicStatusKey);
@@ -143,16 +150,25 @@ export function useUnblock(): boolean | null {
 }
 
 /**
- * 答一首曲目是否放不了：网易云无版权、补全又关着，取不到地址，行变淡，双击与回车不起播。
- * 已下载的放本地文件，不算。补全开没开还没读到时不拦，放不出来时 fb2k 会跳过并提示原因
+ * 答一首曲目是否无法播放：平台标为无版权，又不能补全。行变淡，双击与回车不起播。
+ * 已下载的放本地文件，不算。网易云的补全开没开还没读到时不拦，打不开时另行提示原因
  */
 export function useBlockedTrack(unblock: boolean | null) {
   const saved = useAtomValueRawSync(downloadedPathsAtom);
   return useCallback(
     (track: Pick<MusicTrack, 'access' | 'ref'>) =>
-      track.access === 'unavailable' && unblock === false && !saved.has(sourceMark(track.ref)),
+      track.access === 'unavailable' &&
+      (track.ref.platform !== UNBLOCKED_PLATFORM || unblock === false) &&
+      !saved.has(sourceMark(track.ref)),
     [unblock, saved],
   );
+}
+
+/** 无法播放的曲目在悬停提示里写的原因 */
+export function blockedReason(t: Translate, { ref }: Pick<MusicTrack, 'ref'>): string {
+  return ref.platform === UNBLOCKED_PLATFORM
+    ? t('online.blockedHint')
+    : t('online.blockedOn', { platform: platformName(t, ref.platform) });
 }
 
 /** 平台列：来源包给了 LOGO 时画 LOGO，没给时画地球；悬停出平台名 */
@@ -237,7 +253,8 @@ export function OnlineTrackHeader({
 }
 
 /**
- * 一行在线曲目的外壳：选中、焦点、起播、右键、拖起与悬停底色，内容由调用方画。无版权又没开补全的行带 `data-dimmed`
+ * 一行在线曲目的外壳：选中、焦点、起播、右键、拖起与悬停底色，内容由调用方画。
+ * 无法播放的行带 `data-dimmed`；`elsewhere` 有值时另带 `data-reachable`，单击打开别的平台上的那份
  */
 export function OnlineRowShell({
   track,
@@ -254,9 +271,11 @@ export function OnlineRowShell({
   className,
   layout,
   playing = false,
+  elsewhere = null,
   children,
 }: SearchListItemProps<MusicTrack> & {
   readonly track: MusicTrack;
+  readonly elsewhere?: Elsewhere | null;
   readonly unblock: boolean | null;
   readonly className?: string | undefined;
   readonly layout?: OnlineTrackLayout;
@@ -282,22 +301,27 @@ export function OnlineRowShell({
       data-focused={focused || undefined}
       data-playing={playing || undefined}
       data-dimmed={dimmed || undefined}
+      data-reachable={elsewhere ? '' : undefined}
       data-tip={[
         track.title,
         artistNames(track),
         track.album?.title,
-        dimmed && t('online.blockedHint'),
+        elsewhere
+          ? t('online.openOn', { platform: platformName(t, elsewhere.track.ref.platform) })
+          : dimmed && blockedReason(t, track),
       ]
         .filter(Boolean)
         .join('\n')}
       draggable
       onDragStart={(event) => drag.tracks(event, lift(track), track)}
       onClick={(event) => {
-        if (event.detail < 2)
-          onSelect(track, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey });
+        const modifiers = { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
+        if (elsewhere && !modifiers.ctrl && !modifiers.shift) elsewhere.open();
+        else if (event.detail < 2) onSelect(track, modifiers);
       }}
       onDoubleClick={(event) => {
-        if (!event.ctrlKey && !event.metaKey && !event.shiftKey) onActivate(track, true);
+        if (!elsewhere && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+          onActivate(track, true);
       }}
       onContextMenu={(event: MouseEvent) => {
         event.preventDefault();
@@ -331,7 +355,11 @@ export function OnlineTitleMarks({
   const t = useAtomValueRawSync(translateAtom);
   const { access } = track;
   const saved = useAtomValueRawSync(downloadedPathsAtom).has(sourceMark(track.ref));
-  const unblocked = !saved && access === 'unavailable' && unblock === true;
+  const unblocked =
+    !saved &&
+    access === 'unavailable' &&
+    unblock === true &&
+    track.ref.platform === UNBLOCKED_PLATFORM;
   return (
     <TitleMarks>
       {track.explicit && <ExplicitMark />}
@@ -358,13 +386,14 @@ export function OnlineTitleMarks({
   );
 }
 
-/** 曲名后面的灰字：平台标为翻唱的曲目写原唱，不知道原唱是谁时只写翻唱。曲名里已经写明的不重复 */
+/** 曲名后面的灰字：平台标为翻唱的曲目写原唱，不知道原唱是谁时只写翻唱。曲名或说明里已经写明的不重复 */
 function CoverOfText({ track }: { readonly track: MusicTrack }) {
   const t = useAtomValueRawSync(translateAtom);
   const { active: locale } = useAtomValueRawSync(localeAtom);
+  const subtitle = useSubtitle(track.subtitle);
   if (!track.coverOf) return null;
   const { artists } = track.coverOf;
-  const written = track.title.toLowerCase();
+  const written = `${track.title}\n${subtitle ?? ''}`.toLowerCase();
   const text = artists.length
     ? t('online.coverOf', { artists: new Intl.ListFormat(locale).format(artists) })
     : t('online.cover');
@@ -417,6 +446,8 @@ export interface OnlineTrackRowProps extends SearchListItemProps<MusicTrack> {
   readonly favoritePlace?: FavoritePlace;
   /** 带 MV 的曲目在曲名后出「播放 MV」键，点了调用它；不给时不出 */
   readonly onPlayMv?: (track: MusicTrack) => void;
+  /** 这一首来自别的平台，在这里置灰并标出平台 */
+  readonly foreign?: boolean;
 }
 
 export const OnlineTrackRow = memo(function OnlineTrackRow({
@@ -429,11 +460,13 @@ export const OnlineTrackRow = memo(function OnlineTrackRow({
   added,
   favoritePlace,
   onPlayMv,
+  foreign = false,
   ...item
 }: OnlineTrackRowProps) {
   const t = useAtomValueRawSync(translateAtom);
   const { active: locale } = useAtomValueRawSync(localeAtom);
-  const blocked = useBlockedTrack(unblock);
+  const blocked = useBlockedTrack(unblock)(track);
+  const elsewhere = useElsewhere(track, { blocked, foreign });
   const quality = bestQuality(track);
   const links = useMemo(() => musicTrackLinks(track, layout === 'library'), [track, layout]);
   return (
@@ -441,6 +474,7 @@ export const OnlineTrackRow = memo(function OnlineTrackRow({
       {...item}
       track={track}
       unblock={unblock}
+      elsewhere={elsewhere}
       className={styles.columns}
       layout={layout}
       playing={playing}
@@ -455,13 +489,13 @@ export const OnlineTrackRow = memo(function OnlineTrackRow({
             );
           case 'cover': {
             const cover = <Cover key={column} src={track.artwork} size={32} />;
-            if (blocked(track)) return cover;
+            if (blocked && !elsewhere) return cover;
             return (
               <CoverPlay
                 key={column}
                 playing={playing ? (paused ? 'paused' : 'active') : 'none'}
-                opens={onlineKey(track.ref)}
-                onPlay={() => item.onActivate(track, true)}
+                opens={onlineKey((elsewhere?.track ?? track).ref)}
+                onPlay={() => (elsewhere ? elsewhere.play() : item.onActivate(track, true))}
               >
                 {cover}
               </CoverPlay>
@@ -477,6 +511,7 @@ export const OnlineTrackRow = memo(function OnlineTrackRow({
                 </span>
                 {layout === 'search' && <CoverOfText track={track} />}
                 <OnlineTitleMarks track={track} unblock={unblock} onPlayMv={onPlayMv} />
+                <TrackSubtitle track={track} />
               </span>
             );
           case 'artist':
@@ -504,13 +539,17 @@ export const OnlineTrackRow = memo(function OnlineTrackRow({
           case 'quality':
             return (
               <span key={column} className={styles.quality}>
-                {quality && (
-                  <TierMark
-                    platform={track.ref.platform}
-                    quality={quality}
-                    label={qualityLabel(t, track.ref.platform, quality)}
-                    size="small"
-                  />
+                {elsewhere ? (
+                  <ElsewhereMark platform={elsewhere.track.ref.platform} />
+                ) : (
+                  quality && (
+                    <TierMark
+                      platform={track.ref.platform}
+                      quality={quality}
+                      label={qualityLabel(t, track.ref.platform, quality)}
+                      size="small"
+                    />
+                  )
                 )}
               </span>
             );
@@ -547,27 +586,30 @@ export const OnlineCompactRow = memo(function OnlineCompactRow({
   unblock,
   paused = false,
   onPlayMv,
+  foreign = false,
   ...item
 }: Omit<OnlineTrackRowProps, 'layout' | 'number' | 'added' | 'favoritePlace'>) {
   const t = useAtomValueRawSync(translateAtom);
   const links = useMemo(() => musicTrackLinks(track), [track]);
-  const blocked = useBlockedTrack(unblock);
+  const blocked = useBlockedTrack(unblock)(track);
+  const elsewhere = useElsewhere(track, { blocked, foreign });
   const cover = <Cover src={track.artwork} size={40} />;
   return (
     <OnlineRowShell
       {...item}
       track={track}
       unblock={unblock}
+      elsewhere={elsewhere}
       className={styles.compact}
       playing={playing}
     >
-      {blocked(track) ? (
+      {blocked && !elsewhere ? (
         cover
       ) : (
         <CoverPlay
           playing={playing ? (paused ? 'paused' : 'active') : 'none'}
-          opens={onlineKey(track.ref)}
-          onPlay={() => item.onActivate(track, true)}
+          opens={onlineKey((elsewhere?.track ?? track).ref)}
+          onPlay={() => (elsewhere ? elsewhere.play() : item.onActivate(track, true))}
         >
           {cover}
         </CoverPlay>
@@ -581,6 +623,7 @@ export const OnlineCompactRow = memo(function OnlineCompactRow({
           </span>
           <CoverOfText track={track} />
           <OnlineTitleMarks track={track} unblock={unblock} onPlayMv={onPlayMv} star />
+          <TrackSubtitle track={track} />
         </span>
         <TrackMetadata
           className={styles.fields}
@@ -591,6 +634,7 @@ export const OnlineCompactRow = memo(function OnlineCompactRow({
         />
       </span>
       {playing && <PlayingMark active={!paused} label={t('table.nowPlaying')} />}
+      {elsewhere && <ElsewhereMark platform={elsewhere.track.ref.platform} short />}
       <span className={styles.tail}>
         {track.durationMs === null ? '' : durationText(track.durationMs / 1000)}
       </span>

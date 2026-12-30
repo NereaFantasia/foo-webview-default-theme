@@ -1,6 +1,6 @@
 import { makeStyles, type PositioningVirtualElement } from '@fluentui/react-components';
 import { useEffect, useRef, useState } from 'react';
-import { SHOW_DELAY_MS, Tooltip, tooltipShown } from './Tooltip.tsx';
+import { pointerStill, SHOW_DELAY_MS, Tooltip, tooltipShown } from './Tooltip.tsx';
 
 /** 比键自己的提示晚这么久，毫秒：键在带 `data-tip` 的行里时，先出键的提示，这里就不出了 */
 const YIELD_MS = 60;
@@ -113,7 +113,8 @@ export function TextTips({ scope }: { readonly scope?: HTMLElement | null }) {
         if (next?.element !== open.current.element) show(next);
       } else if (target.closest('[data-tip]')) {
         timer = setTimeout(() => {
-          if (!tooltipShown() && target.isConnected) show(tipAt(target, { x, y }));
+          if (!tooltipShown() && !pointerStill() && target.isConnected)
+            show(tipAt(target, { x, y }));
         }, SHOW_DELAY_MS + YIELD_MS);
       }
     };

@@ -42,12 +42,13 @@ describe('换步：底边移动', () => {
     expect(edgeMove(300, 300.4, DURATION_MS.normal, false)).toBeNull();
   });
 
-  it('变高：底板从旧高度露出，页脚从旧位置下移，点到点', () => {
+  it('变高：底板与正文从旧高度露出，页脚从旧位置下移，点到点', () => {
     const move = edgeMove(272, 482, DURATION_MS.normal, false);
     expect(move?.surface.keyframes).toEqual([
       { clipPath: `inset(${OUT} ${OUT} 210px ${OUT})` },
       { clipPath: `inset(${OUT} ${OUT} 0px ${OUT})` },
     ]);
+    expect(move?.page).toEqual(move?.surface);
     expect(move?.footer.keyframes).toEqual([
       { transform: 'translateY(-210px) scale(0.9999)' },
       { transform: 'scale(0.9999)' },
@@ -63,6 +64,7 @@ describe('换步：底边移动', () => {
     expect(move?.surface.keyframes.at(-1)).toEqual({
       clipPath: `inset(${OUT} ${OUT} 210px ${OUT})`,
     });
+    expect(move?.page).toEqual(move?.surface);
     expect(move?.footer.keyframes.at(-1)).toEqual({
       transform: 'translateY(-210px) scale(0.9999)',
     });

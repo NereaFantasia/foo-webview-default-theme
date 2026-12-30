@@ -13,7 +13,7 @@ import { musicClientKey, startMusicClient } from '../../../../src/playback/music
 import { musicStatusKey } from '../../../../src/playback/musicStatus.ts';
 import { qualityMenuModel } from '../../../../src/playback/now-playing/qualityMenu.ts';
 import { QualityHead } from '../../../../src/playback/now-playing/QualityMenuParts.tsx';
-import { TierMark } from '../../../../src/playback/now-playing/SourceBadge.tsx';
+import { SourceBadge, TierMark } from '../../../../src/playback/now-playing/SourceBadge.tsx';
 import type { MusicPlatform, MusicQuality } from '../../../../src/server/musicObjects.ts';
 import { musicStatusRead, musicStatusSources } from '../../../fixtures/music.ts';
 import { makeTrack } from '../../../fixtures/tracks.ts';
@@ -113,6 +113,66 @@ describe('音质徽章', () => {
       name: null,
     });
   });
+});
+
+it('放的是已下载的文件时写文件自己的格式，不画平台的徽章', () => {
+  const track = {
+    ...makeTrack(),
+    path: 'http://127.0.0.1:5100/music/stream/tx/7.flac?q=flac',
+    codec: 'ALAC',
+    sampleRate: 48_000,
+  };
+  const reading = { lossless: true, bits: 24 };
+  const model = qualityMenuModel(
+    {
+      track,
+      reading,
+      tracks: new Map(),
+      preferred: 'flac',
+      unblocked: new Set(),
+      switching: null,
+      branded: true,
+    },
+    createTranslate(zhCN, {}),
+  );
+  if (!model) throw new Error('不是在线曲目');
+  const sources = musicStatusSources(['tx']).map((source) => ({
+    ...source,
+    brand: { color: '#00d26a', logo: 'https://cdn.example.test/logo.png', stripes: STRIPES },
+  }));
+  const status = bindService(musicStatusKey, {
+    state: atom(musicStatusRead(sources)),
+    refresh() {},
+    apply() {},
+    reconnect: () => Promise.resolve(),
+    dispose() {},
+  });
+  const badge = (local: boolean) => {
+    const root = document.createElement('div');
+    root.innerHTML = renderToStaticMarkup(
+      <ServicesContext value={serviceMap([status])}>
+        <SourceBadge
+          size="small"
+          track={track}
+          menu={{
+            ...model,
+            track,
+            logo: null,
+            local,
+            facts: [],
+            reading,
+            pick() {},
+            setDefault() {},
+          }}
+        />
+      </ServicesContext>,
+    );
+    return { platform: root.querySelector('[data-tier]') !== null, text: root.textContent };
+  };
+  expect(badge(false).platform).toBe(true);
+  expect(badge(true).platform).toBe(false);
+  expect(badge(true).text).toContain('ALAC');
+  expect(badge(true).text).toContain('24/48');
 });
 
 describe('音质菜单顶部的版本标识', () => {

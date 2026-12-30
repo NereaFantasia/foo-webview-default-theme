@@ -152,6 +152,7 @@ export function TrackMenu({ at, onClose, isCurrent, extra, group }: TrackMenuPro
       targets={menu.targets}
       handlers={handlers}
       anchor={anchor}
+      tracks={tracks}
       diagnose={anchor ? () => trackDiagnosis(anchor) : undefined}
       rating={rating}
       tree={menu.tree}

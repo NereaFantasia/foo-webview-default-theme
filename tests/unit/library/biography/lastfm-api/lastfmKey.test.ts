@@ -88,6 +88,7 @@ describe('Last.fm key', () => {
     for (const [code, expected] of [
       [10, 'invalid'],
       [26, 'suspended'],
+      [33, 'needsPro'],
       [11, 'unverified'],
     ] as const) {
       const env = await setup();

@@ -33,9 +33,6 @@ import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import { MenuSurface } from '../../../theme/MenuSurface.tsx';
 import { NavKeyTray, useNavKeyStyles } from '../../../kit/NavKeyTray.tsx';
 
-/** 键的下沿离托盘下沿 3，面板再让开 5 */
-const PANEL_OFFSET = 8;
-
 const useStyles = makeStyles({
   // 开关行：标签在左，开关靠右；Fluent 给标签与开关各留的 8 往外抵掉，与上下两节对齐
   toggle: {
@@ -93,7 +90,7 @@ export function LyricsTools({
         />
       </Tooltip>
       <Popover
-        positioning={{ position: 'below', align: 'end', offset: PANEL_OFFSET }}
+        positioning="below-end"
         trapFocus
         open={displayOpen}
         onOpenChange={(_, data) => changeDisplayOpen(data.open)}
@@ -141,7 +138,7 @@ export function LyricsTools({
           </ViewPanelActions>
         </ViewPanelSurface>
       </Popover>
-      <Menu origin="trigger" onOpenChange={(_, data) => onOpenChange(data.open)}>
+      <Menu onOpenChange={(_, data) => onOpenChange(data.open)}>
         <MenuTrigger disableButtonEnhancement>
           <Tooltip content={t('common.more')} relationship="label">
             <Button

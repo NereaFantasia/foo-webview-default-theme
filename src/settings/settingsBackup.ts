@@ -61,8 +61,9 @@ const NOT_CONFIG_SETTINGS = [
   'infoCenter.dismissed',
   'changelog.seen',
   'onboarding.record',
-  // 备份文件可能交给别人，不带密钥
+  // 备份文件可能交给别人，不带密钥，也不让对方因此换到每日构建
   'online.lastfmKey',
+  'update.channel',
 ].map((name) => CONFIG_PREFIX + name);
 /** 用户自己建立的内容，恢复默认时保留 */
 const USER_CONTENT = [

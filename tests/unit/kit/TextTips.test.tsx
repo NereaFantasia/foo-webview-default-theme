@@ -119,6 +119,18 @@ describe('TextTips', () => {
     expect(tips()).toEqual([]);
   });
 
+  it('按下打开的浮层盖到指针下，指针没动过时不出里面的提示', () => {
+    mount(span('row', 'E:\\Music\\Alpha', 'Alpha'));
+    act(() => void document.dispatchEvent(new FakePointerEvent('pointerdown', { clientX: 40 })));
+    fire('row', 'pointerover', { clientX: 40 });
+    wait();
+    expect(tips()).toEqual([]);
+    act(() => void document.dispatchEvent(new FakePointerEvent('pointermove', { clientX: 60 })));
+    fire('row', 'pointerover', { clientX: 60 });
+    wait();
+    expect(tips()).toEqual(['E:\\Music\\Alpha']);
+  });
+
   it('里层的不值得出时，出外层的', () => {
     mount(span('row', 'Teardrop\n暂无版权', span('title', 'Teardrop', 'Teardrop')));
     fire('title', 'pointerover');

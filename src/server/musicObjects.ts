@@ -56,9 +56,9 @@ export interface MusicAlbumCredit {
 export interface MusicTrack {
   readonly ref: MusicRef;
   readonly title: string;
-  /** 别名或译名 */
+  /** 写在曲名后面的一条：译名优先，没有时是别名或「电影主题曲」一类的说明 */
   readonly subtitle: string | null;
-  /** 全部别名与译名（`subtitle` 只取第一项）；没有时省略 */
+  /** 全部别名与译名，含 `subtitle`；没有时省略 */
   readonly aliases?: readonly string[];
   /** 保持上游顺序 */
   readonly artists: readonly MusicArtistCredit[];
@@ -70,6 +70,8 @@ export interface MusicTrack {
   readonly qualities: readonly MusicQuality[];
   /** 当前账号能取到的最高档位，取数据那一刻的快照；上游不报时省略 */
   readonly playable?: MusicQuality;
+  /** 要平台会员才能取的档位，与当前账号无关；上游不分档报或没有这样的档位时省略 */
+  readonly memberQualities?: readonly MusicQuality[];
   /** 各档的文件大小，字节；只有网易云给，一档都没有时省略 */
   readonly sizes?: Readonly<Partial<Record<MusicQuality, number>>>;
   /** 取数据那一刻的快照，能否播放以取地址时为准；上游不提供时为 null */
@@ -119,6 +121,10 @@ export interface MusicMotion {
 export interface MusicAlbum {
   readonly ref: MusicRef;
   readonly title: string;
+  /** 写在专辑名下面的一条，译名优先；没有时省略 */
+  readonly subtitle?: string;
+  /** 别名与译名；没有时省略 */
+  readonly aliases?: readonly string[];
   readonly artists: readonly MusicArtistCredit[];
   readonly artwork: string | null;
   /** `YYYY-MM-DD` */
@@ -140,6 +146,8 @@ export interface MusicArtist {
   readonly avatar: string | null;
   /** 艺人页头部的宽幅图地址，只有艺人列表的答复带；没有时省略 */
   readonly hero?: string;
+  /** 写在名字下面的译名，只取平台给的译名：别名由账号自己填，可能是别人的名字。没有时省略 */
+  readonly subtitle?: string;
   /** 别名与译名；没有时省略 */
   readonly aliases?: readonly string[];
   /** 平台自报，同一位艺人在不同平台的数目不同，不跨平台比较 */
@@ -240,6 +248,10 @@ function creditRef(value: unknown): MusicRef | null | undefined {
   return value === null ? null : (readMusicRef(value) ?? undefined);
 }
 
+/** 可省略的译名；不合规时当没有 */
+const readSubtitle = (value: unknown) =>
+  isText(value, MUSIC_ALIAS_LENGTH) ? { subtitle: value } : {};
+
 /** 省略时答空数组；不是文本数组、超条数或超长时答 null */
 function readAliases(value: unknown): readonly string[] | null {
   if (value === undefined) return [];
@@ -330,6 +342,9 @@ export function readMusicTrack(value: unknown): MusicTrack | null {
   // 读不出的可播档位只缺这一项，曲目照常可用
   const playable = MUSIC_QUALITIES.find((item) => item === value.playable);
   const sizes = readSizes(value.sizes);
+  const memberQualities = MUSIC_QUALITIES.filter((item) =>
+    Array.isArray(value.memberQualities) ? value.memberQualities.includes(item) : false,
+  );
   const aliases = readAliases(value.aliases);
   // `releaseDate` 为 null 与省略同义
   const date = value.releaseDate ?? null;
@@ -369,6 +384,7 @@ export function readMusicTrack(value: unknown): MusicTrack | null {
     artwork: value.artwork,
     qualities,
     ...(playable ? { playable } : {}),
+    ...(memberQualities.length ? { memberQualities } : {}),
     ...(Object.keys(sizes).length ? { sizes } : {}),
     access,
     ...(date === null ? {} : { releaseDate: date }),
@@ -402,6 +418,7 @@ export function readMotion(value: unknown): MusicMotion | undefined {
 export function readMusicAlbum(value: unknown): MusicAlbum | null {
   if (!isRecord(value)) return null;
   const reference = readMusicRef(value.ref);
+  const aliases = readAliases(value.aliases);
   const artists = readArtists(value.artists);
   const date = value.releaseDate;
   const kind = value.kind === null ? null : MUSIC_ALBUM_KINDS.find((item) => item === value.kind);
@@ -413,6 +430,7 @@ export function readMusicAlbum(value: unknown): MusicAlbum | null {
   if (
     !reference ||
     !isText(value.title) ||
+    !aliases ||
     !artists ||
     !(value.artwork === null || isHttpUrl(value.artwork)) ||
     !(date === null || isDate(date)) ||
@@ -424,6 +442,8 @@ export function readMusicAlbum(value: unknown): MusicAlbum | null {
   return {
     ref: reference,
     title: value.title,
+    ...readSubtitle(value.subtitle),
+    ...(aliases.length ? { aliases } : {}),
     artists,
     artwork: value.artwork,
     releaseDate: date,
@@ -453,6 +473,7 @@ export function readMusicArtist(value: unknown): MusicArtist | null {
     name: value.name,
     avatar: value.avatar,
     ...(isHttpUrl(value.hero) ? { hero: value.hero } : {}),
+    ...readSubtitle(value.subtitle),
     ...(aliases.length ? { aliases } : {}),
     albumCount: value.albumCount,
     trackCount: value.trackCount,

@@ -19,38 +19,44 @@ interface Leg {
 
 interface Parts {
   readonly frame: HTMLElement;
-  /** 定位层写了落点的浮层本身 */
-  readonly surface: HTMLElement;
+  /** 收起时占着同一格的一行 */
+  readonly stand: HTMLElement;
+  /** 浮层的底板与正文视口，两层都铺满浮层 */
+  readonly plate: HTMLElement;
+  readonly viewport: HTMLElement;
   /** 展开区上面的几行 */
   readonly rows: readonly HTMLElement[];
-  /** 展开区展开后浮层多出的高，含它与上一行的间距，像素 */
+  /** 展开后浮层多出的高，像素 */
   readonly extent: number;
   /** 浮层在锚点上方：下沿贴着锚点不动，往上长 */
   readonly up: boolean;
   readonly radius: string;
 }
 
-function measure(frame: HTMLElement): Parts | null {
+function measure(frame: HTMLElement, stand: HTMLElement): Parts | null {
   const surface = frame.closest<HTMLElement>('[data-popper-placement]');
-  // 跳过不占位的兄弟：开着的提示在原处留一个隐藏的 span，量它会把展开区算成从视口顶端起
-  let above = frame.previousElementSibling;
-  while (above && above.getClientRects().length === 0) above = above.previousElementSibling;
-  if (!surface || !above) return null;
+  const plate = surface?.querySelector<HTMLElement>('[data-menu-backplate]');
+  const viewport = surface?.querySelector<HTMLElement>('[data-menu-viewport]');
+  const cell = frame.parentElement;
+  if (!surface || !plate || !viewport || !cell) return null;
   return {
     frame,
-    surface,
-    rows: [...(frame.parentElement?.children ?? [])].filter(
-      (child): child is HTMLElement => child instanceof HTMLElement && child !== frame,
+    stand,
+    plate,
+    viewport,
+    rows: [...(cell.parentElement?.children ?? [])].filter(
+      (child): child is HTMLElement => child instanceof HTMLElement && child !== cell,
     ),
-    extent: frame.getBoundingClientRect().bottom - above.getBoundingClientRect().bottom,
+    extent: cell.getBoundingClientRect().height - stand.getBoundingClientRect().height,
     up: surface.getAttribute('data-popper-placement')?.startsWith('top') ?? false,
-    radius: getComputedStyle(surface).borderTopLeftRadius,
+    radius: getComputedStyle(plate).borderTopLeftRadius,
   };
 }
 
 function createSurfaceFold(options: {
   readonly open: boolean;
   readonly frame: () => HTMLElement | null;
+  readonly stand: () => HTMLElement | null;
   readonly onClosed: () => void;
 }) {
   let phase: Phase = options.open ? 'shown' : 'hidden';
@@ -107,17 +113,25 @@ function createSurfaceFold(options: {
         ],
         timing,
       );
+    const fade = (element: HTMLElement, opacity: (at: number) => number) =>
+      element.animate([{ opacity: opacity(from) }, { opacity: opacity(to) }], timing);
     const round = `round ${p.radius}`;
     running = p.up
       ? [
-          clip(p.surface, (at) => `inset(${hidden(at)}px 0 0 0 ${round})`),
+          p.plate.animate([{ top: `${hidden(from)}px` }, { top: `${hidden(to)}px` }], timing),
+          clip(p.viewport, (at) => `inset(${hidden(at)}px 0 0 0 ${round})`),
           clip(p.frame, (at) => `inset(${hidden(at)}px 0 0 0)`),
           ...p.rows.map((row) => shift(row, hidden)),
         ]
       : [
-          clip(p.surface, (at) => `inset(0 0 ${hidden(at)}px 0 ${round})`),
+          p.plate.animate([{ bottom: `${hidden(from)}px` }, { bottom: `${hidden(to)}px` }], timing),
+          clip(p.viewport, (at) => `inset(0 0 ${hidden(at)}px 0 ${round})`),
           ...partsOf(p.frame).map((part) => shift(part, (at) => -hidden(at))),
         ];
+    running.push(
+      fade(p.frame, (at) => at),
+      fade(p.stand, (at) => 1 - at),
+    );
     const [clock] = running;
     if (!clock) return;
     leg = { from, to, duration, ease: spec.curve.ease, clock };
@@ -147,7 +161,8 @@ function createSurfaceFold(options: {
     /** 开合状态或减弱动效设置变了之后、浏览器绘制之前调用 */
     set(open: boolean, reduced: boolean): void {
       const frame = options.frame();
-      if (!frame || reduced) {
+      const stand = options.stand();
+      if (!frame || !stand || reduced) {
         jump(open);
         return;
       }
@@ -157,7 +172,7 @@ function createSurfaceFold(options: {
         return;
       }
       if (phase !== (open ? 'hidden' : 'shown')) return;
-      parts = measure(frame);
+      parts = measure(frame, stand);
       if (parts) go(parts, open ? 0 : 1, open ? 1 : 0);
       else jump(open);
     },
@@ -166,12 +181,14 @@ function createSurfaceFold(options: {
 }
 
 /**
- * 浮层里原地展开的一块（`frame`，浮层内容的最后一个子元素）在不在文档里。展开区连同浮层底色从它上面那一行下面
- * 滑出、滑回，照 Expander 展开 333 ms、收起 167 ms，收起播完才卸掉
+ * 浮层里由一行（`toggle`）原地换成的一块（`frame`）在不在文档里。两者是同一个网格容器里叠在一格的子元素，容器是
+ * 浮层内容的最后一个子元素；展开后那一行用 `visibility` 藏起，仍占位。照 Expander 展开 333 ms、收起 167 ms，
+ * 收起播完才卸掉
  *
- * 布局当场到终值，浮层的定位随之改；中间的样子由位移与裁剪补出，裁剪都做在不动的元素上。浮层贴着锚点的一侧
+ * 布局当场到终值，浮层的定位随之改；中间的样子由底板的边、位移与裁剪补出，裁剪都做在不动的元素上，不裁浮层
+ * 本身：祖先有裁剪时底板的背景模糊取不到后面的页面。浮层贴着锚点的一侧
  * 不动：朝下开时下沿往下长，展开区的内容往下滑；朝上开时上沿往上长，上面几行跟着上沿走，展开区不动，在它们
- * 下面露出来。两种情形里展开区相对上一行的运动相同
+ * 下面露出来。两种情形里展开区相对上面几行的运动相同
  */
 export function useSurfaceFold(
   open: boolean,
@@ -185,6 +202,7 @@ export function useSurfaceFold(
     createSurfaceFold({
       open,
       frame: () => frame.current,
+      stand: () => toggle.current,
       onClosed: () => setPresent(false),
     }),
   );

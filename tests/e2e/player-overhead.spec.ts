@@ -97,21 +97,28 @@ test('设成点击展开：点曲名展开，指针移开不收，按 Esc 收起
   expect(errors).toEqual([]);
 });
 
-// 被测的就是位置：浮层盖住音量键时，再点一次就收不起来
-test('窄窗的卡片里点开音量浮层，浮层在音量键下方', async ({ page }) => {
+test('窄窗的卡片里点开音量浮层：滚轮一格只调一次，指针移进浮层卡片不收，点别处收起', async ({
+  page,
+}) => {
   await choosePlayerBar(page, 'overhead');
-  const { errors } = await openPlayer(page, { width: 1280 });
+  const { host, errors } = await openPlayer(page, { width: 1280 });
   await title(page).hover();
   await expect(player(page)).toHaveAttribute('data-open');
   const key = player(page).locator('[data-player-key="volume"]:not([inert] *)');
   await key.click();
   const flyout = page.locator('[data-volume-popover]');
   await expect(flyout).toBeVisible();
-  const gap = async () => {
-    const [above, below] = await Promise.all([key.boundingBox(), flyout.boundingBox()]);
-    return above && below ? below.y - (above.y + above.height) : -Infinity;
-  };
-  await expect.poll(gap).toBeGreaterThanOrEqual(-1);
+  const volumes = () => host.callsTo('playback.setVolume').length;
+  // 静音键一行与设备一行各有自己的滚轮处理，顶部悬浮栏整条也接滚轮
+  await flyout.getByRole('button', { name: '静音' }).hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(volumes).toBe(1);
+  await flyout.locator('[data-player-key="output"]').hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(volumes).toBe(2);
+  await expect(player(page)).toHaveAttribute('data-open');
+  await page.mouse.click(300, 600);
+  await expect(flyout).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

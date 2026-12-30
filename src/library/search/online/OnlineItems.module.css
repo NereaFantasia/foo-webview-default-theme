@@ -206,6 +206,16 @@
 .row[data-dimmed] .cover {
   opacity: 0.4;
 }
+/* 别的平台有这首：能点，字比放不了的行清楚一档 */
+.row[data-reachable],
+.row[data-reachable] .title,
+.row[data-reachable] .fields,
+.row[data-reachable] .tail {
+  color: var(--text-muted);
+}
+.row[data-reachable] .cover {
+  opacity: 0.55;
+}
 .row[data-playing],
 .row[data-playing] .title,
 .row[data-playing] .quality {
@@ -246,6 +256,7 @@
   white-space: nowrap;
 }
 .row[data-dimmed] .coverOf,
+.row[data-dimmed] [data-track-subtitle],
 .row[data-playing] .coverOf {
   color: inherit;
 }

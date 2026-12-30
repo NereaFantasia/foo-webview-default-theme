@@ -1,0 +1,38 @@
+.root {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--spacingHorizontalM);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mode {
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+}
+
+/* 高取徽章的 16，有没有徽章行高都一样 */
+.facts {
+  display: flex;
+  grid-column: 1 / -1;
+  column-gap: var(--spacingHorizontalM);
+  align-items: center;
+  height: 16px;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lineHeightBase200);
+  white-space: nowrap;
+}
+
+.facts b {
+  color: var(--text-primary);
+  font-weight: var(--fontWeightSemibold);
+}

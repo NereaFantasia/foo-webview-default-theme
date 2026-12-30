@@ -72,6 +72,7 @@ describe('字幕菜单', () => {
         removeEventListener() {},
       }),
     });
+    Object.assign(Element.prototype, { getAnimations: () => [], checkVisibility: () => true });
     (globalThis as ActEnvironment).IS_REACT_ACT_ENVIRONMENT = true;
     host = document.createElement('div');
     document.body.append(host);
@@ -81,7 +82,8 @@ describe('字幕菜单', () => {
     act(() => root.unmount());
     host.remove();
     vi.unstubAllGlobals();
-    Reflect.deleteProperty(Element.prototype, 'animate');
+    for (const name of ['animate', 'getAnimations', 'checkVisibility'])
+      Reflect.deleteProperty(Element.prototype, name);
   });
 
   function open(subtitles: SubtitlesService) {

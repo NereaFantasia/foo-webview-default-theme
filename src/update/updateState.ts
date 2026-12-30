@@ -1,5 +1,7 @@
+import type { fb } from 'foo-webview-sdk/bridge';
+import { settle } from '../host/hostCall.ts';
 import type { InstallProblem } from './frontendInstall.ts';
-import { isSha256 } from './contract.ts';
+import { isSha256, isStableVersion } from './contract.ts';
 import { json, readPointer, record, versionRef, type Pointer } from './loaderContract.ts';
 import type { FetchProblem } from './releaseFetch.ts';
 import type { FailedRelease } from './releaseSelection.ts';
@@ -8,7 +10,8 @@ import type { TemplateFiles } from './templateFiles.ts';
 
 /**
  * 更新器在模板目录里的状态：`state/update-state.json` 记根清单的序号、信任集与撤回表，以及各版本的
- * 失败次数；`state/failed-releases.json` 是启动确认记下的拉黑记录，这里只读。
+ * 失败次数；`state/failed-releases.json` 是启动确认记下的拉黑记录，这里只读；`state/update-resume.json`
+ * 只在一次更新要重启几次时才有，更新完成或停止后删掉。
  */
 
 export type UpdateFailure =
@@ -29,6 +32,8 @@ export interface UpdateState {
   readonly schema: 1;
   /** 序号、信任集与撤回表必须随整份状态一起原子写入。 */
   readonly trust: TrustState;
+  /** 每日构建清单的序号与信任集，与正式版分开；没有接受过时不写。 */
+  readonly nightly?: TrustState;
   /** 版本号到「失败原因 → 次数」的表。 */
   readonly failures: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
@@ -45,6 +50,7 @@ export class UpdateStateError extends Error {
 
 const STATE_FILE = 'state/update-state.json';
 const FAILED_FILE = 'state/failed-releases.json';
+const RESUME_FILE = 'state/update-resume.json';
 /** 同一版本、同一原因失败到这个次数后，自动检查不再重试它。 */
 const MAX_ATTEMPTS = 3;
 /** 记到版本头上的失败原因；环境问题不在其中，换个网络或校准时间就会好。 */
@@ -77,6 +83,8 @@ export async function loadUpdateState(files: TemplateFiles): Promise<UpdateState
   const value = json(text);
   const trust = record(value) && value.schema === 1 ? readTrustState(value.trust) : null;
   if (!record(value) || !trust) throw new UpdateStateError('更新状态损坏');
+  const nightly = value.nightly === undefined ? undefined : readTrustState(value.nightly);
+  if (nightly === null) throw new UpdateStateError('更新状态损坏');
   // 失败次数只影响自动重试，读不懂的条目丢掉即可，不必停下更新。
   const failures: Record<string, Record<string, number>> = {};
   if (record(value.failures))
@@ -91,7 +99,7 @@ export async function loadUpdateState(files: TemplateFiles): Promise<UpdateState
               entry[1] > 0,
           ),
         );
-  return { ...value, schema: 1, trust, failures };
+  return { ...value, schema: 1, trust, nightly, failures };
 }
 
 export async function saveUpdateState(files: TemplateFiles, state: UpdateState): Promise<void> {
@@ -144,6 +152,63 @@ export async function loadFailedReleases(files: TemplateFiles): Promise<FailedRe
       throw new UpdateStateError('坏版本记录损坏', 'failed-releases');
     return { v: entry.v, releaseSha256: entry.releaseSha256 };
   });
+}
+
+/** 一轮更新里已换上的版本。 */
+export interface DoneStep {
+  readonly kind: 'theme' | 'plugin';
+  readonly version: string;
+}
+
+/** 更新要重启几次时的进度，每次重启前写入。 */
+export interface ResumeRecord {
+  /** 写入时在用的主题与组件版本。 */
+  readonly theme: string;
+  readonly plugin: string;
+  /** 要更新到的主题版本。 */
+  readonly target: string;
+  /** 用户确认之后已自动重启的次数。 */
+  readonly restarts: number;
+  /** 用户确认之后已换上的版本，从先到后，只用来显示。 */
+  readonly done: readonly DoneStep[];
+  /** 这次重启后就是最新版，没有下一步。 */
+  readonly last: boolean;
+}
+
+export async function saveResume(files: TemplateFiles, value: ResumeRecord): Promise<void> {
+  await files.writeText(RESUME_FILE, JSON.stringify({ schema: 1, ...value }), { atomic: true });
+}
+
+/** 没有记录、读不出或内容不对时答 null。 */
+export async function loadResume(files: TemplateFiles): Promise<ResumeRecord | null> {
+  const value = json(await files.readText(RESUME_FILE).catch(() => null));
+  if (!record(value) || value.schema !== 1) return null;
+  const { theme, plugin, target, restarts, last } = value;
+  const done = (Array.isArray(value.done) ? value.done : []).flatMap((item: unknown): DoneStep[] =>
+    record(item) &&
+    (item.kind === 'theme' || item.kind === 'plugin') &&
+    isStableVersion(item.version)
+      ? [{ kind: item.kind, version: item.version }]
+      : [],
+  );
+  return typeof theme === 'string' &&
+    typeof plugin === 'string' &&
+    isStableVersion(target) &&
+    typeof restarts === 'number' &&
+    Number.isSafeInteger(restarts) &&
+    restarts >= 0 &&
+    typeof last === 'boolean'
+    ? { theme, plugin, target, restarts, done, last }
+    : null;
+}
+
+/** 删不掉时，下次启动按里面的版本判断要不要接着做。 */
+export async function clearResume(
+  files: TemplateFiles,
+  host: Pick<typeof fb.file, 'delete'>,
+): Promise<void> {
+  if (await files.exists(RESUME_FILE).catch(() => false))
+    await settle(() => host.delete(files.path(RESUME_FILE), { moveToTrash: false }));
 }
 
 /** 启动确认已修好 current.json，更新器只读它，不再回退到 last-good.json。 */

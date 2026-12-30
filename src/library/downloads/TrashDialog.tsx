@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -12,6 +11,7 @@ import { translateAtom } from '../../i18n/locale.ts';
 import { pluralAtom } from '../../i18n/plural.ts';
 import { Dialog } from '../../motion/Surfaces.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 import type { DownloadItem } from '../../track/download/records.ts';
 
 interface TrashDialogProps {

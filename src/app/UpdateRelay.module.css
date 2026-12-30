@@ -1,0 +1,114 @@
+/* 铺满窗口。底只压暗，不拦窗口的拖动：宿主按页面声明的 app-region 判拖动，不看层叠 */
+.root {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: var(--spacingHorizontalL);
+  border: 0;
+  outline: none;
+  background: var(--colorBackgroundOverlay);
+  color: var(--colorNeutralForeground1);
+  animation: appear var(--motion-normal) var(--curveLinear);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.root::backdrop {
+  background: none;
+}
+
+/* 与窗口三键同宽，放在关闭键的位置 */
+.minimize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.card {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--spacingVerticalM);
+  width: 100%;
+  max-width: 400px;
+  padding: var(--spacingHorizontalXXL);
+  border-radius: var(--radius-overlay);
+  background: var(--colorNeutralBackground1);
+  box-shadow: var(--shadow64);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+
+.history,
+.footer p {
+  margin: 0;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.steps {
+  display: grid;
+  gap: var(--spacingVerticalS);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: var(--spacingHorizontalS);
+  align-items: center;
+  color: var(--colorNeutralForeground3);
+}
+
+.steps li[data-state='active'] {
+  color: var(--colorNeutralForeground1);
+}
+
+.finished {
+  color: var(--colorBrandForeground1);
+}
+
+.waiting {
+  color: var(--colorNeutralForeground4);
+}
+
+/* 数字等宽，下载途中不左右跳 */
+.amount {
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 有没有键都占同样的高，切换时卡片不变高 */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 32px;
+}
+
+:global(body:has([data-update-relay])) :global([data-caption-keys]) {
+  visibility: hidden;
+}

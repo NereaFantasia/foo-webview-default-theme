@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -199,6 +199,100 @@ describe('已下载的曲目在线播放时改读本地文件', () => {
     expect(await text('')).toBe(LOCAL);
     music.useLocalFiles([{ ref: am, path, quality: 'flac', gain: true }]);
     expect(await text('&rg=1')).toBe(LOCAL);
+  });
+
+  describe('写过标签的 M4A 没有曲目增益，地址要求带增益', () => {
+    const am = { platform: 'am', id: '1440857781' } as const;
+    const LEVELS = { integrated: -9.72, truePeak: -0.5 };
+    const word = (value: number) => {
+      const bytes = Buffer.alloc(4);
+      bytes.writeUInt32BE(value);
+      return bytes;
+    };
+    const box = (type: string, ...parts: Buffer[]) => {
+      const body = Buffer.concat(parts);
+      return Buffer.concat([word(body.length + 8), Buffer.from(type, 'latin1'), body]);
+    };
+    /** fb2k 写过标签的布局：标签在 `moov` 末尾，后面的 `free` 是留给标签增长的空位 */
+    const tagged = (free = 4096) => {
+      const title = box('©nam', box('data', word(1), word(0), Buffer.from('晴天')));
+      const meta = box('meta', word(0), box('hdlr', Buffer.alloc(25)), box('ilst', title));
+      const moov = box('moov', box('mvhd', Buffer.alloc(100)), box('udta', meta));
+      const mdat = box('mdat', Buffer.from(Array.from({ length: 4000 }, (_, i) => i % 251)));
+      return Buffer.concat([
+        box('ftyp', Buffer.from('M4A ')),
+        moov,
+        box('free', Buffer.alloc(free - 8)),
+        mdat,
+      ]);
+    };
+
+    async function play(bytes: Buffer, levels: unknown, open?: () => Promise<MusicSourceFile>) {
+      const m4a = join(directory, '晴天.m4a');
+      await writeFile(m4a, bytes);
+      const music = startMusicStream({
+        resolve: () => Promise.reject(new MusicError('unsupported')),
+        trustedOrigin: () => null,
+        loudness: async () => levels,
+        files: {
+          owns: () => true,
+          open:
+            open ??
+            (async () => ({
+              size: UPSTREAM.length,
+              requestedQuality: 'flac',
+              actualQuality: 'flac',
+              read: async function* (start, end) {
+                yield Buffer.from(UPSTREAM.slice(start, end + 1));
+              },
+            })),
+        },
+      });
+      music.useLocalFiles([{ ref: am, path: m4a, quality: 'flac' }]);
+      const base = await listen((request, response) => music.handle(request, response));
+      const get = async (range?: string) => {
+        const answer = await fetch(`${base}/music/stream/am/${am.id}.m4a?q=flac&rg=1`, {
+          headers: range ? { Range: range } : {},
+        });
+        return Buffer.from(await answer.arrayBuffer());
+      };
+      return { get, disk: () => readFile(m4a), sources: () => music.failures(0).sources };
+    }
+
+    it('按平台的响度读数补上增益再放本地文件，音频、长度与磁盘上的文件都不变', async () => {
+      const bytes = tagged();
+      const env = await play(bytes, LEVELS);
+      const whole = await env.get();
+      expect(whole.length).toBe(bytes.length);
+      expect(whole.includes('replaygain_track_gain')).toBe(true);
+      expect(whole.includes('-8.28 dB')).toBe(true);
+      expect(whole.includes('晴天')).toBe(true);
+      const audio = bytes.indexOf('mdat') - 4;
+      expect(whole.subarray(audio).equals(bytes.subarray(audio))).toBe(true);
+      // 各层的长度仍首尾相接：moov 后面是缩短了的 free，再后面是原来位置上的 mdat
+      const moov = whole.indexOf('moov') - 4;
+      const free = moov + whole.readUInt32BE(moov);
+      expect(whole.toString('latin1', free + 4, free + 8)).toBe('free');
+      expect(free + whole.readUInt32BE(free)).toBe(audio);
+      for (const [from, to] of [
+        [moov + 2, moov + 5],
+        [free - 30, free + 6],
+        [audio - 5, audio + 90],
+      ] as const)
+        expect((await env.get(`bytes=${from}-${to}`)).equals(whole.subarray(from, to + 1))).toBe(
+          true,
+        );
+      expect((await env.disk()).equals(bytes)).toBe(true);
+      expect(env.sources()).toMatchObject([{ ref: am, local: true }]);
+    });
+
+    it('没有读数，或空位放不下时用平台的音频；平台打不开时放原文件', async () => {
+      expect((await (await play(tagged(), null)).get()).toString()).toBe(UPSTREAM);
+      expect((await (await play(tagged(64), LEVELS)).get()).toString()).toBe(UPSTREAM);
+      const offline = () => Promise.reject(new MusicError('upstream-unavailable'));
+      const env = await play(tagged(), null, offline);
+      expect((await env.get()).equals(tagged())).toBe(true);
+    });
   });
 
   it('没有本地文件、平台也打不开时照旧答静音', async () => {

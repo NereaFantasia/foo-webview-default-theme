@@ -6,6 +6,7 @@ import {
   type LastfmTopAlbum,
   type LastfmTops,
 } from '../biography/lastfm-api/lastfmArtistTops.ts';
+import { isLastfmKeyProblem } from '../biography/lastfm-api/lastfmKey.ts';
 import type { ArtistDetailState } from './artistDetail.ts';
 import {
   matchSimilar,
@@ -125,8 +126,7 @@ export function startArtistOnline(
     if (key !== previousKey) {
       // 凭据错误属于旧 key；换 key 后立即允许重试。网络与服务端限流仍遵守原退避
       for (const [name, failure] of failures)
-        if (failure.problem === 'keyInvalid' || failure.problem === 'keySuspended')
-          failures.delete(name);
+        if (isLastfmKeyProblem(failure.problem)) failures.delete(name);
       previousKey = key;
     }
     const enabled = store.get(deps.enabled);

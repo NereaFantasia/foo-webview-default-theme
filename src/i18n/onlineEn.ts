@@ -142,6 +142,13 @@ export const onlineEn = {
   'online.unblockedPlaying': 'Playing from a third-party source; actual quality unknown',
   'online.blockedHint':
     'Not licensed on NetEase Cloud Music. Turn on third-party sources to try playing it',
+  'online.blockedOn': 'Not licensed on {platform}',
+  'online.openOn': 'Open in {platform}',
+  'online.elsewhere': 'Songs on other services',
+  'online.elsewhereAlbums': 'Albums on other services',
+  'online.searchOn': 'Search {platform}',
+  'online.findElsewhere': 'Find on other services',
+  'online.notFoundOn': '“{title}” was not found on {platform}',
   'online.account': 'NetEase Cloud Music account',
   'online.accountDetail':
     'Free tracks can be searched and played without signing in; signing in plays tracks with your account membership',
@@ -161,6 +168,7 @@ export const onlineEn = {
   'online.qrScanned': 'Scanned. Confirm on your phone',
   'online.qrExpired': 'The QR code has expired',
   'online.qrFailed': 'Could not get a QR code',
+  'online.signInNotSaved': 'Could not save the sign-in on this PC; you are not signed in',
   'online.signedInMember': 'Signed in · Member',
   'online.apple.account': 'Apple Music account',
   'online.apple.accountDetail':
@@ -180,6 +188,8 @@ export const onlineEn = {
   'online.apple.sessionExpired': 'Verification timed out. Enter your Apple ID and password again',
   'online.apple.deviceLimit':
     'Your Apple account has reached the 10-device limit. Remove an unused device in your Apple account settings first',
+  'online.apple.termsRequired':
+    'Review and accept the terms of service in the Apple Music app, then sign in again here',
   'online.apple.signInRateLimited': 'Apple reports too many requests',
   'online.apple.vaultUnavailable': 'Could not access encrypted storage for this Windows account',
   'online.apple.signInTimeout': 'Apple sign-in did not respond in time',
@@ -266,6 +276,9 @@ export const onlineEn = {
   'online.searchInclude': 'Include online music in search',
   'online.searchIncludeDetail':
     'Search terms are sent to the online music source as you type. When off, only the library is searched, and the results page can still switch to online music',
+  'online.elsewhereShow': 'Show content from other services',
+  'online.elsewhereShowDetail':
+    'Songs and albums that the current service lacks or cannot play are looked up on other services and listed',
   'online.qualityOption.128k': 'Standard (128k)',
   'online.qualityOption.320k': 'High (320k)',
   'online.qualityOption.flac': 'Lossless',
@@ -281,6 +294,7 @@ export const onlineEn = {
   'online.appleDetail.flac24bit': 'Up to 192 kHz',
   'online.qualityDefault': 'Default',
   'online.qualityNone': 'Unavailable',
+  'online.qualityMember': 'VIP only',
   'online.setDefaultQuality': 'Set {quality} as default quality',
   'online.service': 'Online music service',
   'online.serviceReady': 'Working',
@@ -343,6 +357,8 @@ export const onlineEn = {
   'online.componentDownloading': 'Downloading: {received} / {size}',
   'online.componentInstalling': 'Installing',
   'online.componentUpdate': 'Update',
+  'online.componentRevert': 'Install stable version',
+  'online.componentRevertAvailable': 'Stable version {version} is available',
   'online.uninstall': 'Uninstall',
   'online.uninstalling': 'Uninstalling',
   'online.uninstallTitle': 'Uninstall {name}',

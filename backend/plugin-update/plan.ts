@@ -9,7 +9,11 @@ import {
 } from '../../src/update/loaderContract.ts';
 import { isBackendId } from '../../src/server/backendProtocol.ts';
 import { canonical, digest, hashFile, readBytes, readJson, samePath } from './files.ts';
-import { verifyPluginRelease, type PluginRelease } from '../../src/update/pluginRelease.ts';
+import {
+  themeFits,
+  verifyPluginRelease,
+  type PluginRelease,
+} from '../../src/update/pluginRelease.ts';
 
 export const RECOVERY_FILES = ['node.exe', 'updater.cjs'] as const;
 export interface PluginPlan {
@@ -140,7 +144,7 @@ export async function loadPlan(
   assertInstallation(profileDirectory, templateDirectory, executable);
   if (!samePath(directory, join(dirname(componentDirectory), '.wvupd', value.id)))
     throw new Error('事务目录身份不符');
-  if (!release.previous.includes(value.previousVersion) || !release.themes.includes(theme.v))
+  if (!release.previous.includes(value.previousVersion) || !themeFits(release, theme.v))
     throw new Error('过渡主题或旧插件不在兼容组合内');
   const previous: Record<string, string | null> = {};
   for (const file of release.files) {

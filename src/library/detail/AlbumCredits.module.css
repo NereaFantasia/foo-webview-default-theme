@@ -1,0 +1,7 @@
+.credits {
+  padding-top: var(--spacingVerticalL);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase300);
+  overflow-wrap: anywhere;
+}

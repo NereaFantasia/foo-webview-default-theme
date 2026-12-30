@@ -4,13 +4,21 @@ import type { MessageKey } from '../i18n/en.ts';
 import type { Translate } from '../i18n/translate.ts';
 import type { StartupBlock } from '../update/loaderConfirmation.ts';
 import type { UpdateFailure } from '../update/updateState.ts';
-import type { UpdateStatus, UpdaterService } from '../update/updater.ts';
+import { unfinished, type UpdateStatus, type UpdaterService } from '../update/updater.ts';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
+import { themeProgressText } from '../update/progressText.ts';
 import { notesFor } from '../update/changelog.ts';
 
 /** 提取范围表达式中的主版本号，将 `>=X.Y.Z` 格式化为用于界面提示的版本文本 */
 export function requiredVersion(range: string | null): string {
   return (range ?? '').replace(/^>=/, '');
+}
+
+/** 下次启动用的主题版本：正在安装或待重启的那一版，没有时是正在运行的 `current` */
+export function themeAfterRestart(status: UpdateStatus, current: string): string {
+  return status.phase === 'downloading' || status.phase === 'installing' || status.phase === 'ready'
+    ? status.version
+    : current;
 }
 
 /** 要用户接着处理的更新状态换成消息中心的条目；还会自动重试的错误只在设置页写 */
@@ -23,7 +31,7 @@ export function updateNotice(
       case 'ready':
         return { kind: 'updateReady', version: current.version };
       case 'available': {
-        if (get(updater.mode) !== 'notify') return null;
+        if (current.rollback || get(updater.mode) !== 'notify') return null;
         const entry = get(updater.changelog)?.entries.find(
           (item) => item.version === current.version,
         );
@@ -71,8 +79,12 @@ export function updateFailure(updater: Pick<UpdaterService, 'status'>): Atom<str
   return atom((get) => {
     const current = get(updater.status);
     if (current.phase !== 'idle' || !current.failure) return null;
-    return get(translateAtom)(FAILURE_TEXT[current.failure]);
+    return get(translateAtom)(failureText(current.failure, current.nightly));
   });
+}
+
+function failureText(failure: UpdateFailure, nightly = false): MessageKey {
+  return nightly ? 'update.nightlyFailed' : FAILURE_TEXT[failure];
 }
 
 const FAILURE_TEXT: Readonly<Record<UpdateFailure, MessageKey>> = {
@@ -148,6 +160,7 @@ export function updateLink(
 export function statusLine(
   status: UpdateStatus,
   t: Translate,
+  locale: string,
   block: StartupBlock | null = null,
 ): { readonly text?: string; readonly error: boolean } {
   switch (status.phase) {
@@ -164,7 +177,7 @@ export function statusLine(
     }
     case 'idle': {
       if (status.failure) {
-        const reason = t(FAILURE_TEXT[status.failure]);
+        const reason = t(failureText(status.failure, status.nightly));
         return { text: status.gaveUp ? t('update.gaveUp', { reason }) : reason, error: true };
       }
       const time = status.checkedAt === null ? null : TIME.format(status.checkedAt);
@@ -174,28 +187,21 @@ export function statusLine(
       return { text: t('update.checking'), error: false };
     case 'downloading':
     case 'installing':
+      return { text: themeProgressText(t, locale, status) ?? undefined, error: false };
+    case 'ready': {
+      const params = { version: status.version, latest: status.latest };
       return {
-        text: t(status.phase === 'downloading' ? 'update.downloading' : 'update.installing', {
+        text: t(unfinished(status) ? 'update.readyMore' : 'update.ready', params),
+        error: false,
+      };
+    }
+    case 'available':
+      return {
+        text: t(status.rollback ? 'update.rollback' : 'update.available', {
           version: status.version,
         }),
         error: false,
       };
-    case 'ready': {
-      const params = {
-        version: status.version,
-        latest: status.latest,
-        required: requiredVersion(status.pluginRange),
-      };
-      const key: MessageKey =
-        status.limit === 'plugin'
-          ? 'update.readyPlugin'
-          : status.limit === 'stone' || status.limit === 'loader'
-            ? 'update.readyStone'
-            : 'update.ready';
-      return { text: t(key, params), error: false };
-    }
-    case 'available':
-      return { text: t('update.available', { version: status.version }), error: false };
     case 'blocked':
       return status.limit === 'plugin'
         ? {

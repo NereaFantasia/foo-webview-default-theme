@@ -40,7 +40,7 @@ export const savingEn = {
   'info.pluginAvailableDetail': 'foo_ui_webview2 {version}',
   'info.moduleAvailable': 'Online music module updates are available',
   'info.moduleAvailableDetail': '{modules}',
-  'info.moduleReady': 'Online music module updates are downloaded',
+  'info.moduleReady': 'Online music modules are downloaded',
   'info.moduleReadyDetail': '{modules}. Restart foobar2000 to apply.',
   'info.viewModules': 'View modules',
   'info.pluginFailed': 'The component update failed',

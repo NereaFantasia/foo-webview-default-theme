@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { Dialog } from '../../motion/Surfaces.tsx';
@@ -14,6 +13,7 @@ import { translateAtom } from '../../i18n/locale.ts';
 import type { ExternalLinkGate } from './externalLinkGate.ts';
 import styles from './ExternalLinkProvider.module.css';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 
 const CONTEXT = createContext<ExternalLinkGate | null>(null);
 export function useExternalLinks(): ExternalLinkGate {

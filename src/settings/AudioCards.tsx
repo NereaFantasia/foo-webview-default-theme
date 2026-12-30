@@ -8,6 +8,7 @@ import {
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useState } from 'react';
+import { openPreferences, type PreferencesPage } from '../host/preferences.ts';
 import type { MessageKey } from '../i18n/en.ts';
 import { translateAtom } from '../i18n/locale.ts';
 import { Tooltip } from '../kit/Tooltip.tsx';
@@ -31,7 +32,6 @@ import {
 } from '../playback/outputDevices.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import styles from './AudioCards.module.css';
-import { openPreferences } from './hostActions.ts';
 import { NumberControl, NumberSetting } from './NumberSetting.tsx';
 import { SettingsCard } from './SettingsCard.tsx';
 import { SettingsExpander } from './SettingsExpander.tsx';
@@ -55,11 +55,39 @@ const PROCESSING_LABELS: Readonly<Record<ReplayGainProcessing, MessageKey>> = {
   peak: 'settings.replayGainProcessingPeak',
 };
 
+/** 下拉框旁边的键：打开 foobar2000 首选项里同一项设置所在的子页 */
+function PreferencesKey({
+  page,
+  disabled,
+  onDone,
+}: {
+  readonly page: PreferencesPage;
+  readonly disabled: boolean;
+  onDone(opened: boolean): void;
+}) {
+  const t = useAtomValueRawSync(translateAtom);
+  const controls = useViewControlStyles();
+  return (
+    <Tooltip content={t('settings.openPreferences')} relationship="label">
+      <Button
+        appearance="subtle"
+        className={controls.icon}
+        icon={<Open20Regular />}
+        aria-label={t('settings.openPreferences')}
+        disabled={disabled}
+        onClick={() => void openPreferences(page).then(onDone)}
+      />
+    </Tooltip>
+  );
+}
+
 /**
- * 输出设备：与音量浮层里是同一份清单与同一个切换。插拔设备时宿主不发事件，打开设置页时现读一次
+ * 输出设备：与音量浮层里是同一份清单与同一个切换。插拔设备时宿主不发事件，打开设置页时现读一次。
+ * 位深、抖动等其余输出设置在 foobar2000 首选项里，旁边的键打开它
  */
 export function OutputDeviceCard() {
   const t = useAtomValueRawSync(translateAtom);
+  const [unopened, setUnopened] = useState(false);
   const state = useAtomValueRawSync(outputDevicesAtom);
   const service = useService(outputDevicesKey);
   useEffect(() => service.refresh(), [service]);
@@ -76,25 +104,33 @@ export function OutputDeviceCard() {
   else if (state.selectFailed) description = t('player.deviceSwitchFailed');
   else if (state.status === 'ready' && state.devices.length === 0)
     description = t('player.devicesEmpty');
+  else if (unopened) description = t('settings.openFailed');
   return (
     <SettingsCard
       icon={<Headphones20Regular />}
       title={t('player.outputDevice')}
       field
       description={description}
-      error={state.status === 'failed' || state.selectFailed}
+      error={state.status === 'failed' || state.selectFailed || unopened}
     >
       {(ids) => (
-        <SettingsSelect
-          {...ids}
-          options={options}
-          value={state.current ? deviceKeyOf(state.current) : ''}
-          disabled={state.status !== 'ready' || state.devices.length === 0}
-          onChange={(key) => {
-            const device = state.devices.find((item) => deviceKeyOf(item) === key);
-            if (device) void service.select(device.outputId, device.deviceId);
-          }}
-        />
+        <div className={styles.picker}>
+          <SettingsSelect
+            {...ids}
+            options={options}
+            value={state.current ? deviceKeyOf(state.current) : ''}
+            disabled={state.status !== 'ready' || state.devices.length === 0}
+            onChange={(key) => {
+              const device = state.devices.find((item) => deviceKeyOf(item) === key);
+              if (device) void service.select(device.outputId, device.deviceId);
+            }}
+          />
+          <PreferencesKey
+            page="output"
+            disabled={state.status === 'unavailable'}
+            onDone={(opened) => setUnopened(!opened)}
+          />
+        </div>
       )}
     </SettingsCard>
   );
@@ -238,11 +274,10 @@ export function DspPresetCard() {
   const t = useAtomValueRawSync(translateAtom);
   const state = useAtomValueRawSync(audioSettingsAtom);
   const service = useService(audioSettingsKey);
-  const controls = useViewControlStyles();
   const [unopened, setUnopened] = useState(false);
   const absent = state.status === 'unavailable';
   const rejected = state.failed.includes('preset');
-  const custom = state.activePreset === null && (state.dspCount ?? 0) > 0;
+  const custom = state.activePreset === null && (state.dsps?.length ?? 0) > 0;
   const description = absent
     ? t('settings.needsHost')
     : rejected
@@ -257,7 +292,7 @@ export function DspPresetCard() {
       ? String(state.activePreset)
       : custom
         ? CUSTOM_DSP
-        : state.dspCount === 0
+        : state.dsps?.length === 0
           ? NO_DSP
           : '';
   return (
@@ -286,16 +321,7 @@ export function DspPresetCard() {
             disabled={state.status !== 'ready'}
             onChange={(next) => void service.selectPreset(next === NO_DSP ? null : Number(next))}
           />
-          <Tooltip content={t('settings.openPreferences')} relationship="label">
-            <Button
-              appearance="subtle"
-              className={controls.icon}
-              icon={<Open20Regular />}
-              aria-label={t('settings.openPreferences')}
-              disabled={absent}
-              onClick={() => void openPreferences().then((opened) => setUnopened(!opened))}
-            />
-          </Tooltip>
+          <PreferencesKey page="dsp" disabled={absent} onDone={(opened) => setUnopened(!opened)} />
         </div>
       )}
     </SettingsCard>

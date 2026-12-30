@@ -267,14 +267,21 @@ export function sourceFor(loaded: readonly LoadedSource[], platform: MusicPlatfo
     },
     /** 包直接交出音频文件：音频路由不取地址，改调 `open` */
     opens: typeof source.open === 'function',
-    open(ref: MusicRef, quality: MusicQuality, signal: AbortSignal, mix?: SpatialMix) {
+    open(
+      ref: MusicRef,
+      quality: MusicQuality,
+      signal: AbortSignal,
+      mode?: SpatialMix | 'download',
+    ) {
       return guarded(async () => {
         if (!source.open) throw unsupported();
         // 旧地址可能在来源包回退到旧版本后再次打开，仍允许按原音质播放
         const file =
-          !mix || !capabilities.mixes?.includes(mix)
-            ? await source.open(ref, quality, signal)
-            : await source.open(ref, quality, signal, mix);
+          mode === 'download'
+            ? await source.open(ref, quality, signal, undefined, mode)
+            : mode && capabilities.mixes?.includes(mode)
+              ? await source.open(ref, quality, signal, mode)
+              : await source.open(ref, quality, signal);
         return {
           ...file,
           async *read(start: number, end: number, readSignal: AbortSignal) {

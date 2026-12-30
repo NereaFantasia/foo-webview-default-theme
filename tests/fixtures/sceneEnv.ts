@@ -32,6 +32,7 @@ import { playbackKey } from '../../src/playback/playbackContract.ts';
 import { queueKey, type QueueServices } from '../../src/playback/queue/queueServices.ts';
 import { sleepTimerKey, startSleepTimer } from '../../src/playback/sleepTimer.ts';
 import { downloadsKey } from '../../src/track/download/service.ts';
+import { albumInfoEntryKey } from '../../src/track/albumInfoEntry.ts';
 import { startTrackActions, trackActionsKey } from '../../src/track/trackActions.ts';
 import { ratingsKey, startTrackRatings } from '../../src/track/trackRatings.ts';
 import { serviceMap, ServicesContext } from '../../src/kit/useService.ts';
@@ -136,6 +137,8 @@ export async function startSceneEnv(options: UnitHostOptions = {}): Promise<Scen
       bindService(accountFavoritesKey, accountFavorites),
       bindService(appleMusicKey, appleMusic),
       bindService(onlineRadioKey, radio),
+      // 这里没有媒体库清单，菜单不出「补全专辑信息」
+      bindService(albumInfoEntryKey, { albumsOf: () => [], open: () => {} }),
       bindService(objectOpenerKey, stubObjectOpener()),
       bindService(historyKey, startNavHistory(env.store)),
       // 菜单只在起播时用到队列；要真队列的测试由 `startSceneQueue` 换上

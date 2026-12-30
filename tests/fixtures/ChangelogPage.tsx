@@ -1,12 +1,14 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { FluentProvider, webDarkTheme, webLightTheme } from '@fluentui/react-components';
-import { Provider } from 'jotai';
+import { Provider } from 'jotai/react';
 import { atom, createStore } from 'jotai/vanilla';
 import { use } from 'react';
 import { createRoot } from 'react-dom/client';
+import { readThemeLink, themeLinksKey } from '../../src/app/changelogLinks.ts';
 import { UpdateRoot } from '../../src/app/UpdateRoot.tsx';
 import { updateFailure, updateNotice } from '../../src/app/updateIntegration.ts';
 import { startInfoCenter, infoCenterKey } from '../../src/host/infoCenter.ts';
+import { startWindowShell, windowShellKey } from '../../src/host/windowShell.ts';
 import { startLocale } from '../../src/i18n/locale.ts';
 import { startExternalLinkGate } from '../../src/kit/external-link/externalLinkGate.ts';
 import { ExternalLinkProvider } from '../../src/kit/external-link/ExternalLinkProvider.tsx';
@@ -15,6 +17,7 @@ import { ServicesContext, serviceMap } from '../../src/kit/useService.ts';
 import { startCommandRegistry, commandsKey } from '../../src/nav/commandRegistry.ts';
 import { historyKey, startNavHistory } from '../../src/nav/navHistory.ts';
 import { CommandsContext } from '../../src/nav/useCommand.ts';
+import { CaptionButtons } from '../../src/shell/CaptionButtons.tsx';
 import { InfoCenterButton } from '../../src/shell/info-center/InfoCenterButton.tsx';
 import { startMusicClient } from '../../src/playback/musicClient.ts';
 import { musicComponentsKey, startMusicComponents } from '../../src/playback/musicComponents.ts';
@@ -46,10 +49,11 @@ export function mountChangelogPage(
   keys: readonly PublishedKey[],
   startup: ConfirmedStartup,
   page: 'settings' | 'onboarding' = 'settings',
+  nightlyKeys: readonly PublishedKey[] = [],
 ) {
   const store = createStore();
   const writer = createMemoryConfigWriter(fb);
-  const updater = startUpdater(store, { keys, writer, pause: async () => {} });
+  const updater = startUpdater(store, { keys, nightlyKeys, writer, pause: async () => {} });
   const connection = startBackendConnection(store);
   const backend = startBackendBootstrap(store, connection);
   const plugin = startPluginUpdater(store, updater, backend, connection, { keys });
@@ -58,9 +62,10 @@ export function mountChangelogPage(
   const components = startMusicComponents(store, {
     client,
     status: music,
-    updates: { root: atom<string | null>(null), auto: atom(false) },
+    updates: { roots: atom(null), auto: atom(false), revert: atom(false) },
   });
   const history = startNavHistory(store);
+  const windowShell = startWindowShell(store);
   const view = startChangelogView(store, updater, writer);
   const commands = startCommandRegistry(window);
   const locale = startLocale(store, fb, 'zh-CN');
@@ -92,9 +97,16 @@ export function mountChangelogPage(
     bindService(backendBootstrapKey, backend),
     bindService(pluginUpdaterKey, plugin),
     bindService(changelogViewKey, view),
+    bindService(themeLinksKey, {
+      available: (target) => readThemeLink(target) !== null,
+      open: (target) => {
+        document.documentElement.dataset['openedLink'] = target;
+      },
+    }),
     bindService(commandsKey, commands),
     bindService(infoCenterKey, info),
     bindService(historyKey, history),
+    bindService(windowShellKey, windowShell),
     bindService(musicStatusKey, music),
     bindService(musicComponentsKey, components),
   ]);
@@ -114,6 +126,7 @@ export function mountChangelogPage(
               <UpdateRoot>
                 {page === 'settings' ? <Settings /> : <OnboardingStep />}
                 <InfoCenterButton />
+                <CaptionButtons />
               </UpdateRoot>
             </ExternalLinkProvider>
           </FluentProvider>
@@ -137,6 +150,7 @@ export function mountChangelogPage(
       connection.dispose();
       locale.dispose();
       commands.dispose();
+      windowShell.dispose();
     },
     { once: true },
   );

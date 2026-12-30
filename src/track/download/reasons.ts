@@ -10,6 +10,8 @@ const KEYS: Partial<Readonly<Record<DownloadReason, MessageKey>>> = {
   'not-found': 'download.reason.notFound',
   'track-missing': 'download.reason.notFound',
   unplayable: 'download.reason.unplayable',
+  'audio-too-large': 'download.reason.tooLarge',
+  'no-compatible-audio': 'download.reason.noFormat',
   'invalid-upstream': 'download.reason.notAudio',
   timeout: 'download.reason.network',
   'upstream-unavailable': 'download.reason.network',

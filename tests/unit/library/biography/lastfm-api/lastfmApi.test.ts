@@ -51,6 +51,7 @@ describe('Last.fm API 请求', () => {
     [404, 6, 'missing'],
     [403, 10, 'keyInvalid'],
     [403, 26, 'keySuspended'],
+    [403, 33, 'keyNeedsPro'],
     [429, 29, 'rateLimited'],
     [500, 8, 'network'],
     [503, 11, 'network'],

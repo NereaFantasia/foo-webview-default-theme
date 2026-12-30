@@ -29,18 +29,21 @@ const BAD = { v: BAD_VERSION, dir: `${BAD_VERSION}_abcdef` };
 const ID = '11111111-1111-4111-8111-111111111111';
 const SESSION_ID = '22222222-2222-4222-8222-222222222222';
 const BASE = 'E:\\themes\\default';
-const URL = new globalThis.URL(`https://foo-ui-webview2.local/fe/${CURRENT.dir}/index.html`);
+const urlOf = (ref: VersionRef) =>
+  new globalThis.URL(`https://foo-ui-webview2.local/fe/${ref.dir}/index.html`);
+const URL = urlOf(CURRENT);
 
 function setup(
   frontend: Record<string, unknown> = { version: CURRENT },
   skipped: readonly VersionRef[] = [],
+  running: VersionRef = CURRENT,
 ) {
   const host = installFakeHost();
   const store = createStore();
   const files = new Map<string, string>([
     ['current.json', JSON.stringify({ schema: 1, extra: 'keep', frontend })],
   ]);
-  for (const ref of [CURRENT, OLD, BAD])
+  for (const ref of new Set([CURRENT, OLD, BAD, running]))
     files.set(
       `fe/${ref.dir}/installed.json`,
       JSON.stringify({
@@ -54,7 +57,7 @@ function setup(
     schema: 1,
     loader: 1,
     sessionId: SESSION_ID,
-    version: CURRENT,
+    version: running,
     skipped,
   };
   const cookies = new Map([[cookieName(''), JSON.stringify(session)]]);
@@ -103,6 +106,12 @@ function setup(
     isFile: files.has(relative(params['path'])),
     isDirectory: false,
   }));
+  host.answer('file.list', (params) => {
+    const base = `${relative(params['path'])}/`;
+    const inside = [...files.keys()].filter((path) => path.startsWith(base));
+    const names = inside.map((path) => path.slice(base.length).split('/')[0] ?? '');
+    return { success: true, items: [], files: [], directories: [...new Set(names)] };
+  });
   host.answer('file.write', (params) => {
     const path = relative(params['path']);
     writes.push({ path, cookies: new Map(cookies), counts: JSON.parse(counts) });
@@ -112,7 +121,7 @@ function setup(
   });
   const options = {
     storage,
-    url: URL,
+    url: urlOf(running),
     readId: async () => files.get('install-id') ?? '',
     randomId: () => ID,
     host: {
@@ -301,6 +310,30 @@ describe('启动确认', () => {
     expect(env.state()).toBe('failed');
     expect(env.files.get('current.json')).toBe(before);
     expect(env.files.has('state/failed-releases.json')).toBe(false);
+  });
+
+  it('跳过的版本目录已被删掉时去掉引用，照常确认', async () => {
+    const env = setup({ version: BAD, previous: CURRENT }, [BAD]);
+    env.files.delete(`fe/${BAD.dir}/installed.json`);
+    await env.service.confirm();
+    expect(env.state()).toBe('confirmed');
+    expect(env.value('current.json')).toMatchObject({ frontend: { version: CURRENT } });
+    expect(env.files.has(`fe/${BAD.dir}/installed.json`)).toBe(false);
+  });
+
+  it('用每日构建时，回退目标写成本机留着的正式版，不是上一个每日构建', async () => {
+    const [older, newer] = ['0.0.2026123001', '0.0.2026123002'].map((v) => ({ v, dir: v }));
+    if (!older || !newer) throw new Error('缺少版本');
+    const { version } = metadata;
+    onTestFinished(() => void (metadata.version = version));
+    metadata.version = newer.v;
+    const env = setup({ version: older, pending: newer, previous: OLD }, [], newer);
+    for (const ref of [CURRENT, BAD]) env.files.delete(`fe/${ref.dir}/installed.json`);
+    await env.service.confirm();
+    expect(env.state()).toBe('confirmed');
+    expect(env.value('current.json')).toMatchObject({
+      frontend: { version: newer, previous: OLD },
+    });
   });
 
   it('current 损坏时从 last-good 恢复；未知字段保留', async () => {

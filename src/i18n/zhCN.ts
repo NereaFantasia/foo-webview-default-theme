@@ -2,6 +2,7 @@ import { onlineZhCN } from './onlineZhCN.ts';
 import type { Messages } from './en.ts';
 import { songZhCN } from './songZhCN.ts';
 import { tagEditZhCN } from './tagEditZhCN.ts';
+import { albumInfoZhCN } from './albumInfoZhCN.ts';
 import { trackInfoZhCN } from './trackInfoZhCN.ts';
 import { genresZhCN } from './genresZhCN.ts';
 import { foldersZhCN } from './foldersZhCN.ts';
@@ -49,6 +50,7 @@ export const zhCN: Messages = {
   ...homeZhCN,
   ...songZhCN,
   ...tagEditZhCN,
+  ...albumInfoZhCN,
   ...trackInfoZhCN,
   ...videoZhCN,
   ...subtitlesZhCN,
@@ -196,7 +198,7 @@ export const zhCN: Messages = {
   'album.dropdownSongs': '{count} 首歌曲',
   'album.dropdownMinutes': '{minutes} 分钟',
   'album.dropdownHours': '{hours} 小时 {minutes} 分钟',
-  'album.dropdownSummary': '{songs}，{span}',
+  'album.dropdownSummary': '{songs}、{span}',
   'album.dropdownFootOne': '{count} 首，{minutes} 分钟',
   'album.dropdownFoot': '{count} 首，{minutes} 分钟',
   'album.trackMenu': '曲目菜单',
@@ -268,6 +270,11 @@ export const zhCN: Messages = {
   'player.deviceSwitchFailed': '切换输出设备失败',
   'player.outputUnknown': '未知的输出模块',
   'player.deviceTip': '{name}（{output}）',
+  'player.deviceExclusive': '独占',
+  'player.bitPerfect': 'Bit-Perfect',
+  'player.dither': '抖动',
+  'player.replayGainOff': '未应用',
+  'player.replayGainPreamp': '前置增益',
   'menu.trigger': '主菜单',
   'menu.empty': '没有可用的菜单项',
   'menu.loading': '正在读取菜单…',

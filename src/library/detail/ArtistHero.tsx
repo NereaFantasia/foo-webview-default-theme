@@ -13,7 +13,12 @@ import { useState, type CSSProperties, type ReactElement, type ReactNode } from 
 import { translateAtom } from '../../i18n/locale.ts';
 import { colorSchemeAtom } from '../../theme/colorScheme.ts';
 import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
-import { DETAIL_COVER_NARROW, DetailTitle, useDetailHeaderStyles } from './DetailHeader.tsx';
+import {
+  DETAIL_COVER_NARROW,
+  DetailTitle,
+  DetailTranslation,
+  useDetailHeaderStyles,
+} from './DetailHeader.tsx';
 import styles from './ArtistHero.module.css';
 
 /** 常规宽度下的圆形头像直径（CSS 像素）；窄屏时与专辑详情页保持一致缩至 96px */
@@ -28,6 +33,8 @@ export interface ArtistHeroLogo {
 
 export interface ArtistHeroProps {
   readonly name: string;
+  /** 平台给的译名 */
+  readonly translation?: string | undefined;
   /** 艺术字图片配置：深色方案且加载成功时代替文本艺人名（文本名仍在 DOM 中）；浅色方案或加载失败时回退至文本艺人名 */
   readonly logo?: ArtistHeroLogo;
   readonly narrow: boolean;
@@ -150,6 +157,7 @@ export function ArtistHero(props: ArtistHeroProps) {
             aria-hidden={logoShown || undefined}
           >
             <DetailTitle name={name} />
+            <DetailTranslation text={props.translation} />
           </div>
         </div>
         <div className={styles.actions} data-enter-step="keys">

@@ -1,10 +1,12 @@
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MusicSource } from '../../../src/server/musicSource.ts';
+import type { MusicQuality } from '../../../src/server/musicObjects.ts';
+import type { MusicSource, MusicSourceFile } from '../../../src/server/musicSource.ts';
 import { sourceFor } from '../../music/sourcePackages.ts';
 import {
   downloadTrack,
@@ -115,7 +117,11 @@ describe('按平台下载', () => {
     unblocked: false,
   } as const;
 
-  function source(overrides: Partial<MusicSource> = {}, download = true): MusicSource {
+  function source(
+    overrides: Partial<MusicSource> = {},
+    download = true,
+    qualities: readonly MusicQuality[] = ['flac'],
+  ): MusicSource {
     return {
       platforms: () => [
         {
@@ -129,7 +135,7 @@ describe('按平台下载', () => {
             discover: [],
             discoverAreas: [],
             login: false,
-            qualities: ['flac'],
+            qualities,
             ...(download ? { download: true } : {}),
           },
         },
@@ -156,6 +162,208 @@ describe('按平台下载', () => {
       },
       close,
     }),
+  });
+
+  function sizedSource(
+    problem: (quality: MusicQuality) => string | null,
+    qualities: readonly MusicQuality[] = ['flac24bit', '320k', 'flac'],
+  ) {
+    return source(
+      {
+        open: async (_ref, quality, _signal, mix, purpose) => {
+          if (mix || purpose !== 'download') throw new Error('需要立体声下载请求');
+          const code = problem(quality);
+          if (code) throw Object.assign(new Error(code), { code });
+          return {
+            size: FLAC.length,
+            requestedQuality: quality,
+            actualQuality: quality,
+            async *read() {
+              yield FLAC;
+            },
+          };
+        },
+      },
+      true,
+      qualities,
+    );
+  }
+
+  const job = { ref: REF, quality: 'flac24bit' } as const;
+  const remainingFiles = async () => (existsSync(directory) ? readdir(directory) : []);
+
+  function stagedSource(stageDownload: NonNullable<MusicSourceFile['stageDownload']>) {
+    return source({
+      open: async (_ref, quality) => ({
+        size: FLAC.length,
+        requestedQuality: quality,
+        actualQuality: 'flac',
+        read: () => {
+          throw new Error('独占的临时文件不应再读回复制');
+        },
+        stageDownload,
+      }),
+    });
+  }
+
+  it('接管独占的临时文件，保留文件身份、实际音质和移交期间的进度', async () => {
+    const original = join(directory, 'original');
+    const output = join(directory, 'download');
+    await writeFile(original, FLAC);
+    const before = await stat(original, { bigint: true });
+    let during: unknown;
+    const downloads = await start(
+      stagedSource(async (part, _signal, progress) => {
+        progress(5);
+        during = downloads.progress(REF);
+        await rename(original, part);
+      }),
+      output,
+    );
+    const file = await downloads.run(job, signal());
+    expect(file).toMatchObject({ extension: 'flac', bytes: FLAC.length, quality: 'flac' });
+    if (!file || file === 'not-better') throw new Error('未得到临时文件');
+    expect((await stat(file.path, { bigint: true })).ino).toBe(before.ino);
+    expect(await readFile(file.path)).toEqual(FLAC);
+    expect(existsSync(original)).toBe(false);
+    expect(await readdir(output)).toHaveLength(1);
+    expect(during).toEqual({ received: 5, size: FLAC.length });
+    expect(downloads.progress(REF)).toBeNull();
+  });
+
+  it.each([
+    ['长度不符', FLAC.subarray(0, 7), 'upstream-unavailable'],
+    ['格式无效', Buffer.alloc(FLAC.length), 'invalid-upstream'],
+  ] as const)('移交的文件%s时不采信进度，清理残留', async (_label, data, code) => {
+    const downloads = await start(
+      stagedSource(async (part, _signal, progress) => {
+        await writeFile(part, data);
+        progress(FLAC.length);
+      }),
+    );
+    await expect(downloads.run(job, signal())).rejects.toMatchObject({ code });
+    expect(await remainingFiles()).toEqual([]);
+  });
+
+  it('移交时取消，后端不留下已写完的文件', async () => {
+    const controller = new AbortController();
+    const downloads = await start(
+      stagedSource(async (part) => {
+        await writeFile(part, FLAC);
+        controller.abort();
+      }),
+    );
+    await expect(downloads.run(job, controller.signal)).rejects.toMatchObject({
+      code: 'cancelled',
+    });
+    expect(await remainingFiles()).toEqual([]);
+  });
+
+  it('移交失败时区分来源拒绝与本机写盘错误', async () => {
+    const rejected = (code: string) =>
+      stagedSource(async (part) => {
+        await writeFile(part, FLAC);
+        throw Object.assign(new Error('移交失败'), { code });
+      });
+    const denied = await start(rejected('license-refused'));
+    await expect(denied.run(job, signal())).rejects.toMatchObject({ code: 'license-refused' });
+    expect(await remainingFiles()).toEqual([]);
+    const full = await start(rejected('ENOSPC'));
+    expect(await full.run(job, signal())).toBeNull();
+    expect(await remainingFiles()).toEqual([]);
+  });
+
+  it('移交停滞后仍按空闲超时中止，迟到的进度不会重新出现', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let reached: () => void = () => {};
+    const stalled = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let late: (written: number) => void = () => {};
+    try {
+      const downloads = await start(
+        stagedSource(async (part, stop, progress) => {
+          await writeFile(part, FLAC.subarray(0, 4));
+          late = progress;
+          progress(4);
+          reached();
+          await new Promise<void>((resolve) =>
+            stop.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        }),
+      );
+      const result = expect(downloads.run(job, signal())).rejects.toMatchObject({
+        code: 'timeout',
+      });
+      await stalled;
+      await vi.advanceTimersByTimeAsync(45_000);
+      await result;
+      late(5);
+      expect(downloads.progress(REF)).toBeNull();
+      expect(await remainingFiles()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('超限时优先保留无损，继续超限时只尝试模块提供的更低档位', async () => {
+    const lossless = await start(
+      sizedSource((quality) => (quality === 'flac24bit' ? 'audio-too-large' : null)),
+    );
+    expect(await lossless.run(job, signal())).toMatchObject({ quality: 'flac' });
+    const smaller = await start(
+      sizedSource((quality) => (quality === '320k' ? null : 'audio-too-large')),
+    );
+    expect(await smaller.run(job, signal())).toMatchObject({ quality: '320k' });
+  });
+
+  it('没有更低档位或低档位也不兼容时保留超限原因', async () => {
+    const limited = await start(
+      sizedSource((quality) => (quality === 'flac' ? null : 'audio-too-large'), ['flac24bit']),
+    );
+    await expect(limited.run(job, signal())).rejects.toMatchObject({ code: 'audio-too-large' });
+    const incompatible = await start(
+      sizedSource((tier) => (tier === 'flac24bit' ? 'audio-too-large' : 'no-compatible-audio')),
+    );
+    await expect(incompatible.run(job, signal())).rejects.toMatchObject({
+      code: 'audio-too-large',
+    });
+    expect(await remainingFiles()).toEqual([]);
+  });
+
+  it('升级时更高一档超限，保留原文件', async () => {
+    const upgrade = await start(
+      sizedSource((quality) => (quality === 'flac24bit' ? 'audio-too-large' : 'timeout')),
+    );
+    expect(await upgrade.run({ ...job, above: 'flac' }, signal())).toBe('not-better');
+    expect(await remainingFiles()).toEqual([]);
+  });
+
+  it('中途取消时不继续换档', async () => {
+    const stop = new AbortController();
+    const cancelled = await start(
+      sizedSource(() => {
+        stop.abort();
+        return 'audio-too-large';
+      }),
+    );
+    await expect(cancelled.run(job, stop.signal)).rejects.toMatchObject({ code: 'cancelled' });
+    expect(await remainingFiles()).toEqual([]);
+  });
+
+  it.each([
+    'unsupported',
+    'unplayable',
+    'no-compatible-audio',
+    'authentication',
+    'license-refused',
+    'membership-required',
+    'rate-limited',
+    'timeout',
+  ])('遇到 %s 时保留失败原因，不用较低音质替代', async (code) => {
+    const downloads = await start(sizedSource((tier) => (tier === 'flac24bit' ? code : null)));
+    await expect(downloads.run(job, signal())).rejects.toMatchObject({ code });
+    expect(await remainingFiles()).toEqual([]);
   });
 
   it('包直接交出文件时从包里读，报告实际音质并在结束后释放；下载中能查到进度，启动时清掉上次留下的文件', async () => {

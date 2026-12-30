@@ -30,10 +30,14 @@ import {
   type MusicSearchRequest,
   type MusicSearchResult,
 } from '../../src/server/musicProtocol.ts';
+import {
+  readMusicArtistAlbums,
+  type MusicArtistAlbumsRequest,
+} from '../../src/server/musicArtistAlbums.ts';
 import { isPartial } from '../../src/server/musicSource.ts';
 
 /** 总量上限，字节 */
-const STORE_BYTES = 5 * 1024 * 1024;
+const STORE_BYTES = 20 * 1024 * 1024;
 const HOUR_MS = 3_600_000;
 /** 公共推荐的有效期，毫秒 */
 const DISCOVER_MS: Readonly<Record<MusicDiscoverKind, number>> = {
@@ -51,6 +55,8 @@ const CATEGORY_MS = 6 * HOUR_MS;
 const FACTS_MS = 24 * HOUR_MS;
 /** 曲目介绍的存档格式：加了字段或取法变了就换一个，以前存的不再用 */
 const ABOUT_FORMAT = 6;
+/** 艺人专辑名单的有效期，毫秒 */
+const ARTIST_ALBUMS_MS = 24 * HOUR_MS;
 /** 有一部分没取到的推荐与曲目资料留多久，毫秒 */
 const PARTIAL_MS = 5 * 60_000;
 /**
@@ -86,7 +92,7 @@ function checked<T>(value: T | null): T {
 }
 
 /**
- * 来源包答复的缓存。公共推荐、按天的个人推荐与曲目资料存进 SQLite，后端重启后有效期内照样答；搜索在内存里留几分钟。
+ * 来源包答复的缓存。公共推荐、按天的个人推荐、艺人的专辑名单与曲目资料存进 SQLite，后端重启后有效期内照样答；搜索在内存里留几分钟。
  * 存进 SQLite 的几类，同一个键同时只向来源包取一次，取数用 `load` 收到的信号，不跟着某一个请求撤销。失败与读不出的答复不留
  */
 export function openUpstreamCache(path: string, now: () => number = Date.now) {
@@ -214,6 +220,21 @@ export function openUpstreamCache(path: string, now: () => number = Date.now) {
         readMusicCategoryPage,
         load,
         () => now() + CATEGORY_MS,
+      );
+    },
+    /** 艺人专辑名单的一页 */
+    artistAlbums(
+      { ref, cursor }: MusicArtistAlbumsRequest,
+      signal: AbortSignal,
+      load: (signal: AbortSignal) => Promise<unknown>,
+    ): Promise<MusicSearchResult<'album'>> {
+      return saved(
+        JSON.stringify(['artist-albums', ref.platform, ref.id, cursor]),
+        ref.platform,
+        signal,
+        readMusicArtistAlbums,
+        load,
+        () => now() + ARTIST_ALBUMS_MS,
       );
     },
     /** `DAILY_KINDS` 里的几类按账号存到下一个 6:00；其余种类与没有账号时每次都问来源包 */

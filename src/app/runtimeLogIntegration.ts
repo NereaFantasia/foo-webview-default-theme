@@ -23,7 +23,10 @@ export function startRuntimeLogIntegration(
     store.sub(deps.updater.status, () => {
       const status = store.get(deps.updater.status);
       if (status.phase === 'idle' && status.failure !== null)
-        log.warn('update', 'check.failed', { failure: status.failure, gaveUp: status.gaveUp });
+        log.warn('update', status.nightly ? 'nightly.failed' : 'check.failed', {
+          failure: status.failure,
+          gaveUp: status.gaveUp,
+        });
       else if (status.phase === 'manual') log.warn('update', 'manual', { reason: status.reason });
     }),
   ];

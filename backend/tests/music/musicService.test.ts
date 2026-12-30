@@ -256,6 +256,23 @@ describe('音乐 HTTP 服务', () => {
     expect(await answer.text()).toBe('fLaC-local');
   });
 
+  it('跨平台核对的结论存下后能查到，清除缓存后没有；不合格的请求不收', async () => {
+    const env = await environment();
+    const asked = { kind: 'track', ref: { platform: 'wy', id: '7' }, platform: 'tx' };
+    const saved = async () => {
+      const answer: unknown = await (await env.request('/music/match', asked)).json();
+      return isRecord(answer) ? answer.data : null;
+    };
+    expect(await saved()).toEqual({ known: false });
+    const write = { ...asked, id: 'x', recent: false };
+    expect((await env.request('/music/match-save', write)).ok).toBe(true);
+    expect(await saved()).toEqual({ known: true, id: 'x' });
+    expect((await env.request('/music/cache-clear')).ok).toBe(true);
+    expect(await saved()).toEqual({ known: false });
+    for (const bad of [asked, { ...write, id: 7 }, { ...write, kind: 'mv' }, { ...write, more: 1 }])
+      expect((await env.request('/music/match-save', bad)).status).toBe(400);
+  });
+
   it('临时目录不可用时仍可启动和跳读，目录恢复后能统计并清除遗留文件', async () => {
     const env = await environment(`${NETEASE_PACKAGE}
       const start = exports.start;

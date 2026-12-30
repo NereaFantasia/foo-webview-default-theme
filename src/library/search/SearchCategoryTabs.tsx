@@ -40,7 +40,7 @@ const useStyles = makeStyles({
   },
 });
 
-/** 分类页签，搜索结果页与收藏页共用：放得下时是分段胶囊，`narrow` 时收成写着当前分类的下拉 */
+/** 分类页签，搜索结果页、收藏页与批量补全专辑信息共用：放得下时是分段胶囊，`narrow` 时收成写着当前分类的下拉 */
 export function CategoryTabs<C extends string>({
   category,
   options,

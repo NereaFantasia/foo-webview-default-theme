@@ -7,6 +7,7 @@ import {
   type PluginCandidate,
   type PublishedKey,
 } from './contract.ts';
+import { isNightlyVersion } from '../kit/nightlyVersion.ts';
 import { json, record } from './loaderContract.ts';
 import { verifySignature } from './rootTrust.ts';
 
@@ -30,7 +31,7 @@ export interface PluginRelease {
   readonly files: readonly PluginFile[];
 }
 
-/** 组件发行单独签名；兼容组合是明确列出的版本，不把最低版本当成双向兼容证明。 */
+/** 组件发行单独签名；宿主与旧组件的兼容版本逐个列出，主题按 `themeFits` 判断 */
 export async function verifyPluginRelease(
   text: string,
   keys: readonly PublishedKey[] = BUILT_IN_KEYS,
@@ -109,6 +110,11 @@ export async function verifyPluginRelease(
   };
 }
 
+/** 组件安装包在 `state/` 里的目录名，同一份发行清单固定用同一个 */
+export function pluginPayload(candidate: Pick<PluginCandidate, 'sha256'>): string {
+  return `plugin-${candidate.sha256.slice(0, 16)}`;
+}
+
 export interface PluginInstalled {
   /** 插件与 foobar2000 同架构，取 `config.getVersionInfo` 的 `is64bit`，不看操作系统位数。 */
   readonly arch: PluginArch;
@@ -136,11 +142,28 @@ export function selectPluginCandidate(
   return best;
 }
 
+const series = (version: string) => version.split('.', 2).join('.');
+
+/**
+ * 主题能否更新到这一版组件：在名单里，或者比名单里的版本都新。名单随组件签名，写不进之后发布的
+ * 主题，所以更新的主题一律算兼容。要排除某个主题版本，名单里须有比它更高的版本
+ *
+ * 每日构建从不写进名单：主、次版本相同的正式版在名单里就算兼容。否则名单写上下一个正式版之后，
+ * 需要这一版组件才能更新的每日构建，会既装不了组件也装不了主题
+ */
+export function themeFits(release: Pick<PluginRelease, 'themes'>, theme: string): boolean {
+  return (
+    release.themes.includes(theme) ||
+    release.themes.every((listed) => compareVersions(theme, listed) === 1) ||
+    (isNightlyVersion(theme) && release.themes.some((listed) => series(listed) === series(theme)))
+  );
+}
+
 /** 宿主 exe 的四段文件版本由后端准备时核对，页面初筛通过不等于可以安装。 */
 export function pluginFits(release: PluginRelease, installed: PluginInstalled): boolean {
   return (
     release.arch === installed.arch &&
     release.previous.includes(installed.plugin) &&
-    release.themes.includes(installed.theme)
+    themeFits(release, installed.theme)
   );
 }

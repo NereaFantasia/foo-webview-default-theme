@@ -105,8 +105,16 @@ export function candidateOf(release, releaseSha256, stone = false) {
  * @param {string | null} previous 上一份根清单的 payload 文本
  * @param {Record<string, unknown>} candidate
  * @param {{ url: string, size: number, sha256: string } | null} [changelog]
+ * @param {number} [keep] 最多留几个候选，新的在前
+ * @param {readonly unknown[]} [modules] 换掉整份模块目录的包描述；不给时沿用上一份
  */
-export function nextRootPayload(previous, candidate, changelog = null) {
+export function nextRootPayload(
+  previous,
+  candidate,
+  changelog = null,
+  keep = Infinity,
+  modules,
+) {
   /** @type {Record<string, unknown>} */
   let base = { format: 1, serial: 0, minUpdater: 1, channels: { stable: [] } };
   if (previous !== null) {
@@ -126,9 +134,10 @@ export function nextRootPayload(previous, candidate, changelog = null) {
       stable: [
         candidate,
         ...stable.filter((item) => !(record(item) && item.version === candidate.version)),
-      ],
+      ].slice(0, keep),
     },
     ...(changelog ? { changelog } : {}),
+    ...(modules ? { modules } : {}),
   });
   const reading = readRootPayload(payload);
   if (
@@ -159,6 +168,50 @@ function jsonDiff(a, b, path = '') {
 }
 
 /**
+ * 打开线上的清单作底稿。底稿须能原样序列化，新旧文本的差别才只来自这次的改动
+ * @param {string} previous payload 文本
+ */
+function openPayload(previous) {
+  const reading = readRootPayload(previous);
+  if (reading.kind !== 'ok') throw new Error('上一份根清单读不懂');
+  /** @type {Record<string, unknown>} */
+  const base = JSON.parse(previous);
+  if (JSON.stringify(base) !== previous)
+    throw new Error('上一份根清单不是紧凑的 JSON 序列化结果');
+  return { base, read: reading.payload };
+}
+
+/**
+ * 撤回版本或吊销公钥，序号加一，其余内容原样保留
+ * @param {string} previous 线上根清单的 payload 文本
+ * @param {readonly string[]} versions 要撤回的版本，须在候选里
+ * @param {readonly string[]} keyIds 要吊销的公钥
+ */
+export function nextRevokedPayload(previous, versions, keyIds) {
+  const { base, read } = openPayload(previous);
+  const unknown = versions.find((version) => !read.stable.some((item) => item.version === version));
+  if (unknown) throw new Error(`根清单里没有 ${unknown} 的候选`);
+  const repeated = [...versions, ...keyIds].find(
+    (item) => read.revoked.includes(item) || read.revokedKeys.includes(item),
+  );
+  if (repeated) throw new Error(`${repeated} 已经撤回`);
+  const payload = JSON.stringify({
+    ...base,
+    serial: read.serial + 1,
+    ...(versions.length ? { revoked: [...read.revoked, ...versions] } : {}),
+    ...(keyIds.length ? { revokedKeys: [...read.revokedKeys, ...keyIds] } : {}),
+  });
+  const next = readRootPayload(payload);
+  if (
+    next.kind !== 'ok' ||
+    !versions.every((version) => next.payload.revoked.includes(version)) ||
+    !keyIds.every((keyId) => next.payload.revokedKeys.includes(keyId))
+  )
+    throw new Error('客户端读不懂生成的根清单');
+  return payload;
+}
+
+/**
  * 给已发布的主题候选补上 `package`，序号加一，其余内容原样保留
  *
  * 生成后逐项比对新旧 payload，除序号与这个候选的 `package` 之外还有不同时失败
@@ -167,25 +220,19 @@ function jsonDiff(a, b, path = '') {
  * @param {ReturnType<typeof packageFile>} file
  */
 export function nextPackagePayload(previous, version, file) {
-  const reading = readRootPayload(previous);
-  if (reading.kind !== 'ok') throw new Error('上一份根清单读不懂');
-  /** @type {Record<string, unknown>} */
-  const base = JSON.parse(previous);
-  // 底稿须能原样序列化，新旧文本的差别才只来自序号与 package
-  if (JSON.stringify(base) !== previous)
-    throw new Error('上一份根清单不是紧凑的 JSON 序列化结果');
+  const { base, read } = openPayload(previous);
   const channels = record(base.channels) ? base.channels : {};
   const stable = Array.isArray(channels.stable) ? channels.stable : [];
   const index = stable.findIndex((item) => record(item) && item.version === version);
   const target = stable[index];
-  if (!record(target) || !reading.payload.stable.some((item) => item.version === version))
+  if (!record(target) || !read.stable.some((item) => item.version === version))
     throw new Error(`根清单的稳定通道里没有可用的 ${version} 候选`);
   if (Object.hasOwn(target, 'package')) throw new Error(`${version} 的候选已经有 package`);
   if (file.url !== downloadUrl(version, packageName(version)))
     throw new Error(`package 的地址不是 ${version} 的首装包`);
   const payload = JSON.stringify({
     ...base,
-    serial: reading.payload.serial + 1,
+    serial: read.serial + 1,
     channels: {
       ...channels,
       stable: stable.map((item, at) => (at === index ? { ...target, package: file } : item)),
@@ -197,10 +244,27 @@ export function nextPackagePayload(previous, version, file) {
   const next = readRootPayload(payload);
   if (
     next.kind !== 'ok' ||
-    JSON.stringify(next.payload.stable) !== JSON.stringify(reading.payload.stable)
+    JSON.stringify(next.payload.stable) !== JSON.stringify(read.stable)
   )
     throw new Error('客户端读出的候选与上一份不同');
   return payload;
+}
+
+/**
+ * 合并模块目录：同一个包、同一个协议版本留版本高的一项
+ * @param {string | null} previous 上一份根清单的 payload 文本
+ * @param {readonly { name: string, protocol: number, version: string }[]} descriptors
+ */
+export function mergedModules(previous, descriptors) {
+  const held = previous === null ? [] : (JSON.parse(previous).modules ?? []);
+  /** @type {Map<string, { name: string, protocol: number, version: string }>} */
+  const modules = new Map();
+  for (const item of [...held, ...descriptors]) {
+    const key = `${item.name} ${item.protocol}`;
+    const other = modules.get(key);
+    if (!other || compareVersions(item.version, other.version) !== -1) modules.set(key, item);
+  }
+  return [...modules].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, item]) => item);
 }
 
 /**
@@ -211,13 +275,8 @@ export function nextPackagePayload(previous, version, file) {
  * @param {readonly unknown[]} descriptors 要加进目录的包描述
  */
 export function nextModulesPayload(previous, descriptors) {
-  const reading = readRootPayload(previous);
-  if (reading.kind !== 'ok') throw new Error('上一份根清单读不懂');
-  /** @type {Record<string, unknown>} */
-  const base = JSON.parse(previous);
-  if (JSON.stringify(base) !== previous)
-    throw new Error('上一份根清单不是紧凑的 JSON 序列化结果');
-  if (JSON.stringify(base.modules ?? []) !== JSON.stringify(reading.payload.modules))
+  const { base, read } = openPayload(previous);
+  if (JSON.stringify(base.modules ?? []) !== JSON.stringify(read.modules))
     throw new Error('上一份模块目录无法合并');
   /** @param {unknown} item */
   const entry = (item) => {
@@ -225,7 +284,7 @@ export function nextModulesPayload(previous, descriptors) {
     if (!found) throw new Error('目录里有客户端读不懂的包描述');
     return { item, ...found, key: `${found.name} ${found.protocol}` };
   };
-  const modules = new Map(reading.payload.modules.map(entry).map((held) => [held.key, held]));
+  const modules = new Map(read.modules.map(entry).map((held) => [held.key, held]));
   for (const next of descriptors.map(entry)) {
     const held = modules.get(next.key);
     if (held && compareVersions(next.version, held.version) !== 1)
@@ -235,7 +294,7 @@ export function nextModulesPayload(previous, descriptors) {
   const listed = [...modules.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
   const payload = JSON.stringify({
     ...base,
-    serial: reading.payload.serial + 1,
+    serial: read.serial + 1,
     modules: listed.map(({ item }) => item),
   });
   const next = readRootPayload(payload);

@@ -19,14 +19,25 @@ export interface OutputDevicesFace extends HostReadyFace {
   output: Pick<typeof fb.output, 'getEntries'>;
 }
 
+type OutputEntry = Extract<
+  Awaited<ReturnType<OutputDevicesFace['output']['getEntries']>>,
+  { success: true }
+>['entries'][number];
+
 export interface OutputDevice {
   /** 输出模块的 GUID，写成 `{...}` */
   readonly outputId: string;
   /** 设备的 GUID。单看它不唯一：各模块的缺省设备都报全零 GUID，认设备要连同 `outputId`，见 `deviceKeyOf` */
   readonly deviceId: string;
-  /** fb2k 输出设置里列出的全名 */
+  /** fb2k 输出设置里列出的全名，写成「模块 : 设备」，独占输出的末尾另有「[独占]」一类标记 */
   readonly name: string;
-  /** 所属输出模块的名字；模块清单没读到时为空串。几个模块可能同名，分组按 `outputId` */
+  /** 只有设备的名称：全名去掉模块前缀与独占标记 */
+  readonly label: string;
+  /** 属于 fb2k 自带的独占输出模块。其他模块（如 ASIO）是否独占没有依据，记为 false */
+  readonly exclusive: boolean;
+  /** fb2k 的输出位深设置对这个模块生效 */
+  readonly usesBitDepth: boolean;
+  /** 所属输出模块的名字；模块清单没读到时为空串，几个模块可能同名 */
   readonly outputName: string;
 }
 
@@ -66,25 +77,40 @@ export function deviceKeyOf(device: Pick<OutputDevice, 'outputId' | 'deviceId'>)
   return `${device.outputId}|${device.deviceId}`;
 }
 
+/** fb2k 自带的独占输出模块。它与共享输出同名，只有 GUID 不同 */
+const EXCLUSIVE_OUTPUT_ID = '{0DD9B977-765B-4804-BF2D-B28EBF0C510D}';
+
+function labelOf(name: string, outputName: string, exclusive: boolean): string {
+  const prefix = `${outputName} : `;
+  const device = outputName && name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  return exclusive ? device.replace(/\s*\[[^[\]]*\]$/, '') : device;
+}
+
 export interface OutputGroup {
-  readonly outputId: string;
+  /** 列表里认这一组用 */
+  readonly key: string;
   readonly outputName: string;
   readonly devices: readonly OutputDevice[];
 }
 
-/** 按输出模块分组：组按模块在清单里首次出现的先后，组内按宿主给的顺序 */
+/**
+ * 按输出模块的名称分组，同名的模块合成一组，没有名称的各自一组。组按首次出现的先后；组内也是，
+ * 同一台设备的几项挨在一起
+ */
 export function outputGroupsOf(devices: readonly OutputDevice[]): OutputGroup[] {
-  const groups = new Map<string, OutputDevice[]>();
+  const groups = new Map<string, Map<string, OutputDevice[]>>();
   for (const device of devices) {
-    const members = groups.get(device.outputId);
-    if (members) members.push(device);
-    else groups.set(device.outputId, [device]);
+    const key = device.outputName ? `name:${device.outputName}` : device.outputId;
+    const group = groups.get(key) ?? new Map<string, OutputDevice[]>();
+    groups.set(key, group);
+    const same = group.get(device.deviceId);
+    if (same) same.push(device);
+    else group.set(device.deviceId, [device]);
   }
-  return [...groups].map(([outputId, members]) => ({
-    outputId,
-    outputName: members[0]?.outputName ?? '',
-    devices: members,
-  }));
+  return [...groups].map(([key, group]) => {
+    const members = [...group.values()].flat();
+    return { key, outputName: members[0]?.outputName ?? '', devices: members };
+  });
 }
 
 export interface OutputDevicesService {
@@ -115,8 +141,8 @@ export function startOutputDevices(
   let disposed = false;
   let connected = false;
   let reads = 0;
-  // 模块 GUID → 模块名，读成一次后不再问
-  let modules: ReadonlyMap<string, string> | null = null;
+  // 按 GUID 记的模块清单，读成一次后不再问
+  let modules: ReadonlyMap<string, OutputEntry> | null = null;
   // 在途的一串切换，以及这期间最后一次要去的设备
   let switching: Promise<void> | null = null;
   let queued: Target | null = null;
@@ -137,20 +163,28 @@ export function startOutputDevices(
     if (disposed) return;
     // 模块清单不随读取的先后变，晚到的一份照样收下
     if (entries && entries.success !== false) {
-      modules = new Map(entries.entries.map((entry) => [entry.guid, entry.name]));
+      modules = new Map(entries.entries.map((entry) => [entry.guid, entry]));
     }
     if (mine !== reads) return;
     if (!answer || answer.success === false) {
       update({ status: 'failed' });
       return;
     }
-    const names = modules;
-    const devices = answer.devices.map((device) => ({
-      outputId: device.outputId,
-      deviceId: device.deviceId,
-      name: device.name,
-      outputName: names?.get(device.outputId) ?? '',
-    }));
+    const known = modules;
+    const devices = answer.devices.map(({ outputId, deviceId, name }) => {
+      const entry = known?.get(outputId);
+      const outputName = entry?.name ?? '';
+      const exclusive = outputId.toUpperCase() === EXCLUSIVE_OUTPUT_ID;
+      return {
+        outputId,
+        deviceId,
+        name,
+        label: labelOf(name, outputName, exclusive),
+        exclusive,
+        usesBitDepth: entry?.needsBitdepthConfig ?? false,
+        outputName,
+      };
+    });
     const at = answer.devices.findIndex((device) => device.isCurrent);
     update({ status: 'ready', devices, current: devices[at] ?? null });
   }

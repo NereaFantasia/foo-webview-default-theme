@@ -129,6 +129,7 @@ export function SearchResultMenu({ menu, at, text, modal, onClose }: SearchResul
         ...(single ? { play: () => session.activate(single, text, true) } : {}),
       }}
       anchor={hit?.kind === 'track' ? hit.track : null}
+      {...(albumSelection ? { albums } : { tracks })}
       diagnose={
         hit?.kind === 'track' && hit.track.path
           ? () =>

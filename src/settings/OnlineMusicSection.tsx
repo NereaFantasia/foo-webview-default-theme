@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Spinner,
   Switch,
@@ -24,12 +23,13 @@ import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { useService } from '../kit/useService.ts';
 import { Dialog } from '../motion/Surfaces.tsx';
 import { ModuleLicenses } from '../playback/ModuleLicenses.tsx';
-import { musicClientKey } from '../playback/musicClient.ts';
+import { MusicClientError, musicClientKey } from '../playback/musicClient.ts';
 import { platformName } from '../playback/musicPlatforms.ts';
 import { musicStatusKey } from '../playback/musicStatus.ts';
 import { APPLE_MIX, ONLINE_QUALITY, onlineQualityKey } from '../playback/onlineQuality.ts';
 import { PREFERRED_PLATFORM } from '../playback/preferredPlatform.ts';
 import type { AudioMix, SpatialMix } from '../server/musicMix.ts';
+import { supplyingPlatforms } from '../playback/elsewhere.ts';
 import { SEARCH_ONLINE, searchOnlinePrefKey } from '../playback/searchOnlinePref.ts';
 import {
   statusSource,
@@ -46,6 +46,7 @@ import {
 } from './AccountProfile.tsx';
 import { AppleMusicCard } from './AppleMusicCard.tsx';
 import { DownloadCard } from './DownloadCard.tsx';
+import { ElsewhereCard } from './ElsewhereCard.tsx';
 import { NetworkProxyCard } from './NetworkProxyCard.tsx';
 import { OtherPlatformsCard } from './OtherPlatformsCard.tsx';
 import { SettingsCard } from './SettingsCard.tsx';
@@ -57,6 +58,7 @@ import { SettingsSelect } from './SettingsSelect.tsx';
 import { SettingsSegmented } from './SettingsSegmented.tsx';
 import { useMusicComponents } from './useMusicComponents.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import styles from './OnlineMusicSection.module.css';
 
 const QUALITY_LABELS: Readonly<Record<MusicQuality, MessageKey>> = {
@@ -128,7 +130,8 @@ const PACKAGE_ACCOUNTS = new Map<MusicPlatform, AccountCopy>([
 ]);
 
 /**
- * 「在线音乐」一组：网易云与来源包平台的账号、首选平台、默认音质、搜索时包含在线音乐、解灰，以及经 lxserver 的其他平台。
+ * 「在线音乐」一组：网易云与来源包平台的账号、首选平台、默认音质、搜索时包含在线音乐、其他平台的内容、解灰，
+ * 以及经 lxserver 的其他平台。
  * 网易云账号卡常驻，组件没下载时在卡上下载
  */
 export function OnlineMusicSection() {
@@ -150,6 +153,7 @@ export function OnlineMusicSection() {
           !unavailable && state.music.platforms.includes(platform) ? [platform] : [],
         )
       : [];
+  const supplying = state.status === 'ready' ? supplyingPlatforms(state.music.sources) : [];
   return (
     <>
       <AccountCard platform="wy" copy={NETEASE_ACCOUNT} />
@@ -162,6 +166,7 @@ export function OnlineMusicSection() {
       <DownloadCard />
       {mixes?.length ? <AppleMixCard mixes={mixes} /> : null}
       <SearchOnlineCard />
+      {supplying.length > 1 && <ElsewhereCard platforms={supplying} />}
       <UnblockCard />
       <NetworkProxyCard />
       <OtherPlatformsCard />
@@ -367,7 +372,7 @@ function AccountCard({
   );
 }
 
-type LoginPhase = MusicLoginState | 'loading' | 'failed';
+type LoginPhase = MusicLoginState | 'loading' | 'failed' | 'not-saved';
 
 interface QrLogin {
   readonly code: MusicLoginCode | null;
@@ -376,7 +381,8 @@ interface QrLogin {
 }
 
 /**
- * 扫码登录：`active` 为真时取一张二维码，隔一会儿问一次扫码状态；登录成功后重读服务状态，二维码过期时停下等刷新
+ * 扫码登录：`active` 为真时取一张二维码，隔一会儿问一次扫码状态；登录成功后重读服务状态，
+ * 二维码过期或登录信息存不进本机时停下等刷新
  * 挂在账号卡上、不在展开区里：收起会卸掉展开区，登录照常进行，收着扫完码也能登上。`active` 变假或离开设置页时停下
  */
 function useQrLogin(platform: MusicPlatform, active: boolean): QrLogin {
@@ -401,8 +407,11 @@ function useQrLogin(platform: MusicPlatform, active: boolean): QrLogin {
             if (next === 'signed-in') status.refresh();
             else if (next !== 'expired') check(key);
           },
-          () => {
-            if (!signal.aborted) check(key);
+          (error: unknown) => {
+            if (signal.aborted) return;
+            if (error instanceof MusicClientError && error.code === 'settings-unavailable')
+              setPhase('not-saved');
+            else check(key);
           },
         );
       }, LOGIN_POLL_MS);
@@ -441,10 +450,15 @@ function LoginPanel({ login, copy }: { readonly login: QrLogin; readonly copy: A
         ? t('online.qrExpired')
         : phase === 'failed'
           ? t('online.qrFailed')
-          : null;
+          : phase === 'not-saved'
+            ? t('online.signInNotSaved')
+            : null;
   return (
     <div className={styles.login}>
-      <span className={styles.code} data-expired={phase === 'expired' || undefined}>
+      <span
+        className={styles.code}
+        data-expired={phase === 'expired' || phase === 'not-saved' || undefined}
+      >
         {code ? (
           <img src={code.image} alt={t('online.qrCode')} draggable={false} />
         ) : phase === 'loading' ? (

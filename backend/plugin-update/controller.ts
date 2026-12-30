@@ -13,6 +13,7 @@ import { BUILT_IN_KEYS } from '../../src/update/contract.ts';
 import { record } from '../../src/update/loaderContract.ts';
 import { verifyPluginRelease } from '../../src/update/pluginRelease.ts';
 import { acceptRoot, readTrustState } from '../../src/update/rootTrust.ts';
+import { trimTransactions } from './cleanup.ts';
 import { atomic, canonical, digest, readBytes, readJson, samePath } from './files.ts';
 import { loadPlan, TERMINAL_PHASES } from './plan.ts';
 import { preparePluginUpdate, readPrepareRequest } from './prepare.ts';
@@ -59,6 +60,19 @@ export function startPluginController(options: ControllerOptions) {
     await canonical(parsed.directory);
     return parsed;
   }
+
+  /** 启动时精简以前的事务，只做一次；准备新事务要等它结束。做不成不影响更新 */
+  const trimmed = reference()
+    .then((ref) =>
+      ref
+        ? trimTransactions(dirname(ref.directory), {
+            latest: ref.id,
+            templateDirectory: options.directory,
+            hostPid: process.ppid,
+          })
+        : undefined,
+    )
+    .catch(() => {});
 
   async function status(): Promise<PluginTransactionStatus | null> {
     const ref = await reference();
@@ -115,6 +129,7 @@ export function startPluginController(options: ControllerOptions) {
       request.signedRelease.length > 128 * 1024
     )
       throw new Error('插件准备请求与当前连接不符');
+    await trimmed;
     const prior = await status();
     if (
       prior &&
@@ -280,6 +295,7 @@ export function startPluginController(options: ControllerOptions) {
     },
     async dispose(): Promise<void> {
       closed = true;
+      await trimmed;
       if (worker && !worker.authorized) await cancel(worker.reference);
     },
   };

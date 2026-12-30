@@ -295,7 +295,7 @@ test('宿主说这一首不能 seek 时进度线不接点击、拖动与按键',
   expect(errors).toEqual([]);
 });
 
-test('标题栏的音量键点开朝下的浮层：左缘对齐音量键、整个落在标题栏下面；悬停只出数值，Esc 收起、焦点回到音量键', async ({
+test('标题栏的音量键朝下长成浮层，左上角与键重合；悬停只出数值，Esc 收起、焦点回到音量键', async ({
   page,
 }) => {
   const { errors } = await openPlayer(page);
@@ -308,9 +308,8 @@ test('标题栏的音量键点开朝下的浮层：左缘对齐音量键、整�
   await settled(popover(page));
   const popBox = await boxOf(page, '[data-volume-popover]');
   const keyBox = await boxOf(page, 'header [data-player-key="volume"]');
-  const header = await boxOf(page, 'header');
   expect(Math.abs(popBox.x - keyBox.x)).toBeLessThanOrEqual(1);
-  expect(popBox.y).toBeGreaterThanOrEqual(header.y + header.height);
+  expect(Math.abs(popBox.y - keyBox.y)).toBeLessThanOrEqual(1);
   await page.keyboard.press('Escape');
   await expect(popover(page)).toHaveCount(0);
   await expect(square).toBeFocused();

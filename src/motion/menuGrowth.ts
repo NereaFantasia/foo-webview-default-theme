@@ -263,6 +263,13 @@ export function createMenuGrowth(
         boxShadow: edge.boxShadow,
         maskImage: edge.maskImage,
       });
+      // 有的键在底上另铺一层颜色
+      const wash = shell.querySelector('[data-key-wash]');
+      if (wash) {
+        const { backgroundColor, boxShadow } = getComputedStyle(wash);
+        const tone = node.appendChild(document.createElement('div'));
+        Object.assign(tone.style, fill, { inset: '0', backgroundColor, boxShadow });
+      }
     }
     const drawn = key.querySelector('svg');
     const glyph = drawn ? (drawn.cloneNode(true) as SVGElement) : null;

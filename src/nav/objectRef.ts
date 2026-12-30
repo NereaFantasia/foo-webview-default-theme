@@ -87,6 +87,7 @@ export function refOf(place: Place): ObjectRef | null {
     case 'category':
     case 'nowPlaying':
     case 'albums':
+    case 'albumBatch':
     case 'songs':
     case 'folders':
     case 'playlists':

@@ -17,7 +17,7 @@ import {
   IDENTITY_CACHE_LIMIT,
   readIdentityRecord,
 } from './identity/identityRecord.ts';
-import { createMusicbrainzClient } from './identity/musicbrainzApi.ts';
+import { createMusicbrainzClient, type MusicbrainzClient } from './identity/musicbrainzApi.ts';
 import { createBiographyRequestPool } from './biographyRequestPool.ts';
 import type {
   BiographyFetchResult,
@@ -38,6 +38,8 @@ export function startBiographyResources(
   host: Pick<typeof fb, 'file' | 'misc' | 'http'> = fb,
   apiKey: () => string = () => '',
   appleMusic?: Pick<AppleMusicService, 'installed' | 'account' | 'ask'>,
+  /** 装配里另有功能用 MusicBrainz 时传同一个，请求才排在一条队列里 */
+  musicbrainz: MusicbrainzClient = createMusicbrainzClient(host),
 ) {
   const lastfmCacheState = atom(EMPTY_JSON_FILE_CACHE);
   const appleCacheState = atom(EMPTY_JSON_FILE_CACHE);
@@ -106,7 +108,7 @@ export function startBiographyResources(
     detailsRequests,
     photos,
     lastfm,
-    musicbrainz: createMusicbrainzClient(host),
+    musicbrainz,
     apple,
     /** 简介服务取正文的入口：按身份的来源交给对应的取数函数；`fallback` 见简介服务的 `fetchText` */
     fetchText(

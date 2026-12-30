@@ -80,6 +80,32 @@ describe('startOutputDevices', () => {
     expect(state().current?.deviceId).toBe(SPEAKERS);
   });
 
+  it('名称去掉模块前缀；只有自带的独占模块标成独占并去掉后缀，其他设备名里的方括号照留', async () => {
+    const host = installFakeHost();
+    const exclusive = '{0dd9b977-765b-4804-bf2d-b28ebf0c510d}';
+    const devices = [
+      outputDevice(OUTPUT_MODULES.wasapi, SPEAKERS, '默认 : 耳机 (SK02) [2]', true),
+      outputDevice(exclusive, SPEAKERS, '默认 : 耳机 (SK02) [2] [独占]'),
+      outputDevice(OUTPUT_MODULES.directSound, SPEAKERS, 'Speakers : Front'),
+    ];
+    host.answer('config.getOutputDevices', { success: true, devices, count: devices.length });
+    host.answer('output.getEntries', {
+      success: true,
+      entries: [
+        outputEntry(OUTPUT_MODULES.wasapi, '默认'),
+        { ...outputEntry(exclusive, '默认'), needsBitdepthConfig: true },
+        outputEntry(OUTPUT_MODULES.directSound, 'DirectSound'),
+      ],
+      count: 3,
+    });
+    const { state } = await start(host);
+    expect(state().devices.map((row) => [row.label, row.exclusive, row.usesBitDepth])).toEqual([
+      ['耳机 (SK02) [2]', false, false],
+      ['耳机 (SK02) [2]', true, true],
+      ['Speakers : Front', false, false],
+    ]);
+  });
+
   it('输出设置变了就回读', async () => {
     const host = installFakeHost();
     host.answer('config.getOutputDevices', devicesAnswer(0));
@@ -213,18 +239,35 @@ describe('startOutputDevices', () => {
 });
 
 describe('outputGroupsOf', () => {
+  const row = (outputId: string, outputName: string, name: string) => ({
+    outputId,
+    deviceId: name,
+    name,
+    label: name,
+    exclusive: false,
+    usesBitDepth: false,
+    outputName,
+  });
+
   it('按模块分组，组按首次出现的先后，同一模块不挨着的设备也归进一组', () => {
-    const row = (outputId: string, name: string) => ({
-      outputId,
-      deviceId: name,
-      name,
-      outputName: outputId === 'a' ? 'A' : 'B',
-    });
-    const groups = outputGroupsOf([row('a', '1'), row('b', '2'), row('a', '3')]);
+    const groups = outputGroupsOf([row('a', 'A', '1'), row('b', 'B', '2'), row('a', 'A', '3')]);
     expect(groups.map((group) => [group.outputName, group.devices.map((d) => d.name)])).toEqual([
       ['A', ['1', '3']],
       ['B', ['2']],
     ]);
+  });
+
+  it('同名的模块合成一组，同一台设备的两项挨在一起；没有名称的模块各自一组', () => {
+    const named = [row('a', 'A', '1'), row('a', 'A', '2'), row('b', 'A', '1'), row('b', 'A', '2')];
+    const [group, ...rest] = outputGroupsOf(named);
+    expect(rest).toEqual([]);
+    expect(group?.devices.map((d) => [d.outputId, d.name])).toEqual([
+      ['a', '1'],
+      ['b', '1'],
+      ['a', '2'],
+      ['b', '2'],
+    ]);
+    expect(outputGroupsOf([row('a', '', '1'), row('b', '', '1')])).toHaveLength(2);
   });
 
   it('设备的身份连同模块：两个模块的缺省设备 GUID 相同也分得开', () => {

@@ -240,6 +240,7 @@ export function PlaylistTrackMenu({
       groups={groups}
       usable={count > 0}
       multiple={count > 1}
+      tracks={selectedTracks.tracks}
       targets={lists
         .filter((item) => item.guid !== guid)
         .map((item) => ({ guid: item.guid, name: item.name, locked: item.isLocked }))}

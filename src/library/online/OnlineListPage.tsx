@@ -43,7 +43,14 @@ import { usePreviewOnlineTrack } from '../search/online/usePreviewOnlineTrack.ts
 import { OnlineAlbumTail } from './OnlineAlbumTail.tsx';
 import { OnlineListTrackRow } from './OnlineListTrackRow.tsx';
 import { OnlineArtistPage } from './OnlineArtistPage.tsx';
-import { OnlineListHeader, ownerCredit, ownerMotion, ownerName } from './OnlineListHeader.tsx';
+import { AlbumCredits } from '../detail/AlbumCredits.tsx';
+import {
+  OnlineListHeader,
+  ownerCredit,
+  ownerMotion,
+  ownerName,
+  releaseDay,
+} from './OnlineListHeader.tsx';
 import { OnlineFailureView, OnlineNotice } from './OnlineListStatus.tsx';
 import {
   allInstrumental,
@@ -59,6 +66,7 @@ import {
   type OnlineSortField,
 } from './onlineListRows.ts';
 import styles from './OnlineListPage.module.css';
+import { useOpenElsewhere } from '../search/online/useElsewhere.ts';
 import { usePlayMv } from '../search/online/usePlayMv.ts';
 import { usePartlySaved } from '../../track/useAppleLibrary.ts';
 
@@ -148,6 +156,7 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
   const status = useService(musicStatusKey);
   const unblock = useUnblock();
   const blocked = useBlockedTrack(unblock);
+  const openElsewhere = useOpenElsewhere();
   const state = useAtomValueRawSync(lists.lists).get(onlineListKey(list));
   const playing = useAtomValueRawSync(playingOnlineKeyAtom);
   const source = useAtomValueRawSync(playbackSourceAtom);
@@ -436,7 +445,8 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
               onActive={setActive}
               onLand={preview}
               onActivate={(track) => {
-                if (!blocked(track)) start(rows, rows.indexOf(track));
+                if (blocked(track)) openElsewhere(track);
+                else start(rows, rows.indexOf(track));
               }}
               onMenu={(_, at, picked) => setTrackMenu({ at, tracks: picked })}
               onAll={async () => rows}
@@ -456,6 +466,15 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
                 moreFailed={state.moreFailed}
                 scroller={scroller}
                 onMore={() => void lists.more(list)}
+              />
+            )}
+            {ready && items.length > 0 && 'releaseDate' in owner && (
+              <AlbumCredits
+                date={releaseDay(owner.releaseDate, locale)}
+                count={owner.trackCount ?? items.length}
+                seconds={(owner.trackCount ?? items.length) === items.length ? seconds : null}
+                label={state.about?.label}
+                copyright={state.about?.copyright}
               />
             )}
             {state?.about && 'releaseDate' in owner && (

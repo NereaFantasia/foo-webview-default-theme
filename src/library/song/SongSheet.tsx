@@ -3,29 +3,23 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   makeStyles,
   mergeClasses,
-  tokens,
 } from '@fluentui/react-components';
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from '../../i18n/translate.ts';
 import { Dialog, useDialogExit } from '../../motion/Surfaces.tsx';
-import { useFloatSurface } from '../../theme/MenuSurface.tsx';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 
 const useStyles = makeStyles({
   surface: { width: 'calc(100vw - 96px)', maxWidth: '1120px' },
   reading: { maxWidth: '640px' },
   // 长文在框里滚，上下都露出后面的页面
   readingBody: { maxHeight: 'min(72vh, 720px)' },
-  // 对话框的底是半透明的，背后只压暗到平常的一半，颜色才透得上来
-  backdrop: {
-    backgroundColor: `color-mix(in srgb, ${tokens.colorBackgroundOverlay} 50%, transparent)`,
-  },
 });
 
-/** 内容多的对话框：半透明的底，右下角一个「关闭」。声谱图、版本对比与完整介绍共用 */
+/** 内容多的对话框，右下角一个「关闭」。声谱图、版本对比与完整介绍共用 */
 export function SongSheet({
   name,
   title,
@@ -50,7 +44,6 @@ export function SongSheet({
   readonly children: ReactNode;
 }) {
   const classes = useStyles();
-  const surface = useFloatSurface();
   const exit = useDialogExit(onClose);
   return (
     <Dialog
@@ -61,9 +54,7 @@ export function SongSheet({
       }}
     >
       <DialogSurface
-        className={mergeClasses(classes.surface, reading && classes.reading, surface.className)}
-        style={surface.style}
-        backdrop={{ className: classes.backdrop }}
+        className={mergeClasses(classes.surface, reading && classes.reading)}
         data-song-sheet={name}
       >
         <DialogBody className={reading ? classes.readingBody : undefined}>

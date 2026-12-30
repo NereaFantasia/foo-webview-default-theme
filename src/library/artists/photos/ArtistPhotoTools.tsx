@@ -35,7 +35,7 @@ export function ArtistPhotoTools({
       >
         {t('artists.setPortrait')}
       </Button>
-      <Menu origin="trigger">
+      <Menu>
         <MenuTrigger disableButtonEnhancement>
           <Tooltip content={t('common.more')} relationship="label">
             <Button

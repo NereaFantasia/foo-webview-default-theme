@@ -1,0 +1,253 @@
+.body {
+  display: grid;
+  gap: var(--spacingVerticalXL);
+  overflow-wrap: anywhere;
+}
+
+.body :is(p, ul, ol, h2, h3, blockquote, pre) {
+  margin: 0;
+}
+
+/* 标题离它下面的内容近，离上面的内容远 */
+.body > :is(h2, h3) + * {
+  margin-top: calc(var(--spacingVerticalS) - var(--spacingVerticalXL));
+}
+
+.stack {
+  min-width: 0;
+  display: grid;
+  gap: var(--spacingVerticalS);
+  align-content: start;
+}
+
+.body h2 {
+  font-size: var(--fontSizeBase500);
+  line-height: var(--lineHeightBase500);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.body h3 {
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.body p,
+.body li {
+  color: var(--colorNeutralForeground2);
+}
+
+.body strong {
+  color: var(--colorNeutralForeground1);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.body :is(ul, ol) {
+  padding-left: var(--spacingHorizontalXL);
+  display: grid;
+  gap: var(--spacingVerticalXS);
+}
+
+.body code {
+  font-family: var(--fontFamilyMonospace);
+  font-size: var(--fontSizeBase200);
+  padding: 0 var(--spacingHorizontalXS);
+  border-radius: var(--borderRadiusSmall);
+  background: var(--bg-view-control);
+}
+
+.body pre {
+  overflow: auto;
+  padding: var(--spacingVerticalM) var(--spacingHorizontalM);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--bg-view-control);
+}
+
+.body pre code {
+  padding: 0;
+  background: none;
+}
+
+.body blockquote {
+  padding-left: var(--spacingHorizontalM);
+  border-left: 3px solid var(--line);
+}
+
+.body hr {
+  width: 100%;
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.body table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.body :is(th, td) {
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
+  text-align: start;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.body th {
+  font-weight: var(--fontWeightSemibold);
+}
+
+.picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--borderRadiusLarge);
+}
+
+.picture > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 右侧是滚动条的位置，其余两边留同样宽的边 */
+.cover {
+  width: auto;
+  margin: var(--spacingVerticalS) 0 0 var(--spacingHorizontalS);
+}
+
+.note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--spacingHorizontalM);
+  padding: var(--spacingVerticalM) var(--spacingHorizontalL);
+  border-radius: var(--borderRadiusMedium);
+  background: color-mix(in oklab, var(--colorBrandStroke1) 14%, transparent);
+}
+
+.note > svg {
+  height: var(--lineHeightBase300);
+  color: var(--colorBrandForeground1);
+}
+
+.note[data-tone='warning'] {
+  background: var(--colorStatusWarningBackground1);
+}
+
+.note[data-tone='warning'] > svg {
+  color: var(--colorStatusWarningForeground1);
+}
+
+/* 图片取不到时不留空位，文字占满整行 */
+.split {
+  display: grid;
+  gap: var(--spacingHorizontalXXL);
+  align-items: center;
+}
+
+.cards {
+  display: grid;
+  gap: var(--spacingHorizontalL);
+}
+
+.card {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--borderRadiusLarge);
+  background: color-mix(in srgb, var(--colorNeutralForeground1) 5%, transparent);
+}
+
+.card .picture {
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+}
+
+.cardText {
+  padding: var(--spacingVerticalM) var(--spacingHorizontalL) var(--spacingVerticalL);
+}
+
+.cardTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+}
+
+/* 图标是行内元素时会按基线对齐，比文字高出一截 */
+.cardTitle > span {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--colorBrandForeground1);
+}
+
+.details {
+  border-radius: var(--borderRadiusLarge);
+  background: color-mix(in srgb, var(--colorNeutralForeground1) 5%, transparent);
+}
+
+.details + .details {
+  margin-top: calc(var(--spacingVerticalS) - var(--spacingVerticalXL));
+}
+
+.details summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  padding: var(--spacingVerticalM) var(--spacingHorizontalL);
+  border-radius: var(--borderRadiusLarge);
+  font-weight: var(--fontWeightSemibold);
+  cursor: pointer;
+  list-style: none;
+}
+
+.details summary:hover {
+  background: var(--state-hover);
+}
+
+.details summary:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(var(--strokeWidthThick) * -1);
+}
+
+.count {
+  margin-left: auto;
+  font-weight: var(--fontWeightRegular);
+  color: var(--colorNeutralForeground3);
+}
+
+.details summary svg {
+  color: var(--colorNeutralForeground3);
+  transition: rotate var(--motion-fast) var(--curveEasyEase);
+}
+
+.details[open] summary svg {
+  rotate: 180deg;
+}
+
+.fold {
+  padding: 0 var(--spacingHorizontalL) var(--spacingVerticalL);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacingHorizontalS);
+}
+
+@container changelog (width >= 560px) {
+  .split:has(> .picture) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .split[data-side='right'] > .picture {
+    order: 1;
+  }
+
+  .cards {
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  }
+}

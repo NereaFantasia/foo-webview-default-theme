@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Spinner,
 } from '@fluentui/react-components';
@@ -19,6 +18,7 @@ import { appleMusicKey } from '../playback/appleMusic.ts';
 import { musicStatusKey } from '../playback/musicStatus.ts';
 import { statusSource } from '../server/musicProtocol.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { AppleDeviceSlotsDialog, AppleSignInDialog } from './AppleMusicDialogs.tsx';
 import { FavoritePlaceRow } from './FavoritePlaceRow.tsx';
 import { PlayReportRow } from './PlayReportRow.tsx';

@@ -343,7 +343,7 @@ export function FavoritesHeader(props: FavoritesHeaderProps) {
             />
           </Tooltip>
           {props.onDownloadAll && (
-            <Menu origin="trigger">
+            <Menu>
               <MenuTrigger disableButtonEnhancement>
                 <Tooltip content={t('common.more')} relationship="label">
                   <Button

@@ -129,7 +129,7 @@ export function BiographyPanel(props: BiographyPanelProps) {
               </>
             )}
             {(props.onOpenSettings || view.rematch || view.rejectDocument) && (
-              <Menu origin="trigger">
+              <Menu>
                 <MenuTrigger disableButtonEnhancement>
                   <Tooltip content={t('biography.more')} relationship="label">
                     <Button

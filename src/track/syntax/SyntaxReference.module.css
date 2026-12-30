@@ -44,6 +44,11 @@
   font-size: var(--fontSizeBase200);
   font-weight: var(--fontWeightSemibold);
 }
+/* 对话框的底是半透明的，没有能盖住下面各行的底色，标题跟着滚走；滚到哪一组由上面的分类标出 */
+:global(.fui-DialogSurface) .title {
+  position: static;
+  background: none;
+}
 .topic {
   grid-column: 1 / -1;
   padding: var(--spacingVerticalXS) var(--spacingHorizontalMNudge) var(--spacingVerticalXXS);

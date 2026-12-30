@@ -72,6 +72,17 @@ describe('点播在线曲目前先核对能否打开', () => {
     expect(notice()?.ref.id).toBe('2');
   });
 
+  it.each(['audio-too-large', 'no-compatible-audio'])(
+    '播放整张时遇到 %s，从下一首可播放的曲目起播',
+    async (code) => {
+      const { store, run, notice } = setup();
+      request.mockResolvedValueOnce(refused(code)).mockResolvedValueOnce(new Response(null));
+      await launchOnline(store, [online('1'), online('2')], 0, run);
+      expect(run).toHaveBeenCalledWith(1);
+      expect(notice()).toEqual({ ref: { platform: 'am', id: '1' }, code });
+    },
+  );
+
   it('整张都放不了时只核对前几首', async () => {
     const { store, run, notice } = setup();
     request.mockImplementation(async () => refused('unplayable'));

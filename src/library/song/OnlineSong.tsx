@@ -109,6 +109,7 @@ export function OnlineSong({
       header={(narrow) => (
         <SongHeader
           title={title}
+          translation={item?.subtitle}
           cover={cover ? onlineCoverUrl(cover, SONG_COVER * window.devicePixelRatio) : ''}
           motion={<MotionCover motion={albumOwner ? ownerMotion(albumOwner) : undefined} />}
           narrow={narrow}

@@ -2,6 +2,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, type ComponentType } from 'react';
 import { useService } from '../kit/useService.ts';
 import { AlbumDetailPage } from '../library/album-detail/AlbumDetailPage.tsx';
+import { BatchPage } from '../library/album-info/BatchPage.tsx';
 import { AlbumsPage } from '../library/albums/AlbumsPage.tsx';
 import { SongPage } from '../library/song/SongPage.tsx';
 import { SongsPage } from '../library/songs/SongsPage.tsx';
@@ -59,6 +60,7 @@ export const PAGES: Partial<Record<PlaceId, ComponentType<PageProps>>> = {
   search: SearchPage,
   albums: AlbumsPage,
   album: AlbumDetailPage,
+  albumBatch: BatchPage,
   settings: SettingsPage,
   nowPlaying: nowPlaying.Page,
   playlist: PlaylistRoute,

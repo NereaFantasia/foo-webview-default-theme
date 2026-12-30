@@ -23,7 +23,7 @@ export type TagEditOutcome =
   | 'unread'
   /** 编辑期间文件的标签有变化，没有写入 */
   | 'changed'
-  /** WAV 只能存 ASCII 字符，宿主拒绝写入 */
+  /** WAV 的标签里有非 ASCII 文字，宿主拒绝写入，见 `losesWavText` */
   | 'ascii'
   /** 写入失败，或写入后读到的与填写的不同 */
   | 'failed'
@@ -54,8 +54,24 @@ export interface TagEditsService {
   save(track: EditedTrack): Promise<boolean>;
   /** 写回上一次保存之前的值；之后又被改过的不覆盖 */
   undo(track: EditedTrack): Promise<boolean>;
+  /** 读出文件里的标签，不进入编辑；读不出时为 null */
+  read(track: EditedTrack): Promise<readonly InfoTag[] | null>;
+  /**
+   * 直接写入几个字段，不经草稿，写后重读核对。文件里此刻的值与 `before` 不同时不写，答 `changed`。
+   * 同一个文件里的几首要逐首调用
+   */
+  write(track: EditedTrack, changes: readonly TagChange[]): Promise<TagWriteResult>;
   dispose(): void;
 }
+
+export type TagWriteResult = 'done' | 'unread' | 'changed' | 'ascii' | 'failed';
+
+/**
+ * 写入会不会毁掉这个文件的标签文字。foobar2000 改 WAV 的任何一个标签都会重写整块，其中的非 ASCII 文字变成问号；
+ * 写入后标签里仍有这种文字时，宿主整个文件都不写。`values` 是写入后的各个值
+ */
+export const losesWavText = (path: string, values: readonly string[]): boolean =>
+  /\.wav$/i.test(path) && values.some((value) => /\P{ASCII}/u.test(value));
 
 const keyOf = (name: string) => name.toUpperCase();
 const filled = (values: readonly string[]) => values.filter((value) => value.trim() !== '');
@@ -145,7 +161,7 @@ export function startTagEdits(
     track: EditedTrack,
     changes: readonly TagChange[],
   ): Promise<{
-    readonly result: 'done' | 'unread' | 'changed' | 'ascii' | 'failed';
+    readonly result: TagWriteResult;
     readonly tags: readonly InfoTag[] | null;
   }> {
     const current = await read(track);
@@ -217,6 +233,9 @@ export function startTagEdits(
       put(track, { ...IDLE, outcome });
       return result === 'done';
     },
+    read,
+    write: async (track, changes) =>
+      disposed || !changes.length ? 'failed' : (await write(track, changes)).result,
     dispose() {
       disposed = true;
       off();

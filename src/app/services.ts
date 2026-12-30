@@ -18,6 +18,15 @@ import { startPageResume, type PageResumeService } from './pageResume.ts';
 import { startSidebarPrefs, sidebarPrefsKey } from '../nav/sidebar/sidebarPrefs.ts';
 import { startSidebarView, sidebarViewKey } from '../nav/sidebar/sidebarView.ts';
 import type { AlbumDetailService } from '../library/album-detail/albumDetail.ts';
+import { albumBatchKey, startAlbumBatch } from '../library/album-info/albumBatch.ts';
+import { albumInfoKey, startAlbumInfo } from '../library/album-info/albumInfo.ts';
+import { createAlbumInfoEntry } from '../library/album-info/albumInfoEntry.ts';
+import { albumInfoEntryKey } from '../track/albumInfoEntry.ts';
+import { albumLookupsKey, startAlbumLookups } from '../server/albumLookups.ts';
+import {
+  createMusicbrainzClient,
+  type MusicbrainzClient,
+} from '../library/biography/identity/musicbrainzApi.ts';
 
 import {
   startAlbumList,
@@ -49,6 +58,7 @@ import { startNowPlaying } from '../playback/now-playing/nowPlaying.ts';
 import { startNowPlayingMenu, nowPlayingMenuKey } from '../playback/now-playing/nowPlayingMenu.ts';
 import { audioSettingsKey, startAudioSettings } from '../playback/audioSettings.ts';
 import { startOutputDevices, outputDevicesKey } from '../playback/outputDevices.ts';
+import { signalReadingsKey, startSignalReadings } from '../playback/signalPath.ts';
 import { playbackAtom, startPlayback } from '../playback/playback.ts';
 import { startResumePoint } from '../playback/resumePoint.ts';
 import type { PlaybackService } from '../playback/playbackContract.ts';
@@ -149,6 +159,7 @@ import { createTrackArtwork, trackArtworkKey, type TrackArtwork } from '../cover
 import { startBackendBootstrap, backendBootstrapKey } from '../update/backendBootstrap.ts';
 import { startPluginUpdater, pluginUpdaterKey } from '../update/pluginUpdater.ts';
 import { startChangelogView, changelogViewKey } from '../update/changelogView.ts';
+import { startThemeLinks, themeLinksKey } from './changelogLinks.ts';
 import { startRuntimeLogIntegration } from './runtimeLogIntegration.ts';
 import { createRuntimeReport } from './runtimeReport.ts';
 import { runtimeReportKey } from '../settings/about.ts';
@@ -211,6 +222,8 @@ export interface AppServices {
   readonly artwork: TrackArtwork;
   /** Apple Music 模块：账号、歌词与艺人资料的请求 */
   readonly appleMusic: AppleMusicService;
+  /** MusicBrainz 的请求队列：艺人身份与补全专辑信息合用，才守得住每秒一次 */
+  readonly musicbrainz: MusicbrainzClient;
   /** 本地服务的请求入口，只给服务层（歌词缓存）用；组件经各自的服务键取，不碰它 */
   readonly backend: Pick<BackendConnection, 'request' | 'port'>;
   /** 全部服务与它们的键 */
@@ -288,6 +301,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
       writer: configWriter,
       storageAvailable: prefs.available,
       leaving: resume.leaving,
+      backend,
     }),
   );
   const pluginUpdater = scope.add(
@@ -385,6 +399,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   const trackActions = scope.add(trackActionsKey, startTrackActions(store, playbackSource));
   const drops = scope.add(dropsKey, startDrops(store));
   const {
+    status: musicStatus,
     onlineSources,
     onlinePlay,
     addressed,
@@ -446,13 +461,42 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   const playlists = scope.add(playlistsKey, startPlaylists(store));
   const ratings = scope.add(ratingsKey, startTrackRatings(store));
   const trackFields = scope.add(trackFieldsKey, startTrackFields(store));
-  scope.add(tagEditsKey, startTagEdits(store));
+  const tagEdits = scope.add(tagEditsKey, startTagEdits(store));
   const { albumDetail, objects } = startObjectOpeners(store, scope, {
     history,
     ratings,
     playlists,
     folders: () => folders,
   });
+  const musicbrainz = createMusicbrainzClient();
+  const albumInfo = scope.add(
+    albumInfoKey,
+    startAlbumInfo(store, {
+      client: music,
+      status: musicStatus,
+      musicbrainz,
+      tags: tagEdits,
+      openAccounts: () => settingsNav.open('music'),
+    }),
+  );
+  const albumLookups = scope.bind(albumLookupsKey, startAlbumLookups(store, connection));
+  const albumBatch = scope.add(
+    albumBatchKey,
+    startAlbumBatch(store, {
+      history,
+      client: music,
+      status: musicStatus,
+      musicbrainz,
+      tags: tagEdits,
+      single: albumInfo,
+      archive: albumLookups,
+      port: connection.port,
+    }),
+  );
+  scope.bind(
+    albumInfoEntryKey,
+    createAlbumInfoEntry(store, { single: albumInfo, batch: albumBatch }),
+  );
   const playlistPlaces = scope.add(
     playlistPlacesKey,
     startPlaylistPlaces(store, history, playlists, objects),
@@ -494,6 +538,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   );
   scope.add(outputDevicesKey, startOutputDevices(store));
   scope.add(audioSettingsKey, startAudioSettings(store));
+  scope.add(signalReadingsKey, startSignalReadings(store));
   const infoCenter = scope.add(
     infoCenterKey,
     startInfoCenter(
@@ -610,6 +655,10 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
       path: (ref) => onlinePlay.path({ ref }),
     },
   });
+  scope.bind(
+    themeLinksKey,
+    startThemeLinks(store, { history, settingsNav, card: rightCard.card, mini }),
+  );
   return {
     store,
     startup,
@@ -631,6 +680,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     rightCard,
     artwork,
     appleMusic,
+    musicbrainz,
     backend: connection,
     bindings: scope.bindings,
     dispose: () => scope.dispose(),

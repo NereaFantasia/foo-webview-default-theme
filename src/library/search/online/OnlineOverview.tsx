@@ -27,6 +27,7 @@ import {
   TilesSkeleton,
   TracksSkeleton,
 } from '../overview/OverviewSkeleton.tsx';
+import { ElsewhereAlbums } from './ElsewhereAlbums.tsx';
 import { onlineCategoryLabel } from './onlineCategories.ts';
 import { artistNames } from './OnlineItems.tsx';
 import { bestOnlineMatch, type OnlineBest } from './onlineRelevance.ts';
@@ -54,6 +55,10 @@ export interface OnlineOverviewProps {
   readonly tracks: readonly MusicTrack[];
   readonly playlists: readonly MusicPlaylist[];
   readonly mvs: readonly MusicTrack[];
+  /** 这个平台没有、别的平台有的歌，自成一段排在曲目下面 */
+  readonly elsewhere: readonly MusicTrack[];
+  /** 同 `elsewhere`，是专辑，排在艺人与专辑下面 */
+  readonly elsewhereAlbums: readonly MusicAlbum[];
   /** 还在取第一页的类别：那一节画骨架；艺人、专辑、曲目都取到之前不出最佳匹配，免得它中途换人 */
   readonly pending: readonly MusicSearchKind[];
   /** 节标题与它的箭头切到那一类 */
@@ -61,8 +66,8 @@ export interface OnlineOverviewProps {
   /** 起播一首曲目或一支 MV */
   onPlay(track: MusicTrack): unknown;
   tileActions(item: MusicAlbum | MusicArtist | MusicPlaylist): ObjectTileActions;
-  /** 曲目由调用方画：选区、焦点与菜单归它 */
-  renderTracks(tracks: readonly MusicTrack[]): ReactNode;
+  /** 曲目由调用方画：选区、焦点与菜单归它。`foreign` 为真时画的是 `elsewhere` */
+  renderTracks(tracks: readonly MusicTrack[], foreign?: boolean): ReactNode;
   /** 曲目本身是视频：曲目与歌单两节排成视频图块，节名照视频叫，不出最佳匹配 */
   readonly videos?: boolean;
   /** 视频、MV 与最佳匹配的右键与「更多」 */
@@ -154,7 +159,8 @@ function OnlineBestCard({
 }
 
 /**
- * 在线结果的「全部」：最佳匹配与曲目并排，艺人与专辑并排，下面是歌单与 MV 各一排；
+ * 在线结果的「全部」：最佳匹配与曲目并排，接着是别的平台上的歌曲，艺人与专辑并排，
+ * 接着是别的平台上的专辑，下面是歌单与 MV 各一排；
  * 排进最佳匹配的那一项不在下面重复
  */
 export function OnlineOverview({
@@ -164,6 +170,8 @@ export function OnlineOverview({
   tracks,
   playlists,
   mvs,
+  elsewhere,
+  elsewhereAlbums,
   pending,
   onChoose,
   onPlay,
@@ -273,6 +281,11 @@ export function OnlineOverview({
           ) : null
         }
       />
+      {elsewhere.length > 0 && (
+        <HomeRow section="online-elsewhere" title={t('online.elsewhere')}>
+          {renderTracks(elsewhere, true)}
+        </HomeRow>
+      )}
       <OverviewSplit
         side={faces}
         main={
@@ -292,6 +305,7 @@ export function OnlineOverview({
           ) : null
         }
       />
+      <ElsewhereAlbums albums={elsewhereAlbums} tileActions={tileActions} />
       <TileRail
         id="online-playlists"
         title={label('playlists')}

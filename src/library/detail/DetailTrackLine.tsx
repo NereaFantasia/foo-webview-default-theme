@@ -28,6 +28,8 @@ export interface DetailTrackLineProps {
   readonly to?: ObjectRef | null | undefined;
   /** 曲名后面的标记 */
   readonly marks?: ReactNode;
+  /** 标记后面的译名，见 `TrackSubtitle` */
+  readonly subtitle?: ReactNode;
   /** 曲名下面的艺人署名，与页头写着的相同时不给 */
   readonly credit?: ReactNode;
   /** 专辑名那一列，内容区窄时收起；整张列表都没有专辑时不给 */
@@ -44,6 +46,8 @@ export interface DetailTrackLineProps {
   readonly active: boolean;
   /** 放不了的曲目：文字变淡，不出播放键 */
   readonly dimmed?: boolean;
+  /** 变淡的曲目在别的平台上有：字清楚一档，仍出播放键 */
+  readonly reachable?: boolean;
   /** 没收进资料库的曲目：曲名用次要色，仍可播放 */
   readonly muted?: boolean;
   onPlay(): void;
@@ -55,7 +59,7 @@ export interface DetailTrackLineProps {
  * 键一直留着位置。行的底色、选中、键盘与右键由所在的列表管
  */
 export function DetailTrackLine(props: DetailTrackLineProps) {
-  const { playing, dimmed = false } = props;
+  const { playing, dimmed = false, reachable = false } = props;
   const t = useAtomValueRawSync(translateAtom);
   return (
     <div
@@ -64,6 +68,7 @@ export function DetailTrackLine(props: DetailTrackLineProps) {
       data-active={props.active || undefined}
       data-playing={playing === 'none' ? undefined : playing}
       data-dimmed={dimmed || undefined}
+      data-reachable={reachable || undefined}
       data-muted={props.muted || undefined}
     >
       <span className={styles.lead}>
@@ -82,7 +87,7 @@ export function DetailTrackLine(props: DetailTrackLineProps) {
             <PlayingMark active={playing === 'active'} label={t('table.nowPlaying')} />
           )}
         </span>
-        {!dimmed && (
+        {(!dimmed || reachable) && (
           <TrackPlayKey
             className={styles.playKey}
             playing={playing}
@@ -104,6 +109,7 @@ export function DetailTrackLine(props: DetailTrackLineProps) {
             )}
           </span>
           {props.marks}
+          {props.subtitle}
         </span>
         {props.credit && <span className={styles.credit}>{props.credit}</span>}
       </span>

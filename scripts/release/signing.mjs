@@ -34,12 +34,13 @@ export function publicSpki(privateKeyPem) {
 /**
  * 读取命令行给的签名钥 `<keyId>=<私钥路径>`。私钥须对应主题内置的公钥，否则签出的根清单无法通过客户端验签
  * @param {readonly string[]} entries
+ * @param {readonly import('../../src/update/contract.ts').PublishedKey[]} [keys] 客户端验这份清单用的公钥
  */
-export function readSigners(entries) {
+export function readSigners(entries, keys = BUILT_IN_KEYS) {
   return entries.map((entry) => {
     const [keyId = '', path = ''] = entry.split(/=(.*)/s);
     const privateKeyPem = readFileSync(path, 'utf8');
-    const builtIn = BUILT_IN_KEYS.find((key) => key.keyId === keyId);
+    const builtIn = keys.find((key) => key.keyId === keyId);
     if (!builtIn || builtIn.spki !== publicSpki(privateKeyPem))
       throw new Error(`签名钥 ${keyId} 不是主题内置的公钥，客户端验不过`);
     return { keyId, privateKeyPem };

@@ -58,6 +58,7 @@ import {
 } from '../search/online/OnlineItems.tsx';
 import { objectTargetOf, OnlineObjectMenu } from '../search/online/OnlineObjectMenu.tsx';
 import { OnlineTrackMenu } from '../search/online/OnlineTrackMenu.tsx';
+import { useOpenElsewhere } from '../search/online/useElsewhere.ts';
 import { usePreviewOnlineTrack } from '../search/online/usePreviewOnlineTrack.ts';
 import { onlinePlayKey } from '../search/online/onlinePlay.ts';
 import { useOnlineTileActions } from '../search/online/useOnlineTileActions.ts';
@@ -169,6 +170,7 @@ export function FavoritesPage({ place }: PageProps) {
   const paused = useAtomValueRawSync(playbackPausedAtom);
   const unblock = useUnblock();
   const blocked = useBlockedTrack(unblock);
+  const openElsewhere = useOpenElsewhere();
   const [measure, tier] = useWidthTier<CommandBarTier>(COMMAND_BAR_TIERS);
 
   const history = useService(historyKey);
@@ -583,7 +585,8 @@ export function FavoritesPage({ place }: PageProps) {
         onActive={setActive}
         onLand={preview}
         onActivate={(track) => {
-          if (!blocked(track)) start(trackItems, trackItems.indexOf(track));
+          if (blocked(track)) openElsewhere(track);
+          else start(trackItems, trackItems.indexOf(track));
         }}
         onMenu={(_, at, selected) => setTrackMenu({ at, tracks: selected })}
         onAll={async () => trackItems}

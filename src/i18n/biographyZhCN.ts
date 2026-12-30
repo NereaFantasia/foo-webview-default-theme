@@ -73,6 +73,7 @@ export const biographyZhCN: Record<keyof typeof biographyEn, string> = {
   'biography.keyValid': '可用',
   'biography.keyInvalid': 'Last.fm API 密钥无效',
   'biography.keySuspended': 'Last.fm API 密钥已停用',
+  'biography.keyNeedsPro': 'Last.fm API 密钥需要订阅 Last.fm Pro',
   'biography.keyUnverified': '无法连接 Last.fm，密钥尚未验证',
   'biography.keyEmpty': '未填写密钥，使用 Last.fm 网页内容',
   'biography.artists': '艺人',

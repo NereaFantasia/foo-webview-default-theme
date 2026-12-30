@@ -232,7 +232,7 @@ export function BiographyRoot({
   readonly children: ReactNode;
 }) {
   const [integration, setIntegration] = useState<BiographyIntegration | null>(null);
-  const { store, rightCard, configWriter, appleMusic } = services;
+  const { store, rightCard, configWriter, appleMusic, musicbrainz } = services;
   const settingsNav = useService(settingsNavKey);
   const artistAlbums = useService(artistAlbumsKey);
   const onlineLists = useService(onlineListsKey);
@@ -264,10 +264,20 @@ export function BiographyRoot({
       artistAlbums,
       onlineLists,
       appleMusic,
+      musicbrainz,
     });
     setIntegration(next);
     return () => next.dispose();
-  }, [store, rightCard, settingsNav, configWriter, artistAlbums, onlineLists, appleMusic]);
+  }, [
+    store,
+    rightCard,
+    settingsNav,
+    configWriter,
+    artistAlbums,
+    onlineLists,
+    appleMusic,
+    musicbrainz,
+  ]);
   // 外链与艺人服务挂好之前不画下面的界面：刷新后第一页可能就是设置的「关于」或艺人页，它们一挂上就要用
   if (!integration) return null;
   return (

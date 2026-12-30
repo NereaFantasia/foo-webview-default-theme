@@ -226,7 +226,7 @@ function MoreMenu({
       : view.reidentify;
   if (!identified && !view.rematch && !onOpenSettings) return null;
   return (
-    <Menu origin="trigger">
+    <Menu>
       <MenuTrigger disableButtonEnhancement>
         <Tooltip content={t('common.more')} relationship="label">
           <Button

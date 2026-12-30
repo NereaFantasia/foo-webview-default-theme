@@ -167,6 +167,12 @@ npm run test:e2e   # 浏览器测试 (Playwright)
 
 `vendor/applemusic-like-lyrics-core.tgz` 是按固定的上游提交构建的歌词核心包，提交、校验值与构建步骤记在 `vendor/applemusic-like-lyrics-core.json`。
 
+Apple Music 模块的源码在 `sources/apple/`，只能在 Windows 上构建。首次构建会下载 Go 工具链与依赖，需要联网。以下命令把模块的 zip 与描述文件写到 `release/modules/`：
+
+```powershell
+node sources/build-package.mjs apple --out release/modules
+```
+
 ### 技术栈
 
 | 层 | 技术 |

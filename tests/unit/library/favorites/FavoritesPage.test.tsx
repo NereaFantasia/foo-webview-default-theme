@@ -10,6 +10,7 @@ import { motionCoversKey, startMotionCovers } from '../../../../src/covers/motio
 import { FavoritesPage } from '../../../../src/library/favorites/FavoritesPage.tsx';
 import { HomeContext } from '../../../../src/library/home/homeContext.ts';
 import { OnlineListPage } from '../../../../src/library/online/OnlineListPage.tsx';
+import { idleElsewhere } from '../../../fixtures/elsewhere.ts';
 import { onlinePlayKey } from '../../../../src/library/search/online/onlinePlay.ts';
 import { placeOf } from '../../../../src/nav/objectRef.ts';
 import { objectOpenerKey } from '../../../../src/nav/objectOpener.ts';
@@ -176,6 +177,7 @@ async function open({
       },
     }),
     bindService(musicClientKey, {} as never),
+    idleElsewhere(),
   );
   const cards = [
     { kind: 'playlist', playlist: playlist('pl.pm-1'), reason: null, artists: '甲、乙' },

@@ -27,8 +27,13 @@ const STARTUP = {
 } as const;
 const encoder = new TextEncoder();
 
-/** `tamper`：把候选的 DLL 换成哈希对不上的内容，再启动发起方 */
-async function setup(mode: 'notify' | 'auto' = 'notify', tamper = false) {
+/** `tamper`：把候选的 DLL 换成哈希对不上的内容，再启动发起方；`stable`：根清单里的主题 */
+async function setup(
+  mode: 'notify' | 'auto' = 'notify',
+  tamper = false,
+  initial: Readonly<Record<string, string>> = {},
+  stable: readonly unknown[] = [],
+) {
   const env = installTemplateHost({
     'current.json': JSON.stringify({ schema: 1, frontend: { version: CURRENT } }),
     'fe/0.2.0/installed.json': JSON.stringify({
@@ -37,6 +42,7 @@ async function setup(mode: 'notify' | 'auto' = 'notify', tamper = false) {
       files: { 'index.html': 'f'.repeat(64) },
       releaseSha256: 'd'.repeat(64),
     }),
+    ...initial,
   });
   env.host.config.set('defaultTheme.update.mode', mode);
   const signer = await rootSigner('plugin');
@@ -77,7 +83,9 @@ async function setup(mode: 'notify' | 'auto' = 'notify', tamper = false) {
   async function root(serial: number, plugins = [candidate]) {
     routes.set(
       ROOT_URL,
-      encoder.encode(await signRoot(rootPayload(serial, { plugins }), [signer])),
+      encoder.encode(
+        await signRoot(rootPayload(serial, { plugins, channels: { stable } }), [signer]),
+      ),
     );
   }
   await root(1);
@@ -166,13 +174,15 @@ async function setup(mode: 'notify' | 'auto' = 'notify', tamper = false) {
     updater.dispose();
   });
   store.set(confirmedStartupAtom, STARTUP);
-  await service.check();
-  await vi.waitFor(() =>
-    expect(store.get(service.status)).toMatchObject({
-      phase: 'available',
-      ...(mode === 'auto' && !tamper ? { staged: true } : {}),
-    }),
-  );
+  if (!stable.length) {
+    await service.check();
+    await vi.waitFor(() =>
+      expect(store.get(service.status)).toMatchObject({
+        phase: 'available',
+        ...(mode === 'auto' && !tamper ? { staged: true } : {}),
+      }),
+    );
+  }
   return {
     ...env,
     store,
@@ -568,5 +578,51 @@ describe('插件更新发起方', () => {
         failure: '原宿主身份无法确认，未强制结束',
       }),
     );
+  });
+});
+
+describe('接着做没完成的更新', () => {
+  const RESUME = 'state/update-resume.json';
+  /** 上次重启前在用主题 0.1.0，现在的 0.2.0 还要先换组件才能装 0.3.0 */
+  const from = JSON.stringify({
+    schema: 1,
+    theme: '0.1.0',
+    plugin: STARTUP.plugin,
+    target: '0.3.0',
+    restarts: 0,
+    last: false,
+  });
+  const next = {
+    version: '0.3.0',
+    upgradeFrom: '>=0.1.0',
+    requires: { foo_ui_webview2: '>=2.1.0' },
+    requiresLoader: 1,
+    release: 'https://example.com/v0.3.0/release.json',
+    releaseSha256: 'e'.repeat(64),
+  };
+
+  it('主题要先换组件时，下载好两份 DLL 后直接安装，不再征求同意', async () => {
+    const env = await setup('notify', false, { [RESUME]: from }, [next]);
+    await vi.waitFor(() => expect(env.order).toEqual(['prepare', 'start', 'authorize', 'exit']));
+    expect(env.store.get(env.service.relay.status)).toMatchObject({
+      phase: 'running',
+      stage: 'install',
+      target: '0.3.0',
+    });
+    expect(JSON.parse(env.text(RESUME) ?? '{}')).toMatchObject({
+      theme: '0.2.0',
+      plugin: '2.0.0',
+      restarts: 1,
+      last: false,
+    });
+  });
+
+  it('组件下载不下来时停止，不退出宿主，进度随之删掉', async () => {
+    const env = await setup('notify', true, { [RESUME]: from }, [next]);
+    await vi.waitFor(() =>
+      expect(env.store.get(env.service.relay.status)).toEqual({ phase: 'stopped' }),
+    );
+    expect(env.order).toEqual([]);
+    await vi.waitFor(() => expect(env.files.has(RESUME)).toBe(false));
   });
 });

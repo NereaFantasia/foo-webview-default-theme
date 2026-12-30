@@ -219,7 +219,6 @@ function RightCardPagesKey({
   const current = shown && pages.includes(shown) ? shown : null;
   return (
     <Menu
-      origin="trigger"
       checkedValues={{ page: current ? [current] : [] }}
       onCheckedValueChange={(_, data) => {
         const next = pages.find((page) => page === data.checkedItems[0]);

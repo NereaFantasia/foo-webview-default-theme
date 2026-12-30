@@ -1,9 +1,10 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sha256, verifyArtifacts } from '../../scripts/release/artifacts.mjs';
+import { readPicture } from '../../scripts/release/changelog-images.mjs';
 import {
   cnbClient,
   confirmPublic,
@@ -22,10 +23,29 @@ import { publicSpki, signEnvelope } from '../../scripts/release/signing.mjs';
 import { zipEntries } from '../../scripts/release/zip.mjs';
 
 const text = (value: string) => new TextEncoder().encode(value);
+const IMAGE = text('图片');
+const PICTURE = {
+  url: 'https://example.com/changelog-images/one.webp',
+  size: IMAGE.length,
+  sha256: sha256(IMAGE),
+  width: 4,
+  height: 3,
+};
 const CHANGELOG = text(
   JSON.stringify({
     format: 1,
-    entries: [{ version: '0.2.0', notes: { 'zh-CN': { title: '新版本', fixes: ['修复'] } } }],
+    entries: [
+      {
+        version: '0.2.0',
+        notes: {
+          'zh-CN': {
+            title: '新版本',
+            summary: '摘要',
+            body: [{ type: 'image', image: { alt: '图', light: PICTURE } }],
+          },
+        },
+      },
+    ],
   }),
 );
 const NCM = JSON.stringify({
@@ -71,6 +91,7 @@ async function artifacts(
     { path: 'apple.json', bytes: text(APPLE) },
   ],
   listPackage = true,
+  modules: unknown[] | undefined = undefined,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'publish-'));
   temporary.push(dir);
@@ -135,6 +156,8 @@ async function artifacts(
         ...(listPackage ? { package: packageFile('0.2.0', first) } : {}),
       },
       changelog,
+      Infinity,
+      modules,
     ),
     [{ keyId: 'k1', privateKeyPem: pem }],
   );
@@ -146,10 +169,39 @@ async function artifacts(
     'changelog.json': CHANGELOG,
   };
   if (withBackend) files['be-0.2.0.zip'] = be;
+  files['images/one.webp'] = IMAGE;
   change(files);
+  mkdirSync(join(dir, 'images'));
   for (const [name, bytes] of Object.entries(files)) writeFileSync(join(dir, name), bytes);
   return { dir, keys: [{ keyId: 'k1', spki: publicSpki(pem) }] };
 }
+
+describe('更新内容的图片', () => {
+  it('仓库里的 WebP 读出尺寸，地址取自内容的哈希；其他格式与仓库外的路径拒收', () => {
+    const { bytes, picture } = readPicture('.github/assets/whatsnew/0.5.0/jewel.webp');
+    expect(picture).toMatchObject({ width: 1120, height: 630, size: bytes.length });
+    expect(picture.url).toMatch(
+      new RegExp(`/changelog-images/${picture.sha256.slice(0, 32)}\\.webp$`),
+    );
+    expect(readPicture('.github/assets/readme-jewel.webp').picture).toMatchObject({
+      width: 1120,
+      height: 630,
+    });
+    expect(() => readPicture('.github/assets/readme-hero.jpg')).toThrow('webp');
+    expect(() => readPicture('../a.webp')).toThrow('相对路径');
+  });
+
+  it('与更新日志的记录不符时停下，不列入版本附件', async () => {
+    const { dir, keys } = await artifacts();
+    const verified = await verifyArtifacts(dir, keys);
+    expect(verified.images?.map(({ name }) => name)).toEqual(['one.webp']);
+    expect(verified.assets.map(({ name }) => name)).not.toContain('one.webp');
+    const changed = await artifacts((files) => {
+      files['images/one.webp'] = text('换过');
+    });
+    await expect(verifyArtifacts(changed.dir, changed.keys)).rejects.toThrow('图片 one.webp');
+  });
+});
 
 describe('分发物核对', () => {
   it('附带后端的发行物可经前端安装标记追溯，并将后端列入上传附件', async () => {
@@ -182,6 +234,27 @@ describe('分发物核对', () => {
       const { dir, keys } = await artifacts(undefined, undefined, true, [...files]);
       await expect(verifyArtifacts(dir, keys)).rejects.toThrow(`缺少有效的 ${missing} 组件描述`);
     }
+  });
+
+  it('后端包里有每日构建的来源包而清单没有列出时停下', async () => {
+    const ncm = JSON.stringify({ ...JSON.parse(NCM), version: '1.0.2026123001' });
+    const { dir, keys } = await artifacts(undefined, undefined, true, [
+      { path: 'server.cjs', bytes: text('服务') },
+      { path: 'ncm.json', bytes: text(ncm) },
+      { path: 'lxserver.json', bytes: text(LX) },
+    ]);
+    await expect(verifyArtifacts(dir, keys)).rejects.toThrow('每日构建的来源包');
+  });
+
+  it('正式版的清单与后端包都列了每日构建的来源包时也停下', async () => {
+    const nightly = { ...JSON.parse(NCM), version: '1.0.2026123001' };
+    const files = [
+      { path: 'server.cjs', bytes: text('服务') },
+      { path: 'ncm.json', bytes: text(JSON.stringify(nightly)) },
+      { path: 'lxserver.json', bytes: text(LX) },
+    ];
+    const { dir, keys } = await artifacts(undefined, undefined, true, files, true, [nightly]);
+    await expect(verifyArtifacts(dir, keys)).rejects.toThrow('正式版的根清单');
   });
 
   it('一致的分发物通过，交回附件与序号', async () => {

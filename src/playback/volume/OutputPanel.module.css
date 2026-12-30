@@ -1,0 +1,118 @@
+.root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.source {
+  display: flex;
+  flex: none;
+  column-gap: var(--spacingHorizontalM);
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 var(--spacingHorizontalM);
+}
+
+.facts {
+  display: flex;
+  flex: none;
+  column-gap: var(--spacingHorizontalM);
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lineHeightBase200);
+  white-space: nowrap;
+}
+
+.facts b {
+  color: var(--text-primary);
+  font-weight: var(--fontWeightSemibold);
+}
+
+/* 与菜单项同一种行：高 32，底色只画里面的 28 高，两行之间指针不落空 */
+.stage {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--spacingHorizontalM);
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--spacingHorizontalM);
+  border: 0 solid transparent;
+  border-block-width: var(--strokeWidthThick);
+  border-radius: var(--borderRadiusMedium) / var(--borderRadiusLarge);
+  background: transparent padding-box;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.value {
+  overflow: hidden;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value[data-active] {
+  color: var(--text-primary);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.chevron {
+  color: var(--text-secondary);
+}
+
+@media (forced-colors: none) {
+  .stage:hover,
+  .stage[aria-expanded='true'] {
+    background-color: var(--state-hover);
+  }
+}
+
+/* 强制颜色下透明边框会显出颜色，改取背景色 */
+@media (forced-colors: active) {
+  .stage {
+    border-color: Canvas;
+  }
+}
+
+.stage:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+.divider {
+  flex: none;
+  height: var(--strokeWidthThin);
+  margin: var(--spacingVerticalXXS) calc(-1 * var(--spacingHorizontalXS));
+  background: var(--line);
+}
+
+.note,
+.error {
+  margin: 0;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.note {
+  max-inline-size: 24ch;
+  padding: var(--spacingVerticalXXS) var(--spacingHorizontalL) var(--spacingVerticalXS);
+}
+
+.error {
+  flex: none;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
+  color: var(--error);
+}

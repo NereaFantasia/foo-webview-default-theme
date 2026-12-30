@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Label,
   makeStyles,
@@ -23,6 +22,7 @@ import { SyntaxReferenceColumn, SyntaxReferencePanel } from './syntax/SyntaxRefe
 import type { ReferenceItem } from './syntax/syntaxReference.ts';
 import type { PanelGroup } from './syntax/syntaxText.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 
 /** 停止输入多久后重新求示例 */
 const PREVIEW_DELAY_MS = 300;

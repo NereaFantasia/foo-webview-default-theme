@@ -6,7 +6,7 @@ import { PLUGIN_RELEASES_PAGE, THEME_RELEASES_PAGE } from '../host/releasePages.
 import { useExternalLinks } from '../kit/external-link/ExternalLinkProvider.tsx';
 import { useInsertMotion } from '../motion/useInsertMotion.ts';
 import type { MessageKey } from '../i18n/en.ts';
-import { translateAtom } from '../i18n/locale.ts';
+import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { useService } from '../kit/useService.ts';
 import { SettingsCard, type SettingsCardIds } from '../settings/SettingsCard.tsx';
 import { SettingsExpander } from '../settings/SettingsExpander.tsx';
@@ -14,7 +14,7 @@ import { SettingsRow } from '../settings/SettingsRow.tsx';
 import { SettingsSaveNotice } from '../settings/SettingsSaveNotice.tsx';
 import { SettingsSelect } from '../settings/SettingsSelect.tsx';
 import { UpdateSettingsContext } from '../settings/updateSettingsContext.ts';
-import { UPDATE_MODES, updaterKey, type UpdateMode } from '../update/updater.ts';
+import { UPDATE_CHANNELS, UPDATE_MODES, updaterKey, type UpdateMode } from '../update/updater.ts';
 import { MusicComponentsCard } from '../settings/MusicComponentsCard.tsx';
 import {
   OnboardingModulesContext,
@@ -24,10 +24,13 @@ import { musicStatusKey } from '../playback/musicStatus.ts';
 import { ChangelogDialog } from '../update/ChangelogDialog.tsx';
 import { startupBlockAtom } from '../update/loaderConfirmation.ts';
 import { changelogViewKey } from '../update/changelogView.ts';
+import { themeLinksKey } from './changelogLinks.ts';
 import { statusLine, updateLink } from './updateIntegration.ts';
 import { backendBootstrapKey } from '../update/backendBootstrap.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { PluginUpdateRow } from './PluginUpdateRow.tsx';
+import { UpdateRelay } from './UpdateRelay.tsx';
+import { pluginUpdaterKey } from '../update/pluginUpdater.ts';
 
 const MODE_TEXT: Readonly<
   Record<UpdateMode, { readonly label: MessageKey; readonly description: MessageKey }>
@@ -62,6 +65,35 @@ function UpdateModeRow() {
   );
 }
 
+/** 更新渠道：选中即保存并检查一次；更新器未运行时禁用 */
+function UpdateChannelRow() {
+  const t = useAtomValueRawSync(translateAtom);
+  const updater = useService(updaterKey);
+  const channel = useAtomValueRawSync(updater.channel);
+  const status = useAtomValueRawSync(updater.status);
+  return (
+    <SettingsRow title={t('update.channelTitle')} field>
+      {(ids) => (
+        <SettingsSelect
+          {...ids}
+          options={UPDATE_CHANNELS.map((value) =>
+            value === 'nightly'
+              ? {
+                  value,
+                  label: t('update.channelNightly'),
+                  description: t('update.channelNightlyHint'),
+                }
+              : { value, label: t('update.channelStable') },
+          )}
+          value={channel}
+          disabled={status.phase === 'off'}
+          onChange={(value) => void updater.setChannel(value)}
+        />
+      )}
+    </SettingsRow>
+  );
+}
+
 interface UpdateStatusCardProps {
   /** 引导里用：按钮取次要样式；更新下好后不出「立即重启」，由引导之后的消息中心提醒 */
   readonly quiet?: boolean;
@@ -73,6 +105,7 @@ interface UpdateStatusCardProps {
  */
 function useUpdateStatus({ quiet = false }: UpdateStatusCardProps = {}) {
   const t = useAtomValueRawSync(translateAtom);
+  const locale = useAtomValueRawSync(localeAtom).active;
   const updater = useService(updaterKey);
   const links = useExternalLinks();
   const status = useAtomValueRawSync(updater.status);
@@ -102,7 +135,7 @@ function useUpdateStatus({ quiet = false }: UpdateStatusCardProps = {}) {
   const line =
     restartFailed && ready
       ? { text: t('update.restartFailed'), error: true }
-      : statusLine(status, t, block);
+      : statusLine(status, t, locale, block);
   const restart = async () => {
     const done = await updater.restart();
     if (alive.current) setRestartFailed(!done);
@@ -136,7 +169,9 @@ function useUpdateStatus({ quiet = false }: UpdateStatusCardProps = {}) {
           ready
             ? 'update.restartNow'
             : available
-              ? 'update.installNow'
+              ? status.rollback
+                ? 'update.rollbackInstall'
+                : 'update.installNow'
               : manual
                 ? link === 'plugin'
                   ? 'update.openPluginReleases'
@@ -200,6 +235,7 @@ function UpdateSettingsExpander() {
       feedback={<SettingsSaveNotice persistence={updater.persistence} keys={[...saving.keys()]} />}
     >
       <UpdateModeRow />
+      <UpdateChannelRow />
       <BackendStatusRow />
       <PluginUpdateRow />
       <ChangelogRow />
@@ -323,6 +359,7 @@ function OnboardingModules() {
  */
 function OnboardingUpdate() {
   const t = useAtomValueRawSync(translateAtom);
+  const locale = useAtomValueRawSync(localeAtom).active;
   const updater = useService(updaterKey);
   const mode = useAtomValueRawSync(updater.mode);
   const status = useAtomValueRawSync(updater.status);
@@ -342,7 +379,7 @@ function OnboardingUpdate() {
       <Field
         className={classes.mode}
         label={{ children: t('update.modeTitle'), weight: 'semibold' }}
-        hint={off ? statusLine(status, t, block).text : undefined}
+        hint={off ? statusLine(status, t, locale, block).text : undefined}
       >
         <RadioGroup
           value={mode}
@@ -377,12 +414,16 @@ function OnboardingUpdate() {
 
 /** 注册更新设置卡片至关于页与引导向导插槽；更新服务实例由装配层提供 */
 export function UpdateRoot({ children }: { readonly children: ReactNode }) {
+  const relay = useAtomValueRawSync(useService(pluginUpdaterKey).relay.status).phase;
+  const links = useService(themeLinksKey);
   return (
     <UpdateSettingsContext value={<UpdateSettingsExpander />}>
       <OnboardingUpdateContext value={<OnboardingUpdate />}>
         <OnboardingModulesContext value={<OnboardingModules />}>
           {children}
-          <ChangelogDialog />
+          {/* 每换一个版本都会弹出更新内容，中间几步先不出 */}
+          {relay !== 'reading' && relay !== 'running' && <ChangelogDialog links={links} />}
+          <UpdateRelay />
         </OnboardingModulesContext>
       </OnboardingUpdateContext>
     </UpdateSettingsContext>

@@ -11,26 +11,42 @@ import {
   type ChangelogItem,
   type ChangelogNotes,
 } from './changelog.ts';
+import { logPictures, type LogBlock, type LogInline } from './changelogBlocks.ts';
+import {
+  WIDE,
+  joinLines,
+  parseLogBody,
+  type LogBody,
+  type ReadPicture,
+} from './changelogMarkdown.ts';
 import { CHANGELOG_LIMIT, compareVersions, isStableVersion } from './contract.ts';
 
 /**
  * 更新日志的源文件，即仓库根的 CHANGELOG.md，写法如下：
  *
- *   ## 0.2.0 - 2026-10-25         版本与日期，日期可省；版本从高到低排
+ *   ## 0.6.0 - 2027-01-10         版本与日期，日期可省；版本从高到低排
  *   ### zh-CN                     语言，写成规范的大小写
  *   #### 页标题
  *   一段摘要，可以折成几行
+ *   其余自由排版                   支持的写法见 `changelogMarkdown.ts` 开头的说明
+ *
+ * 主题 0.5.1 及更早的版本不认识自由排版，看到的是由它生成的纯文字版：图文并排与卡片算作亮点，列表算作修复。
+ * 内容简单时可以改用固定写法，各版主题都能完整显示：
+ *
  *   - [update] **亮点标题** 说明   续行缩进两格以上
- *   ##### 修复                    标题文字随语言自定，只用在发行页正文里
+ *   ##### 修复                    标题文字随语言自定
  *   - 一条修复
  *
  * 第一个版本标题之前是给人看的导语，不解析。这里比读日志的一侧严格：那边遇到写错的条目丢掉了事，
  * 这里遇到就报错停下，并指出是第几行。
  */
 
+/** 一个版本的图片总大小上限，两种语言共用的图片只算一次 */
+const PICTURES_LIMIT = 8 * 1024 * 1024;
+
 export interface SourceEntry extends ChangelogEntry {
-  /** 每种语言的修复小节标题，只用来拼发行页正文。 */
-  readonly fixesTitles: Readonly<Record<string, string>>;
+  /** 每种语言自由排版的正文写成普通 Markdown，只用来拼发行页正文。 */
+  readonly plain: Readonly<Record<string, string>>;
 }
 
 interface DraftLine {
@@ -44,6 +60,7 @@ interface DraftItem extends DraftLine {
 interface DraftPage {
   readonly at: number;
   readonly language: string;
+  readonly lines: DraftLine[];
   title: string | null;
   summary: string | null;
   /** 摘要后面空过一行或已经出现亮点，再来一段就是第二段。 */
@@ -66,7 +83,10 @@ const VERSION_HEADING = /^(\S+)(?: - (\S+))?$/;
 const ITEM = /^- \[([^\]]*)\] \*\*(.+?)\*\*(?: +(.*))?$/;
 const CONTINUATION = /^ {2,}(\S.*)$/;
 const OTHER_LIST = /^\s*(?:[*+]|\d+[.)])\s/;
-const WIDE = /[\p{Script=Han}\u3000-\u303f\uff00-\uffef]/u;
+/** 不可能是摘要的行：标题、列表、引用、表格、代码、图片与版块 */
+const BLOCK_START = /^(?:[-*+]|\d+[.)]|>|\||:{2,}|`{3}|#{1,6}|!\[)/;
+const HIGHLIGHT_START = /^- \[[^\]]*\](?!\()/;
+const MARKUP = /\*\*|`|\]\(/;
 
 function fail(at: number, message: string): never {
   throw new Error(`CHANGELOG.md 第 ${at} 行：${message}`);
@@ -75,13 +95,6 @@ function fail(at: number, message: string): never {
 function limit(at: number, label: string, value: string, max: number): string {
   if (codePoints(value) > max) fail(at, `${label}超过 ${max} 个字符`);
   return value;
-}
-
-/** 折行接回一行：接缝两边都是中文字符或全角标点时直接相连，否则隔一个空格。 */
-function joinLines(head: string, tail: string): string {
-  const last = Array.from(head).at(-1) ?? '';
-  const first = Array.from(tail).at(0) ?? '';
-  return WIDE.test(last) && WIDE.test(first) ? head + tail : `${head} ${tail}`;
 }
 
 function isIcon(value: string): value is ChangelogIcon {
@@ -114,6 +127,7 @@ function startPage(at: number, language: string, entry: DraftEntry): DraftPage {
   return {
     at,
     language,
+    lines: [],
     title: null,
     summary: null,
     summaryClosed: false,
@@ -124,16 +138,15 @@ function startPage(at: number, language: string, entry: DraftEntry): DraftPage {
   };
 }
 
-function pageHeading(at: number, level: number, heading: string, page: DraftPage | null): void {
+function pageHeading(at: number, level: number, heading: string, page: DraftPage): void {
   if (level === 4) {
-    if (!page) fail(at, '四级页标题要写在三级语言标题下面');
     if (page.title !== null) fail(at, '每页只能有一个四级页标题');
     if (!heading) fail(at, '页标题是空的');
     page.title = limit(at, '页标题', heading, CHANGELOG_LIMITS.title);
     return;
   }
   if (level === 5) {
-    if (!page || page.title === null) fail(at, '修复小节要写在页标题后面');
+    if (page.title === null) fail(at, '修复小节要写在页标题后面');
     if (page.fixesTitle !== null) fail(at, '每页只能有一个修复小节');
     if (!heading) fail(at, '修复小节的标题是空的');
     page.fixesTitle = heading;
@@ -144,8 +157,7 @@ function pageHeading(at: number, level: number, heading: string, page: DraftPage
   fail(at, `认不出的 ${level} 级标题，版本里只用二到五级`);
 }
 
-function pageLine(at: number, line: string, page: DraftPage | null): void {
-  if (!page) fail(at, '内容要写在三级语言标题下面');
+function pageLine(at: number, line: string, page: DraftPage): void {
   if (page.title === null) fail(at, '语言标题下第一项要是四级页标题');
   const continued = CONTINUATION.exec(line);
   if (continued) {
@@ -189,10 +201,110 @@ function pageLine(at: number, line: string, page: DraftPage | null): void {
   page.open = 'summary';
 }
 
-function finishPage(page: DraftPage): { notes: ChangelogNotes; fixesTitle: string | null } {
-  const title = page.title;
+/** 只有固定写法的亮点与修复。没有亮点、修复里又用了 Markdown 标记的，按自由排版读 */
+function isListOnly(lines: readonly DraftLine[]): boolean {
+  const written = lines.map(({ text }) => text).filter(Boolean);
+  const fixes = written.findIndex((text) => text.startsWith('##### '));
+  const listed = written.every((text, index) => {
+    if (index === fixes || CONTINUATION.test(text)) return true;
+    return fixes >= 0 && index > fixes ? /^-(?: |$)/.test(text) : HIGHLIGHT_START.test(text);
+  });
+  return (
+    listed && (HIGHLIGHT_START.test(written[0] ?? '') || !written.some((text) => MARKUP.test(text)))
+  );
+}
+
+/** 自由排版的正文从第几行开始；没有时答总行数 */
+function bodyStart(lines: readonly DraftLine[]): number {
+  const title = lines.findIndex(({ text }) => text.startsWith('#### '));
+  if (title < 0) return lines.length;
+  let at = title + 1;
+  while (at < lines.length && !lines[at]?.text) at += 1;
+  while (at < lines.length && lines[at]?.text && !BLOCK_START.test(lines[at]?.text ?? '')) at += 1;
+  return isListOnly(lines.slice(at)) ? lines.length : at;
+}
+
+function feed(page: DraftPage, lines: readonly DraftLine[]): void {
+  for (const { at, text } of lines) {
+    const heading = HEADING.exec(text);
+    if (heading) pageHeading(at, heading[1]?.length ?? 0, (heading[2] ?? '').trim(), page);
+    else if (text) pageLine(at, text, page);
+    else {
+      if (page.open === 'summary') page.summaryClosed = true;
+      page.open = null;
+    }
+  }
+}
+
+const inlineText = (nodes: readonly LogInline[]): string =>
+  nodes
+    .map((node) =>
+      typeof node === 'string' ? node : 'br' in node ? ' ' : inlineText(node.children),
+    )
+    .join('');
+
+/** 段落与列表的文字，标题、图片与按钮不算；列表各项用分号隔开 */
+function blockText(blocks: readonly LogBlock[]): string {
+  return blocks
+    .map((block): string => {
+      if (block.type === 'paragraph') return inlineText(block.children);
+      if (block.type === 'list') {
+        const items = block.items.map(blockText);
+        return items.join(WIDE.test(items.join('')) ? '；' : '; ');
+      }
+      if (block.type === 'quote' || block.type === 'note') return blockText(block.children);
+      if (block.type === 'split' || block.type === 'details') return blockText(block.children);
+      return '';
+    })
+    .filter(Boolean)
+    .reduce(joinLines, '');
+}
+
+const cut = (value: string, max: number) => Array.from(value.trim()).slice(0, max).join('').trim();
+
+/** 自由排版的正文写成旧版主题认识的亮点与修复，超出条数的亮点并入修复 */
+function plainNotes(blocks: readonly LogBlock[]): Pick<ChangelogNotes, 'items' | 'fixes'> {
+  const items: ChangelogItem[] = [];
+  const fixes: string[] = [];
+  const add = (title: string, content: readonly LogBlock[], icon?: string) => {
+    if (title.trim())
+      items.push({
+        icon: CHANGELOG_ICONS.find((known) => known === icon) ?? 'sparkle',
+        title: cut(title, CHANGELOG_LIMITS.title),
+        text: cut(blockText(content), CHANGELOG_LIMITS.text),
+      });
+  };
+  const visit = (list: readonly LogBlock[]) => {
+    for (const block of list) {
+      if (block.type === 'split') {
+        const heading = block.children.find((child) => child.type === 'heading');
+        add(heading ? inlineText(heading.children) : block.image.alt, block.children);
+      } else if (block.type === 'cards')
+        for (const { title, icon, children } of block.cards) add(title, children, icon);
+      else if (block.type === 'list')
+        fixes.push(...block.items.map((item) => cut(blockText(item), CHANGELOG_LIMITS.text)));
+      else if (block.type === 'details') visit(block.children);
+    }
+  };
+  visit(blocks);
+  const extra = items
+    .slice(CHANGELOG_LIMITS.items)
+    .map(({ title, text }) => cut(text ? `${title} ${text}` : title, CHANGELOG_LIMITS.text));
+  return {
+    items: items.slice(0, CHANGELOG_LIMITS.items),
+    fixes: [...extra, ...fixes].filter(Boolean).slice(0, CHANGELOG_LIMITS.fixes),
+  };
+}
+
+function finishPage(
+  page: DraftPage,
+  picture: ReadPicture,
+): { notes: ChangelogNotes; body: LogBody | null } {
+  const start = bodyStart(page.lines);
+  feed(page, page.lines.slice(0, start));
+  const { title, fixesTitle } = page;
   if (title === null) fail(page.at, '这一页缺四级页标题');
-  if (page.fixesTitle !== null && page.fixes.length === 0) fail(page.at, '修复小节下面没有条目');
+  if (fixesTitle !== null && page.fixes.length === 0) fail(page.at, '修复小节下面没有条目');
   const summary = limit(page.at, '摘要', page.summary ?? '', CHANGELOG_LIMITS.summary);
   const items: ChangelogItem[] = page.items.map((item) => ({
     icon: item.icon,
@@ -200,25 +312,72 @@ function finishPage(page: DraftPage): { notes: ChangelogNotes; fixesTitle: strin
     text: limit(item.at, '亮点说明', item.text, CHANGELOG_LIMITS.text),
   }));
   const fixes = page.fixes.map((fix) => limit(fix.at, '修复', fix.text, CHANGELOG_LIMITS.text));
+  for (const { at, text } of [...page.items, ...page.fixes])
+    if (/\*\*|\]\(/.test(text)) fail(at, '固定写法的亮点与修复是纯文本，加粗与链接要改用自由排版');
+  const rest = page.lines.slice(start);
+  const first = rest[0]?.at;
+  if (first !== undefined && !summary) fail(first, '正文前面要先写一段摘要');
+  const body =
+    first === undefined
+      ? null
+      : parseLogBody(rest.map(({ text }) => text).join('\n'), {
+          first,
+          icons: CHANGELOG_ICONS,
+          picture,
+          fail,
+        });
   if (!summary && items.length === 0 && fixes.length === 0)
     fail(page.at, '这一页只有标题：摘要、亮点、修复至少写一项');
-  return { notes: { title, summary, items, fixes }, fixesTitle: page.fixesTitle };
+  return {
+    notes: {
+      title,
+      summary,
+      ...(body ? plainNotes(body.blocks) : { items, fixes }),
+      ...(fixesTitle === null ? {} : { fixesTitle }),
+      ...(body?.cover ? { cover: body.cover } : {}),
+      ...(body?.blocks.length ? { body: body.blocks } : {}),
+    },
+    body,
+  };
 }
 
-function finishEntry(entry: DraftEntry): SourceEntry {
+/** 各个版本用到的图片，每个地址一份 */
+export function changelogPictures(entries: readonly ChangelogEntry[]) {
+  const pictures = entries
+    .flatMap(({ notes }) => Object.values(notes))
+    .flatMap(({ cover, body }) => logPictures(cover ?? null, body ?? []));
+  return [...new Map(pictures.map((picture) => [picture.url, picture])).values()];
+}
+
+function finishEntry(entry: DraftEntry, picture: ReadPicture): SourceEntry {
   if (entry.pages.length === 0) fail(entry.at, '这个版本一种语言都没写');
   const notes: Record<string, ChangelogNotes> = {};
-  const fixesTitles: Record<string, string> = {};
+  const plain: Record<string, string> = {};
   for (const page of entry.pages) {
-    const done = finishPage(page);
+    const done = finishPage(page, picture);
     notes[page.language] = done.notes;
-    if (done.fixesTitle !== null) fixesTitles[page.language] = done.fixesTitle;
+    if (done.body) plain[page.language] = done.body.plain;
   }
-  return { version: entry.version, date: entry.date, notes, fixesTitles };
+  const made = { version: entry.version, date: entry.date, notes, plain };
+  const size = changelogPictures([made]).reduce((sum, file) => sum + file.size, 0);
+  if (size > PICTURES_LIMIT)
+    fail(
+      entry.at,
+      `图片一共 ${(size / 1024 ** 2).toFixed(1)} MB，超过 ${PICTURES_LIMIT / 1024 ** 2} MB`,
+    );
+  return made;
 }
 
-/** 按版本从高到低交回全部条目；任何一处写得不合要求都抛错，消息里带行号。 */
-export function parseChangelogSource(source: string): SourceEntry[] {
+/**
+ * 按版本从高到低交回全部条目；任何一处写得不合要求都抛错，消息里带行号。
+ * `picture` 按正文里写的路径读出图片的地址、尺寸与哈希
+ */
+export function parseChangelogSource(
+  source: string,
+  picture: ReadPicture = (path) => {
+    throw new Error(`没有读取图片的方法，用不了 ${path}`);
+  },
+): SourceEntry[] {
   const entries: SourceEntry[] = [];
   let entry: DraftEntry | null = null;
   let page: DraftPage | null = null;
@@ -230,7 +389,7 @@ export function parseChangelogSource(source: string): SourceEntry[] {
     const level = heading?.[1]?.length ?? 0;
     const title = (heading?.[2] ?? '').trim();
     if (level === 2) {
-      if (entry) entries.push(finishEntry(entry));
+      if (entry) entries.push(finishEntry(entry, picture));
       entry = startEntry(at, title, entries);
       page = null;
     } else if (!entry) {
@@ -238,16 +397,13 @@ export function parseChangelogSource(source: string): SourceEntry[] {
     } else if (level === 3) {
       page = startPage(at, title, entry);
       entry.pages.push(page);
-    } else if (level > 0) {
-      pageHeading(at, level, title, page);
-    } else if (!line) {
-      if (page?.open === 'summary') page.summaryClosed = true;
-      if (page) page.open = null;
-    } else {
-      pageLine(at, line, page);
+    } else if (page) {
+      page.lines.push({ at, text: line });
+    } else if (line) {
+      fail(at, '内容要写在三级语言标题下面');
     }
   }
-  if (entry) entries.push(finishEntry(entry));
+  if (entry) entries.push(finishEntry(entry, picture));
   return entries;
 }
 
@@ -283,15 +439,17 @@ export function releaseNotes(entry: SourceEntry): Record<string, string> {
     if (!page || Object.hasOwn(notes, language)) continue;
     const blocks = [`### ${page.title}`];
     if (page.summary) blocks.push(page.summary);
-    if (page.items.length)
+    const plain = entry.plain[language];
+    if (plain) blocks.push(plain);
+    if (!plain && page.items.length)
       blocks.push(
         page.items
           .map((item) => `- **${item.title}**${item.text ? ` ${item.text}` : ''}`)
           .join('\n'),
       );
-    if (page.fixes.length)
+    if (!plain && page.fixes.length)
       blocks.push(
-        `#### ${entry.fixesTitles[language] ?? 'Fixes'}`,
+        `#### ${page.fixesTitle ?? 'Fixes'}`,
         page.fixes.map((fix) => `- ${fix}`).join('\n'),
       );
     notes[language] = blocks.join('\n\n');

@@ -123,7 +123,7 @@ export function LxSourceRow({
               />
             </Tooltip>
           ))}
-          <Menu origin="trigger">
+          <Menu>
             <MenuTrigger disableButtonEnhancement>
               <Tooltip content={t('common.more')} relationship="label">
                 <Button

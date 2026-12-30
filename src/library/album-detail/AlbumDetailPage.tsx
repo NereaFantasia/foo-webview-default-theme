@@ -2,7 +2,7 @@ import { Spinner } from '@fluentui/react-components';
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { translateAtom } from '../../i18n/locale.ts';
+import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { createSnapshotSlot } from '../../nav/navHistory.ts';
 import type { PageProps } from '../../nav/places.ts';
 import { columnDef } from '../../table/columns/columns.ts';
@@ -26,6 +26,8 @@ import { AlbumTrackRow } from './AlbumTrackRow.tsx';
 import { DETAIL_TRACK_HEIGHT } from '../detail/DetailTrackLine.tsx';
 import { DetailFrame } from '../detail/DetailFrame.tsx';
 import { DetailTools } from '../detail/DetailTools.tsx';
+import { AlbumCredits } from '../detail/AlbumCredits.tsx';
+import { releaseDateText } from './albumDetailFacts.ts';
 import {
   buildDetailRows,
   DETAIL_SORT_FIELDS,
@@ -79,6 +81,7 @@ const sameSort = (a: TableSort | null, b: TableSort | null) =>
 export function AlbumDetailPage({ place }: PageProps) {
   const key = place.subject ?? '';
   const t = useAtomValueRawSync(translateAtom);
+  const locale = useAtomValueRawSync(localeAtom).active;
   const store = useStore();
   const trackActions = useService(trackActionsKey);
   const albumList = useService(albumListKey);
@@ -275,6 +278,16 @@ export function AlbumDetailPage({ place }: PageProps) {
               const lead = item?.kind === 'row' ? rows.tracks[item.order] : undefined;
               return dragTracks(chosenOf(target), t, lead);
             }}
+          />
+        )}
+        {album && detail?.facts && tracks.length > 0 && (
+          <AlbumCredits
+            date={releaseDateText(album.year, locale)}
+            count={tracks.length}
+            seconds={tracks.reduce((sum, track) => sum + track.duration, 0)}
+            label={detail.facts.label}
+            catalog={detail.facts.catalog}
+            copyright={detail.facts.copyright}
           />
         )}
       </DetailFrame>

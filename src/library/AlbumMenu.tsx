@@ -168,6 +168,7 @@ export function AlbumMenu({ at, onClose, lead = [], onPlay, isCurrent }: AlbumMe
         }
         subtitle={meta}
         groups={groups}
+        {...(track ? { tracks: menu.tracks } : { albums: menu.albums })}
         usable={usable}
         multiple={multipleTracks || menu.albums.length > 1}
         targets={menu.targets}

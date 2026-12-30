@@ -23,6 +23,10 @@ const INERT = ':disabled, [aria-disabled="true"]';
 const shown = new Map<() => void, boolean>();
 /** 最近一次按下的时刻，与事件的 `timeStamp` 同一条时间轴 */
 let pressedAt = -1;
+/** 按下后指针挪开这么远才算动过，CSS 像素 */
+const STILL = 4;
+/** 最近一次按下的位置，指针动过后为空 */
+let pressedPoint: { readonly x: number; readonly y: number } | null = null;
 
 /**
  * 收起显示着的提示。要在 Esc 传到文档之前调用：Fluent 的提示显示时会在文档上拦下 Esc，先收起它，
@@ -33,31 +37,44 @@ export function dismissTooltips(): void {
   flushSync(() => shown.forEach((_, close) => close()));
 }
 
+/**
+ * 按下后指针还没动过。按下可能打开盖在指针下的浮层，浮层里的控件因此收到移入事件，但用户没有指向它，不出提示
+ */
+export const pointerStill = (): boolean => pressedPoint !== null;
+
 /** 此刻有没有显示着的提示 */
 export const tooltipShown = (): boolean => shown.size > 0;
 
 /** 按下时收起提示，返回停止监听的函数。触摸除外：触摸时按住才出提示 */
 export function watchTooltipPress(root: Document): () => void {
-  const press = ({ pointerType, target, timeStamp }: PointerEvent) => {
+  const move = ({ clientX, clientY }: PointerEvent) => {
+    if (pressedPoint && Math.hypot(clientX - pressedPoint.x, clientY - pressedPoint.y) > STILL)
+      pressedPoint = null;
+  };
+  const press = ({ pointerType, target, timeStamp, clientX, clientY }: PointerEvent) => {
     if (pointerType === 'touch' || (target instanceof Element && target.closest(INERT))) return;
     pressedAt = timeStamp;
+    pressedPoint = { x: clientX, y: clientY };
     shown.forEach((stay, close) => {
       if (!stay) close();
     });
   };
   root.addEventListener('pointerdown', press, true);
+  root.addEventListener('pointermove', move, true);
   return () => {
     root.removeEventListener('pointerdown', press, true);
+    root.removeEventListener('pointermove', move, true);
     pressedAt = -1;
+    pressedPoint = null;
   };
 }
 
-/** 这一次不该出提示：等待期间已经按下，或焦点是点击带来的 */
+/** 这一次不该出提示：等待期间已经按下，按下后指针没动过，或焦点是点击带来的 */
 function stale(event: Parameters<NonNullable<FluentTooltipProps['onVisibleChange']>>[0]): boolean {
   if (!event) return false;
   if (event.type === 'focus')
     return event.target instanceof Element && !event.target.matches(':focus-visible');
-  return event.timeStamp <= pressedAt;
+  return pointerStill() || event.timeStamp <= pressedAt;
 }
 
 const useStyles = makeStyles({

@@ -342,6 +342,7 @@ export const settingsEn = {
   'settings.mouseWheelDownVideo': 'Wheel down over the picture',
   'settings.version': 'Version',
   'settings.versionTheme': 'Default theme {version}',
+  'settings.versionNightly': 'Default theme {version} (nightly)',
   'settings.versionBuild': '{foobar} ({bits}-bit)',
   'settings.copy': 'Copy',
   'settings.copied': 'Copied',

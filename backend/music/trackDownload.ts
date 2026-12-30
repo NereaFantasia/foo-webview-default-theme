@@ -1,6 +1,6 @@
 // 把一首的音频整个写成临时文件，核对大小，按内容认出格式
 import { randomBytes } from 'node:crypto';
-import { mkdir, open as openFile, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open as openFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   NOT_BETTER,
@@ -11,11 +11,13 @@ import { MusicError } from '../../src/server/musicError.ts';
 import {
   isMvTrack,
   isRecord,
+  MUSIC_QUALITIES,
   type MusicPlatform,
   type MusicQuality,
   type MusicRef,
 } from '../../src/server/musicObjects.ts';
 import { MUSIC_FAILURE_CODES, type MusicDownloadRequest } from '../../src/server/musicProtocol.ts';
+import type { MusicSourceFile } from '../../src/server/musicSource.ts';
 import { qualityRank } from './localTracks.ts';
 import type { sourceFor } from './sourcePackages.ts';
 import { openUpstream } from './upstreamOpen.ts';
@@ -31,8 +33,13 @@ export interface DownloadBody {
   readonly chunks: AsyncIterable<Uint8Array>;
 }
 
+interface DownloadTransfer {
+  readonly size: number;
+  readonly stageDownload: NonNullable<MusicSourceFile['stageDownload']>;
+}
+
 /** `signal` 中止后，打开与读取都要结束 */
-export type DownloadOpener = (signal: AbortSignal) => Promise<DownloadBody>;
+export type DownloadOpener = (signal: AbortSignal) => Promise<DownloadBody | DownloadTransfer>;
 
 export type DownloadedFile = Omit<MusicDownload, 'quality'>;
 
@@ -108,31 +115,66 @@ export async function downloadTrack(
   const idle = new AbortController();
   const timer = setTimeout(() => idle.abort(), idleMs);
   const combined = AbortSignal.any([signal, idle.signal]);
+  let pending = part;
   try {
-    const { size, chunks } = await open(combined).catch((error: unknown) => {
+    combined.throwIfAborted();
+    const body = await open(combined).catch((error: unknown) => {
       throw network(error);
     });
+    const { size } = body;
     let received = 0;
-    const file = await openFile(part, 'wx');
-    try {
-      for await (const chunk of fromUpstream(chunks)) {
-        combined.throwIfAborted();
-        timer.refresh();
-        await file.writeFile(chunk);
-        received += chunk.length;
-        progress?.(received, size);
+    const advance = (written: number) => {
+      if (combined.aborted || written <= received) return;
+      if (!Number.isSafeInteger(written) || (size !== null && written > size))
+        throw new MusicError('upstream-unavailable');
+      received = written;
+      timer.refresh();
+      progress?.(received, size);
+    };
+    if ('stageDownload' in body) {
+      if (!Number.isSafeInteger(body.size) || body.size <= 0)
+        throw new MusicError('invalid-upstream');
+      let transferring = true;
+      try {
+        await body.stageDownload(part, combined, (written) => {
+          if (transferring) advance(written);
+        });
+      } catch (error) {
+        // 来源包内的 MusicError 属于另一个模块实例。保留它的错误码，文件系统错误仍按写盘失败处理
+        if (isRecord(error) && MUSIC_FAILURE_CODES.some((code) => code === error.code))
+          throw network(error);
+        throw error;
+      } finally {
+        transferring = false;
       }
-    } finally {
-      await file.close();
+      combined.throwIfAborted();
+      const info = await lstat(part);
+      if (!info.isFile() || info.nlink !== 1) throw new MusicError('invalid-upstream');
+      if (info.size !== body.size) throw new MusicError('upstream-unavailable');
+      advance(info.size);
+    } else {
+      const file = await openFile(part, 'wx');
+      try {
+        for await (const chunk of fromUpstream(body.chunks)) {
+          combined.throwIfAborted();
+          await file.writeFile(chunk);
+          advance(received + chunk.length);
+        }
+      } finally {
+        await file.close();
+      }
     }
     combined.throwIfAborted();
     if (size !== null && received !== size) throw new MusicError('upstream-unavailable');
     const extension = await sniff(part);
     const path = `${base}.${extension}`;
+    combined.throwIfAborted();
     await rename(part, path);
+    pending = path;
+    combined.throwIfAborted();
     return { path, extension, bytes: received };
   } catch (error) {
-    await rm(part, { force: true });
+    await rm(pending, { force: true });
     if (signal.aborted) throw new MusicError('cancelled');
     if (idle.signal.aborted) throw new MusicError('timeout');
     throw error;
@@ -143,27 +185,60 @@ export async function downloadTrack(
 
 type Source = NonNullable<ReturnType<typeof sourceFor>>;
 
-/** 只取平台自己给的完整版本，不用解灰与音源脚本补全的 */
-async function openSource(
+/** 只有明确超出大小限制才换档。升级时，低于或等于原音质的版本不必打开 */
+async function openDownloadFile(
   source: Source,
-  ref: MusicRef,
-  quality: MusicQuality,
+  { ref, quality, above }: MusicDownloadRequest,
   signal: AbortSignal,
-): Promise<{
+): Promise<MusicSourceFile | typeof NOT_BETTER> {
+  let tier = quality;
+  for (;;) {
+    if (signal.aborted) throw new MusicError('cancelled');
+    try {
+      return await source.open(ref, tier, signal, 'download');
+    } catch (error) {
+      if (signal.aborted) throw new MusicError('cancelled');
+      if (!(error instanceof MusicError)) throw error;
+      if (tier !== quality && error.code === 'no-compatible-audio')
+        throw new MusicError('audio-too-large');
+      if (error.code !== 'audio-too-large') throw error;
+      const lower = MUSIC_QUALITIES.slice(0, qualityRank(tier))
+        .reverse()
+        .find((level) => source.capabilities.qualities.includes(level));
+      if (!lower) throw error;
+      if (above && qualityRank(lower) <= qualityRank(above)) return NOT_BETTER;
+      tier = lower;
+    }
+  }
+}
+
+interface OpenedDownload {
   readonly open: DownloadOpener;
   readonly quality: MusicQuality | null;
   readonly idleMs?: number;
   readonly close?: () => Promise<void> | void;
-}> {
+}
+
+/** 只取平台自己给的完整版本，不用解灰与音源脚本补全的 */
+async function openSource(
+  source: Source,
+  input: MusicDownloadRequest,
+  signal: AbortSignal,
+): Promise<OpenedDownload | typeof NOT_BETTER> {
   if (source.opens) {
-    const file = await source.open(ref, quality, signal);
+    const file = await openDownloadFile(source, input, signal);
+    if (file === NOT_BETTER) return file;
     return {
       quality: file.actualQuality,
       idleMs: OPEN_IDLE_MS,
-      open: async (stop) => ({ size: file.size, chunks: file.read(0, file.size - 1, stop) }),
+      open: async (stop) =>
+        file.stageDownload
+          ? { size: file.size, stageDownload: file.stageDownload.bind(file) }
+          : { size: file.size, chunks: file.read(0, file.size - 1, stop) },
       close: () => file.close?.(),
     };
   }
+  const { ref, quality } = input;
   const found = await source.resolve(ref, quality, signal, [], true);
   if (found.unblocked || found.sourceName) throw new MusicError('unplayable');
   return { quality: found.actualQuality, open: openAddress(found.url, source.trustedOrigin()) };
@@ -184,16 +259,18 @@ export async function startTrackDownloads(
      * 给了 `above`、平台报的音质又不高于它或没有报时，不下载，答 `NOT_BETTER`
      */
     async run(
-      { ref, quality, above }: MusicDownloadRequest,
+      input: MusicDownloadRequest,
       signal: AbortSignal,
     ): Promise<MusicDownload | typeof NOT_BETTER | null> {
+      const { ref, above } = input;
       const source = sourceOf(ref.platform);
       // 平台自己的包没装时，由音源脚本的包代为提供
       if (!source || source.fallback) throw new MusicError('not-installed');
       if (isMvTrack(ref) || !source.capabilities.download) throw new MusicError('unsupported');
       const key = keyOf(ref);
       try {
-        const opened = await openSource(source, ref, quality, signal);
+        const opened = await openSource(source, input, signal);
+        if (opened === NOT_BETTER) return opened;
         try {
           if (
             above &&

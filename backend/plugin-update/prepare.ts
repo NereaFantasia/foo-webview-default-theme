@@ -15,7 +15,7 @@ import {
   type PluginPlan,
 } from './plan.ts';
 import { checkPe, fileVersion } from './pe.ts';
-import { verifyPluginRelease } from '../../src/update/pluginRelease.ts';
+import { themeFits, verifyPluginRelease } from '../../src/update/pluginRelease.ts';
 
 export interface PrepareRequest {
   readonly componentDirectory: string;
@@ -84,10 +84,7 @@ export async function preparePluginUpdate(
   const toolDirectory = await canonical(tools.directory);
   const node = await canonical(tools.node);
   assertInstallation(profileDirectory, templateDirectory, executable);
-  if (
-    !release.previous.includes(request.previousVersion) ||
-    !release.themes.includes(request.theme.v)
-  )
+  if (!release.previous.includes(request.previousVersion) || !themeFits(release, request.theme.v))
     throw new Error('插件或主题不在兼容组合内');
   const host = await readBytes(executable);
   if (!host) throw new Error('宿主可执行文件不可读');

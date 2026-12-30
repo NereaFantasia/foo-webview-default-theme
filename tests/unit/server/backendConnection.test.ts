@@ -3,6 +3,8 @@ import { createStore } from 'jotai/vanilla';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startBackendConnection } from '../../../src/server/backendConnection.ts';
 import type { BackendDescriptor } from '../../../src/server/backendProtocol.ts';
+import { startDownloadDetails } from '../../../src/server/downloadDetails.ts';
+import { readMusicAbout } from '../../../src/server/musicFacts.ts';
 import { installTemplateHost, TEMPLATE_DIRECTORY } from '../../fixtures/templateHost.ts';
 
 afterEach(() => {
@@ -193,6 +195,43 @@ describe('本地后端连接', () => {
     await expect(env.service.request('//untrusted')).rejects.toThrow('请求路径');
     env.service.dispose();
     await expect(env.service.request('/plugin/status')).rejects.toThrow('已释放');
+  });
+
+  it('已下载曲目能经本地连接保存和读回单曲页的附带资料', async () => {
+    const env = setup();
+    await env.service.connect(env.target);
+    const client = startDownloadDetails(env.service);
+    const base = `http://127.0.0.1:${env.descriptor().port}/download-details`;
+    const ref = { platform: 'am', id: '10' } as const;
+    const details = { about: readMusicAbout({ bpm: 120, locale: 'en' }), facts: null };
+    let saved: typeof details | null = null;
+    env.fetcher.mockImplementation(async (url, options) => {
+      expect(options?.method).toBe('POST');
+      const body: unknown = JSON.parse(String(options?.body));
+      if (String(url) === `${base}/put`) {
+        expect(body).toEqual({ ref, details });
+        saved = details;
+        return Response.json({ success: true });
+      }
+      expect(String(url)).toBe(`${base}/get`);
+      expect(body).toEqual({ ref });
+      return Response.json({ details: saved });
+    });
+    await client.put(ref, details);
+    await expect(client.get(ref)).resolves.toEqual(details);
+  });
+
+  it.each([
+    '/-download-details/get',
+    '/download--details/get',
+    '/download-details//put',
+    '/download-details/../music/status',
+    '/download-details/get?ref=am',
+    '/download-details%2Fget',
+  ])('服务名允许连字符时仍拒绝畸形路径 %s', async (path) => {
+    const env = setup();
+    await env.service.connect(env.target);
+    await expect(env.service.request(path)).rejects.toThrow('请求路径');
   });
 
   it('Apple Music 双重认证能将会话标识和带前导零的验证码发给后端', async () => {
@@ -386,7 +425,7 @@ describe('本地后端连接', () => {
   });
 
   it.each([
-    ['什么都没写', '进程没有开始运行'],
+    ['什么都没写', '进程已创建，但没有写出启动标记，请检查安全软件的拦截记录'],
     ['只写了启动标记', '进程启动未完成'],
     ['写了连接信息但健康检查不通', '进程已启动，健康检查没有应答'],
   ] as const)('启动等满 15 秒仍连不上，报错写明后端停在哪一步：%s', async (scene, reason) => {

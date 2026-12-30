@@ -1,12 +1,25 @@
 import type { fb } from 'foo-webview-sdk/bridge';
-import { sha256, type ReleaseFile } from './contract.ts';
+import { checkNodeRuntime, type RuntimeCheckHost } from '../server/runtimeCheck.ts';
+import {
+  BACKEND_MANIFEST_FILE,
+  readBackendManifest,
+  readRuntimeManifest,
+} from './backendManifest.ts';
+import { isSha256, sha256, type ReleaseFile } from './contract.ts';
 import {
   componentDirectories,
   freshComponentDirectory,
   type ComponentInstallOptions,
 } from './componentFiles.ts';
-import { json, record, versionRef } from './loaderContract.ts';
-import type { InstalledRuntime } from './nodeRuntime.ts';
+import { json, record, versionRef, type VersionRef } from './loaderContract.ts';
+import {
+  installNodeRuntime,
+  readPlatformHints,
+  runtimeRunsOn,
+  type InstalledRuntime,
+  type PlatformHints,
+  type RuntimeInstallHost,
+} from './nodeRuntime.ts';
 import { fetchVerified, type ReleaseHttp } from './releaseFetch.ts';
 import type { TemplateFiles } from './templateFiles.ts';
 import { readZip } from './zipArchive.ts';
@@ -103,4 +116,78 @@ export async function installBackend(
     { atomic: true },
   );
   return location(directory);
+}
+
+export type BackendInstallProgress =
+  | { readonly phase: 'preparing' | 'installing' }
+  | { readonly phase: 'runtime'; readonly completed: number; readonly total: number };
+
+export interface PrepareBackendOptions extends Omit<ComponentInstallOptions, 'progress'> {
+  readonly platform?: () => Promise<PlatformHints | null>;
+  readonly report?: (progress: BackendInstallProgress) => void;
+}
+
+/**
+ * 按已安装前端自带的描述装好同版本的后端与它要的运行时，已装好的直接复用。前端没有后端描述时答
+ * `off`，系统确定运行不了运行时时答 `unsupported`，两种情况都不下载后端与运行时
+ */
+export async function prepareBackend(
+  files: TemplateFiles,
+  host: RuntimeInstallHost & RuntimeCheckHost,
+  frontend: VersionRef,
+  options: PrepareBackendOptions,
+): Promise<InstalledBackend | 'off' | 'unsupported'> {
+  const { current, report = () => {} } = options;
+  const directory = `fe/${frontend.dir}`;
+  const marker = json(await files.readText(`${directory}/installed.json`));
+  if (!record(marker) || !record(marker.files)) throw new Error('无法读取前端安装信息');
+  const expected = marker.files[BACKEND_MANIFEST_FILE];
+  if (expected === undefined) return 'off';
+  if (!isSha256(expected)) throw new Error('后端描述缺少校验信息');
+  report({ phase: 'preparing' });
+  const bytes = await files.readBytes(`${directory}/${BACKEND_MANIFEST_FILE}`);
+  if (!bytes || bytes.length > 256 * 1024 || (await sha256(bytes)) !== expected)
+    throw new Error('后端描述校验失败');
+  const manifest = readBackendManifest(new TextDecoder().decode(bytes), frontend.v);
+  if (!manifest) throw new Error('后端描述不兼容');
+  current();
+  const cache = `state/runtime-${manifest.runtime.sha256.slice(0, 16)}.json`;
+  files.path(cache, true);
+  const cached = await files.readBytes(cache);
+  let runtimeBytes = cached;
+  if (
+    !cached ||
+    cached.length !== manifest.runtime.size ||
+    (await sha256(cached)) !== manifest.runtime.sha256
+  ) {
+    current();
+    const fetched = await fetchVerified(host.http, manifest.runtime.url, {
+      ...manifest.runtime,
+      limit: manifest.runtime.size,
+    });
+    current();
+    if (!fetched.ok) throw new Error(`运行时清单下载失败：${fetched.problem}`);
+    runtimeBytes = fetched.value;
+    // 宿主文本写入会转换换行；哈希绑定原始字节，缓存必须按二进制原子写入。
+    await files.writeBytes(cache, runtimeBytes, { atomic: true });
+  }
+  const runtimeManifest = readRuntimeManifest(new TextDecoder().decode(runtimeBytes ?? undefined));
+  if (!runtimeManifest) throw new Error('运行时清单无效');
+  const hints = await (options.platform ?? readPlatformHints)();
+  current();
+  if (!runtimeRunsOn(runtimeManifest.arch, hints)) return 'unsupported';
+  report({ phase: 'runtime', completed: 0, total: runtimeManifest.parts.length });
+  const runtime = await installNodeRuntime(files, host, runtimeManifest, {
+    ...options,
+    progress: (completed, total) => report({ phase: 'runtime', completed, total }),
+    selfTest: (runtime) =>
+      checkNodeRuntime(
+        host,
+        { ...runtime, directory: files.directory, executable: files.path(runtime.executable) },
+        current,
+      ),
+  });
+  current();
+  report({ phase: 'installing' });
+  return installBackend(files, host, manifest.version, manifest.backend, runtime, options);
 }

@@ -9,6 +9,7 @@ import {
   type MusicComponentsService,
 } from '../playback/musicComponents.ts';
 import { platformName } from '../playback/musicPlatforms.ts';
+import { componentOf } from '../server/ncmComponent.ts';
 import type { DownloadHalt, DownloadState } from '../track/download/downloads.ts';
 import { downloadEnabledAtom } from '../track/download/prefs.ts';
 import { stopKey } from '../track/download/reasons.ts';
@@ -87,16 +88,17 @@ export function sourcedNotices({
     const state = get(modules.state);
     if (state.status !== 'ready') return [];
     const updates = MUSIC_MODULES.flatMap((name) => {
-      const update = state.components.find((item) => item.name === name)?.update;
-      return update ? [{ name, update }] : [];
+      const { update, revert } = componentOf(state.components, name);
+      return update ? [{ name, update, revert }] : [];
     });
     const way = get(mode);
     const ready = updates.filter(
       ({ update }) => update.phase === 'installed' && update.failure === null,
     );
     const available = updates.filter(
-      ({ update }) =>
+      ({ update, revert }) =>
         update.phase === 'missing' &&
+        !revert &&
         (way === 'notify' || (way === 'auto' && update.failure !== null)),
     );
     const t = get(translateAtom);

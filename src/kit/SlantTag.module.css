@@ -12,6 +12,11 @@
   white-space: nowrap;
 }
 
+.tag[data-accent] {
+  background: color-mix(in oklab, var(--accent) 24%, transparent);
+  color: var(--accent);
+}
+
 .tag[data-size='small'] {
   --tag-pad: 5px;
   --tag-slant: 4px;

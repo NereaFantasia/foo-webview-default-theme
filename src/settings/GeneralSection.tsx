@@ -38,9 +38,14 @@ import {
 } from '../playback/trayClicks.ts';
 import type { TraySwitch } from '../playback/traySwitches.ts';
 import { openLibraryPreferences } from '../host/libraryContract.ts';
-import { openPreferences } from './hostActions.ts';
+import { openPreferences } from '../host/preferences.ts';
 import { LanguageCard } from './LanguageCard.tsx';
-import { AnalysisCacheCard, CoverCacheCard, MusicCacheCard } from './CacheUsageCards.tsx';
+import {
+  AlbumLookupsCard,
+  AnalysisCacheCard,
+  CoverCacheCard,
+  MusicCacheCard,
+} from './CacheUsageCards.tsx';
 import { LyricsCacheCard } from './LyricsCacheCards.tsx';
 import { RemindersCard } from './RemindersCard.tsx';
 import { DefaultLyricsDataCard, ListenHistoryDataCard } from './UserDataCards.tsx';
@@ -278,6 +283,7 @@ export function GeneralSection() {
       <MusicCacheCard />
       <CoverCacheCard />
       <AnalysisCacheCard />
+      <AlbumLookupsCard />
       <SettingsSubheading>{t('settings.personalData')}</SettingsSubheading>
       <ListenHistoryCards />
       <ListenHistoryDataCard />

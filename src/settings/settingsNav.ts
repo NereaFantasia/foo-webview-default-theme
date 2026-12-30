@@ -62,7 +62,7 @@ export interface SettingsNavService {
   readonly subpage: Atom<SettingsSubpage | null>;
   /** 外面要求落到某个分区或子页，设置页还没把焦点放到页标题上 */
   readonly landing: Atom<boolean>;
-  /** 落过去之后要展开并定位的那张卡的标题；null 表示落在页标题上 */
+  /** 落过去之后要定位的卡或设置项的标题；null 表示落在页标题上 */
   readonly spot: Atom<MessageKey | null>;
   /** 点目录换分区：改写当前这条历史记录，不新增；在子页里换分区，这条记录改记为新分区 */
   select(section: SettingsSection): void;

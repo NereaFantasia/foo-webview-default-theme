@@ -14,6 +14,12 @@ import {
 import { isMusicAccountLocale, type MusicAccountLocale } from '../../src/server/musicAccount.ts';
 import type { MusicArtistAlbumsRequest } from '../../src/server/musicArtistAlbums.ts';
 import {
+  isMatchId,
+  MUSIC_MATCH_KINDS,
+  type MusicMatchRequest,
+  type MusicMatchWrite,
+} from '../../src/server/musicMatch.ts';
+import {
   MUSIC_DISCOVER_AREAS,
   MUSIC_DISCOVER_KINDS,
   type MusicDiscoverRequest,
@@ -40,6 +46,7 @@ import {
   type MusicRef,
 } from '../../src/server/musicObjects.ts';
 import type { MusicUninstallRequest } from '../../src/server/musicUninstall.ts';
+import type { ModuleRoots } from '../../src/server/ncmComponent.ts';
 import { MusicError } from '../../src/server/musicError.ts';
 
 function isMusicPlatform(value: unknown): value is MusicPlatform {
@@ -186,6 +193,31 @@ export function artistAlbumsRequest(value: unknown): MusicArtistAlbumsRequest {
   )
     throw new MusicError('invalid-request');
   return { ref: refRequest(value.ref), cursor: value.cursor };
+}
+
+function matchFields(value: Record<string, unknown>): MusicMatchRequest {
+  const kind = MUSIC_MATCH_KINDS.find((item) => item === value.kind);
+  if (!kind || !isMusicPlatform(value.platform)) throw new MusicError('invalid-request');
+  return { kind, ref: refRequest(value.ref), platform: value.platform };
+}
+
+/** 查一条跨平台核对的结论 */
+export function matchRequest(value: unknown): MusicMatchRequest {
+  if (!isRecord(value) || Object.keys(value).length !== 3) throw new MusicError('invalid-request');
+  return matchFields(value);
+}
+
+/** 存一条跨平台核对的结论 */
+export function matchWriteRequest(value: unknown): MusicMatchWrite {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 5 ||
+    !('id' in value) ||
+    !isMatchId(value.id) ||
+    typeof value.recent !== 'boolean'
+  )
+    throw new MusicError('invalid-request');
+  return { ...matchFields(value), id: value.id, recent: value.recent };
 }
 
 /** 可以带平台的请求，省略平台时是网易云；`rest` 是去掉平台后的请求体 */
@@ -349,6 +381,19 @@ export function nameRequest(value: unknown): string {
   const name = single(value, 'name');
   if (!packageName(name)) throw new MusicError('invalid-request');
   return name;
+}
+
+export function catalogRequest(value: unknown): ModuleRoots {
+  if (
+    !isRecord(value) ||
+    typeof value.root !== 'string' ||
+    Object.keys(value).some((key) => key !== 'root' && key !== 'nightly')
+  )
+    throw new MusicError('invalid-request');
+  const { root, nightly } = value;
+  if (nightly === undefined) return { root };
+  if (nightly !== null && typeof nightly !== 'string') throw new MusicError('invalid-request');
+  return { root, nightly };
 }
 
 export function uninstallRequest(value: unknown): MusicUninstallRequest {

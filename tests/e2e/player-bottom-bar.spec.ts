@@ -186,7 +186,7 @@ for (const [width, keys] of [
   });
 }
 
-test('窄窗的音量键点开朝上的音量浮层', async ({ page }) => {
+test('窄窗的音量键朝上长成音量浮层，指针留在原处也能用滚轮调音量', async ({ page }) => {
   const { calls, errors } = await openPlayer(page, { width: 900 });
   const volumeKey = barKey(page, 'volume');
   await volumeKey.click();
@@ -197,7 +197,9 @@ test('窄窗的音量键点开朝上的音量浮层', async ({ page }) => {
   );
   const keyBox = await boxOf(page, '[data-player-bar] [data-player-key="volume"]');
   const popBox = await boxOf(page, '[data-volume-popover]');
-  expect(popBox.y + popBox.height).toBeLessThanOrEqual(keyBox.y);
+  expect(Math.abs(popBox.y + popBox.height - keyBox.y - keyBox.height)).toBeLessThanOrEqual(1);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => calls('playback.setVolume').length).toBe(1);
   await popover.getByRole('button', { name: '静音' }).click();
   await expect.poll(() => calls('playback.toggleMute').length).toBe(1);
   await page.keyboard.press('Escape');

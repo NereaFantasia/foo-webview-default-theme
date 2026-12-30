@@ -5,6 +5,7 @@ import {
   changelogJson,
   parseChangelogSource,
   releaseNotes,
+  type SourceEntry,
 } from '../../../src/update/changelogSource.ts';
 
 const SOURCE = [
@@ -61,6 +62,21 @@ function version(value: string): string[] {
 function page(...lines: string[]): string {
   return ['## 0.1.0', '', '### zh-CN', '', ...lines].join('\n');
 }
+/** 摘要后面接上自由排版的 `lines`，第一行是第 9 行。 */
+function body(...lines: string[]): string {
+  return page('#### 标题', '', '摘要', '', ...lines);
+}
+function entryOf(entry: SourceEntry | undefined): SourceEntry {
+  if (!entry) throw new Error('缺条目');
+  return entry;
+}
+const picture = (path: string) => ({
+  url: `https://example.com/${path}`,
+  size: path.startsWith('big') ? 5 * 1024 * 1024 : 100,
+  sha256: 'a'.repeat(64),
+  width: 16,
+  height: 9,
+});
 
 describe('parseChangelogSource', () => {
   it('读出版本、日期、各语言的页，折行接回一行，修复小节标题另存', () => {
@@ -77,21 +93,23 @@ describe('parseChangelogSource', () => {
               { icon: 'log', title: '更新内容', text: '' },
             ],
             fixes: ['切换配色时界面不再闪一下'],
+            fixesTitle: '修复',
           },
           en: {
             title: 'Updates, your way',
             summary: 'Choose how the theme updates, and see what changed.',
             items: [],
             fixes: ['No flash when switching colors'],
+            fixesTitle: 'Fixes',
           },
         },
-        fixesTitles: { 'zh-CN': '修复', en: 'Fixes' },
+        plain: {},
       },
       {
         version: '0.1.0',
         date: null,
         notes: { 'zh-CN': { title: '首发', summary: '第一个版本。', items: [], fixes: [] } },
-        fixesTitles: {},
+        plain: {},
       },
     ]);
   });
@@ -111,16 +129,19 @@ describe('parseChangelogSource', () => {
     ['缺页标题', page('摘要'), 5, '四级页标题'],
     ['一页只有标题', page('#### 标题'), 3, '至少写一项'],
     ['一种语言都没写', ['## 0.2.0', '', ...version('0.1.0')].join('\n'), 1, '一种语言'],
+    ['正文前面没有摘要', page('#### 标题', '', '- 没写图标'), 7, '摘要'],
     [
-      '两个修复小节',
-      page('#### 标题', '', '##### 修复', '', '- a', '', '##### 修复'),
-      11,
-      '修复小节',
+      '固定写法里用了链接',
+      page('#### 标题', '', '- [log] **亮点** [文](https://a.b)'),
+      7,
+      '纯文本',
     ],
-    ['两段摘要', page('#### 标题', '', '第一段', '', '第二段'), 9, '一段'],
-    ['亮点写在修复之前以外的格式', page('#### 标题', '', '- 没写图标'), 7, '[图标]'],
+    ['正文里写了 HTML', body('第二段', '', '<b>粗</b>'), 11, 'HTML'],
+    ['链接不是 https', body('[文](http://a.b)'), 9, 'https'],
+    ['不认识的版块', body(':::tabs', '文', ':::'), 9, 'tabs'],
+    ['图文并排缺图片', body(':::split', '文', ':::'), 9, '图片'],
+    ['图片读不到', body('![图](没有.webp)'), 9, '没有.webp'],
     ['标题超长', page(`#### ${'标'.repeat(81)}`, '', '摘要'), 5, '80'],
-    ['用了别的列表符号', page('#### 标题', '', '* 星号'), 7, '- 开头'],
     ['续行前面没有亮点', page('#### 标题', '', '  缩进'), 7, '续行'],
   ];
   it.each(invalid)('%s时报错并指出行号', (_, source, line, fragment) => {
@@ -128,9 +149,84 @@ describe('parseChangelogSource', () => {
     expect(() => parseChangelogSource(source)).toThrow(fragment);
   });
 
+  it('读出自由排版的正文，另写一份旧版主题认识的亮点与修复', () => {
+    const source = body(
+      '::cover[封面]{src=cover.webp}',
+      '',
+      ':::split{side=left}',
+      '![图](a.webp)',
+      '',
+      '##### 播放栏',
+      '',
+      '说明见[设置](theme:settings/appearance)',
+      '',
+      '- **悬浮**',
+      '- 紧凑',
+      '',
+      '::button[打开]{to="theme:songs" primary}',
+      '::button[网页]{to="https://a.b/"}',
+      ':::',
+      '',
+      ':::details[改进]{open}',
+      '- 甲',
+      '- 乙',
+      ':::',
+    );
+    const [entry] = parseChangelogSource(source, picture);
+    const notes = entry?.notes['zh-CN'];
+    expect(notes?.cover).toEqual({ alt: '封面', light: picture('cover.webp') });
+    expect(notes?.body?.map((block) => block.type)).toEqual(['split', 'details']);
+    expect(notes?.body?.[0]).toMatchObject({
+      side: 'left',
+      image: { alt: '图' },
+      children: [
+        { type: 'heading', level: 2 },
+        { children: ['说明见', { to: 'theme:settings/appearance', children: ['设置'] }] },
+        { type: 'list', items: [[{ children: [{ mark: 'strong' }] }], [{}]] },
+        {
+          buttons: [
+            { label: '打开', to: 'theme:songs', primary: true },
+            { label: '网页', to: 'https://a.b/', primary: false },
+          ],
+        },
+      ],
+    });
+    expect(notes?.items).toEqual([
+      { icon: 'sparkle', title: '播放栏', text: '说明见设置悬浮；紧凑' },
+    ]);
+    expect(notes?.fixes).toEqual(['甲', '乙']);
+    expect(readChangelog(changelogJson([entryOf(entry)], '0.1.0'))?.[0]?.notes['zh-CN']).toEqual(
+      notes,
+    );
+  });
+
+  it('只有一段修复且用了 Markdown 标记时按自由排版读，冒号后面的文字不当作指令', () => {
+    const [entry] = parseChangelogSource(
+      body('##### 修复', '', '- 打开 foobar2000:设置 时不再**闪烁**'),
+    );
+    expect(entry?.notes['zh-CN']?.body?.[1]).toEqual({
+      type: 'list',
+      start: null,
+      items: [
+        [
+          {
+            type: 'paragraph',
+            children: ['打开 foobar2000:设置 时不再', { mark: 'strong', children: ['闪烁'] }],
+          },
+        ],
+      ],
+    });
+  });
+
+  it('一个版本的图片超过总大小时报错', () => {
+    expect(() =>
+      parseChangelogSource(body('![图](big1.webp)', '', '![图](big2.webp)'), picture),
+    ).toThrow('超过 8 MB');
+  });
+
   it('仓库根的 CHANGELOG.md 能通过校验，0.1.0 写了中英两页', () => {
     const source = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8');
-    const first = parseChangelogSource(source).find((entry) => entry.version === '0.1.0');
+    const first = parseChangelogSource(source, picture).find((entry) => entry.version === '0.1.0');
     expect(Object.keys(first?.notes ?? {}).sort()).toEqual(['en', 'zh-CN']);
   });
 });
@@ -143,7 +239,7 @@ describe('changelogJson', () => {
     };
     expect(older.entries.map((entry) => entry.version)).toEqual(['0.1.0']);
     expect(older.entries[0]).not.toHaveProperty('date');
-    expect(older.entries[0]).not.toHaveProperty('fixesTitles');
+    expect(older.entries[0]).not.toHaveProperty('plain');
     const all = readChangelog(changelogJson(entries, '0.2.0'));
     expect(all?.map((entry) => [entry.version, entry.date])).toEqual([
       ['0.2.0', '2026-10-25'],
@@ -153,6 +249,37 @@ describe('changelogJson', () => {
 });
 
 describe('releaseNotes', () => {
+  it('自由排版的正文写成普通 Markdown，主题内的链接只留文字', () => {
+    const [entry] = parseChangelogSource(
+      body(
+        ':::note',
+        '见[设置](theme:settings/about)与[网页](https://a.b/)',
+        ':::',
+        '',
+        '::::cards',
+        ':::card[单曲页]',
+        '![图](a.webp)',
+        '',
+        '说明',
+        ':::',
+        '::::',
+        '',
+        '::button[打开]{to="theme:songs"}',
+      ),
+      picture,
+    );
+    expect(releaseNotes(entryOf(entry))['zh-CN']).toBe(
+      [
+        '### 标题',
+        '摘要',
+        '> 见设置与[网页](https://a.b/)',
+        '##### 单曲页',
+        '![图](https://example.com/a.webp)',
+        '说明',
+      ].join('\n\n'),
+    );
+  });
+
   it('每种语言一段 Markdown，zh-CN、en 排在前面', () => {
     const [latest] = parseChangelogSource(SOURCE);
     if (!latest) throw new Error('缺条目');

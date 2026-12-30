@@ -108,6 +108,7 @@ export function trackText(track: MusicTrack): string {
 export function albumText(album: MusicAlbum): string {
   return [
     album.title,
+    ...(album.aliases ?? []),
     ...album.artists.flatMap((artist) => [artist.name, ...(artist.aliases ?? [])]),
   ].join('\n');
 }

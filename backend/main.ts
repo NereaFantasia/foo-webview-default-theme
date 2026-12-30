@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   if (token !== undefined && !/^[0-9a-f]{64}$/.test(token)) throw new Error('后端启动参数无效');
   if (process.env.NODE_OPTIONS || process.env.NODE_PATH)
     throw new Error('后端运行环境包含 NODE_OPTIONS 或 NODE_PATH');
-  // 启动期间保留这份标记，页面等不到连接时据此区分进程没有开始运行与启动未完成
+  // 启动期间保留这份标记，页面等不到连接时据此判断进程是否运行到这里
   const marker = join(resolve(directory), 'state', `backend-start-${launchId}.json`);
   await writeFile(marker, '{}').catch(() => {});
   const proxy = await startProxyControl(join(resolve(directory), 'state'), (setting) =>

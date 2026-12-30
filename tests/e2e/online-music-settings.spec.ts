@@ -15,7 +15,9 @@ const bilibiliAccount = (page: Page) => page.locator('[data-account="bl"]');
 const unblock = (page: Page) =>
   page.locator('[data-settings-card]').filter({ hasText: '用第三方来源补全网易云无法播放的曲目' });
 const platforms = (page: Page) =>
-  page.locator('[data-settings-expander]').filter({ hasText: '其他平台' });
+  page
+    .locator('[data-settings-expander]')
+    .filter({ has: page.getByText('其他平台', { exact: true }) });
 const source = (page: Page, name: string) =>
   platforms(page).locator('[data-settings-row]').filter({ hasText: name });
 /** 展开卡缺省收起：要看卡里的行，先展开 */
@@ -71,6 +73,20 @@ test('点「登录」才取二维码，收起后照样能登上；退出登录�
       expect.objectContaining({ kind: 'logout', platform: 'wy' }),
     ]),
   );
+  expect(errors).toEqual([]);
+});
+
+test('登录信息存不进本机时写明登录未生效，并停止查询扫码状态', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors = collectPageErrors(page);
+  await openOnlineHarness(page, { view: 'settings', login: 'not-saved' });
+  const card = account(page);
+  await card.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(card.getByText('无法在本机保存登录信息，登录未生效')).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(card).not.toContainText('已登录');
+  expect((await kinds(page)).filter((kind) => kind === 'login-check')).toHaveLength(2);
   expect(errors).toEqual([]);
 });
 
@@ -208,6 +224,31 @@ test('播放记录同步缺省关着，在账号卡里打开后重新载入仍�
   await page.goto('/?view=settings');
   await expect(account(page).getByRole('button', { name: '登录', exact: true })).toBeVisible();
   await expect(toggle).toHaveCount(0);
+});
+
+test('显示其他平台的内容：总开关关掉时收起各平台，再打开时原来不列的平台仍不列；只有一个平台时没有这张卡', async ({
+  page,
+}) => {
+  const card = page
+    .locator('[data-settings-expander]')
+    .filter({ has: page.getByText('显示其他平台的内容', { exact: true }) });
+  await openOnlineHarness(page, { view: 'settings', qq: 'package' });
+  const main = card.getByRole('switch', { name: '显示其他平台的内容' });
+  const qq = card.getByRole('switch', { name: 'QQ 音乐' });
+  await expect(main).toBeChecked();
+  await expand(card);
+  await expect(qq).toBeChecked();
+  await qq.click();
+  await expect(qq).not.toBeChecked();
+  await expect(card.getByRole('switch', { name: '网易云' })).toBeChecked();
+  await main.click();
+  await expect(qq).toHaveCount(0);
+  await main.click();
+  await expect(qq).not.toBeChecked();
+
+  await page.goto('/?view=settings');
+  await expect(unblock(page)).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
 
 test('组件没下载时不取二维码，就地下载，装好后能登录', async ({ page }) => {

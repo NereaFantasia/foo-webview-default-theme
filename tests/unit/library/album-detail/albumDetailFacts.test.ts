@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatFactOf,
   readAlbumFacts,
+  releaseDateText,
 } from '../../../../src/library/album-detail/albumDetailFacts.ts';
 import { hostFailure, listParam, stringParam } from '../../../fixtures/hostAnswers.ts';
 import { albumTrackRow } from '../../../fixtures/libraryRows.ts';
@@ -14,12 +15,12 @@ const track = (disc: number, number: number) =>
     path: `file://E:\\Music\\${disc}-${number}.flac`,
   });
 
-describe('格式与碟副标题', () => {
-  it('对每张碟的第一首求一次值：第一首给格式，各碟给副标题，副标题里的 | 照留', async () => {
+describe('格式、碟副标题与页尾', () => {
+  it('每张碟的第一首给副标题，其中的 | 照留；格式、厂牌、编号与版权行只取第一首的', async () => {
     const host = installFakeHost();
     const results = new Map([
-      ['file://E:\\Music\\1-1.flac', 'lossless|24|'],
-      ['file://E:\\Music\\2-1.flac', 'lossless|16|Live | Encore'],
+      ['file://E:\\Music\\1-1.flac', 'lossless|24|\u001fECM\u001fECM 1064\u001f℗ 1975 ECM'],
+      ['file://E:\\Music\\2-1.flac', 'lossless|16|Live | Encore\u001fOther\u001f\u001f'],
     ]);
     host.answer('titleformat.evalBatch', (params) => {
       const paths = listParam(params, 'paths').map(String);
@@ -33,12 +34,7 @@ describe('格式与碟副标题', () => {
       };
     });
     const facts = await readAlbumFacts(host.fb, [track(1, 1), track(1, 2), track(2, 1)]);
-    expect(host.callsTo('titleformat.evalBatch')).toEqual([
-      {
-        pattern: '%__encoding%|%__bitspersample%|%discsubtitle%',
-        paths: ['file://E:\\Music\\1-1.flac', 'file://E:\\Music\\2-1.flac'],
-      },
-    ]);
+    expect(facts).toMatchObject({ label: 'ECM', catalog: 'ECM 1064', copyright: '℗ 1975 ECM' });
     expect(facts.format).toEqual({ lossless: true, bits: 24 });
     expect([...facts.discTitles]).toEqual([[2, 'Live | Encore']]);
   });
@@ -49,8 +45,26 @@ describe('格式与碟副标题', () => {
     const facts = await readAlbumFacts(host.fb, [track(1, 1)]);
     expect(facts.format).toBeNull();
     expect(facts.discTitles.size).toBe(0);
+    expect(facts).toMatchObject({ label: '', catalog: '', copyright: '' });
     expect((await readAlbumFacts(host.fb, [])).format).toBeNull();
     expect(host.callsTo('titleformat.evalBatch')).toHaveLength(1);
+  });
+});
+
+describe('页尾的日期', () => {
+  it.each([
+    ['2019-08-30', '2019年8月30日'],
+    ['2019.8.30', '2019年8月30日'],
+    ['20190830', '2019年8月30日'],
+    ['2019-08-30T00:00:00Z', '2019年8月30日'],
+    ['2019-08', '2019年8月'],
+    ['2019-00-00', '2019年'],
+    ['2019', '2019年'],
+    ['2019-02-31', '2019-02-31'],
+    ['約 1975', '約 1975'],
+    ['', ''],
+  ])('%s 写成 %s', (tag, text) => {
+    expect(releaseDateText(tag, 'zh-CN')).toBe(text);
   });
 });
 

@@ -23,6 +23,7 @@ import { artistsEn } from './artistsEn.ts';
 import { externalLinksEn } from './externalLinksEn.ts';
 import { songEn } from './songEn.ts';
 import { tagEditEn } from './tagEditEn.ts';
+import { albumInfoEn } from './albumInfoEn.ts';
 import { trackInfoEn } from './trackInfoEn.ts';
 import { homeEn } from './homeEn.ts';
 import { savingEn } from './savingEn.ts';
@@ -52,6 +53,7 @@ export const en = {
   ...homeEn,
   ...songEn,
   ...tagEditEn,
+  ...albumInfoEn,
   ...trackInfoEn,
   ...artistsEn,
   ...externalLinksEn,
@@ -272,6 +274,11 @@ export const en = {
   'player.deviceSwitchFailed': 'Could not switch output device',
   'player.outputUnknown': 'Unknown output',
   'player.deviceTip': '{name} ({output})',
+  'player.deviceExclusive': 'Exclusive',
+  'player.bitPerfect': 'Bit-Perfect',
+  'player.dither': 'Dither',
+  'player.replayGainOff': 'Off',
+  'player.replayGainPreamp': 'Preamp',
   'menu.trigger': 'Main menu',
   'menu.empty': 'No menu items',
   'menu.loading': 'Loading the menu…',

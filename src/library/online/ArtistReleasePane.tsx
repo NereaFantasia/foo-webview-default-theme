@@ -6,7 +6,7 @@ import type { Translate } from '../../i18n/translate.ts';
 import type { MusicAlbum, MusicPlatform } from '../../server/musicObjects.ts';
 import { CoverGrid, STANDARD_GRID_SHAPE } from '../cover-tile/CoverGrid.tsx';
 import { OnlineObjectMenu } from '../search/online/OnlineObjectMenu.tsx';
-import { OnlineAlbumTile, refKey } from '../search/online/OnlineTiles.tsx';
+import { albumKey, OnlineAlbumTile } from '../search/online/OnlineTiles.tsx';
 import { useOnlineTileActions } from '../search/online/useOnlineTileActions.ts';
 import { OnlineFailureView } from './OnlineListStatus.tsx';
 import { ReleaseTail } from './ReleaseTail.tsx';
@@ -48,7 +48,7 @@ export function ArtistReleasePane({
   setNotice,
 }: {
   readonly releases: ArtistReleases;
-  /** 艺人所在的平台，取不到专辑时的原因写它 */
+  /** 艺人所在的平台；取不到专辑时的原因写它，别的平台的专辑画成补进来的 */
   readonly platform: MusicPlatform;
   /** 页面的滚动区：网格只画视口里的行，末尾的哨兵也看它；还没挂上时是 null */
   readonly scroller: HTMLElement | null;
@@ -80,13 +80,14 @@ export function ArtistReleasePane({
         <section key={key} className={styles.section} data-artist-section={key}>
           <CoverGrid
             shape={STANDARD_GRID_SHAPE}
-            keyOf={refKey}
+            keyOf={albumKey}
             label={t(GRID_LABELS[key])}
             items={albums}
             scroller={scroller}
             render={(album, size) => (
               <OnlineAlbumTile
                 album={album}
+                foreign={album.ref.platform !== platform}
                 size={size}
                 {...tileText(key, album, t)}
                 {...tileActions(album)}

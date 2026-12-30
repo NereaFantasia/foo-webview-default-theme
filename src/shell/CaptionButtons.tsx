@@ -108,7 +108,7 @@ export function CaptionButtons() {
   const disabled = status !== 'connected';
   const maximizeLabel = maximized ? t('window.restore') : t('window.maximize');
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-caption-keys>
       <Tooltip content={t('window.minimize')} relationship="label" positioning="below">
         <Button
           appearance="subtle"

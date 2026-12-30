@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Spinner,
 } from '@fluentui/react-components';
@@ -22,6 +21,7 @@ import { musicUninstallKey, type UninstallStep } from '../playback/musicUninstal
 import { onlineFavoritesKey } from '../playback/onlineFavorites.ts';
 import { componentOf, type MusicComponentEntry } from '../server/ncmComponent.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { uninstallChoices } from './about.ts';
 import bilibiliLogo from './module-logos/bilibili.webp';
 import kugouLogo from './module-logos/kugou.webp';
@@ -165,7 +165,7 @@ function ComponentRow({
     unit: 'megabyte',
     maximumFractionDigits: 1,
   });
-  const { phase, package: offered, installed, update } = component;
+  const { phase, package: offered, installed, update, revert } = component;
   // 有新版本时进度与失败说的是新版本
   const job = update ?? component;
   const version = update?.package?.version ?? '';
@@ -195,7 +195,14 @@ function ComponentRow({
                 : `online.failure.${job.failure}`,
             )
           : update
-            ? t(update.phase === 'installed' ? 'update.ready' : 'update.available', { version })
+            ? t(
+                update.phase === 'installed'
+                  ? 'update.ready'
+                  : revert
+                    ? 'online.componentRevertAvailable'
+                    : 'update.available',
+                { version },
+              )
             : phase === 'missing' && !offered
               ? t('online.noPackage')
               : undefined;
@@ -208,7 +215,13 @@ function ComponentRow({
               {
                 id: 'install',
                 label: t(
-                  failed ? 'album.retry' : update ? 'online.componentUpdate' : 'online.download',
+                  failed
+                    ? 'album.retry'
+                    : revert
+                      ? 'online.componentRevert'
+                      : update
+                        ? 'online.componentUpdate'
+                        : 'online.download',
                 ),
                 run: install,
               },

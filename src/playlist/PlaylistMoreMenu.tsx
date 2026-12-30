@@ -67,7 +67,7 @@ export function PlaylistMoreMenu({ guid, model, reorder }: PlaylistMoreMenuProps
     count: others,
   });
   return (
-    <Menu origin="trigger">
+    <Menu>
       <MenuTrigger disableButtonEnhancement>
         <Tooltip content={t('common.more')} relationship="label">
           <Button

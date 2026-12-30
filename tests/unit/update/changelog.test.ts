@@ -285,3 +285,50 @@ describe('readChangelog 的规范化', () => {
     expect(entries?.map((entry) => entry.date)).toEqual(['2028-02-29', null]);
   });
 });
+
+describe('自由排版的正文', () => {
+  const bodyOf = (body: unknown) => {
+    const text = JSON.stringify({
+      format: 1,
+      entries: [{ version: '1.0.0', notes: { en: { title: 'T', summary: 'S', body } } }],
+    });
+    return readChangelog(text)?.[0]?.notes['en']?.body;
+  };
+  const file = { url: 'https://a.b/x.webp', size: 9, sha256: 'a'.repeat(64), width: 4, height: 3 };
+
+  it('不认识的版块与标记显示它带的文字或里面的内容', () => {
+    expect(
+      bodyOf([
+        { type: 'math', text: 'E = mc²' },
+        { type: 'tabs', children: [{ type: 'paragraph', children: ['甲'] }] },
+        { type: 'paragraph', children: [{ mark: 'glow', children: ['乙'] }] },
+        { type: 'chart' },
+      ]),
+    ).toEqual([
+      { type: 'paragraph', children: ['E = mc²'] },
+      { type: 'paragraph', children: ['甲'] },
+      { type: 'paragraph', children: ['乙'] },
+    ]);
+  });
+
+  it('不安全的链接只留文字，这样的按钮与写错的图片丢掉', () => {
+    expect(
+      bodyOf([
+        { type: 'paragraph', children: [{ to: 'javascript:alert(1)', children: ['文'] }] },
+        { type: 'actions', buttons: [{ label: '开', to: 'file:///c:/' }] },
+        { type: 'image', image: { alt: '', light: { ...file, url: 'http://a.b/x.webp' } } },
+        { type: 'split', image: null, children: [{ type: 'paragraph', children: ['留下'] }] },
+      ]),
+    ).toEqual([
+      { type: 'paragraph', children: ['文'] },
+      { type: 'actions', buttons: [] },
+      { type: 'paragraph', children: ['留下'] },
+    ]);
+  });
+
+  it('嵌套过深的内容不读，不会耗尽调用栈', () => {
+    let nested: unknown = { type: 'paragraph', children: ['底'] };
+    for (let level = 0; level < 2000; level += 1) nested = { type: 'quote', children: [nested] };
+    expect(JSON.stringify(bodyOf([nested]))).not.toContain('底');
+  });
+});

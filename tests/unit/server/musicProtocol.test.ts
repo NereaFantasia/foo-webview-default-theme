@@ -638,11 +638,14 @@ describe('音乐传输协议读取', () => {
     ).toBeNull();
   });
 
-  it('失败码认得平台要求安全验证', () => {
+  it.each([
+    ['verification-required', '安全验证'],
+    ['terms-required', '接受服务条款'],
+  ])('能识别 %s 并保留平台要求的操作', (code, message) => {
     const failure = {
       protocol: 1,
       success: false,
-      error: { code: 'verification-required', message: '要验证' },
+      error: { code, message },
     };
     expect(readMusicReply(failure, () => null)).toEqual(failure);
   });

@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { Tooltip } from '../kit/Tooltip.tsx';
@@ -15,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { useService } from '../kit/useService.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { AutoplaylistDialog } from '../track/autoplaylist/AutoplaylistDialog.tsx';
 import {
   autoplaylistEditAtom,

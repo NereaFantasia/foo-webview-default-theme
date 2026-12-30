@@ -57,34 +57,38 @@ function clip(bottom: number): string {
 }
 
 /**
- * 底边从 `from` 高移到 `to` 高（像素），底板裁剪与页脚位移走同一段点到点。变高时布局已经到了 `to`：
+ * 底边从 `from` 高移到 `to` 高（像素），底板裁剪、正文裁剪与页脚位移走同一段点到点。变高时布局已经到了 `to`：
  * 底板从 `from` 露出到 `to`，页脚从旧位置下移。变矮时调用方要在动画期间把底板钉在 `from` 高：
- * 底板从 `from` 收回到 `to`，页脚上移，播完停在终态，由调用方撤掉钉住的高度与两段动画
- * 高度没变时答 null
+ * 底板从 `from` 收回到 `to`，页脚上移，播完停在终态，由调用方撤掉钉住的高度与各段动画
+ * 正文的下沿始终裁在页脚上沿，页脚没有底色，正文不会从按键后面透出来。高度没变时答 null
  */
 export function edgeMove(
   from: number,
   to: number,
   ms: number,
   reduced: boolean,
-): { readonly surface: MotionLeg; readonly footer: MotionLeg } | null {
+): { readonly surface: MotionLeg; readonly page: MotionLeg; readonly footer: MotionLeg } | null {
   const delta = Math.round(to - from);
   if (delta === 0) return null;
   const easing = CURVE.pointToPoint.timing;
   if (delta > 0) {
+    const shown = layer([{ clipPath: clip(delta) }, { clipPath: clip(0) }], ms, easing, reduced);
     return {
-      surface: layer([{ clipPath: clip(delta) }, { clipPath: clip(0) }], ms, easing, reduced),
+      surface: shown,
+      page: shown,
       footer: layer([shifted(-delta), REST], ms, easing, reduced),
     };
   }
+  const hidden = layer(
+    [{ clipPath: clip(0) }, { clipPath: clip(-delta) }],
+    ms,
+    easing,
+    reduced,
+    'forwards',
+  );
   return {
-    surface: layer(
-      [{ clipPath: clip(0) }, { clipPath: clip(-delta) }],
-      ms,
-      easing,
-      reduced,
-      'forwards',
-    ),
+    surface: hidden,
+    page: hidden,
     footer: layer([REST, shifted(delta)], ms, easing, reduced, 'forwards'),
   };
 }

@@ -156,7 +156,7 @@ describe('startAudioSettings', () => {
     });
     expect(state().presets.map((preset) => preset.name)).toEqual(['Flat', 'Bass boost']);
     expect(state().activePreset).toBe(1);
-    expect(state().bufferMs).toBe(500);
+    expect(state()).toMatchObject({ bufferMs: 500, bitDepth: 16, dither: true });
   });
 
   it('宿主没有某个方法：那一项留空，其余照读', async () => {
@@ -244,6 +244,17 @@ describe('startAudioSettings', () => {
     service.dispose();
   });
 
+  it('开启时可以一并换来源，峰值限制保留', async () => {
+    const host = installFakeHost();
+    const side = realistic(host, { source: 'track', processing: 'peak' });
+    const { service, state } = await start(host);
+    await service.setReplayGainEnabled(true, 'album');
+    expect(side).toMatchObject({ source: 'album', processing: 'gain_and_peak' });
+    expect(state().replayGain).toMatchObject({ source: 'album', processing: 'gain_and_peak' });
+    expect(host.callsTo('replaygain.setMode')).toHaveLength(1);
+    service.dispose();
+  });
+
   it('在途的来源选择被拒后，关闭增益仍保留宿主原来的来源', async () => {
     const host = installFakeHost();
     const side = realistic(host, { source: 'track', processing: 'gain_and_peak' });
@@ -290,12 +301,12 @@ describe('startAudioSettings', () => {
     const host = installFakeHost();
     realistic(host, { dsps: ['Resampler'] });
     const { service, state } = await start(host);
-    expect(state()).toMatchObject({ activePreset: null, dspCount: 1 });
+    expect(state()).toMatchObject({ activePreset: null, dsps: ['Resampler'] });
     await service.selectPreset(1);
-    expect(state()).toMatchObject({ activePreset: 1, dspCount: 1 });
+    expect(state()).toMatchObject({ activePreset: 1, dsps: ['Equalizer'] });
     await service.selectPreset(null);
     expect(host.callsTo('dsp.setChain')).toEqual([{ dsps: [] }]);
-    expect(state()).toMatchObject({ activePreset: null, dspCount: 0, failed: [] });
+    expect(state()).toMatchObject({ activePreset: null, dsps: [], failed: [] });
     host.answer('dsp.setChain', hostFailure('OPERATION_FAILED'));
     await service.selectPreset(null);
     expect(state().failed).toEqual(['preset']);

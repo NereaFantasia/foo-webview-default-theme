@@ -200,6 +200,19 @@ describe('在线曲目的播放失败', () => {
     await vi.waitFor(() => expect([...store.get(onlineLocalAtom)]).toEqual([]));
   });
 
+  it('页面载入时已在播放的一首也认得出读的是已下载文件；那之前的失败不算', async () => {
+    const { store, playing, client, list } = setup(async () => ({
+      latest: 2,
+      items: [failure(1, '9')],
+      sources: [{ ...source(2, '7', false), local: true }],
+    }));
+    store.set(playing, 'wy:7');
+    await vi.waitFor(() => expect([...store.get(onlineLocalAtom)]).toEqual(['wy:7']));
+    expect(client.failures.mock.calls[0]?.[0]).toBe(0);
+    expect(list()).toEqual([]);
+    expect(store.get(onlineSkipAtom)).toBeNull();
+  });
+
   it('失败原因按失败码写；没列的写笼统的「无法播放」', () => {
     expect(failureReasonKey('membership-required')).toBe('online.reason.membership');
     expect(failureReasonKey('license-refused')).toBe('online.reason.license');
