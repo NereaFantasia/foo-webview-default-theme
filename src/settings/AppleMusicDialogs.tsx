@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -25,11 +24,13 @@ import {
 } from '../playback/appleMusic.ts';
 import { MusicClientError } from '../playback/musicClient.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import styles from './AppleMusicDialogs.module.css';
 
 function signInErrorKey(error: unknown): MessageKey {
   if (error instanceof MusicClientError) {
     if (error.code === 'license-refused') return 'online.apple.deviceLimit';
+    if (error.code === 'terms-required') return 'online.apple.termsRequired';
     if (error.code === 'settings-unavailable') return 'online.apple.vaultUnavailable';
     if (error.code === 'timeout') return 'online.apple.signInTimeout';
     if (error.code === 'authentication') return 'online.apple.invalidCredentials';
@@ -125,6 +126,12 @@ export function AppleSignInDialog({
     }
   };
 
+  const endVerification = () => {
+    activeLoginId.current = null;
+    setLoginId(null);
+    setCode('');
+  };
+
   const submitCode = async () => {
     if (busy || !loginId || !codeReady) return;
     const controller = new AbortController();
@@ -149,16 +156,21 @@ export function AppleSignInDialog({
         setErrorKey('online.apple.invalidTwoFactor');
         return;
       }
-      activeLoginId.current = null;
-      setLoginId(null);
-      setCode('');
+      endVerification();
       setErrorKey(
         result.status === 'session-expired'
           ? 'online.apple.sessionExpired'
           : 'online.apple.invalidCredentials',
       );
     } catch (error) {
-      if (!controller.signal.aborted) setErrorKey(signInErrorKey(error));
+      if (controller.signal.aborted) return;
+      // 登录库已结束这次双重认证，处理设备名额或服务条款后需重新登录
+      if (
+        error instanceof MusicClientError &&
+        (error.code === 'license-refused' || error.code === 'terms-required')
+      )
+        endVerification();
+      setErrorKey(signInErrorKey(error));
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }

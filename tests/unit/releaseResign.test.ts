@@ -11,13 +11,14 @@ import {
 } from '../../scripts/release/manifests.mjs';
 import { publicSpki, signEnvelope } from '../../scripts/release/signing.mjs';
 import { zipEntries } from '../../scripts/release/zip.mjs';
-import { ROOT_URL } from '../../src/update/contract.ts';
+import { NIGHTLY_ROOT_URL, ROOT_URL } from '../../src/update/contract.ts';
 import type { PublishedKey } from '../../src/update/contract.ts';
 import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
 
 const mocks = vi.hoisted(() => ({
   args: [] as string[],
   keys: [] as PublishedKey[],
+  nightlyKeys: [] as PublishedKey[],
   git: vi.fn(),
 }));
 vi.mock('node:child_process', () => ({ spawnSync: mocks.git }));
@@ -33,6 +34,7 @@ vi.mock('node:util', async (original) => {
 vi.mock('../../src/update/contract.ts', async (original) => ({
   ...(await original<typeof import('../../src/update/contract.ts')>()),
   BUILT_IN_KEYS: mocks.keys,
+  NIGHTLY_KEYS: mocks.nightlyKeys,
 }));
 
 const REMOTE = 'https://cnb.cool/foo-ui-webview2/default-theme.git';
@@ -46,6 +48,8 @@ const pem = () =>
     .toString();
 const ROOT_PEM = pem();
 mocks.keys.push({ keyId: '2026a', spki: publicSpki(ROOT_PEM) });
+const NIGHTLY_PEM = pem();
+mocks.nightlyKeys.push({ keyId: 'n1', spki: publicSpki(NIGHTLY_PEM) });
 
 const input = (version: string) => ({
   version,
@@ -265,5 +269,64 @@ describe('更新模块目录', () => {
   it('准备时改首装包与改模块目录只能选一种', async () => {
     await expect(runWith('--out', out)).rejects.toThrow('要给一种');
     await expect(run('--package', 'qq.json', '--out', out)).rejects.toThrow('要给一种');
+  });
+});
+
+describe('撤回版本与吊销公钥', () => {
+  const key = () => ['--key', `2026a=${join(work, 'root.pem')}`];
+  const NIGHTLY = '0.4.2026123001';
+  const nightlyPayload = JSON.stringify({
+    format: 1,
+    serial: 3,
+    minUpdater: 1,
+    channels: { stable: [candidateOf(releaseManifest(input(NIGHTLY)), RELEASE_SHA)] },
+  });
+
+  it('正式版的清单撤回一版并吊销每日构建的公钥，推送后其余内容不变', async () => {
+    vi.stubEnv('CNB_TOKEN', 'local-test-token');
+    await runWith('--revoke', '0.4.1', '--revoke-key', 'n1', ...key(), '--out', out);
+    await runWith('--dir', out, '--checkout', checkout);
+    expect(JSON.parse(JSON.parse(served.root).payload)).toEqual({
+      ...JSON.parse(PAYLOAD),
+      serial: 11,
+      revoked: ['0.4.1'],
+      revokedKeys: ['n1'],
+    });
+  });
+
+  it('写错的公钥名、会让清单自己失信的吊销都不写产物', async () => {
+    await expect(runWith('--revoke-key', 'n2', ...key(), '--out', out)).rejects.toThrow('没有名为');
+    await expect(runWith('--revoke-key', '2026a', ...key(), '--out', out)).rejects.toThrow(
+      '没有被客户端接受',
+    );
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('每日构建的清单用它自己的钥与分支撤回，不碰正式版；不能在这里吊销公钥', async () => {
+    writeFileSync(join(work, 'nightly.pem'), NIGHTLY_PEM);
+    const nightlyKey = ['--key', `n1=${join(work, 'nightly.pem')}`];
+    let live = await signEnvelope(nightlyPayload, [{ keyId: 'n1', privateKeyPem: NIGHTLY_PEM }]);
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url !== NIGHTLY_ROOT_URL) throw new Error(`没有预期这次请求：${url}`);
+      return new Response(live);
+    });
+    mocks.git.mockImplementation((_command: string, args: string[]) => {
+      if (args[0] === 'push') live = readFileSync(join(checkout, 'manifest.json'), 'utf8');
+      return { status: 0, stderr: '', stdout: args[0] === 'remote' ? REMOTE : 'abc' };
+    });
+    // 本地克隆没有未提交的改动
+    const answer = mocks.git.getMockImplementation();
+    mocks.git.mockImplementation((command: string, args: string[]) =>
+      args[0] === 'status' ? { status: 0, stderr: '', stdout: '' } : answer?.(command, args),
+    );
+    vi.stubEnv('CNB_TOKEN', 'local-test-token');
+    await expect(
+      runWith('--nightly', '--revoke-key', 'n1', ...nightlyKey, '--out', out),
+    ).rejects.toThrow('只能撤回版本');
+    await runWith('--nightly', '--revoke', NIGHTLY, ...nightlyKey, '--out', out);
+    await runWith('--nightly', '--dir', out, '--checkout', checkout);
+    expect(JSON.parse(JSON.parse(live).payload)).toMatchObject({ serial: 4, revoked: [NIGHTLY] });
+    expect(gitArgs()).toContainEqual(['checkout', '-B', 'nightly', 'origin/nightly']);
+    expect(gitArgs().filter((args) => args[0] === 'push')).toEqual([['push', 'origin', 'nightly']]);
   });
 });

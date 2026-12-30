@@ -3,34 +3,25 @@ import { atom, type Atom } from 'jotai/vanilla';
 import type { Store } from '../kit/store.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { BackendConnection } from '../server/backendConnection.ts';
-import { checkNodeRuntime, type RuntimeCheckHost } from '../server/runtimeCheck.ts';
+import type { RuntimeCheckHost } from '../server/runtimeCheck.ts';
 import {
-  BACKEND_MANIFEST_FILE,
-  readBackendManifest,
-  readRuntimeManifest,
-} from './backendManifest.ts';
-import { installBackend } from './backendInstall.ts';
+  prepareBackend,
+  type BackendInstallProgress,
+  type PrepareBackendOptions,
+} from './backendInstall.ts';
 import { confirmPluginStartup, type PluginConfirmationHost } from './pluginMaintenance.ts';
-import { isSha256, sha256 } from './contract.ts';
 import { readLocalComponent, type ComponentInstallOptions } from './componentFiles.ts';
 import { confirmedStartupAtom, type ConfirmedStartup } from './loaderConfirmation.ts';
-import { json, record } from './loaderContract.ts';
-import {
-  installNodeRuntime,
-  readPlatformHints,
-  runtimeRunsOn,
-  type PlatformHints,
-  type RuntimeInstallHost,
-} from './nodeRuntime.ts';
-import { fetchVerified } from './releaseFetch.ts';
-import { templateFiles, type TemplateFileHost } from './templateFiles.ts';
+import type { VersionRef } from './loaderContract.ts';
+import type { PlatformHints, RuntimeInstallHost } from './nodeRuntime.ts';
+import { templateFiles, type TemplateFileHost, type TemplateFiles } from './templateFiles.ts';
 
 export type BackendStatus =
   | { readonly phase: 'off' }
   /** 按系统架构判断运行时无法运行，不下载；换系统前不会改变，不提供重试。 */
   | { readonly phase: 'unsupported' }
-  | { readonly phase: 'preparing' | 'installing' | 'connecting' }
-  | { readonly phase: 'runtime'; readonly completed: number; readonly total: number }
+  | BackendInstallProgress
+  | { readonly phase: 'connecting' }
   | { readonly phase: 'ready'; readonly version: string; readonly runtime: string }
   | { readonly phase: 'failed'; readonly reason: 'prepare' | 'stopped'; readonly detail: string };
 
@@ -51,6 +42,15 @@ export interface BackendBootstrapOptions {
 export interface BackendBootstrap {
   readonly status: Atom<BackendStatus>;
   retry(): Promise<void>;
+  /**
+   * 装好另一个已安装前端版本的后端与运行时，不启动也不改状态；重启换到那个版本时不必再下载。
+   * 当前版本的后端还在准备时等它结束。装不上时抛错，那个版本启动后会自己补装
+   */
+  prepareNext(
+    files: TemplateFiles,
+    version: VersionRef,
+    report?: (progress: BackendInstallProgress) => void,
+  ): Promise<void>;
   dispose(): void;
 }
 
@@ -71,6 +71,22 @@ export function startBackendBootstrap(
     if (!lifetime.signal.aborted) store.set(state, value);
   };
 
+  function installOptions(
+    current: () => void,
+    report?: PrepareBackendOptions['report'],
+  ): PrepareBackendOptions {
+    return {
+      current,
+      ...(report ? { report } : {}),
+      ...(options.platform ? { platform: options.platform } : {}),
+      suffix: options.suffix ?? (() => crypto.randomUUID().replaceAll('-', '').slice(0, 6)),
+      pause: options.pause ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 30))),
+      readLocal:
+        options.readLocal ??
+        ((relative, size) => readLocalComponent(relative, size, lifetime.signal)),
+    };
+  }
+
   async function prepare(startup: ConfirmedStartup): Promise<void> {
     const current = () => {
       if (lifetime.signal.aborted || store.get(confirmedStartupAtom) !== startup)
@@ -81,95 +97,17 @@ export function startBackendBootstrap(
       show(value);
     };
     const files = templateFiles(host.file, startup.directory, current);
-    const directory = `fe/${startup.session.version.dir}`;
-    const marker = json(await files.readText(`${directory}/installed.json`));
-    if (!record(marker) || !record(marker.files)) throw new Error('无法读取前端安装信息');
-    const expected = marker.files[BACKEND_MANIFEST_FILE];
-    if (expected === undefined) {
-      report({ phase: 'off' });
-      return;
-    }
-    if (!isSha256(expected)) throw new Error('后端描述缺少校验信息');
-    report({ phase: 'preparing' });
-    const bytes = await files.readBytes(`${directory}/${BACKEND_MANIFEST_FILE}`);
-    if (!bytes || bytes.length > 256 * 1024 || (await sha256(bytes)) !== expected)
-      throw new Error('后端描述校验失败');
-    const manifest = readBackendManifest(
-      new TextDecoder().decode(bytes),
-      startup.session.version.v,
-    );
-    if (!manifest) throw new Error('后端描述不兼容');
-    current();
-    const cache = `state/runtime-${manifest.runtime.sha256.slice(0, 16)}.json`;
-    files.path(cache, true);
-    const cached = await files.readBytes(cache);
-    let runtimeBytes = cached;
-    if (
-      !cached ||
-      cached.length !== manifest.runtime.size ||
-      (await sha256(cached)) !== manifest.runtime.sha256
-    ) {
-      current();
-      const fetched = await fetchVerified(host.http, manifest.runtime.url, {
-        ...manifest.runtime,
-        limit: manifest.runtime.size,
-      });
-      current();
-      if (!fetched.ok) throw new Error(`运行时清单下载失败：${fetched.problem}`);
-      runtimeBytes = fetched.value;
-      // 宿主文本写入会转换换行；哈希绑定原始字节，缓存必须按二进制原子写入。
-      await files.writeBytes(cache, runtimeBytes, { atomic: true });
-    }
-    const runtimeManifest = readRuntimeManifest(
-      new TextDecoder().decode(runtimeBytes ?? undefined),
-    );
-    if (!runtimeManifest) throw new Error('运行时清单无效');
-    const hints = await (options.platform ?? readPlatformHints)();
-    current();
-    if (!runtimeRunsOn(runtimeManifest.arch, hints)) {
-      report({ phase: 'unsupported' });
-      return;
-    }
-    const install: ComponentInstallOptions = {
-      suffix: options.suffix ?? (() => crypto.randomUUID().replaceAll('-', '').slice(0, 6)),
-      pause: options.pause ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 30))),
-      current,
-      readLocal:
-        options.readLocal ??
-        ((relative, size) => readLocalComponent(relative, size, lifetime.signal)),
-      progress: (completed, total) => report({ phase: 'runtime', completed, total }),
-    };
-    report({ phase: 'runtime', completed: 0, total: runtimeManifest.parts.length });
-    const runtime = await installNodeRuntime(files, host, runtimeManifest, {
-      ...install,
-      selfTest: (runtime) =>
-        checkNodeRuntime(
-          host,
-          {
-            ...runtime,
-            directory: files.directory,
-            executable: files.path(runtime.executable),
-          },
-          current,
-        ),
-    });
-    current();
-    report({ phase: 'installing' });
-    const backend = await installBackend(
-      files,
-      host,
-      manifest.version,
-      manifest.backend,
-      runtime,
-      install,
-    );
+    const version = startup.session.version;
+    const backend = await prepareBackend(files, host, version, installOptions(current, report));
+    if (typeof backend === 'string') return report({ phase: backend });
+    const { runtime } = backend;
     current();
     report({ phase: 'connecting' });
     const connected = await connection.connect({
       directory: files.directory,
       executable: files.path(runtime.executable),
       entry: files.path(backend.entry),
-      version: manifest.version,
+      version: version.v,
       installId: startup.installId,
       sessionId: startup.session.sessionId,
       runtimeVersion: runtime.version,
@@ -223,6 +161,14 @@ export function startBackendBootstrap(
   return {
     status: atom((get) => get(state)),
     retry: run,
+    async prepareNext(files, version, report) {
+      await running;
+      const current = () => {
+        if (lifetime.signal.aborted) throw new Error('后端准备已取消');
+      };
+      current();
+      await prepareBackend(files, host, version, installOptions(current, report));
+    },
     dispose() {
       lifetime.abort();
       for (const off of offs) off();

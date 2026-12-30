@@ -140,13 +140,21 @@ const fluentProgressBar = {
   importNames: ['ProgressBar'],
   message: 'Import ProgressBar from kit/ProgressBar.tsx.',
 };
+// 对话框共用一种半透明模糊的底
+const fluentDialogSurface = {
+  name: '@fluentui/react-components',
+  importNames: ['DialogSurface'],
+  message: 'Import DialogSurface from theme/DialogSurface.tsx.',
+};
 // 浏览器自带的提示外观与节奏都不同，也不管文字有没有被截断
 const nativeTitle = {
   selector:
     "JSXOpeningElement[name.name=/^([a-z].*|Button|ToggleButton|Link|Tag|Text|Title[123]|Option|Metadata|MetadataItem)$/] > JSXAttribute[name.name='title']",
   message: 'Use data-tip (kit/TextTips.tsx) for text, or Tooltip (kit/Tooltip.tsx) for icon keys.',
 };
-const restrictedPaths = { paths: [...atomReaders, fluentTooltip, fluentProgressBar] };
+const restrictedPaths = {
+  paths: [...atomReaders, fluentTooltip, fluentProgressBar, fluentDialogSurface],
+};
 
 export default [
   {
@@ -240,6 +248,16 @@ export default [
     // 后两个文件里是跟着进度条走的歌词与画面预览，自带版式，自己处理 Esc
     files: ['src/kit/Tooltip.tsx', 'src/lyrics/SeekLyrics.tsx', 'src/video/VideoChapters.tsx'],
     rules: { 'no-restricted-imports': ['error', { paths: atomReaders }] },
+  },
+  {
+    // 视频标题的信息卡由悬停预览卡原地展开，两者同为实底面板
+    files: ['src/theme/DialogSurface.tsx', 'src/video/VideoTitle.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: [...atomReaders, fluentTooltip, fluentProgressBar] },
+      ],
+    },
   },
   {
     files: ['src/kit/ProgressBar.tsx'],

@@ -62,7 +62,6 @@ export function MainMenuButton({ className }: MainMenuButtonProps) {
   const unreadable = empty && menu.failure === 'read';
   return (
     <Menu
-      origin="trigger"
       {...menuCheckProps(menu.roots)}
       onOpenChange={(_, data) => data.open && void mainMenu.refresh()}
     >

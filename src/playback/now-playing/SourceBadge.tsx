@@ -181,8 +181,8 @@ function Spec({ text }: { readonly text: string }) {
 
 /**
  * 正在播放的在线曲目的音质徽章，看得出来自哪个平台：三道斜条的配色认平台，亮几道认音质，颜色由来源包的
- * `brand.stripes` 给；Apple Music 用它自己的标识（`brand.lossless`、`brand.lossy`）。补全的版本与没有给斜条的平台
- * （包括经 lxserver 的）用通用的格式标记
+ * `brand.stripes` 给；Apple Music 用它自己的标识（`brand.lossless`、`brand.lossy`）。补全的版本、已下载的文件与
+ * 没有给斜条的平台（包括经 lxserver 的）用通用的格式标记
  */
 export function SourceBadge({
   track,
@@ -203,6 +203,7 @@ export function SourceBadge({
   // 标准档写读出来的实际比特率
   const mark =
     tier &&
+    !menu.local &&
     (apple ? (
       <AppleMark
         tier={tier}

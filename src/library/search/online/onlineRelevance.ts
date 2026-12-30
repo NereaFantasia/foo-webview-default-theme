@@ -7,18 +7,28 @@ const MATCHED_SHARE = 0.3;
 
 const fold = (text: string) => text.normalize('NFKC').toLowerCase().replace(/['’‘]/g, '');
 
-function fieldsOf(track: MusicTrack): string {
+function fieldsOf(item: MusicTrack | MusicAlbum): string {
   return fold(
     [
-      track.title,
-      track.subtitle,
-      ...(track.aliases ?? []),
-      ...track.artists.flatMap((artist) => [artist.name, ...(artist.aliases ?? [])]),
-      track.album?.title,
+      item.title,
+      ...(item.aliases ?? []),
+      ...item.artists.flatMap((artist) => [artist.name, ...(artist.aliases ?? [])]),
+      ...('durationMs' in item ? [item.subtitle, item.album?.title] : []),
     ]
       .filter(Boolean)
       .join('\n'),
   );
+}
+
+/** 标题、别名、艺人与曲目的专辑名合起来是否含有全部查询词 */
+export function matchesQuery(text: string, item: MusicTrack | MusicAlbum): boolean {
+  const fields = fieldsOf(item);
+  return wordsOf(fold(text)).every((word) => fields.includes(word));
+}
+
+/** 查询词里写着这个标题 */
+export function mentionsTitle(text: string, { title }: MusicTrack | MusicAlbum): boolean {
+  return fold(text).includes(fold(title));
 }
 
 /**
@@ -29,14 +39,7 @@ export function relevantFirst<T extends MusicSearchItems[MusicSearchKind]>(
   text: string,
   items: readonly T[],
 ): readonly T[] {
-  const words = wordsOf(fold(text));
-  const matched = new Set(
-    items.filter((item) => {
-      if (!('durationMs' in item)) return false;
-      const fields = fieldsOf(item);
-      return words.every((word) => fields.includes(word));
-    }),
-  );
+  const matched = new Set(items.filter((item) => 'durationMs' in item && matchesQuery(text, item)));
   if (matched.size < items.length * MATCHED_SHARE) return items;
   return [...matched, ...items.filter((item) => !matched.has(item))];
 }

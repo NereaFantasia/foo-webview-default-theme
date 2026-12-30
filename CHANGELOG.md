@@ -2,6 +2,168 @@
 
 foo-webview-default-theme 每个版本的变化。主题里显示的更新日志和发行页正文都由这份文件生成，写法见 `src/update/changelogSource.ts` 开头的说明。
 
+## 0.5.2 - 2026-12-30
+
+### zh-CN
+
+#### 补全专辑信息，跨平台找歌
+
+本版本支持为本地专辑批量补写标签，并在搜索结果与艺人页列出当前平台没有的歌曲和专辑。更新主题后，请在「设置 > 关于」中一并更新已安装的在线音乐模块。
+
+::cover[批量补全专辑信息的列表与搜索结果]{src=.github/assets/whatsnew/0.5.2/cover.webp}
+
+:::split
+![核对专辑信息的对话框](.github/assets/whatsnew/0.5.2/info.webp)
+
+##### 补全专辑信息
+
+从网易云音乐、QQ 音乐与 MusicBrainz 查找日期、流派、厂牌、目录编号与条码，核对曲目和发行版本后写入文件标签。
+
+- 单张专辑：在右键菜单中选择「补全专辑信息」
+- 多张专辑：打开「专辑」页的「更多」菜单
+- 写入后，本次运行期间支持撤销
+
+::button[打开「专辑」]{to="theme:albums" primary}
+:::
+
+:::split{side=left}
+![搜索结果中列出的其他平台上的歌曲](.github/assets/whatsnew/0.5.2/elsewhere.webp)
+
+##### 其他平台的内容
+
+搜索结果与艺人页单独列出其他平台上的歌曲和专辑。当前平台无版权的歌曲标明所在平台，点击标识即可打开对应专辑。
+
+歌曲、专辑与艺人的右键菜单新增「在其他平台查找」。
+
+::button[设置查找范围]{to="theme:settings/music#online.elsewhereShow"}
+:::
+
+:::split
+![列出音源与输出规格的输出设备菜单](.github/assets/whatsnew/0.5.2/output.webp)
+
+##### 音源与输出规格
+
+播放栏的「输出设备」列出音源规格、ReplayGain、DSP 与送往设备的格式。使用 foobar2000 自带的独占输出，且音频数据未经改动时，显示 **Bit-Perfect**。
+
+::button[打开播放设置]{to="theme:settings/playback#player.outputDevice"}
+:::
+
+:::note
+**更新渠道**
+
+新增「每日构建」渠道，包含尚未正式发布的功能，可能不稳定。默认使用正式版，支持随时切换。
+
+::button[选择更新渠道]{to="theme:settings/about#update.channelTitle"}
+:::
+
+::::cards
+:::card[更新进度]{icon=update}
+自本版本起，更新时显示下载量与安装进度。需要多次重启时仅确认一次，其余步骤自动完成。
+:::
+:::card[下载与播放]{icon=player}
+Apple Music 立体声曲目的下载上限提高至 1 GiB，超出时改用较低的音质。播放已下载的曲目时，音质标记显示本地文件的格式。
+:::
+:::card[译名与发行信息]{icon=library}
+艺人、专辑与歌曲显示平台提供的译名。专辑页的曲目表下方列出发行日期、厂牌、目录编号与版权信息。
+:::
+::::
+
+::button[管理在线音乐模块]{to="theme:settings/about#online.components"}
+
+:::details[改进]
+- 音量、输出设备与消息中心等浮层从对应的按键展开，对话框采用半透明模糊背景。
+- 更新完成后，自动清理不再使用的本地服务、运行环境与组件安装包。
+:::
+
+:::details[修复]
+- 修复已下载曲目的制作名单与分析资料无法保存或读取的问题。文件保留来源标签时，联网打开单曲页即可补取平台仍提供的资料，无需重新下载音频。
+- 修复部分 QQ 音乐专辑因个别曲目下架而无法打开，以及多位歌手的署名连成一个名字的问题。
+- 修复酷狗音乐未按所选音质播放的问题。账号权益不支持的音质显示为不可用。
+- 修复播放整张专辑时，遇到过大或格式不兼容的音频即停止的问题。
+- 修复登录信息无法保存时仍显示登录成功的问题。Apple Music 登录遇到设备数量上限或需要接受服务条款时，显示具体原因。
+- 修复 Last.fm 拒绝 API 密钥或要求浏览器验证时，艺人简介未显示原因的问题。
+:::
+
+### en
+
+#### Fill in album info and find music across services
+
+This release writes missing tags to multiple albums at once, and lists songs and albums that the current service lacks in search results and on artist pages. After updating the theme, update the installed online music modules under Settings > About as well.
+
+::cover[Album info lookup and search results]{src=.github/assets/whatsnew/0.5.2/cover-en.webp}
+
+:::split
+![Dialog for reviewing album info](.github/assets/whatsnew/0.5.2/info-en.webp)
+
+##### Fill in album info
+
+Looks up the date, genre, label, catalog number and barcode on NetEase Cloud Music, QQ Music and MusicBrainz. Compare the tracks and editions, then write the selected fields to the file tags.
+
+- One album: select Fill in album info in its context menu
+- Multiple albums: open the More menu on the Albums page
+- Changes can be undone during the current session
+
+::button[Open Albums]{to="theme:albums" primary}
+:::
+
+:::split{side=left}
+![Songs on other services in search results](.github/assets/whatsnew/0.5.2/elsewhere-en.webp)
+
+##### Content from other services
+
+Search results and artist pages list songs and albums available on other services. Songs that are not licensed on the current service show where they are available; select the mark to open the album there.
+
+Context menus for songs, albums and artists add Find on other services.
+
+::button[Choose services]{to="theme:settings/music#online.elsewhereShow"}
+:::
+
+:::split
+![Output device menu with source and output formats](.github/assets/whatsnew/0.5.2/output-en.webp)
+
+##### Source and output formats
+
+Output device in the player bar lists the source format, ReplayGain, DSP and the format sent to the device. **Bit-Perfect** appears when foobar2000 uses its built-in exclusive output and the audio data is unchanged.
+
+::button[Open playback settings]{to="theme:settings/playback#player.outputDevice"}
+:::
+
+:::note
+**Update channel**
+
+The new Nightly channel includes unreleased features and may be unstable. Stable is the default, and the channel can be changed at any time.
+
+::button[Choose an update channel]{to="theme:settings/about#update.channelTitle"}
+:::
+
+::::cards
+:::card[Update progress]{icon=update}
+Starting with this version, updates show the download size and installation progress. When several restarts are needed, confirm once and the remaining steps run automatically.
+:::
+:::card[Downloads and playback]{icon=player}
+Apple Music stereo downloads support files up to 1 GiB and fall back to a lower quality beyond that. Downloaded tracks show the format of the local file.
+:::
+:::card[Translations and release details]{icon=library}
+Artists, albums and songs show translated names provided by the service. Album pages list the release date, label, catalog number and copyright below the tracks.
+:::
+::::
+
+::button[Manage online music modules]{to="theme:settings/about#online.components"}
+
+:::details[Improved]
+- Volume, output device, message center and similar panels expand from their buttons, and dialogs use a translucent, blurred background.
+- Local service, runtime and component files that are no longer used are removed after an update.
+:::
+
+:::details[Fixed]
+- Fixed credits and analysis for downloaded songs that could not be saved or read. If the file still has its source tag, open the song page while online to retrieve the details that the service still provides. The audio does not need to be downloaded again.
+- Fixed QQ Music albums that could not be opened when some tracks had been removed, and names of multiple artists that were joined into one.
+- Fixed Kugou Music not using the selected quality. Options not included in the account are unavailable.
+- Fixed playback of a whole album stopping at audio that was too large or in an incompatible format.
+- Fixed sign-in being reported as successful when the sign-in details could not be saved. Apple Music now explains when the device limit is reached or the terms of service must be accepted.
+- Fixed artist biographies not explaining why Last.fm rejected an API key or required browser verification.
+:::
+
 ## 0.5.1 - 2026-12-28
 
 ### zh-CN
@@ -24,48 +186,112 @@ Fixed an issue in theme version 0.5.0 that prevented you from signing in to Appl
 
 本版本重新设计了窗口布局、菜单与控件、动效及主要页面，新增单曲页与声谱图，并为沉浸视图加入 CD 盒与流动亮片。在线音乐改为按需下载的独立模块，新增 Apple Music、QQ 音乐、酷狗音乐与哔哩哔哩。需要 foo_ui_webview2 2.4.0 或更高版本。
 
-- [window] **界面重新设计** 侧边栏、主视图与右侧卡的布局由播放栏位置决定，主视图的圆角、边线、阴影与留白可调整。播放栏新增「顶部悬浮栏」，其余三种位置重新设计，并提供完整、标准与紧凑三种大小。菜单与下拉列表统一采用 Windows 11 系统菜单的样式，按键、查找框、提示与通知采用新的样式，页面切换与菜单开合的动效重新编排。
-- [palette] **页面重新设计** 首页新增「今日精选」与「那年今日」。专辑、歌单与艺人页采用新的页头，背景光晕取自封面或头像的颜色。封面墙每行铺满可用宽度，专辑曲目在原位展开。搜索、右侧卡、迷你播放器、托盘菜单与设置页采用新的版式。歌曲、专辑与播放列表页的筛选移至左侧独立栏，各项取值相互联动。
-- [player] **单曲页** 集中显示曲目的歌词、波形、响度、声谱图、标签与文件信息，支持编辑标签，并可与媒体库中的其他版本对比。声谱图支持放大、更换配色与保存为图片。
-- [palette] **CD 盒与流动亮片** Coverflow 新增「阶梯」与「书架」两种 CD 盒样式，支持打开、翻面，以及取出歌词本翻阅。在空白区域横向拖动可连续切换 CD 盒，显示内容可在队列与专辑之间切换。视图背景新增「流动亮片」，配色取自封面，亮片随鼓点翻转。
-- [search] **在线音乐模块** 各平台改为独立模块，可在「设置 > 关于」中下载、更新或卸载。除网易云音乐与在线音源服务外，新增 Apple Music，以及支持扫码登录的 QQ 音乐、酷狗音乐与哔哩哔哩。模块支持单独更新，无需等待主题发布新版本。搜索结果同时包含媒体库与在线音乐，支持搜索 MV，并可在搜索下拉中切换平台。
-- [player] **Apple Music** 无需登录即可搜索，并浏览榜单与类别。登录已订阅的 Apple 账号后，可播放曲目与 MV，并使用官方歌词，曲目音质最高为 Hi-Res（192 kHz）。提供杜比全景声版本的曲目，可选择适用于耳机或扬声器的混音。「收藏」页展示账号的资料库，支持向资料库添加与从中删除内容，喜爱过的曲目标有星号。登录将占用 Apple 账号的 1 个授权设备名额。
-- [library] **发现、个人推荐与账号收藏** 新增「发现」页，提供各平台的新歌、新碟、榜单与歌单。登录后，首页显示个人推荐、电台与账号的最近播放。「收藏」页可查看平台账号中的收藏，网易云音乐、QQ 音乐与 Apple Music 支持将收藏写入账号。
-- [player] **视频** 支持外挂与内嵌字幕、章节、多音频流、音画同步调整、逐帧前进与后退，以及画质切换。支持直接播放哔哩哔哩视频与在线曲目的 MV，音频由 foobar2000 输出。
+::cover[主窗口、沉浸视图与迷你播放器]{src=.github/assets/whatsnew/0.5.0/cover.webp}
 
-##### 改进与修复
+:::split
+![顶部悬浮栏与专辑页](.github/assets/whatsnew/0.5.0/overhead.webp)
 
+##### 界面重新设计
+
+侧边栏、主视图与右侧卡的布局由播放栏位置决定，菜单与下拉列表采用 Windows 11 系统菜单的样式。
+
+- 播放栏新增**顶部悬浮栏**
+- 完整、标准与紧凑三种大小
+- 圆角、边线、阴影与留白可调整
+
+::button[设置播放栏]{to="theme:settings/appearance#settings.playerBarCard" primary}
+::button[设置主视图边框]{to="theme:settings/appearance#settings.mainFrame"}
+:::
+
+:::split{side=left}
+![打开的 CD 盒](.github/assets/whatsnew/0.5.0/jewel.webp)
+
+##### CD 盒
+
+Coverflow 新增**阶梯**与**书架**两种样式，支持打开、翻面，以及取出歌词本翻阅。在空白区域横向拖动可连续切换 CD 盒。
+
+::button[打开沉浸视图]{to="theme:nowPlaying"}
+:::
+
+::::cards
+:::card[单曲页]
+![单曲页的声谱图](.github/assets/whatsnew/0.5.0/song.webp)
+
+集中显示歌词、波形、响度、声谱图与标签，并可与媒体库中的其他版本对比。
+:::
+:::card[左侧筛选栏]
+![专辑页左侧的筛选栏](.github/assets/whatsnew/0.5.0/filter.webp)
+
+歌曲、专辑与播放列表页的筛选移至左侧独立栏，各项取值相互联动。
+:::
+:::card[流动亮片]
+![沉浸视图的流动亮片背景](.github/assets/whatsnew/0.5.0/immersive.webp)
+
+配色取自封面，亮片随鼓点翻转。
+:::
+::::
+
+##### 在线音乐
+
+各平台改为独立模块，可单独下载、更新或卸载，无需等待主题发布新版本。
+
+::::cards
+:::card[Apple Music]{icon=player}
+无需登录即可搜索与浏览。登录已订阅的账号后，可播放曲目与 MV，音质最高为 Hi-Res（192 kHz）。登录将占用 1 个授权设备名额。
+:::
+:::card[QQ 音乐、酷狗音乐与哔哩哔哩]{icon=search}
+支持扫码登录。搜索结果同时包含媒体库与在线音乐，并可在搜索下拉中切换平台。
+:::
+:::card[发现与个人推荐]{icon=library}
+「发现」页提供新歌、新碟、榜单与歌单。登录后，首页显示个人推荐、电台与最近播放。
+:::
+:::card[视频]{icon=player}
+支持字幕、章节、多音频流与画质切换，可直接播放哔哩哔哩视频与在线曲目的 MV。
+:::
+::::
+
+::button[管理在线音乐模块]{to="theme:settings/about#online.components"}
+::button[打开「发现」]{to="theme:discover"}
+
+:::details[新增]
 - 支持将专辑、曲目与外部文件拖入播放列表或队列，播放列表中的曲目可拖动排序。
 - 迷你播放器支持展开显示歌词、队列与播放历史。
-- 「编辑首页」改为右侧面板，首页在旁边照常显示，改动立即生效。各行带内容缩略图，关闭的行保留原位，「恢复默认」可撤销；右键点击行标题可直接将该行从首页隐藏。
 - 新增在线曲目下载，支持将网易云音乐、QQ 音乐、酷狗音乐与哔哩哔哩的曲目保存为本地文件，并写入标签与封面。可下载的音质取决于账号权益。此功能默认关闭，可在「设置 > 在线音乐」的「下载」中启用。在线播放已下载的曲目时读取本地文件；下载页显示速率与剩余时间，支持升级音质、全部重试与移入回收站。
-- 「设置 > 常规」新增「备份与还原」，支持导出与导入主题设置及本地收藏。设置页支持按名称、选项与拼音查找。
-- 新增系统范围的播放与窗口快捷键、托盘图标的点击动作、睡眠定时，以及在线音乐的网络代理设置。
+- 「设置 > 常规」新增[「备份与还原」](theme:settings/general#settings.backup)，支持导出与导入主题设置及本地收藏。设置页支持按名称、选项与拼音查找。
+- 新增[系统范围的播放与窗口快捷键](theme:settings/shortcuts#settings.hotkeys)、托盘图标的点击动作、睡眠定时，以及在线音乐的网络代理设置。
 - 「启动时打开」新增「上次的页面」选项。foobar2000 重启后，播放队列恢复至上次的曲目与进度，并保持暂停状态。
 - 登录网易云音乐、QQ 音乐或 Apple Music 后，可根据单曲创建电台，播放期间可恢复原队列。队列新增「自动播放」，启用后，队列剩余曲目不多时在末尾接上相似歌曲，默认关闭。
-- 队列页可清空接下来的曲目，播放历史的入口移到左上角。
-- 「设置 > 在线音乐」新增「首选平台」。指定后，搜索采用该平台，直至另行选择来源；打开「收藏」页以及使用媒体库曲目创建电台时，同样优先采用。首页与「发现」页显示全部平台时，该平台的内容排列在前。
-- 队列中「接下来」的曲目支持移除、拖动与上下移动，播放历史改为整页显示，支持查找与多选。
-- 各处右键菜单的分组与顺序保持一致，菜单高度以窗口可用区域为限。
-- 文件标签或平台标注为纯音乐的曲目，不再到在线来源查找歌词。
+- 「设置 > 在线音乐」新增[「首选平台」](theme:settings/music#online.preferredPlatform)。指定后，搜索采用该平台，直至另行选择来源；打开「收藏」页以及使用媒体库曲目创建电台时，同样优先采用。首页与「发现」页显示全部平台时，该平台的内容排列在前。
 - 支持按自定义字符串归并专辑，以及按自定义字符串对歌曲、专辑与播放列表排序。
-- 艺人页的专辑与参与作品支持按年份或名称排序。对于仅参与其他专辑的艺人，页面列出其参与的曲目。
 - 正在播放的曲目移出可视区域后，表格右下角显示定位按键。
 - 从播放列表移除或发送曲目后，可通过通知撤销操作。
 - 本地动图封面与平台提供的动态封面可在单曲页、在线专辑页、迷你播放器与沉浸视图中播放。
 - 歌词页与沉浸视图新增「重新读取歌词」，歌词来源以平台图标标示。
+- 主题在本机保存收听记录，用于首页的推荐与统计，可在「设置 > 常规」中关闭或清除。登录网易云音乐、QQ 音乐或 Apple Music 后，可选择将播放记录同步至账号，此功能默认关闭。
+:::
+
+:::details[改进]
+- 「编辑首页」改为右侧面板，首页在旁边照常显示，改动立即生效。各行带内容缩略图，关闭的行保留原位，「恢复默认」可撤销；右键点击行标题可直接将该行从首页隐藏。
+- 队列页可清空接下来的曲目，播放历史的入口移到左上角。
+- 队列中「接下来」的曲目支持移除、拖动与上下移动，播放历史改为整页显示，支持查找与多选。
+- 各处右键菜单的分组与顺序保持一致，菜单高度以窗口可用区域为限。
+- 文件标签或平台标注为纯音乐的曲目，不再到在线来源查找歌词。
+- 艺人页的专辑与参与作品支持按年份或名称排序。对于仅参与其他专辑的艺人，页面列出其参与的曲目。
 - 「信息中心」更名为「消息中心」，通知按类别整理。在线音乐模块有新版本，或播放本地杜比全景声文件而缺少解码组件时，消息中心会显示提醒。
 - 窗口隐藏时，可通过托盘菜单控制播放、音量与播放顺序。
-- 主题在本机保存收听记录，用于首页的推荐与统计，可在「设置 > 常规」中关闭或清除。登录网易云音乐、QQ 音乐或 Apple Music 后，可选择将播放记录同步至账号，此功能默认关闭。
 - 封面、整轨分析结果与在线列表缓存在本地，可在「设置 > 常规」中查看占用与清理。
 - 减少大型媒体库下的重复计算，并降低沉浸视图、首页、队列与侧边栏的绘制开销。
 - 图片在完整载入后显示，不再自上而下逐步呈现。
+:::
+
+:::details[修复]
 - 修复个别艺人照片加载失败时，整个照片区域显示错误的问题。
 - 修复白色或浅色封面取色不准确，以及黑白封面回退至默认强调色的问题。
 - 修复切换视频、跳转进度以及进入或退出全窗口时，出现黑屏或重新加载的问题。
 - 修复菜单与下拉列表超出窗口范围或被标题栏遮挡的问题。
 - 修复按键、菜单与面板动画结束后，文字与图标模糊或偏移的问题。
 - 修复缓存文件暂时无法读取时，原有内容被覆盖的问题。
+:::
 
 ### en
 
@@ -73,48 +299,112 @@ Fixed an issue in theme version 0.5.0 that prevented you from signing in to Appl
 
 This release redesigns the window layout, menus and controls, motion, and the main pages. It adds a song page with a spectrogram, and CD cases and a Glitter background in the immersive view. Online music is now provided as modules downloaded on demand, with Apple Music, QQ Music, Kugou Music and Bilibili added. Requires foo_ui_webview2 2.4.0 or later.
 
-- [window] **Redesigned interface** The player bar position determines the arrangement of the sidebar, the main view and the right panel, and the corners, outline, shadow and margins of the main view are adjustable. The player bar adds a top floating position; the other three are redesigned and available in full, standard and compact sizes. Menus and drop-down lists adopt the style of Windows 11 system menus. Buttons, search boxes, tooltips and notifications are restyled, and page and menu transitions have been revised.
-- [palette] **Redesigned pages** Home introduces Today's picks and On this day. Album, playlist and artist pages have new headers with a background glow derived from the cover or portrait. Each row of the album wall fills the available width, and album tracks expand in place. Search, the right panel, the mini player, the tray menu and Settings have new layouts. Filters on Songs, Albums and playlist pages are moved to a separate pane on the left, where the available values update with each other.
-- [player] **Song page** Displays the lyrics, waveform, loudness, spectrogram, tags and file details of a track on a single page, with support for editing tags and comparing other versions in the library. The spectrogram can be enlarged, recolored and saved as an image.
-- [palette] **CD cases and Glitter** Coverflow introduces two CD case styles, Staircase and Shelf. Cases can be opened and turned over, and the booklet can be taken out and read. Dragging an empty area horizontally moves through the cases, and the content can be switched between the queue and albums. The new Glitter background derives its colors from the cover, with flakes that flip with the beat.
-- [search] **Online music modules** Each online platform is now a separate module that can be downloaded, updated or uninstalled under Settings > About. Apple Music is added alongside NetEase Cloud Music and the online source service, together with QQ Music, Kugou Music and Bilibili, which support QR code sign-in. Modules are updated independently of theme releases. Search results include both the library and online music, music videos can be searched, and the platform can be switched in the search drop-down.
-- [player] **Apple Music** Searching and browsing charts and categories does not require signing in. Signing in with a subscribed Apple account enables playback of songs and music videos, with song quality up to Hi-Res (192 kHz), and access to the official lyrics. Tracks with a Dolby Atmos version offer a mix for headphones or speakers. Favorites displays the library of the account, where items can be added and removed, and loved songs are marked with a star. Signing in occupies one of the authorized device slots of the Apple account.
-- [library] **Discover, personal recommendations and account favorites** The new Discover page provides new songs, new albums, charts and playlists from each platform. After signing in, Home displays personal recommendations, radio and the recently played items of the account. Favorites can display the favorites stored in platform accounts, and NetEase Cloud Music, QQ Music and Apple Music support saving favorites to the account.
-- [player] **Video** Supports external and embedded subtitles, chapters, multiple audio streams, audio and video sync adjustment, frame stepping and quality selection. Bilibili videos and music videos of online tracks can be played directly, with audio output by foobar2000.
+::cover[Main window, immersive view and mini player]{src=.github/assets/whatsnew/0.5.0/cover-en.webp}
 
-##### Improvements and fixes
+:::split
+![Top floating player bar on the album page](.github/assets/whatsnew/0.5.0/overhead-en.webp)
 
+##### Redesigned interface
+
+The player bar position determines the arrangement of the sidebar, the main view and the right panel. Menus and drop-down lists adopt the style of Windows 11 system menus.
+
+- New **top floating** player bar
+- Full, standard and compact sizes
+- Adjustable corners, outline, shadow and margins
+
+::button[Player bar settings]{to="theme:settings/appearance#settings.playerBarCard" primary}
+::button[Main view settings]{to="theme:settings/appearance#settings.mainFrame"}
+:::
+
+:::split{side=left}
+![An open CD case](.github/assets/whatsnew/0.5.0/jewel-en.webp)
+
+##### CD cases
+
+Coverflow introduces two styles, **Staircase** and **Shelf**. Cases can be opened and turned over, and the booklet can be taken out and read. Drag an empty area horizontally to move through the cases.
+
+::button[Open the immersive view]{to="theme:nowPlaying"}
+:::
+
+::::cards
+:::card[Song page]
+![Spectrogram on the song page](.github/assets/whatsnew/0.5.0/song-en.webp)
+
+Lyrics, waveform, loudness, spectrogram and tags on a single page, with comparison to other versions in the library.
+:::
+:::card[Filter pane]
+![Filter pane on the album page](.github/assets/whatsnew/0.5.0/filter-en.webp)
+
+Filters on Songs, Albums and playlist pages are moved to a separate pane on the left, where the available values update with each other.
+:::
+:::card[Glitter]
+![Glitter background in the immersive view](.github/assets/whatsnew/0.5.0/immersive.webp)
+
+Colors come from the cover, and flakes flip with the beat.
+:::
+::::
+
+##### Online music
+
+Each platform is now a separate module that can be downloaded, updated or uninstalled independently of theme releases.
+
+::::cards
+:::card[Apple Music]{icon=player}
+Searching and browsing do not require signing in. A subscribed account enables playback of songs and music videos, with quality up to Hi-Res (192 kHz). Signing in occupies one authorized device slot.
+:::
+:::card[QQ Music, Kugou Music and Bilibili]{icon=search}
+Support QR code sign-in. Search results include both the library and online music, and the platform can be switched in the search drop-down.
+:::
+:::card[Discover and recommendations]{icon=library}
+Discover provides new songs, new albums, charts and playlists. After signing in, Home displays recommendations, radio and recently played items.
+:::
+:::card[Video]{icon=player}
+Supports subtitles, chapters, multiple audio streams and quality selection. Bilibili videos and music videos of online tracks can be played directly.
+:::
+::::
+
+::button[Manage modules]{to="theme:settings/about#online.components"}
+::button[Open Discover]{to="theme:discover"}
+
+:::details[New]
 - Albums, tracks and external files can be dragged into playlists or the queue, and tracks within a playlist can be reordered by dragging.
 - The mini player expands to display lyrics, the queue and playback history.
-- Edit Home now opens in a panel on the right while Home stays visible, and changes apply immediately. Each row shows a thumbnail of its content, rows that are turned off keep their position, and Restore defaults can be undone. Right-click a row title to hide that row from Home.
 - Added online track downloads. Tracks from NetEase Cloud Music, QQ Music, Kugou Music and Bilibili can be saved as local files with tags and cover art. The available quality depends on the account. This feature is off by default and can be enabled in Downloads under Settings > Online music. Downloaded tracks played online are read from the local file. The Downloads page shows speed and remaining time, and supports quality upgrades, retrying all items and moving files to the Recycle Bin.
-- Added Backup and restore under Settings > General for exporting and importing theme settings and local favorites. Settings can be searched by name or option.
-- Added system-wide shortcuts for playback and windows, configurable click actions for the tray icon, a sleep timer, and proxy settings for online music.
+- Added [Backup and restore](theme:settings/general#settings.backup) under Settings > General for exporting and importing theme settings and local favorites. Settings can be searched by name or option.
+- Added [system-wide shortcuts](theme:settings/shortcuts#settings.hotkeys) for playback and windows, configurable click actions for the tray icon, a sleep timer, and proxy settings for online music.
 - Last page is available as a startup page. After foobar2000 restarts, the queue is restored to the last track and position in a paused state.
 - After signing in to NetEase Cloud Music, QQ Music or Apple Music, a station can be created from a song, and the previous queue can be restored during playback. When Autoplay is enabled in the queue, similar songs are added to the end as the queue runs low. Autoplay is off by default.
-- The tracks up next in the queue can be cleared, and playback history opens from the top left of the queue page.
-- Added Preferred platform under Settings > Online music. It is used by search until a source is selected, when Favorites is opened, and when a station is created from a library track. When Home and Discover show all platforms, its content is listed first.
-- Tracks under Up next in the queue can be removed, dragged, and moved up or down. Playback history is presented as a full page with search and multiple selection.
-- Context menus share the same grouping and order throughout the theme, and use the available height of the window.
-- Lyrics are not searched online for tracks marked as instrumental by their tags or platform.
+- Added [Preferred platform](theme:settings/music#online.preferredPlatform) under Settings > Online music. It is used by search until a source is selected, when Favorites is opened, and when a station is created from a library track. When Home and Discover show all platforms, its content is listed first.
 - Albums can be grouped by a custom string, and songs, albums and playlists can be sorted by a custom string.
-- Albums and appearances on artist pages can be sorted by year or name. For artists without albums of their own, the page lists the tracks on which they appear.
 - When the playing track moves out of view, a button for locating it appears in the lower-right corner of the table.
 - Removing tracks from a playlist or sending them to another one can be undone from the notification.
 - Local animated covers and animated covers provided by online platforms are played on the song page, on online album pages, in the mini player and in the immersive view.
 - Added Reload lyrics to the lyrics page and the immersive view. Lyrics sources are now identified by platform icons.
+- The theme stores a listening history on this computer for the recommendations and statistics on Home, which can be turned off or cleared under Settings > General. After signing in to NetEase Cloud Music, QQ Music or Apple Music, plays can be synced to the account; this feature is off by default.
+:::
+
+:::details[Improved]
+- Edit Home now opens in a panel on the right while Home stays visible, and changes apply immediately. Each row shows a thumbnail of its content, rows that are turned off keep their position, and Restore defaults can be undone. Right-click a row title to hide that row from Home.
+- The tracks up next in the queue can be cleared, and playback history opens from the top left of the queue page.
+- Tracks under Up next in the queue can be removed, dragged, and moved up or down. Playback history is presented as a full page with search and multiple selection.
+- Context menus share the same grouping and order throughout the theme, and use the available height of the window.
+- Lyrics are not searched online for tracks marked as instrumental by their tags or platform.
+- Albums and appearances on artist pages can be sorted by year or name. For artists without albums of their own, the page lists the tracks on which they appear.
 - The message center has a new layout and organizes notifications by type. It displays a reminder when an online music module has a new version, or when a local Dolby Atmos file requires a decoder component.
 - Playback, volume and playback order can be controlled from the tray menu while the window is hidden.
-- The theme stores a listening history on this computer for the recommendations and statistics on Home, which can be turned off or cleared under Settings > General. After signing in to NetEase Cloud Music, QQ Music or Apple Music, plays can be synced to the account; this feature is off by default.
 - Covers, whole-track analysis results and online lists are cached locally. Their size can be viewed and cleared under Settings > General.
 - Reduced repeated computation with large libraries, and the rendering cost of the immersive view, Home, the queue and the sidebar.
 - Images are displayed once fully loaded instead of progressively from the top.
+:::
+
+:::details[Fixed]
 - Fixed an error covering the entire photo area when a single artist photo failed to load.
 - Fixed inaccurate colors extracted from white or pale covers, and black-and-white covers falling back to the default accent color.
 - Fixed black frames or reloading when switching videos, seeking, or entering and exiting the full-window view.
 - Fixed menus and drop-down lists extending beyond the window or being covered by the title bar.
 - Fixed blurred or shifted text and icons after button, menu and panel animations.
 - Fixed cached content being overwritten when a cache file was temporarily unreadable.
+:::
 
 ## 0.4.1 - 2026-11-16
 

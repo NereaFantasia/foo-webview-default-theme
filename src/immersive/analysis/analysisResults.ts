@@ -2,6 +2,7 @@ import metadata from '../../../package.json' with { type: 'json' };
 import { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../../host/hostCall.ts';
 import { trackAbilities } from '../../host/trackOrigin.ts';
+import { isNightlyVersion } from '../../kit/nightlyVersion.ts';
 import type { AnalysisCacheClient } from '../../server/analysisCache.ts';
 import { ANALYSIS_CACHE_ENTRY_LIMIT } from '../../server/analysisCacheProtocol.ts';
 import { onlineKey, onlineRefOf } from '../../playback/onlineTracks.ts';
@@ -16,6 +17,10 @@ import type { AnalysisResult, PcmTrack, ResultCache } from './trackAnalysis.ts';
  * 旧结果按最近使用淘汰
  */
 const FORMAT = { analysis: 8, dynamics: 2 };
+/** 每日构建只取主、次版本，免得每天重算；其间算法变了靠 `FORMAT` 作废 */
+const CACHE_VERSION = isNightlyVersion(metadata.version)
+  ? metadata.version.split('.', 2).join('.')
+  : metadata.version;
 /** 文件大小与修改时间（精确到秒）一次求出；方括号让缺的字段求成空串 */
 const FILE_STAMP = '[%filesize%]|[%last_modified%]';
 
@@ -203,7 +208,7 @@ function resultCache<T>(
         const key =
           kind === 'dynamics' && track.dynamicsKey
             ? track.dynamicsKey
-            : await digest([FORMAT[kind], metadata.version, kind, id].join('\n'));
+            : await digest([FORMAT[kind], CACHE_VERSION, kind, id].join('\n'));
         const data = await client.get(key, signal);
         let value: T | null = null;
         try {

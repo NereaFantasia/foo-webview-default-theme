@@ -16,6 +16,7 @@ import {
   KIND_ORDER,
   RELEASE_SORT_FIELDS,
   findReleases,
+  insertReleases,
   kindOptions,
   layoutReleases,
   mergeReleases,
@@ -31,6 +32,7 @@ import {
   type ReleaseSortField,
   type VersionOption,
 } from './artistReleases.ts';
+import { useExtraAlbums } from './useArtistSupplement.ts';
 
 /** 专辑墙页里检索、排序、种类与版本过滤的状态 */
 export interface ReleaseView {
@@ -152,7 +154,7 @@ export interface ArtistReleases {
     readonly kinds: { readonly shown: boolean; readonly options: readonly KindOption[] };
     readonly versions: { readonly shown: boolean; readonly options: readonly VersionOption[] };
   };
-  /** 过滤后的匹配专辑总数 */
+  /** 过滤后的匹配专辑总数，不含从别的平台补进来的 */
   readonly count: number;
   /** 有查找词或种类、版本筛选：筛出来的结果不靠滚动自动续取，由用户点加载更多 */
   readonly filtering: boolean;
@@ -184,7 +186,12 @@ export function useArtistReleases(
   locale: string,
   focus: ReleaseFocus,
 ): ArtistReleases {
-  const { ref, state, layout, retry, more } = useArtistLayout(artist);
+  const { ref, state, layout: own, retry, more } = useArtistLayout(artist);
+  const extra = useExtraAlbums(
+    useMemo(() => (ref && name ? { ref, name, tracks: [] } : null), [ref, name]),
+    state,
+  );
+  const layout = useMemo(() => own && insertReleases(own, extra), [own, extra]);
   const albums = state?.albums;
   const [view, setView] = useState<ReleaseView>(() => ({ ...FRESH, ...focus.initial }));
   const collator = useMemo(
@@ -264,7 +271,9 @@ export function useArtistReleases(
     view,
     sections,
     facets,
-    count: sections.reduce((sum, section) => sum + section.albums.length, 0),
+    count: sections
+      .flatMap((section) => section.albums)
+      .filter((album) => album.ref.platform === ref?.platform).length,
     filtering: text !== '' || view.kinds.size > 0 || view.versions.size > 0,
     search: {
       active: online,

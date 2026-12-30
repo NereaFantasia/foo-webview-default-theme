@@ -69,13 +69,17 @@ import {
 import { ONLINE_FILTER_CODEC, useOnlineFilter, type OnlineFilterView } from './useOnlineFilter.ts';
 import { useOnlineFilterSurface } from './useOnlineFilterSurface.ts';
 import styles from './OnlineResults.module.css';
+import { ElsewhereAlbums } from './ElsewhereAlbums.tsx';
+import { elsewhereHeadings } from './ElsewhereMark.tsx';
+import { useOpenElsewhere } from './useElsewhere.ts';
+import { useAlbumSupplement, useSearchSupplement } from './useSearchSupplement.ts';
 import { usePlayMv } from './usePlayMv.ts';
 import { useScrollBack } from '../useScrollBack.ts';
 import { useTabsTier } from '../useTabsTier.ts';
 import { useWatchMv } from './useWatchMv.ts';
 
 const TRACK_CELL = { width: null, height: 40, stretch: true } as const;
-const keyOfTrack = (track: MusicTrack) => track.ref.id;
+const keyOfTrack = (track: MusicTrack) => onlineKey(track.ref);
 const playsOnEnter = () => true;
 /** 字段▾与筛选两枚键的宽度，像素：带文字与只留图标 */
 const TOOLS_WIDTH = { labelled: 220, icons: 72 };
@@ -115,6 +119,8 @@ const SLOT = createSnapshotSlot<OnlineSnapshot>({
     },
   },
 });
+
+const NO_TRACKS: readonly MusicTrack[] = [];
 
 /** 切到媒体库范围时记下的在线范围现场，切回来照它恢复；只对同一个查询词有效 */
 export interface OnlineResume {
@@ -177,7 +183,9 @@ export function OnlineResults({
       ? resume.current.view
       : null,
   );
-  const [active, setActive] = useState<string | null>(resumed ? resumed.active : (focus ?? null));
+  const [active, setActive] = useState<string | null>(
+    resumed ? resumed.active : focus ? onlineKey({ platform, id: focus }) : null,
+  );
   const focusing = useRef(resumed ? undefined : focus);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const { restore: restoreScroll, cancel: cancelRestore } = useScrollBack();
@@ -219,6 +227,25 @@ export function OnlineResults({
   }, [prefetching, tracks.length, search]);
   // 只有「曲目」分类按字段与条件筛；「全部」里的预览仍是取到的原样
   const queue = category === 'tracks' ? filtering.shown : tracks;
+  const found = useSearchSupplement(
+    text,
+    platform,
+    tracks,
+    kinds.track.status === 'ready' &&
+      tracks.length > 0 &&
+      !videos &&
+      (category === 'all' || category === 'tracks'),
+  );
+  // 筛选只管这个平台的结果，筛着时不混进别的平台的歌
+  const elsewhere = category === 'tracks' && filtering.active ? NO_TRACKS : found;
+  const listed = useMemo(() => [...elsewhere, ...filtering.shown], [elsewhere, filtering.shown]);
+  const openElsewhere = useOpenElsewhere();
+  const elsewhereAlbums = useAlbumSupplement(
+    text,
+    platform,
+    kinds.album.items,
+    kinds.album.status === 'ready' && !videos && (category === 'all' || category === 'albums'),
+  );
   // 「全部」只取这个平台搜得了的类；平台搜不了的分类选不上
   const wanted = useMemo(
     () => (category === 'all' ? searchable : [KIND_OF[category]]),
@@ -318,7 +345,13 @@ export function OnlineResults({
     (track: MusicTrack): unknown => {
       setNotice(null);
       if (watchMv(track)) return undefined;
-      return player.play(queue, queue.indexOf(track), onlineSearchSource(text)).then((ok) => {
+      const index = queue.indexOf(track);
+      // 别的平台的歌不在这一批结果里，单独放
+      const playing =
+        index < 0
+          ? player.play([track], 0, onlineSearchSource(text))
+          : player.play(queue, index, onlineSearchSource(text));
+      return playing.then((ok) => {
         if (!ok) setNotice('songs.playFailed');
       });
     },
@@ -327,9 +360,10 @@ export function OnlineResults({
   const activate = useCallback(
     (track: MusicTrack): unknown => {
       setActive(keyOfTrack(track));
-      return blocked(track) ? undefined : play(track);
+      const foreign = elsewhere.includes(track);
+      return foreign || blocked(track) ? openElsewhere(track, foreign) : play(track);
     },
-    [play, blocked],
+    [play, blocked, elsewhere, openElsewhere],
   );
   const openMenu = useCallback(
     (track: MusicTrack, at: TablePoint, selection: readonly MusicTrack[] = [track]) => {
@@ -384,14 +418,18 @@ export function OnlineResults({
             tracks={tracks}
             playlists={kinds.playlist.items}
             mvs={kinds.mv.items}
+            elsewhere={elsewhere}
+            elsewhereAlbums={elsewhereAlbums}
             onChoose={onCategory}
             onPlay={activate}
             tileActions={tileActions}
-            renderTracks={(items) => (
+            renderTracks={(items, foreign = false) => (
               <TrackColumns
                 {...listProps}
                 items={items}
-                renderItem={(track, props) => <OnlineCompactRow {...props} {...rowProps(track)} />}
+                renderItem={(track, props) => (
+                  <OnlineCompactRow {...props} {...rowProps(track)} foreign={foreign} />
+                )}
               />
             )}
             videos={videos}
@@ -412,27 +450,35 @@ export function OnlineResults({
         <div className={styles.table}>
           <SearchResultList
             {...listProps}
-            items={filtering.shown}
+            items={listed}
+            headings={elsewhereHeadings(t, platform, elsewhere, filtering.shown)}
             cell={TRACK_CELL}
             playsOnEnter={playsOnEnter}
-            renderItem={(track, props) => <OnlineTrackRow {...props} {...rowProps(track)} />}
+            renderItem={(track, props) => (
+              <OnlineTrackRow {...props} {...rowProps(track)} foreign={elsewhere.includes(track)} />
+            )}
             onAll={async () => filtering.shown}
           />
         </div>
       );
     return (
-      <OnlineKindGrid
-        category={category}
-        artists={kinds.artist}
-        albums={kinds.album.items}
-        playlists={kinds.playlist.items}
-        tracks={category === 'mvs' ? kinds.mv.items : filtering.shown}
-        videos={videos}
-        scroller={scroller}
-        tileActions={tileActions}
-        onPlay={activate}
-        onTrackMenu={openCardMenu}
-      />
+      <>
+        {category === 'albums' && (
+          <ElsewhereAlbums albums={elsewhereAlbums} tileActions={tileActions} />
+        )}
+        <OnlineKindGrid
+          category={category}
+          artists={kinds.artist}
+          albums={kinds.album.items}
+          playlists={kinds.playlist.items}
+          tracks={category === 'mvs' ? kinds.mv.items : filtering.shown}
+          videos={videos}
+          scroller={scroller}
+          tileActions={tileActions}
+          onPlay={activate}
+          onTrackMenu={openCardMenu}
+        />
+      </>
     );
   };
 

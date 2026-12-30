@@ -27,6 +27,8 @@ import { MUSIC_QUALITIES } from '../../server/musicObjects.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { roleVar } from '../../theme/roles.ts';
 import { platformName, tierName } from '../musicPlatforms.ts';
+import { musicStatusKey } from '../musicStatus.ts';
+import { useService } from '../../kit/useService.ts';
 import { formatBadge, isHiRes } from '../../track/trackFormat.ts';
 import { useQualityMenu } from './qualityMenu.ts';
 import { MixOption, QualityHead, QualityTier } from './QualityMenuParts.tsx';
@@ -110,6 +112,11 @@ export function QualityButton({
   const classes = useStyles();
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const status = useService(musicStatusKey);
+  // 打开时重读来源状态：会员状态可能在取地址时刚由来源包更新
+  useEffect(() => {
+    if (open) status.refresh();
+  }, [open, status]);
   // 菜单打开时焦点缺省落在第一项，改到正在播放的那一档
   useEffect(() => {
     if (open) list.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();

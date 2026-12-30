@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   createAnalysisResults,
   type StampHost,
@@ -144,6 +144,26 @@ describe('整轨分析结果的落盘', () => {
     expect((await cache.dynamics.open(other, SIGNAL))?.value).toBeNull();
     (await cache.analysis.open(version, SIGNAL))?.save(RESULT);
     expect((await cache.analysis.open(other, SIGNAL))?.value).toEqual(RESULT);
+  });
+
+  test('每日构建换版本后仍读回，主、次版本或正式版换了才重算', async () => {
+    onTestFinished(() => {
+      vi.doUnmock('../../../../package.json');
+      vi.resetModules();
+    });
+    const { client } = memoryClient();
+    const at = async (version: string) => {
+      vi.resetModules();
+      vi.doMock('../../../../package.json', () => ({ default: { version } }));
+      const module = await import('../../../../src/immersive/analysis/analysisResults.ts');
+      return module.createAnalysisResults(client, stampHost(STAMP).host).analysis;
+    };
+    (await (await at('0.5.2026123001')).open(LOCAL, SIGNAL))?.save(RESULT);
+    expect((await (await at('0.5.2026123101')).open(LOCAL, SIGNAL))?.value).toStrictEqual(RESULT);
+    for (const version of ['0.6.2027010101', '0.5.1'])
+      expect((await (await at(version)).open(LOCAL, SIGNAL))?.value).toBeNull();
+    (await (await at('0.5.1')).open(LOCAL, SIGNAL))?.save(RESULT);
+    expect((await (await at('0.5.2')).open(LOCAL, SIGNAL))?.value).toBeNull();
   });
 
   test('量表读数与整轨分析各存一条；没有节拍与鼓点的结果也能读回', async () => {

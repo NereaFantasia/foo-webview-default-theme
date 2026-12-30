@@ -3,6 +3,7 @@ import {
   DEFAULT_RELEASE_SORT,
   findReleases,
   identityAlbumsOf,
+  insertReleases,
   isFeatured,
   kindOptions,
   layoutReleases,
@@ -115,6 +116,34 @@ describe('艺人专辑的分组', () => {
     expect(flatMerged.split).toBe(false);
     expect(flatMerged.albums).toHaveLength(3);
     expect(flatMerged.singles).toEqual([]);
+  });
+
+  it('别的平台多出的专辑按发行日插进各节，不进「参与」；没有发行日的排在末尾', () => {
+    const theirs = (title: string, releaseDate: string | null, patch: Partial<MusicAlbum> = {}) =>
+      musicAlbum(title, {
+        title,
+        releaseDate,
+        artists: [{ ref: { platform: 'tx', id: 'q' }, name: 'Nujabes' }],
+        ...patch,
+      });
+    const base = layoutReleases(
+      [
+        own('1', { title: '2020', releaseDate: '2020-01-01' }),
+        own('2', { title: '2010', releaseDate: '2010-01-01' }),
+        own('3', { title: '单曲', releaseDate: '2015-01-01', kind: 'single' }),
+      ],
+      SELF,
+    );
+    const layout = insertReleases(base, [
+      theirs('2021', '2021-05-01'),
+      theirs('2012', '2012-05-01'),
+      theirs('无日期', null),
+      theirs('2016', '2016-05-01', { kind: 'ep' }),
+    ]);
+    expect(titles(layout.albums)).toEqual(['2021', '2020', '2012', '2010', '无日期']);
+    expect(titles(layout.singles)).toEqual(['2016', '单曲']);
+    expect(layout.featured).toEqual([]);
+    expect(insertReleases(base, [])).toBe(base);
   });
 
   it('试验页的样本 30 张：专辑与现场 15（含同名同日的一张）、参与 3、合集 2、单曲与 EP 10', () => {

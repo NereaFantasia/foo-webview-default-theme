@@ -3,6 +3,14 @@ export type NcmInstallFailure = (typeof NCM_INSTALL_FAILURES)[number];
 
 const PHASES = ['missing', 'downloading', 'installing', 'installed'] as const;
 
+/** 页面交给后端的签名清单，后端取其中的模块目录 */
+export interface ModuleRoots {
+  /** 正式版清单的原文 */
+  readonly root: string;
+  /** 每日构建清单的原文；渠道是正式版时为 null，这次没取到时省略 */
+  readonly nightly?: string | null;
+}
+
 /** 这个后端登记的、可下载的网易云组件 */
 export interface NcmComponentPackage {
   /** 组件里 NCM API Enhanced 的版本 */
@@ -87,6 +95,8 @@ export interface MusicComponentEntry extends NcmComponentState {
    * 没有更新的版本时为 null
    */
   readonly update: NcmComponentState | null;
+  /** `update` 是换回正式版：渠道已换回正式版，正在用的还是每日构建，版本号比它高 */
+  readonly revert?: true;
 }
 
 export function readMusicComponents(value: unknown): MusicComponentEntry[] | null {
@@ -101,7 +111,13 @@ export function readMusicComponents(value: unknown): MusicComponentEntry[] | nul
     const update = item.update == null ? null : readNcmComponentState(item.update);
     if (!(installed === null || typeof installed === 'string') || (item.update && !update))
       return null;
-    entries.push({ name, ...state, installed, update });
+    entries.push({
+      name,
+      ...state,
+      installed,
+      update,
+      ...(item.revert === true && { revert: true }),
+    });
   }
   return entries;
 }

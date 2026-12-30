@@ -1,0 +1,94 @@
+/* 浮层高度有限时先缩设备列表 */
+.root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 图标列 24，图标 16 居中，与下面设备图标对齐 */
+.volume {
+  display: grid;
+  flex: none;
+  grid-template-columns: 24px minmax(0, 1fr) 32px;
+  column-gap: var(--spacingHorizontalS);
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--spacingHorizontalM) 0 var(--spacingHorizontalS);
+}
+
+.divider {
+  flex: none;
+  height: var(--strokeWidthThin);
+  margin: var(--spacingVerticalXXS) calc(-1 * var(--spacingHorizontalXS));
+  background: var(--line);
+}
+
+/* 设备一行与展开区叠在同一格。朝上开的浮层贴着音量键的是下沿，设备一行靠下 */
+.cell {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.cell > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.device {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: var(--spacingHorizontalM);
+  align-items: center;
+  align-self: start;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
+  border: 0;
+  border-radius: var(--borderRadiusMedium);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+[data-popper-placement^='top'] .device {
+  align-self: end;
+}
+
+.device[aria-expanded='true'] {
+  visibility: hidden;
+}
+
+.device:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+.icon {
+  color: var(--text-secondary);
+}
+
+/* 与名称同一行 */
+.chevron {
+  align-self: start;
+  margin-top: var(--spacingVerticalXS);
+  color: var(--text-secondary);
+}
+
+@media (forced-colors: none) {
+  .device:hover {
+    background-color: var(--state-hover);
+  }
+}
+
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

@@ -11,10 +11,12 @@ import {
   type DialogProps,
   type MenuProps,
   type OverlayDrawerProps,
+  type PopoverProps,
   type PresenceComponentProps,
   type PositioningProps,
+  usePopoverContext_unstable,
 } from '@fluentui/react-components';
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useContext, useEffect, useMemo, useState, type ComponentProps } from 'react';
 import { SurfacePresence } from './SurfacePresence.tsx';
 import { CURVE, durationVar } from './timing.ts';
 import { MENU_SURFACE_MOTION, MenuOriginContext, type MenuOrigin } from './MenuMotion.tsx';
@@ -128,6 +130,23 @@ function placementOf(source: MenuOrigin | null): PositioningProps {
   };
 }
 
+type OpenEvent =
+  | Parameters<NonNullable<MenuProps['onOpenChange']>>[0]
+  | Parameters<NonNullable<PopoverProps['onOpenChange']>>[0];
+
+/**
+ * 没有指定来处的菜单与 Popover 按打开它的操作定：右键从指针处弹开；键上没有文字时从键长出来，图标上的角标不算文字；
+ * 键上有文字、子菜单与其他方式打开的照 Windows 11 展开
+ */
+function originOf(event: OpenEvent): MenuOrigin | null {
+  if (event.type === 'contextmenu' && 'clientX' in event)
+    return { x: event.clientX, y: event.clientY };
+  const key = event.target instanceof Element ? event.target.closest('button') : null;
+  if (!key) return null;
+  const badge = key.querySelector('.fui-Button__icon')?.textContent ?? '';
+  return key.textContent === badge ? 'trigger' : null;
+}
+
 /** 菜单或面板盖在打开它的键上时，双击键的第二下会落在里面的项上，不算点它 */
 export function useIgnoreSecondClick(active: boolean): void {
   useEffect(() => {
@@ -150,14 +169,16 @@ export function useIgnoreSecondClick(active: boolean): void {
  * 菜单限在可用范围里（`useScrollMenuBounds`，缺省不压到标题栏），放不下时允许移过锚点；
  * 弹出层（`theme/MenuSurface.tsx`）按同一范围限高，多出的在命令区里滚
  *
- * `origin` 给出菜单从哪里长出来，同时决定它的位置：「更多」键与同一托盘里的图标键写 `trigger`，右键菜单给落点，关闭后
- * 保留到退场结束。带文字的下拉键不给，照 Windows 11 在键的下方展开；键上写的就是菜单的标题时除外，两边各用
- * `data-menu-anchor` 标出它（见 `menuGrowth.ts`）
+ * 菜单从哪里长出来，同时决定它的位置，缺省按打开它的操作定（`originOf`）。不经 `MenuTrigger` 打开的右键菜单用
+ * `origin` 给落点，关闭后保留到退场结束。键上写的就是菜单的标题时给 `trigger`，两边各用 `data-menu-anchor` 标出它
+ * （见 `menuGrowth.ts`）
  */
 export function Menu({
-  origin = null,
+  origin: given,
   ...props
 }: ComponentProps<typeof FluentMenu> & { readonly origin?: MenuOrigin | null }) {
+  const [found, setFound] = useState<MenuOrigin | null>(null);
+  const origin = given === undefined ? found : given;
   const [opened, setOpened] = useState(() => ({ origin, source: sourceOf(origin) }));
   if (opened.origin !== origin) setOpened({ origin, source: sourceOf(origin) });
   const { source } = opened;
@@ -179,6 +200,7 @@ export function Menu({
       {...props}
       open={shown}
       onOpenChange={(event, data) => {
+        if (data.open) setFound(originOf(event));
         setOpen(data.open);
         props.onOpenChange?.(event, data);
       }}
@@ -196,18 +218,44 @@ export function Menu({
   return <MenuOriginContext value={source}>{menu}</MenuOriginContext>;
 }
 
+/** 有来处的从键长出来，其余照通用浮层 */
+function PopoverMotion(props: PresenceComponentProps) {
+  const trigger = usePopoverContext_unstable((context) => context.triggerRef);
+  const origin = useContext(MenuOriginContext);
+  if (origin === null) return <FlyoutMotion {...props} />;
+  return <SurfacePresence {...props} kind="growth" source={() => trigger.current} />;
+}
+
+const POPOVER_MOTION: PopoverProps['surfaceMotion'] = {
+  children: (_, props) => <PopoverMotion {...props} />,
+};
+
+/**
+ * 从键打开的浮层，弹出层用 `KeyPopoverSurface` 或 `MenuPopoverSurface`。键上没有文字时浮层盖在键上长出来，
+ * 判断同 `Menu`，此时不要给 `offset`；键上有文字时照通用浮层展开
+ */
 export function Popover(props: ComponentProps<typeof FluentPopover>) {
   const [open, setOpen] = useState(props.defaultOpen ?? false);
-  useBlockPage(props.open ?? open);
+  const [origin, setOrigin] = useState<MenuOrigin | null>(null);
+  const shown = props.open ?? open;
+  useBlockPage(shown);
+  useIgnoreSecondClick(shown && origin !== null);
   return (
-    <FluentPopover
-      surfaceMotion={FLYOUT_MOTION}
-      {...props}
-      onOpenChange={(event, data) => {
-        setOpen(data.open);
-        props.onOpenChange?.(event, data);
-      }}
-    />
+    <MenuOriginContext value={origin}>
+      <FluentPopover
+        surfaceMotion={POPOVER_MOTION}
+        {...props}
+        onOpenChange={(event, data) => {
+          if (data.open) setOrigin(originOf(event));
+          setOpen(data.open);
+          props.onOpenChange?.(event, data);
+        }}
+        positioning={{
+          ...resolvePositioningShorthand(props.positioning),
+          ...(origin !== null && { coverTarget: true }),
+        }}
+      />
+    </MenuOriginContext>
   );
 }
 

@@ -1,4 +1,4 @@
-import { Body1 } from '@fluentui/react-components';
+import { Body1, Button } from '@fluentui/react-components';
 import {
   ArrowDownload48Regular,
   ErrorCircle48Regular,
@@ -17,6 +17,8 @@ import { platformName } from '../../../playback/musicPlatforms.ts';
 import { musicStatusKey } from '../../../playback/musicStatus.ts';
 import type { MusicPlatform } from '../../../server/musicObjects.ts';
 import { componentOf } from '../../../server/ncmComponent.ts';
+import { onlineSourcesKey } from './onlineSources.ts';
+import { usePlatformsElsewhere } from './useElsewhere.ts';
 import styles from './OnlineEmpty.module.css';
 
 /** 连不上在线音乐服务：媒体库不受影响。重试先让后端重连，再交给调用方重发它自己的请求 */
@@ -52,6 +54,7 @@ export function OnlineSearchFailed({
   );
 }
 
+/** 这个平台没有结果：列出能改搜的别的平台 */
 export function OnlineNoResults({
   platform,
   text,
@@ -60,12 +63,24 @@ export function OnlineNoResults({
   readonly text: string;
 }) {
   const t = useAtomValueRawSync(translateAtom);
+  const sources = useService(onlineSourcesKey);
+  const others = usePlatformsElsewhere(platform);
   return (
     <EmptyState
       data-online-empty
       icon={<Search48Regular />}
       title={t('online.noResults', { platform: platformName(t, platform), text })}
-    />
+    >
+      {others.length > 0 && (
+        <div className={styles.choices}>
+          {others.map((other) => (
+            <Button key={other} data-search-on={other} onClick={() => sources.choose(other)}>
+              {t('online.searchOn', { platform: platformName(t, other) })}
+            </Button>
+          ))}
+        </div>
+      )}
+    </EmptyState>
   );
 }
 

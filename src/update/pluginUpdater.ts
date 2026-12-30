@@ -6,7 +6,7 @@ import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
 import type { BackendConnection } from '../server/backendConnection.ts';
 import { readPluginStatus, type PluginTransactionStatus } from '../server/pluginProtocol.ts';
-import type { BackendBootstrap } from './backendBootstrap.ts';
+import type { BackendBootstrap, BackendStatus } from './backendBootstrap.ts';
 import {
   BUILT_IN_KEYS,
   isSha256,
@@ -18,12 +18,13 @@ import { confirmedStartupAtom, type ConfirmedStartup } from './loaderConfirmatio
 import { json, marker, record, sameVersion, versionRef } from './loaderContract.ts';
 import {
   pluginFits,
+  pluginPayload,
   selectPluginCandidate,
   verifyPluginRelease,
   type PluginInstalled,
   type PluginRelease,
 } from './pluginRelease.ts';
-import { fetchVerified, type ReleaseHttp } from './releaseFetch.ts';
+import { fetchVerified, type ReleaseHttp, type StepProgress } from './releaseFetch.ts';
 import { templateFiles, type TemplateFileHost, type TemplateFiles } from './templateFiles.ts';
 import {
   EFFECTIVE_UPDATE_MODE,
@@ -31,6 +32,7 @@ import {
   type UpdaterService,
   type UpdatePublication,
 } from './updater.ts';
+import { startUpdateRelay } from './updateRelay.ts';
 import { loadPointer } from './updateState.ts';
 
 interface PluginOffer {
@@ -49,13 +51,14 @@ export type PluginUpdateStatus =
       /** 上一次安装没有完成的原因，直到下一次安装开始才清除 */
       readonly failure?: string;
     }
-  | { readonly phase: 'downloading' | 'preparing' | 'restarting'; readonly version: string }
+  | { readonly phase: 'downloading'; readonly version: string; readonly progress?: StepProgress }
+  | { readonly phase: 'preparing' | 'restarting'; readonly version: string }
   | { readonly phase: 'blocked'; readonly reason: 'backend' | 'pending' | 'compatibility' }
   | { readonly phase: 'transaction'; readonly transaction: PluginTransactionStatus }
   | { readonly phase: 'failed'; readonly detail: string; readonly directory?: string };
 
 export interface PluginUpdateHost {
-  readonly file: TemplateFileHost;
+  readonly file: TemplateFileHost & Pick<typeof fb.file, 'delete'>;
   readonly http: ReleaseHttp;
   readonly config: Pick<typeof fb.config, 'getVersionInfo'>;
   readonly misc: Pick<
@@ -73,6 +76,12 @@ interface PluginUpdaterOptions {
 }
 const FAILED_FILE = 'state/failed-plugin-releases.json';
 const WRITE_CHUNK = 4 * 1024 * 1024;
+const CONNECTING: readonly BackendStatus['phase'][] = [
+  'preparing',
+  'runtime',
+  'installing',
+  'connecting',
+];
 
 async function failedReleases(files: TemplateFiles): Promise<string[]> {
   const text = await files.readText(FAILED_FILE);
@@ -90,11 +99,15 @@ async function failedReleases(files: TemplateFiles): Promise<string[]> {
 
 /**
  * 插件静默发现与版本匹配；更新模式为自动时再把两份 DLL 提前下载、校验到模板目录的 `state/`。准备事务绑定
- * 本次 foobar2000 进程、还会复制恢复工具，退出宿主并替换文件更是必须由明确的用户安装操作触发，这些都不提前做
+ * 本次 foobar2000 进程、还会复制恢复工具，退出宿主并替换文件更是必须先经用户同意，这些都不提前做。
+ * 更新要重启几次时，用户只同意一次，后几步由 `relay` 接着做
  */
 export function startPluginUpdater(
   store: Store,
-  updater: Pick<UpdaterService, 'publication' | 'check' | 'maintain' | 'status'>,
+  updater: Pick<
+    UpdaterService,
+    'publication' | 'check' | 'maintain' | 'status' | 'resume' | 'leaveRelay' | 'restart'
+  >,
   backend: Pick<BackendBootstrap, 'status'>,
   connection: Pick<BackendConnection, 'request'>,
   options: PluginUpdaterOptions = {},
@@ -193,17 +206,25 @@ export function startPluginUpdater(
     files: TemplateFiles,
     check: () => void,
   ): Promise<string> {
-    const payload = `state/plugin-${selected.candidate.sha256.slice(0, 16)}`;
+    const payload = `state/${pluginPayload(selected.candidate)}`;
+    const { version } = selected.release;
+    const total = selected.release.files.reduce((sum, file) => sum + file.size, 0);
+    let before = 0;
+    const report = (received: number) =>
+      show({ phase: 'downloading', version, progress: { done: before + received, total } });
     for (const file of selected.release.files) {
       const path = `${payload}/${file.path}`;
       const existing = await files.readBytes(path);
       check();
-      if (existing && existing.length === file.size && (await sha256(existing)) === file.sha256)
+      if (existing && existing.length === file.size && (await sha256(existing)) === file.sha256) {
+        before += file.size;
         continue;
+      }
       const fetched = await fetchVerified(
         host.http,
         new URL(file.path, selected.candidate.url).href,
         { ...file, limit: file.size },
+        report,
       );
       check();
       if (!fetched.ok) throw new Error(`插件下载失败：${fetched.problem}`);
@@ -217,21 +238,15 @@ export function startPluginUpdater(
       const actual = await files.readBytes(path);
       if (!actual || (await sha256(actual)) !== file.sha256)
         throw new Error('插件下载文件读回校验失败');
+      before += file.size;
       check();
     }
     return payload;
   }
-  /** 自动模式下提前下载候选；失败只记下这个候选，不改状态、不报错，安装时会再下载一次并如实报错 */
+  /** 提前下载候选；失败只记下这个候选，不改状态、不报错，安装时会再下载一次并如实报错 */
   function stage(selected: PluginOffer, startup: ConfirmedStartup): void {
     const sha = selected.candidate.sha256;
-    if (
-      staging ||
-      installing ||
-      staged === sha ||
-      stageFailed === sha ||
-      store.get(EFFECTIVE_UPDATE_MODE) !== 'auto'
-    )
-      return;
+    if (staging || installing || staged === sha || stageFailed === sha) return;
     const check = () => {
       if (disposed || installing || store.get(confirmedStartupAtom) !== startup)
         throw new Error('插件提前下载已取消');
@@ -328,7 +343,7 @@ export function startPluginUpdater(
       if (publication !== store.get(updater.publication)) return;
       if (offer) {
         show(offered(offer, staged === offer.candidate.sha256));
-        stage(offer, startup);
+        if (store.get(EFFECTIVE_UPDATE_MODE) === 'auto') stage(offer, startup);
         return;
       }
       show(
@@ -474,6 +489,30 @@ export function startPluginUpdater(
     }
   }
 
+  /** 找到合适的组件并下载好，答它的发行清单哈希；没有合适的或没下成时答 null */
+  async function prepare(): Promise<string | null> {
+    // 刚启动时本地后端还在连接
+    await new Promise<void>((resolve) => {
+      const look = () => {
+        if (CONNECTING.includes(store.get(backend.status).phase)) return;
+        off();
+        resolve();
+      };
+      const off = store.sub(backend.status, look);
+      offs.push(off);
+      look();
+    });
+    await refreshing;
+    await refresh();
+    const startup = store.get(confirmedStartupAtom);
+    if (!offer || !startup) return null;
+    const sha = offer.candidate.sha256;
+    stageFailed = null;
+    stage(offer, startup);
+    await staging;
+    return staged === sha ? sha : null;
+  }
+
   const sync = () => {
     if (refreshing) void refreshing.then(() => refresh());
     else void refresh();
@@ -485,8 +524,11 @@ export function startPluginUpdater(
     store.sub(EFFECTIVE_UPDATE_MODE, sync),
   ];
   sync();
+  const relay = startUpdateRelay(store, updater, { status, stage: prepare, install }, host.file);
   return {
     status: atom((get) => get(status)),
+    /** 更新要重启几次时，第一次重启之后的几步 */
+    relay,
     async check() {
       await updater.check();
       await refresh();
@@ -500,6 +542,7 @@ export function startPluginUpdater(
     dispose() {
       disposed = true;
       generation += 1;
+      relay.dispose();
       for (const off of offs) off();
       if (poll !== undefined) clearTimeout(poll);
     },

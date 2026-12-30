@@ -38,11 +38,15 @@ import { OnlineTrackMenu } from './OnlineTrackMenu.tsx';
 import { usePreviewOnlineTrack } from './usePreviewOnlineTrack.ts';
 import { useOnlineTileActions } from './useOnlineTileActions.ts';
 import styles from './OnlineResults.module.css';
+import { ElsewhereAlbums } from './ElsewhereAlbums.tsx';
+import { elsewhereHeadings } from './ElsewhereMark.tsx';
+import { useOpenElsewhere } from './useElsewhere.ts';
+import { useAlbumSupplement, useSearchSupplement } from './useSearchSupplement.ts';
 import { usePlayMv } from './usePlayMv.ts';
 import { useWatchMv } from './useWatchMv.ts';
 
 const TRACK_CELL = { width: null, height: 40, stretch: true } as const;
-const keyOfTrack = (track: MusicTrack) => track.ref.id;
+const keyOfTrack = (track: MusicTrack) => onlineKey(track.ref);
 const playsOnEnter = () => true;
 
 export interface OnlineSectionProps {
@@ -108,11 +112,38 @@ export function OnlineSection({
     () => kinds.track.items.filter((track) => !localTracks.some((row) => sameSong(row, track))),
     [kinds.track.items, localTracks],
   );
+  const found = useSearchSupplement(
+    text,
+    platform,
+    kinds.track.items,
+    kinds.track.status === 'ready' &&
+      tracks.length > 0 &&
+      !videos &&
+      (category === 'all' || category === 'tracks'),
+  );
+  const elsewhere = useMemo(
+    () => found.filter((track) => !localTracks.some((row) => sameSong(row, track))),
+    [found, localTracks],
+  );
+  const listedTracks = useMemo(() => [...elsewhere, ...tracks], [elsewhere, tracks]);
+  const openElsewhere = useOpenElsewhere();
+  const elsewhereAlbums = useAlbumSupplement(
+    text,
+    platform,
+    kinds.album.items,
+    kinds.album.status === 'ready' && !videos && (category === 'all' || category === 'albums'),
+  );
   const play = useCallback(
     (track: MusicTrack): unknown => {
       setNotice(null);
       if (watchMv(track)) return undefined;
-      return player.play(tracks, tracks.indexOf(track), onlineSearchSource(text)).then((ok) => {
+      const index = tracks.indexOf(track);
+      // 别的平台的歌不在这一批结果里，单独放
+      const playing =
+        index < 0
+          ? player.play([track], 0, onlineSearchSource(text))
+          : player.play(tracks, index, onlineSearchSource(text));
+      return playing.then((ok) => {
         if (!ok) setNotice('songs.playFailed');
       });
     },
@@ -121,9 +152,10 @@ export function OnlineSection({
   const activate = useCallback(
     (track: MusicTrack): unknown => {
       setActive(keyOfTrack(track));
-      return blocked(track) ? undefined : play(track);
+      const foreign = elsewhere.includes(track);
+      return foreign || blocked(track) ? openElsewhere(track, foreign) : play(track);
     },
-    [play, blocked],
+    [play, blocked, elsewhere, openElsewhere],
   );
   const openMenu = useCallback(
     (track: MusicTrack, at: TablePoint, selection: readonly MusicTrack[] = [track]) => {
@@ -182,16 +214,20 @@ export function OnlineSection({
           tracks={tracks}
           playlists={kinds.playlist.items}
           mvs={kinds.mv.items}
+          elsewhere={elsewhere}
+          elsewhereAlbums={elsewhereAlbums}
           onChoose={onCategory}
           onPlay={activate}
           tileActions={tileActions}
           videos={videos}
           onTrackMenu={openCardMenu}
-          renderTracks={(items) => (
+          renderTracks={(items, foreign = false) => (
             <TrackColumns
               {...listProps}
               items={items}
-              renderItem={(track, props) => <OnlineCompactRow {...props} {...rowProps(track)} />}
+              renderItem={(track, props) => (
+                <OnlineCompactRow {...props} {...rowProps(track)} foreign={foreign} />
+              )}
             />
           )}
         />
@@ -203,28 +239,36 @@ export function OnlineSection({
         <div className={`${styles.table} ${styles.flush}`}>
           <SearchResultList
             {...listProps}
-            items={tracks}
+            items={listedTracks}
+            headings={elsewhereHeadings(t, platform, elsewhere, tracks)}
             cell={TRACK_CELL}
             playsOnEnter={playsOnEnter}
-            renderItem={(track, props) => <OnlineTrackRow {...props} {...rowProps(track)} />}
+            renderItem={(track, props) => (
+              <OnlineTrackRow {...props} {...rowProps(track)} foreign={elsewhere.includes(track)} />
+            )}
             onAll={async () => tracks}
           />
         </div>
       );
     return (
-      <OnlineKindGrid
-        category={category}
-        centered={false}
-        artists={kinds.artist}
-        albums={kinds.album.items}
-        playlists={kinds.playlist.items}
-        tracks={category === 'mvs' ? kinds.mv.items : tracks}
-        videos={videos}
-        scroller={scroller}
-        tileActions={tileActions}
-        onPlay={activate}
-        onTrackMenu={openCardMenu}
-      />
+      <>
+        {category === 'albums' && (
+          <ElsewhereAlbums albums={elsewhereAlbums} tileActions={tileActions} />
+        )}
+        <OnlineKindGrid
+          category={category}
+          centered={false}
+          artists={kinds.artist}
+          albums={kinds.album.items}
+          playlists={kinds.playlist.items}
+          tracks={category === 'mvs' ? kinds.mv.items : tracks}
+          videos={videos}
+          scroller={scroller}
+          tileActions={tileActions}
+          onPlay={activate}
+          onTrackMenu={openCardMenu}
+        />
+      </>
     );
   };
   const counted = (value: number | null, one: MessageKey, many: MessageKey) =>

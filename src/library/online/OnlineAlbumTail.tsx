@@ -15,7 +15,7 @@ import { OnlineVideoTrackTile } from '../search/online/OnlineVideoTiles.tsx';
 import { useOnlineTileActions } from '../search/online/useOnlineTileActions.ts';
 import styles from './OnlineAlbumTail.module.css';
 
-/** 专辑页曲目表下面的一截：厂牌与版权行，再是其他版本、MV、同一艺人的更多作品、收录它的歌单与相似专辑 */
+/** 专辑页尾下面的相关内容：其他版本、MV、同一艺人的更多作品、收录它的歌单与相似专辑 */
 export function OnlineAlbumTail({
   album,
   about,
@@ -44,17 +44,6 @@ export function OnlineAlbumTail({
   );
   return (
     <>
-      {(about.label || about.copyright) && (
-        <div className={styles.credits} data-album-credits>
-          {about.label && (
-            <div>
-              <span className={styles.caption}>{t('trackInfo.label')}</span>
-              {about.label}
-            </div>
-          )}
-          {about.copyright && <div>{about.copyright}</div>}
-        </div>
-      )}
       <InfoSections className={styles.sections}>
         <RailSection
           name="versions"

@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -35,6 +34,7 @@ import {
 import { autoplaylistPreviewAtom, autoplaylistPreviewKey } from './autoplaylistPreview.ts';
 import styles from './AutoplaylistDialog.module.css';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 
 /** 预览条上不带位置的几种问题各写什么 */
 const ERROR_KEY = {

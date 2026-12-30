@@ -57,6 +57,7 @@ import {
   settingsNavKey,
   type SettingsSection,
 } from './settingsNav.ts';
+import { SETTINGS_INDEX } from './settingsIndex.ts';
 import { searchSettings, type SettingsHit } from './settingsSearch.ts';
 import { useRevealSetting } from './useRevealSetting.ts';
 import { ShortcutsSection } from './ShortcutsSection.tsx';
@@ -285,14 +286,16 @@ export function SettingsPage() {
     if (scrollTo && scroller.current) scroller.current.scrollTop = scrollTo.top;
   }, [scrollTo]);
 
-  // 从别处进来并指定了分区或子页：焦点放到页标题上，读屏从这里读起。指定了卡时展开它、焦点放到卡上
+  // 从别处进来并指定了分区或子页：焦点放到页标题上，读屏从这里读起。指定了一项设置时展开它所在的卡，焦点放到这一项上
   const spot = useAtomValueRawSync(nav.spot);
   useEffect(() => {
     if (!landing) return;
     const title = groupTitleId(section);
     if (spot) {
-      expanders.restore({ ...expanders.capture(), [`${section}/${t(spot)}`]: true });
-      reveal({ spots: [t(spot)], card: t(spot), fallback: title });
+      const entry = SETTINGS_INDEX.find((item) => item.page === here && item.title === spot);
+      const card = t(entry?.card ?? spot);
+      expanders.restore({ ...expanders.capture(), [`${section}/${card}`]: true });
+      reveal({ spots: (entry?.spots ?? [spot]).map((key) => t(key)), card, fallback: title });
     } else document.getElementById(title)?.focus({ preventScroll: true });
     setSearch({ text: '', at: here });
     nav.landed();

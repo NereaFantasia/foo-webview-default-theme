@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import metadata from './package.json' with { type: 'json' };
 import { versionRef } from './src/boot/loader.ts';
 import { changelogJson, parseChangelogSource } from './src/update/changelogSource.ts';
+import { readPicture } from './scripts/release/changelog-images.mjs';
 
 const VERSION = metadata.version;
 if (!versionRef({ v: VERSION, dir: VERSION })) throw new Error('版本号必须为稳定版 SemVer');
@@ -162,7 +163,10 @@ function writeInstallation(): void {
   // 源码改写自第三方项目的部分，其版权与许可声明随编译产物一并分发
   copyFileSync(resolve('THIRD_PARTY_NOTICES.md'), join(root, 'THIRD_PARTY_NOTICES.md'));
   // 更新日志也计入安装哈希，须先写出。只收录截至本版的条目
-  const changelog = parseChangelogSource(readFileSync(resolve('CHANGELOG.md'), 'utf8'));
+  const changelog = parseChangelogSource(
+    readFileSync(resolve('CHANGELOG.md'), 'utf8'),
+    (path) => readPicture(path).picture,
+  );
   writeFileSync(join(root, 'changelog.json'), changelogJson(changelog, VERSION));
   const files: Record<string, string> = {};
   function visit(relative = ''): void {

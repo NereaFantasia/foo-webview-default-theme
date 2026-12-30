@@ -36,11 +36,12 @@ import { useOnlineDrag } from '../search/online/useOnlineDrag.ts';
 import { OnlineArtistAbout } from './OnlineArtistAbout.tsx';
 import { OnlineArtistAlbums } from './OnlineArtistAlbums.tsx';
 import { OnlineTopTracks } from './OnlineTopTracks.tsx';
+import { useArtistSupplement, useExtraAlbums } from './useArtistSupplement.ts';
 import { OnlineFailureView, OnlineNotice } from './OnlineListStatus.tsx';
 import { onlineArtistKey } from './onlineArtistBiography.ts';
 import { useOnlineArtistBiography } from './onlineArtistBiographyContext.ts';
 import { shuffled } from './onlineListRows.ts';
-import { identityAlbumsOf } from './artistReleases.ts';
+import { identityAlbumsOf, insertReleases } from './artistReleases.ts';
 import { useArtistLayout, type ReleaseSection } from './useArtistReleases.ts';
 import { useOnlineArtistPortrait } from './useOnlineArtistPortrait.ts';
 import styles from './OnlineArtistPage.module.css';
@@ -104,7 +105,12 @@ export function OnlineArtistPage({ list }: { readonly list: OnlineListSubject })
   const ready = state?.phase === 'ready';
   const name = owner?.name ?? list.title;
   const albums = useArtistLayout(list.ref);
-  const layout = albums.layout;
+  const own = albums.layout;
+  const extra = useExtraAlbums(
+    useMemo(() => (owner && ready ? { ...owner, tracks: items } : null), [owner, ready, items]),
+    albums.state,
+  );
+  const layout = useMemo(() => own && insertReleases(own, extra), [own, extra]);
   const albumsPhase = albums.state?.phase;
   const portrait = useOnlineArtistPortrait(
     bio,
@@ -121,6 +127,12 @@ export function OnlineArtistPage({ list }: { readonly list: OnlineListSubject })
   const albumState = albums.state;
   const localAlbums = useMemo(() => identityAlbumsOf(albumState, list.ref), [albumState, list.ref]);
   useEffect(() => bio?.setAlbums(list.ref, localAlbums), [bio, list.ref, localAlbums]);
+
+  const added = useArtistSupplement(
+    owner,
+    items,
+    !albumState || albumState.phase === 'loading' ? null : albumState.albums,
+  );
 
   const playedHere = (() => {
     if (!playing || !source || source.kind !== onlineListSource(list).kind) return false;
@@ -207,6 +219,7 @@ export function OnlineArtistPage({ list }: { readonly list: OnlineListSubject })
               <ArtistHero
                 key={`header:${list.ref.id}`}
                 name={owner.name}
+                translation={owner.subtitle}
                 {...(logo
                   ? { logo: { src: appleLogoUrl(logo), width: logo.width, height: logo.height } }
                   : {})}
@@ -264,7 +277,8 @@ export function OnlineArtistPage({ list }: { readonly list: OnlineListSubject })
               onClose={() => setTrackMenu(null)}
               onPlay={(picked) => {
                 const only = picked.length === 1 ? picked[0] : undefined;
-                if (only) start(items, items.indexOf(only));
+                // 别的平台补进来的不在这批热门歌曲里，单独放
+                if (only && items.includes(only)) start(items, items.indexOf(only));
                 else start(picked, 0);
               }}
               onQueued={(ok) => setNotice(ok ? null : 'online.queueFailed')}
@@ -298,6 +312,7 @@ export function OnlineArtistPage({ list }: { readonly list: OnlineListSubject })
             <OnlineTopTracks
               key={`songs:${list.ref.id}`}
               tracks={items}
+              added={added}
               playing={playing}
               paused={paused}
               unblock={unblock}
@@ -317,7 +332,7 @@ export function OnlineArtistPage({ list }: { readonly list: OnlineListSubject })
             <OnlineArtistAbout
               owner={owner}
               bio={bio}
-              releases={albums.state?.cursor === null ? layout : null}
+              releases={albums.state?.cursor === null ? own : null}
               avatar={portrait.shown?.url}
             />
           </div>

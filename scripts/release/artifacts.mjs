@@ -4,8 +4,11 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { isNightlyVersion } from '../../src/kit/nightlyVersion.ts';
 import { readChangelog } from '../../src/update/changelog.ts';
+import { changelogPictures } from '../../src/update/changelogSource.ts';
 import { BUILT_IN_KEYS, readRelease, releaseFile } from '../../src/update/contract.ts';
 import {
   json,
@@ -18,7 +21,8 @@ import {
 import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
 import { readZip } from '../../src/update/zipArchive.ts';
 import { readBackendManifest } from '../../src/update/backendManifest.ts';
-import { readComponentPackage } from '../../backend/music/componentInstall.ts';
+import { componentPackage, readComponentPackage } from '../../backend/music/componentInstall.ts';
+import { IMAGES_DIR } from './changelog-images.mjs';
 import { packageFile, packageName } from './manifests.mjs';
 
 /** @param {Uint8Array} bytes */
@@ -28,9 +32,10 @@ export function sha256(bytes) {
 
 /**
  * @typedef {{ name: string, bytes: Uint8Array, sha256: string }} Asset
+ * @typedef {import('../../backend/music/componentInstall.ts').ComponentPackage} ComponentPackage
  * @typedef {{ version: string, tag: string, serial: number, manifest: string,
- *   notes: Record<string, string>, assets: Asset[], runtime?: import('../../src/update/contract.ts').ReleaseFile,
- *   components?: Record<string, import('../../backend/music/componentInstall.ts').ComponentPackage> }} VerifiedRelease
+ *   notes: Record<string, string>, assets: Asset[], images?: Asset[], runtime?: import('../../src/update/contract.ts').ReleaseFile,
+ *   components?: Record<string, ComponentPackage> }} VerifiedRelease
  */
 
 /** @param {string} dir @param {string} name @returns {Asset} */
@@ -134,6 +139,12 @@ export async function verifyArtifacts(dir, keys = BUILT_IN_KEYS) {
     throw new Error('根清单记的更新日志与 changelog.json 不符');
   const changelog = readChangelog(new TextDecoder().decode(changelogAsset.bytes));
   if (changelog?.[0]?.version !== version) throw new Error('更新日志读不懂，或第一条不是本版');
+  const images = changelogPictures(changelog ?? []).map((picture) => {
+    const image = asset(join(dir, IMAGES_DIR), basename(picture.url));
+    if (image.bytes.length !== picture.size || image.sha256 !== picture.sha256)
+      throw new Error(`更新内容的图片 ${image.name} 与记录不符`);
+    return image;
+  });
   const bundled = frontendFiles.files.find((file) => file.path === 'changelog.json');
   if (!bundled || sha256(bundled.bytes) !== changelogAsset.sha256)
     throw new Error('前端包里的更新日志与发行附件不一致');
@@ -190,6 +201,16 @@ export async function verifyArtifacts(dir, keys = BUILT_IN_KEYS) {
     );
     for (const name of ['ncm', 'lxserver'])
       if (!packages[name]) throw new Error(`后端附件缺少有效的 ${name} 组件描述`);
+    // 每日构建的包要同时列在清单里，正式版两边都不能有
+    const nightlyOf = (/** @type {readonly (ComponentPackage | null)[]} */ items) =>
+      Object.fromEntries(
+        items.flatMap((item) => (item && isNightlyVersion(item.version) ? [[item.name, item]] : [])),
+      );
+    const offered = nightlyOf(decision.payload.modules.map((item) => componentPackage(item)));
+    if (!isNightlyVersion(version) && Object.keys(offered).length)
+      throw new Error('正式版的根清单里有每日构建的来源包');
+    if (!isDeepStrictEqual(offered, nightlyOf(Object.values(packages))))
+      throw new Error('根清单里每日构建的来源包与后端附件里的不符');
     backendAssets.push(packaged);
     runtime = backend.runtime;
   } else if (components.backend !== undefined || components.runtime !== undefined) {
@@ -220,6 +241,7 @@ export async function verifyArtifacts(dir, keys = BUILT_IN_KEYS) {
     manifest,
     notes: release.notes,
     assets: [releaseAsset, frontend, firstInstall, changelogAsset, ...backendAssets],
+    images,
     ...(runtime ? { runtime } : {}),
     ...(packages ? { components: packages } : {}),
   };

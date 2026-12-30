@@ -31,6 +31,7 @@ import { downloadsKey } from '../../../track/download/service.ts';
 import { canDownloadAtom } from '../../../track/download/prefs.ts';
 import { artistNames } from './OnlineItems.tsx';
 import { objectFavoriteEntries } from './objectFavorite.ts';
+import { useFindElsewhere } from './useFindElsewhere.ts';
 import { useOnlineObjectActions } from './useOnlineObjectActions.ts';
 
 /** 菜单头第二行的种类名 */
@@ -95,6 +96,7 @@ export function OnlineObjectMenu({
   const downloads = useService(downloadsKey);
   const canDownload = useAtomValueRawSync(canDownloadAtom);
   const music = useService(musicClientKey);
+  const findElsewhere = useFindElsewhere();
   const target = menu?.target;
   const list = target?.list;
   const item = target?.item;
@@ -154,6 +156,8 @@ export function OnlineObjectMenu({
             ]
           : []),
       ],
+      // 歌单只在自己的平台上有
+      goTo: item && !('cover' in item) ? findElsewhere(item) : [],
       info: [
         {
           kind: 'command',

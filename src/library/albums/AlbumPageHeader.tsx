@@ -1,10 +1,19 @@
-import { Button, Title2, makeStyles } from '@fluentui/react-components';
+import {
+  Button,
+  MenuItem,
+  MenuList,
+  MenuTrigger,
+  Title2,
+  makeStyles,
+} from '@fluentui/react-components';
 import { Tooltip } from '../../kit/Tooltip.tsx';
 import {
   ArrowShuffle20Regular,
   CheckmarkCircle16Regular,
   Play20Filled,
   TextNumberListLtr16Regular,
+  MoreHorizontal20Regular,
+  TagAdd16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useRef, useState, type ReactNode } from 'react';
@@ -41,6 +50,9 @@ import { AlbumIcon } from '../../kit/albumIcons.ts';
 import { useService } from '../../kit/useService.ts';
 import { albumsKey } from '../albumServices.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { Menu } from '../../motion/Surfaces.tsx';
+import { MenuSurface } from '../../theme/MenuSurface.tsx';
+import { albumBatchKey } from '../album-info/albumBatch.ts';
 import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
 import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
 
@@ -106,6 +118,7 @@ export function AlbumPageHeader({ tier, filter }: AlbumPageHeaderProps) {
   const list = useAtomValueRawSync(albumsAtom);
   const selectedAlbums = useAtomValueRawSync(albumSelectionAtom).size;
   const albums = useService(albumsKey);
+  const albumBatch = useService(albumBatchKey);
   const albumList = useService(albumListKey);
   const { ranges } = useAtomValueRawSync(albumList.selection.state);
   const orders = useAtomValueRawSync(albumListOrdersAtom);
@@ -209,6 +222,26 @@ export function AlbumPageHeader({ tier, filter }: AlbumPageHeaderProps) {
               {narrow ? undefined : t('album.shuffleAll')}
             </Button>
           </Tooltip>
+          <Menu>
+            <MenuTrigger disableButtonEnhancement>
+              <Tooltip content={t('common.more')} relationship="label">
+                <Button
+                  appearance="subtle"
+                  className={controls.icon}
+                  icon={<MoreHorizontal20Regular />}
+                  disabled={browse.phase === 'disabled'}
+                  data-album-more
+                />
+              </Tooltip>
+            </MenuTrigger>
+            <MenuSurface>
+              <MenuList>
+                <MenuItem icon={<TagAdd16Regular />} onClick={() => albumBatch.open()}>
+                  {t('albumInfo.title')}
+                </MenuItem>
+              </MenuList>
+            </MenuSurface>
+          </Menu>
         </div>
       </div>
       <CommandBar

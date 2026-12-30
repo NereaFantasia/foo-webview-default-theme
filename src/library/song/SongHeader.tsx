@@ -24,6 +24,8 @@ export const SONG_COVER = 280;
 
 export interface SongHeaderProps {
   readonly title: string;
+  /** 平台给的译名或说明 */
+  readonly translation?: string | null | undefined;
   /** 曲名后面的标记 */
   readonly mark?: ReactNode;
   readonly cover: string;
@@ -59,6 +61,7 @@ export function SongHeader(props: SongHeaderProps) {
         </DetailCoverFrame>
       }
       title={title}
+      translation={props.translation}
       mark={props.mark}
       subtitle={
         artists.length > 0 && <ArtistRow artists={artists} renderAvatar={props.renderAvatar} />

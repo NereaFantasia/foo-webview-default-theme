@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   MenuButton,
   MenuDivider,
@@ -35,6 +34,7 @@ import { Dialog, Menu } from '../../motion/Surfaces.tsx';
 import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
 import type { TablePoint } from '../../table/tableItems.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 import { PageNotice } from '../../kit/PageNotice.tsx';
 import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import {

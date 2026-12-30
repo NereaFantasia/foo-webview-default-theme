@@ -8,8 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   candidateOf,
   downloadUrl,
+  mergedModules,
   nextModulesPayload,
   nextPackagePayload,
+  nextRevokedPayload,
   nextRootPayload,
   packageFile,
   releaseManifest,
@@ -62,6 +64,61 @@ describe('发行清单与根清单', () => {
     expect(next.channels.stable).toHaveLength(1);
     expect(next.channels.stable[0].releaseSha256).toBe('b'.repeat(64));
     expect(() => nextRootPayload('{"format":2}', {})).toThrow('读不懂');
+  });
+
+  it('限定候选数时只留最新的几个', () => {
+    const versions = Array.from({ length: 5 }, (_, index) => `0.5.202612300${index + 1}`);
+    let payload: string | null = null;
+    for (const version of versions)
+      payload = nextRootPayload(
+        payload,
+        candidateOf(releaseManifest(input(version)), SHA),
+        null,
+        3,
+      );
+    const reading = readRootPayload(payload ?? '');
+    expect(reading.kind === 'ok' && reading.payload.stable.map((item) => item.version)).toEqual(
+      versions.slice(2).reverse(),
+    );
+  });
+
+  it('撤回版本与吊销公钥只改对应的两项和序号，并累计保留；没有的版本与重复撤回都拒绝', () => {
+    const base = nextRootPayload(null, candidateOf(releaseManifest(input('0.2.0')), SHA));
+    const both = nextRootPayload(base, candidateOf(releaseManifest(input('0.3.0')), SHA));
+    const once = nextRevokedPayload(both, ['0.3.0'], []);
+    expect(JSON.parse(once)).toEqual({ ...JSON.parse(both), serial: 3, revoked: ['0.3.0'] });
+    const twice = nextRevokedPayload(once, ['0.2.0'], ['n1']);
+    expect(JSON.parse(twice)).toEqual({
+      ...JSON.parse(both),
+      serial: 4,
+      revoked: ['0.3.0', '0.2.0'],
+      revokedKeys: ['n1'],
+    });
+    expect(() => nextRevokedPayload(both, ['0.9.0'], [])).toThrow('没有 0.9.0 的候选');
+    expect(() => nextRevokedPayload(once, ['0.3.0'], [])).toThrow('已经撤回');
+    expect(() => nextRevokedPayload(twice, [], ['n1'])).toThrow('已经撤回');
+  });
+
+  it('给了模块目录就整份换掉，不给时沿用上一份', () => {
+    const module = { name: 'qq', version: '0.1.2026123001' };
+    const first = nextRootPayload(
+      null,
+      candidateOf(releaseManifest(input('0.1.0')), SHA),
+      null,
+      15,
+      [module],
+    );
+    expect(JSON.parse(first)).toMatchObject({ modules: [module] });
+    const kept = nextRootPayload(first, candidateOf(releaseManifest(input('0.1.1')), SHA));
+    expect(JSON.parse(kept)).toMatchObject({ serial: 2, modules: [module] });
+    const cleared = nextRootPayload(
+      kept,
+      candidateOf(releaseManifest(input('0.1.2')), SHA),
+      null,
+      15,
+      [],
+    );
+    expect(JSON.parse(cleared)).toMatchObject({ serial: 3, modules: [] });
   });
 
   it('根清单的更新日志换成这一版的附件，不给时去掉上一份留下的', () => {
@@ -218,6 +275,22 @@ describe('更新模块目录', () => {
       module('ncm', '2.0.0', 2),
       module('qq', '0.1.1'),
     ]);
+  });
+
+  it('发布主题时合并模块目录：同一个包留版本高的，协议版本不同的并存', () => {
+    const listed = nextModulesPayload(live, [
+      module('apple', '0.1.1'),
+      module('ncm', '1.0.0'),
+      module('qq', '0.2.0'),
+    ]);
+    const offered = [module('ncm', '1.1.0'), module('ncm', '2.0.0', 2), module('qq', '0.1.0')];
+    expect(mergedModules(listed, offered)).toEqual([
+      module('apple', '0.1.1'),
+      module('ncm', '1.1.0'),
+      module('ncm', '2.0.0', 2),
+      module('qq', '0.2.0'),
+    ]);
+    expect(mergedModules(null, [module('qq', '0.1.0')])).toEqual([module('qq', '0.1.0')]);
   });
 
   it('之后发布主题时目录留着', () => {

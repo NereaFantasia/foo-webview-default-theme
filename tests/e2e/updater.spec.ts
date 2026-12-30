@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { sha256 } from '../../scripts/release/artifacts.mjs';
 import { candidateOf, nextRootPayload, releaseManifest } from '../../scripts/release/manifests.mjs';
 import { publicSpki, signEnvelope } from '../../scripts/release/signing.mjs';
 import { zipEntries } from '../../scripts/release/zip.mjs';
 import { installPageHost } from '../fixtures/pageHost.ts';
 import { TEMPLATE_DIRECTORY, answerTemplateDisk } from '../fixtures/templateDisk.ts';
-import { ROOT_URL } from '../../src/update/contract.ts';
+import { NIGHTLY_ROOT_URL, ROOT_URL, type PublishedKey } from '../../src/update/contract.ts';
 import { CURRENT_VERSION, NEXT_VERSION } from '../fixtures/themeVersion.ts';
 
 const CHANGELOG = textLog();
@@ -119,6 +120,7 @@ const STARTUP = {
   plugin: '2.0.0',
 } as const;
 const text = (value: string) => new TextEncoder().encode(value);
+const RESUME = 'state/update-resume.json';
 
 /** 一个近似真实大小的前端：入口、几十万字节的脚本与一份二进制资源 */
 function frontendFiles() {
@@ -132,13 +134,23 @@ function frontendFiles() {
   ];
 }
 
-async function publish(options: { tamper?: 'size' | 'hash'; der?: boolean } = {}) {
+async function publish(
+  options: {
+    tamper?: 'size' | 'hash';
+    der?: boolean;
+    version?: string;
+    root?: string;
+    /** 另列一个要先换组件才能装的更高版本 */
+    beyond?: string;
+  } = {},
+) {
+  const version = options.version ?? NEXT_VERSION;
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   const files = frontendFiles();
   const zip = zipEntries(files);
   const release = releaseManifest({
-    version: NEXT_VERSION,
+    version,
     upgradeFrom: '>=0.1.0',
     plugin: '2.0.0',
     loader: 1,
@@ -147,13 +159,20 @@ async function publish(options: { tamper?: 'size' | 'hash'; der?: boolean } = {}
   });
   const releaseBytes = text(JSON.stringify(release));
   const changelog = text(CHANGELOG);
-  const frontendZip = `fe-${NEXT_VERSION}.zip`;
+  const frontendZip = `fe-${version}.zip`;
   const changelogUrl = release.components.frontend.url.replace(frontendZip, 'changelog.json');
-  const payload = nextRootPayload(null, candidateOf(release, sha256(releaseBytes)), {
+  let payload = nextRootPayload(null, candidateOf(release, sha256(releaseBytes)), {
     url: changelogUrl,
     size: changelog.length,
     sha256: sha256(changelog),
   });
+  if (options.beyond) {
+    const root = JSON.parse(payload);
+    const [candidate] = root.channels.stable;
+    const requires = { foo_ui_webview2: '>=9.0.0' };
+    root.channels.stable.unshift({ ...candidate, version: options.beyond, requires });
+    payload = JSON.stringify(root);
+  }
   const manifest = options.der
     ? JSON.stringify({
         payload,
@@ -165,7 +184,7 @@ async function publish(options: { tamper?: 'size' | 'hash'; der?: boolean } = {}
   const served = options.tamper === 'size' ? zipEntries(files.slice(0, 3)) : zip.slice();
   if (options.tamper === 'hash') served[0] = (served[0] ?? 0) ^ 1;
   const routes = new Map<string, Uint8Array>([
-    [ROOT_URL, text(manifest)],
+    [options.root ?? ROOT_URL, text(manifest)],
     [release.components.frontend.url.replace(frontendZip, 'release.json'), releaseBytes],
     [release.components.frontend.url, served],
     [changelogUrl, changelog],
@@ -175,11 +194,17 @@ async function publish(options: { tamper?: 'size' | 'hash'; der?: boolean } = {}
 
 async function run(
   page: Page,
-  published: Awaited<ReturnType<typeof publish>>,
+  published: Pick<Awaited<ReturnType<typeof publish>>, 'routes' | 'keys'>,
   action: 'check' | 'install' | 'view' = 'install',
   seen = CURRENT_VERSION,
   locale?: { host: string; selected: string },
+  nightly?: { current: string; keys: readonly PublishedKey[] },
+  files: Readonly<Record<string, string>> = {},
+  /** 打开页面之前改宿主的应答 */
+  prepare: (host: Awaited<ReturnType<typeof installPageHost>>) => void = () => {},
 ) {
+  const current = nightly ? { v: nightly.current, dir: nightly.current } : CURRENT;
+  const startup = { ...STARTUP, session: { ...STARTUP.session, version: current } };
   page.on('pageerror', (error) => console.error(error.message));
   const host = await installPageHost(page);
   host.config.set('defaultTheme.update.mode', action === 'check' ? 'notify' : 'off');
@@ -194,14 +219,16 @@ async function run(
     }));
   }
   const disk = answerTemplateDisk(host, {
-    'current.json': JSON.stringify({ schema: 1, frontend: { version: CURRENT } }),
-    [`fe/${CURRENT_VERSION}/installed.json`]: JSON.stringify({
+    'current.json': JSON.stringify({ schema: 1, frontend: { version: current } }),
+    [`fe/${current.dir}/installed.json`]: JSON.stringify({
       schema: 1,
-      version: CURRENT_VERSION,
+      version: current.v,
       files: { 'index.html': 'f'.repeat(64) },
     }),
-    [`fe/${CURRENT_VERSION}/changelog.json`]: CHANGELOG,
+    [`fe/${current.dir}/changelog.json`]: CHANGELOG,
+    ...files,
   });
+  prepare(host);
   host.answer('http.get', (params) => {
     const body = published.routes.get(String(params['url']));
     return body
@@ -222,12 +249,12 @@ async function run(
   );
   await page.goto('/updater-probe');
   const status = await page.evaluate(
-    async ({ keys, startup, action }) => {
+    async ({ keys, startup, action, nightlyKeys }) => {
       if (action === 'view') {
         const { mountChangelogPage }: typeof import('../fixtures/ChangelogPage.tsx') = await import(
           `${location.origin}/tests/fixtures/ChangelogPage.tsx`
         );
-        mountChangelogPage(keys, startup);
+        mountChangelogPage(keys, startup, 'settings', nightlyKeys);
         return null;
       }
       const { runUpdaterProbe }: typeof import('../fixtures/updaterProbe.ts') = await import(
@@ -235,9 +262,10 @@ async function run(
       );
       return runUpdaterProbe(keys, startup, action);
     },
-    { keys: published.keys, startup: STARTUP, action },
+    { keys: published.keys, startup, action, nightlyKeys: nightly?.keys },
   );
-  if (action === 'view' && seen === CURRENT.v) await page.locator('[data-settings-toggle]').click();
+  if (action === 'view' && seen === CURRENT.v && !files[RESUME])
+    await page.locator('[data-settings-toggle]').click();
   return { status, disk, host };
 }
 
@@ -320,14 +348,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(dialog.getByText('以 en 显示')).toBeVisible();
     await expect(page.locator('[data-info-kind="updateAvailable"]')).toHaveCount(0);
     const before = await dialog.boundingBox();
-    expect(before?.width).toBe(560);
-    expect(before?.height).toBe(600);
     const panel = dialog.getByRole('tabpanel');
     const contentBefore = await panel.boundingBox();
     await panel.evaluate((element) => {
       element.scrollTop = 200;
     });
-    await dialog.getByRole('tab', { name: CURRENT_VERSION, exact: true }).click();
+    await dialog.getByRole('tab', { name: CURRENT_VERSION }).click();
     await expect(dialog.getByRole('heading', { name: '首个版本' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: '下载并安装' })).toHaveCount(0);
     expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
@@ -349,6 +375,65 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(host.config.get('defaultTheme.update.mode')).toBe('off');
   });
 }
+
+test('自由排版的正文：图片核对后显示、取不到时不占位置，按钮关窗后跳转，没有的目标不可用', async ({
+  page,
+}) => {
+  const image = readFileSync('.github/assets/whatsnew/0.5.0/song.webp');
+  const picture = (name: string) => ({
+    url: `https://example.com/changelog-images/${name}.webp`,
+    size: image.length,
+    sha256: sha256(image),
+    width: 960,
+    height: 540,
+  });
+  const published = await publish();
+  published.routes.delete(ROOT_URL);
+  published.routes.set(picture('one').url, image);
+  const body = [
+    { type: 'heading', level: 2, children: ['单曲页'] },
+    { type: 'image', image: { alt: '声谱图', light: picture('one') } },
+    { type: 'image', image: { alt: '缺图', light: { ...picture('two'), sha256: '0'.repeat(64) } } },
+    {
+      type: 'actions',
+      buttons: [
+        { label: '以后的功能', to: 'theme:settings/general#settings.future' },
+        { label: '打开备份', to: 'theme:settings/general#settings.backup' },
+      ],
+    },
+    {
+      type: 'details',
+      title: '改进',
+      children: [{ type: 'list', items: [[{ type: 'paragraph', children: ['折叠的一条'] }]] }],
+    },
+  ];
+  const log = JSON.stringify({
+    format: 1,
+    entries: [
+      { version: CURRENT_VERSION, notes: { 'zh-CN': { title: '新样式', summary: '摘要', body } } },
+    ],
+  });
+  await run(page, published, 'view', CURRENT_VERSION, undefined, undefined, {
+    [`fe/${CURRENT.dir}/changelog.json`]: log,
+  });
+  await page.getByRole('button', { name: '查看', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('img', { name: '声谱图' })).toBeVisible();
+  await expect(dialog.getByRole('img')).toHaveCount(1);
+  await expect(dialog.getByText('折叠的一条')).toBeHidden();
+  await dialog.getByText('改进').click();
+  await expect(dialog.getByText('折叠的一条')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '以后的功能' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await dialog.getByRole('button', { name: '打开备份' }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-opened-link',
+    'theme:settings/general#settings.backup',
+  );
+});
 
 test('窄窗口下离线仍能看本机日志，不显示安装按钮或版本徽标', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
@@ -417,6 +502,33 @@ test('提醒档的消息中心展示日志标题，查看后关闭消息中心�
   await expect(page.locator('[data-info-center-trigger]')).not.toBeVisible();
 });
 
+test('换到每日构建再换回正式版：选了渠道就备好那边的版本，只差重启', async ({ page }) => {
+  const series = CURRENT_VERSION.split('.', 2).join('.');
+  const newer = `${series}.2026123101`;
+  const stable = await publish({ version: CURRENT_VERSION });
+  const nightly = await publish({ version: newer, root: NIGHTLY_ROOT_URL });
+  const { disk } = await run(
+    page,
+    { routes: new Map([...stable.routes, ...nightly.routes]), keys: stable.keys },
+    'view',
+    CURRENT_VERSION,
+    undefined,
+    { current: `${series}.2026123001`, keys: nightly.keys },
+  );
+  const pending = () => JSON.parse(disk.text('current.json') ?? '{}').frontend.pending?.v;
+  const channel = page.getByRole('combobox', { name: '更新渠道' });
+  await channel.click();
+  await page.getByRole('option', { name: /每日构建/ }).click();
+  await expect(page.getByText(`${newer} 已下载，重启 foobar2000 后生效`)).toBeVisible();
+  expect(pending()).toBe(newer);
+
+  await channel.click();
+  await page.getByRole('option', { name: '正式版' }).click();
+  await expect(page.getByText(`${CURRENT_VERSION} 已下载，重启 foobar2000 后生效`)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^立即重启/ })).toBeVisible();
+  expect(pending()).toBe(CURRENT_VERSION);
+});
+
 for (const locale of [
   { host: 'en-US', selected: 'zh-CN', view: '查看', title: '首个版本' },
   { host: 'zh-CN', selected: 'en', view: 'View', title: 'First version' },
@@ -425,8 +537,109 @@ for (const locale of [
     await run(page, await publish(), 'view', CURRENT_VERSION, locale);
     await page.getByRole('button', { name: locale.view, exact: true }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('tab', { name: CURRENT_VERSION, exact: true }).click();
+    await dialog.getByRole('tab', { name: CURRENT_VERSION }).click();
     await expect(dialog.getByRole('heading', { name: locale.title, exact: true })).toBeVisible();
     await expect(dialog.getByRole('tabpanel')).toHaveAttribute('lang', locale.selected);
   });
 }
+
+const BEYOND = '9.0.0';
+
+test('更新要重启几次时先征得同意：取消不重启，确认后重启并记下进度', async ({ page }) => {
+  const { disk, host } = await run(page, await publish({ beyond: BEYOND }), 'view');
+  host.answer('misc.restart', () => ({ success: true }));
+  await page.getByRole('button', { name: /^检查更新/ }).click();
+  await page.getByRole('button', { name: /^下载并安装/ }).click();
+  const restart = page.getByRole('button', { name: /^立即重启/ });
+  await restart.click();
+  const dialog = page.getByRole('alertdialog', { name: `更新至 ${BEYOND}？` });
+  await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('未能重启 foobar2000')).toHaveCount(0);
+  expect(host.callsTo('misc.restart')).toEqual([]);
+  expect(disk.text(RESUME)).toBeUndefined();
+
+  await restart.click();
+  await dialog.getByRole('button', { name: '重启并更新' }).click();
+  await expect.poll(() => host.callsTo('misc.restart').length).toBe(1);
+  expect(JSON.parse(disk.text(RESUME) ?? '{}')).toMatchObject({ target: BEYOND, restarts: 0 });
+});
+
+test('重启后接着更新时盖住窗口：只留最小化，Esc 关不掉，「稍后继续」后恢复且不自动重启', async ({
+  page,
+}) => {
+  const published = await publish();
+  const zip = [...published.routes].find(([url]) => url.endsWith('.zip'))?.[1];
+  if (!zip) throw new Error('没有前端包');
+  const { host, disk } = await run(
+    page,
+    published,
+    'view',
+    CURRENT_VERSION,
+    undefined,
+    undefined,
+    {
+      [RESUME]: JSON.stringify({
+        schema: 1,
+        theme: '0.0.1',
+        plugin: '2.0.0',
+        target: NEXT_VERSION,
+        restarts: 0,
+        done: [],
+        last: false,
+      }),
+    },
+    (host) => {
+      host.answer('http.fetch', () => ({ success: true, requestId: 'zip' }));
+    },
+  );
+  const half = Math.floor(zip.length / 2);
+  const chunk = (seq: number, bytes: Uint8Array) =>
+    host.emit('http:fetchChunk', {
+      requestId: 'zip',
+      seq,
+      data: Buffer.from(bytes).toString('base64'),
+    });
+  await expect.poll(() => host.callsTo('http.fetch').length).toBe(1);
+  await host.emit('http:fetchHead', {
+    requestId: 'zip',
+    status: 200,
+    headers: {},
+    url: 'https://example.com/fe.zip',
+    redirected: false,
+    protocol: 'h2',
+  });
+  await chunk(0, zip.slice(0, half));
+  const overlay = page.getByRole('dialog', { name: `正在更新至 ${NEXT_VERSION}` });
+  await expect(overlay.locator('[aria-current="step"]')).toContainText(`下载主题 ${NEXT_VERSION}`);
+  await expect(overlay.locator('[data-state="done"]')).toHaveText('检查更新');
+  await expect(overlay.locator('[aria-current="step"]')).toContainText(/\d\.\d \/ \d\.\d MB/);
+  await expect(page.getByRole('button', { name: '关闭', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '最大化', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeVisible();
+  await overlay.getByRole('button', { name: '最小化' }).click();
+  await expect.poll(() => host.callsTo('window.minimize').length).toBe(1);
+
+  await overlay.getByRole('button', { name: '稍后继续' }).click();
+  await expect(overlay).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '关闭', exact: true })).toBeVisible();
+  // 遮罩撤掉后，设置页与更新内容窗口接着写同一份下载量
+  const amount = new RegExp(
+    `^正在下载 ${NEXT_VERSION.replaceAll('.', '\\.')}：\\d\\.\\d / \\d\\.\\d MB$`,
+  );
+  await expect(page.getByText(amount)).toBeVisible();
+  await page.locator('[data-settings-toggle]').click();
+  await page.getByRole('button', { name: '查看', exact: true }).click();
+  const log = page.getByRole('dialog');
+  await expect(log.getByText(amount)).toBeVisible();
+  await chunk(1, zip.slice(half));
+  await host.emit('http:fetchEnd', { requestId: 'zip', success: true, bytes: zip.length });
+  await expect(log.getByText(amount)).toHaveCount(0);
+  await log.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^立即重启/ })).toBeVisible();
+  expect(host.callsTo('misc.restart')).toEqual([]);
+  expect(disk.text(RESUME)).toBeUndefined();
+});

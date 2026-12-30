@@ -1,4 +1,5 @@
-/* 一栏时只露前 5 首；区宽够两栏时按栏排，第一栏放前一半，露前 10 首；够三栏时露前 12 首，每栏 4 首 */
+/* 没展开时一栏只露前 5 首；区宽够两栏时按栏排，第一栏放前一半，露前 10 首；够三栏时露前 12 首。
+   从别的平台补进来的（`data-added`）夹在中间照样露，不占名额 */
 .list {
   display: grid;
   gap: 0 var(--spacingHorizontalXL);
@@ -38,31 +39,28 @@
 .row + button {
   margin-inline-end: var(--spacingHorizontalS);
 }
-.list > li:nth-child(n + 6) {
-  display: none;
+@container artist-detail (width < 720px) {
+  .list:not([data-expanded]) > :nth-child(5 of :not([data-added])) ~ li {
+    display: none;
+  }
 }
-@container artist-detail (min-width: 720px) {
+@container artist-detail (720px <= width < 1080px) {
   .list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: repeat(var(--top-rows-2), auto);
     grid-auto-flow: column;
   }
-  .list > li:nth-child(n + 6) {
-    display: grid;
-  }
-  .list > li:nth-child(n + 11) {
+  .list:not([data-expanded]) > :nth-child(10 of :not([data-added])) ~ li {
     display: none;
   }
 }
-@container artist-detail (min-width: 1080px) {
+@container artist-detail (width >= 1080px) {
   .list {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(var(--top-rows-3), auto);
+    grid-auto-flow: column;
   }
-  .list > li:nth-child(n + 11) {
-    display: grid;
-  }
-  .list > li:nth-child(n + 13) {
+  .list:not([data-expanded]) > :nth-child(12 of :not([data-added])) ~ li {
     display: none;
   }
 }
@@ -125,6 +123,13 @@
 .row[data-dimmed] {
   color: var(--colorNeutralForegroundDisabled);
 }
+.row[data-reachable],
+.row[data-reachable] .album {
+  color: var(--text-muted);
+}
+.row[data-reachable] > :first-child > :first-child {
+  opacity: 0.55;
+}
 .row[data-playing] .title {
   color: var(--colorBrandForeground1);
 }
@@ -135,9 +140,4 @@
   .row[data-playing] .title {
     color: Highlight;
   }
-}
-
-/* 展开后各栏都露全部：放在容器查询之后并抬高一级，盖过上面按栏数藏行的规则 */
-.list[data-expanded] > li:nth-child(n) {
-  display: grid;
 }

@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -13,6 +12,7 @@ import { pluralAtom } from '../../i18n/plural.ts';
 import { useService } from '../../kit/useService.ts';
 import { Dialog } from '../../motion/Surfaces.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 import { downloadsKey } from './service.ts';
 
 /** 一次下载太多首时的确认框，整页一份 */

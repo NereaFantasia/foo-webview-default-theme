@@ -1,8 +1,10 @@
 import { atom } from 'jotai/vanilla';
 import type { MessageKey } from '../i18n/en.ts';
+import type { TranslateParams } from '../i18n/translate.ts';
 
 export interface BriefNotice {
   readonly text: MessageKey;
+  readonly params?: TranslateParams;
   readonly action?: { readonly label: MessageKey; run(): void };
 }
 

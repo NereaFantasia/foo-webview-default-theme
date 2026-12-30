@@ -121,6 +121,19 @@ const SMOKE: Record<PlaceId, Entry> = {
       },
     },
   ],
+  albumBatch: [
+    {
+      name: '补全专辑信息',
+      root: view('album-batch'),
+      // 主窗里没有后端：没有以前的记录，页头与分类照常
+      open: async (page) => {
+        await openAlbums(page);
+        await page.locator('[data-album-more]').click();
+        await page.getByRole('menuitem', { name: '补全专辑信息' }).click();
+        await expect(view('album-batch')(page).locator('h1')).toHaveText('补全专辑信息');
+      },
+    },
+  ],
   songs: [
     { name: '歌曲表', root: view('songs'), open: async (page) => void (await openSongs(page)) },
   ],

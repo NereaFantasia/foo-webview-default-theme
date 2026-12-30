@@ -92,6 +92,19 @@ describe('Tooltip', () => {
     expect(tip()).toBeNull();
     fire('pointerout');
     wait();
+    act(() => void document.dispatchEvent(new FakePointerEvent('pointermove', { clientX: 90 })));
+    hover();
+    expect(tip()).toBe('下一首');
+  });
+
+  it('按下打开的浮层盖到指针下，指针没动过时不出里面的提示，动过后才出', () => {
+    mount();
+    act(() => void document.dispatchEvent(new FakePointerEvent('pointerdown', { clientX: 40 })));
+    fire('pointerover', { clientX: 40 });
+    wait();
+    expect(tip()).toBeNull();
+    fire('pointerout');
+    act(() => void document.dispatchEvent(new FakePointerEvent('pointermove', { clientX: 60 })));
     hover();
     expect(tip()).toBe('下一首');
   });

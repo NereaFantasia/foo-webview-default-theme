@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -32,6 +31,7 @@ import {
 import { allOf, queryWords, wordsQuery, type QueryScope } from '../../track/trackQuery.ts';
 import { durationText } from '../../table/cellText.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 import {
   CHANNEL_SORTS,
   channelWithQuery,

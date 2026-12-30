@@ -115,6 +115,8 @@ export interface MusicStreamOptions {
   ) => Promise<MusicSourceVideo>;
   /** 曲目在平台上有哪几档，不知道时答空数组；用来判断已下载的文件是否已是最高的一档 */
   readonly offered?: (ref: MusicRef) => readonly MusicQuality[];
+  /** 平台标的整曲响度（LUFS）与真峰值（dBTP），用来给没写曲目增益的已下载文件补上增益；没有时答 null */
+  readonly loudness?: (ref: MusicRef, signal: AbortSignal) => Promise<unknown>;
   /** MV 的音频路由与视频路由读同一份下载；没给时 MV 照普通曲目转发 */
   readonly shared?: SharedDownloads;
 }
@@ -410,7 +412,10 @@ export function startMusicStream(options: MusicStreamOptions) {
   );
   const { openFile, forgetFile } = files;
 
-  const locals = createLocalTracks(options.offered ?? (() => []));
+  const locals = createLocalTracks(
+    options.offered ?? (() => []),
+    async (ref) => options.loudness?.(ref, lifetime.signal) ?? null,
+  );
 
   /** 平台现在给这次请求的音频是否好于 `held`。第三方补全的不算，打不开时抛出 */
   async function beats(input: AudioRequest, held: MusicQuality): Promise<boolean> {

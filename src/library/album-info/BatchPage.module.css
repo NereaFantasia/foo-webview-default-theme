@@ -1,0 +1,121 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.header {
+  display: grid;
+  gap: var(--spacingVerticalS);
+  padding: var(--spacingVerticalL) var(--spacingHorizontalXXL) var(--spacingVerticalXS);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacingVerticalXS) var(--spacingHorizontalM);
+}
+
+/* 右端的键向外移出内边距，文字与上面的按钮对齐；页签收成下拉时左端同样处理 */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  min-height: 40px;
+  margin-inline-end: calc(var(--spacingHorizontalM) * -1);
+}
+
+.tools[data-tier='narrow'] {
+  margin-inline-start: calc(var(--spacingHorizontalM) * -1);
+}
+
+.tools > :first-child {
+  margin-inline-end: auto;
+}
+
+.tools > :last-child {
+  flex: none;
+}
+
+.titleRow {
+  min-height: 40px;
+}
+
+.titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--spacingHorizontalM);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+}
+
+.subtitle {
+  color: var(--text-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
+/* 只露一行：宽度不够时依次藏起剩余时间、进度条与文字，不截断 */
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  column-gap: var(--spacingHorizontalM);
+  min-width: 0;
+  height: var(--lineHeightBase200);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  animation: progress-in var(--motion-faster) var(--curveLinear);
+}
+
+@keyframes progress-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 占住第一行，文字放不下时才会换到露不出的第二行 */
+.progress::before {
+  height: 100%;
+  margin-inline-end: calc(var(--spacingHorizontalM) * -1);
+  content: '';
+}
+
+.progress > [role='progressbar'] {
+  width: 160px;
+}
+
+.notice {
+  margin: var(--spacingVerticalXS) var(--spacingHorizontalXXL);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalL)
+    calc(var(--spacingVerticalXS) + var(--player-inset, 0px));
+}
+
+.waiting {
+  height: 100%;
+}

@@ -15,6 +15,9 @@ export default defineConfig({
   // 文件内仍按序）；各用例有独立的页面与宿主替身，只共用一个开发服务器。
   workers: Number(process.env['E2E_WORKERS']) || 1,
   reporter: 'list',
+  // 开发服务器不打包，打开一次页面要逐个取全部模块，单个进程也要 5 到 6 秒，缺省的 5 秒不够
+  expect: { timeout: 20_000 },
+  timeout: 90_000,
   // Playwright 开跑时会清空输出目录；按端口分开，同时跑的几组不会清掉彼此的结果。
   outputDir: `test-results/${port}`,
   use: {

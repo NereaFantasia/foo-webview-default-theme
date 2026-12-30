@@ -30,7 +30,7 @@ function entries(versions: string[]): Changelog {
     })),
   };
 }
-function setup(seen?: string) {
+function setup(seen?: string, current = '0.2.0') {
   const host = installFakeHost();
   if (seen) host.config.set(SEEN, seen);
   const store = createStore();
@@ -41,7 +41,10 @@ function setup(seen?: string) {
   };
   const view = startChangelogView(store, updater, createMemoryConfigWriter(host.fb), host.fb);
   onTestFinished(view.dispose);
-  store.set(confirmedStartupAtom, STARTUP);
+  store.set(confirmedStartupAtom, {
+    ...STARTUP,
+    session: { ...STARTUP.session, version: { v: current, dir: current } },
+  });
   return { host, store, updater, view };
 }
 
@@ -78,6 +81,18 @@ describe('更新日志的展示生命周期', () => {
     expect(host.callsTo('config.set')).toEqual([]);
   });
 
+  it('每日构建不弹出也不记已读；换回正式版后，没看过的那一版照常弹出', async () => {
+    const nightly = '0.1.2026123001';
+    const before = setup('0.1.0', nightly);
+    before.store.set(before.updater.changelog, entries([nightly, '0.1.0']));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(before.store.get(before.view.opened)).toBe(false);
+    expect(before.host.config.get(SEEN)).toBe('0.1.0');
+    const after = setup('0.1.0', '0.1.1');
+    after.store.set(after.updater.changelog, entries(['0.1.1', '0.1.0']));
+    await vi.waitFor(() => expect(after.store.get(after.view.opened)).toBe(true));
+  });
+
   it('手动打开只触发检查，默认选择可更新版；用户切换后新数据不抢选择', async () => {
     const { host, store, view, updater } = setup('0.2.0');
     await vi.waitFor(() => expect(host.callsTo('config.get').length).toBeGreaterThan(0));
@@ -108,5 +123,37 @@ describe('更新日志的展示生命周期', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(store.get(view.opened)).toBe(false);
     expect(host.config.get(SEEN)).toBe('0.1.0');
+  });
+
+  it('图片核对哈希后给出地址，同一张只取一次，取不到的下次重取，关窗时作废', async () => {
+    const bytes = new TextEncoder().encode('picture');
+    const sha256 = '0'.repeat(64);
+    const { host, store, updater } = setup();
+    const request = vi.spyOn(host.fb.http, 'request');
+    const made = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:one');
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+    const view = startChangelogView(store, updater, createMemoryConfigWriter(host.fb), host.fb);
+    onTestFinished(view.dispose);
+    const answer = (body: Uint8Array<ArrayBuffer>) =>
+      request.mockResolvedValueOnce({ status: 200, body: body.buffer } as never);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const file = {
+      url: 'https://a.b/x.webp',
+      size: bytes.length,
+      sha256: Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+      width: 4,
+      height: 3,
+    };
+    answer(bytes);
+    expect(await view.picture({ ...file, sha256 })).toBeNull();
+    answer(bytes);
+    expect(await Promise.all([view.picture(file), view.picture(file)])).toEqual([
+      'blob:one',
+      'blob:one',
+    ]);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(made).toHaveBeenCalledOnce();
+    view.close();
+    await vi.waitFor(() => expect(revoked).toHaveBeenCalledWith('blob:one'));
   });
 });

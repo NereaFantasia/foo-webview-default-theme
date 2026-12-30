@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Input,
   makeStyles,
@@ -22,6 +21,7 @@ import { Tooltip } from '../../kit/Tooltip.tsx';
 import { useService } from '../../kit/useService.ts';
 import { Dialog, useDialogExit } from '../../motion/Surfaces.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 import { FieldAdder } from '../../track/FieldAdder.tsx';
 import type { InfoTag } from '../../track/info/trackInfoModel.ts';
 import {

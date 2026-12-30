@@ -111,6 +111,32 @@ export function mergeReleases(
   };
 }
 
+/**
+ * 把别的平台多出的专辑按发行日插进各节，都算艺人自己的作品，不进「参与」一节。
+ * 没有发行日的排在末尾；`base` 没有分节时都放进专辑一节
+ */
+export function insertReleases(base: ReleaseLayout, extra: readonly MusicAlbum[]): ReleaseLayout {
+  if (extra.length === 0) return base;
+  const insert = (own: readonly MusicAlbum[], test: (group: ReleaseGroup | null) => boolean) => {
+    const rows = [...own];
+    for (const album of extra.filter((item) => test(releaseGroup(item)))) {
+      const date = album.releaseDate;
+      const at = date
+        ? rows.findIndex((row) => row.releaseDate !== null && row.releaseDate < date)
+        : -1;
+      rows.splice(at < 0 ? rows.length : at, 0, album);
+    }
+    return rows;
+  };
+  if (!base.split) return { ...base, albums: insert(base.albums, () => true) };
+  return {
+    ...base,
+    albums: insert(base.albums, (group) => group === null || group === 'album'),
+    compilations: insert(base.compilations, (group) => group === 'compilation'),
+    singles: insert(base.singles, (group) => group === 'single'),
+  };
+}
+
 export const VERSION_ORDER: readonly MusicAlbumSubType[] = [
   'studio',
   'live',

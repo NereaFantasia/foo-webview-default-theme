@@ -100,18 +100,26 @@ describe('音乐客户端', () => {
   it('列出各来源包的安装状态，按包名开始安装', async () => {
     const { request, client } = setup();
     const state = { package: null, phase: 'missing', received: 0, failure: null };
-    request.mockResolvedValueOnce(reply([{ name: 'qq', ...state, secret: 'private' }]));
+    const back = {
+      name: 'ncm',
+      ...state,
+      installed: '1.0.2026123001',
+      update: state,
+      revert: true,
+    };
+    request.mockResolvedValueOnce(reply([{ name: 'qq', ...state, secret: 'private' }, back]));
     request.mockResolvedValueOnce(reply({ ...state, secret: 'private' }));
     expect(await client.components()).toEqual([
       { name: 'qq', ...state, installed: null, update: null },
+      back,
     ]);
     expect(await client.install('qq')).toEqual(state);
     request.mockResolvedValueOnce(reply({}));
-    await client.moduleCatalog('清单原文');
+    await client.moduleCatalog({ root: '清单原文', nightly: null });
     expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
       ['/music/components', {}],
       ['/music/install', { name: 'qq' }],
-      ['/music/module-catalog', { root: '清单原文' }],
+      ['/music/module-catalog', { root: '清单原文', nightly: null }],
     ]);
     for (const answer of [[{ name: 'qq', ...state, phase: 'loaded' }], [{ ...state }], state]) {
       request.mockResolvedValueOnce(reply(answer));

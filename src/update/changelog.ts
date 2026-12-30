@@ -1,4 +1,5 @@
 import type { LocaleState } from '../i18n/locale.ts';
+import { readLogBlocks, readLogImage, type LogBlock, type LogImage } from './changelogBlocks.ts';
 import {
   PLUGIN_COMPONENT,
   compareVersions,
@@ -9,7 +10,8 @@ import {
 import type { SelectionContext } from './releaseSelection.ts';
 
 /**
- * 累计更新日志：每个发布过的版本一条，每种语言一页：标题、摘要、几条带图标的亮点和修复，全是纯文本。
+ * 累计更新日志：每个发布过的版本一条，每种语言一页。标题与摘要是纯文本，每页都有；其余是自由排版的
+ * 正文，或几条带图标的亮点和修复。
  * 只用来展示，能不能更新仍看根清单。远端那份与前端包自带的那份格式相同；超出上限的部分截掉，
  * 单条写错时丢掉这一条，不判整份损坏。
  */
@@ -54,10 +56,15 @@ export interface ChangelogItem {
 export interface ChangelogNotes {
   /** 这一版最主要的变化，必有。 */
   readonly title: string;
-  /** 一段摘要；没写时为空串。摘要、亮点、修复至少有一项不空。 */
+  /** 一段摘要；没写时为空串。摘要、亮点、修复、正文至少有一项不空。 */
   readonly summary: string;
   readonly items: readonly ChangelogItem[];
   readonly fixes: readonly string[];
+  /** 修复那一组的标题；没写时用界面语言的「修复」 */
+  readonly fixesTitle?: string;
+  readonly cover?: LogImage;
+  /** 自由排版的正文。有它时亮点与修复是同一内容的纯文字版，给主题 0.5.1 及更早的版本显示 */
+  readonly body?: readonly LogBlock[];
 }
 
 export interface ChangelogEntry {
@@ -144,8 +151,19 @@ function page(value: unknown): ChangelogNotes | null {
   const summary = text(value.summary, CHANGELOG_LIMITS.summary);
   const items = list(value.items, item, CHANGELOG_LIMITS.items);
   const fixes = list(value.fixes, fix, CHANGELOG_LIMITS.fixes);
-  if (!title || (!summary && items.length === 0 && fixes.length === 0)) return null;
-  return { title, summary, items, fixes };
+  const fixesTitle = text(value.fixesTitle, CHANGELOG_LIMITS.title);
+  const cover = readLogImage(value.cover);
+  const body = readLogBlocks(value.body);
+  if (!title || (!summary && !items.length && !fixes.length && !body.length)) return null;
+  return {
+    title,
+    summary,
+    items,
+    fixes,
+    ...(fixesTitle ? { fixesTitle } : {}),
+    ...(cover ? { cover } : {}),
+    ...(body.length ? { body } : {}),
+  };
 }
 
 function entry(value: unknown): ChangelogEntry | null {

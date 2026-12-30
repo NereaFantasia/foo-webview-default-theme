@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { MusicClientError } from '../../../src/playback/musicClient.ts';
 import { startMusicComponents } from '../../../src/playback/musicComponents.ts';
 import type { MusicStatusRead } from '../../../src/playback/musicStatus.ts';
-import type { MusicComponentEntry } from '../../../src/server/ncmComponent.ts';
+import type { ModuleRoots, MusicComponentEntry } from '../../../src/server/ncmComponent.ts';
 import { musicStatusRead } from '../../fixtures/music.ts';
 
 const PACKAGE = { version: '4.41.1', size: 1000, unpackedSize: 3000, licenses: ['MIT'] };
@@ -38,14 +38,15 @@ function prepare() {
     install: vi.fn<(name: string) => Promise<MusicComponentEntry>>(async () =>
       entry({ phase: 'downloading' }),
     ),
-    moduleCatalog: vi.fn<(root: string) => Promise<void>>(async () => {}),
+    moduleCatalog: vi.fn<(roots: ModuleRoots) => Promise<void>>(async () => {}),
   };
   const connected = atom<MusicStatusRead>({ status: 'unknown' });
   const status = { refresh: vi.fn(), state: connected };
-  const root = atom<string | null>(null);
+  const roots = atom<ModuleRoots | null>(null);
   const auto = atom(false);
+  const revert = atom(false);
   const store = createStore();
-  const service = startMusicComponents(store, { client, status, updates: { root, auto } });
+  const service = startMusicComponents(store, { client, status, updates: { roots, auto, revert } });
   onTestFinished(() => service.dispose());
   const answer = async (index: number, value: MusicComponentEntry[] | Error) => {
     answers[index]?.(value);
@@ -58,8 +59,10 @@ function prepare() {
     service,
     current: () => store.get(service.state),
     connect: () => store.set(connected, musicStatusRead([])),
-    publish: (text: string | null) => store.set(root, text),
+    publish: (root: string | null, nightly?: string | null) =>
+      store.set(roots, root === null ? null : nightly === undefined ? { root } : { root, nightly }),
     automatic: () => store.set(auto, true),
+    revert: () => store.set(revert, true),
   };
 }
 
@@ -129,7 +132,7 @@ describe('线上模块目录', () => {
     expect(client.moduleCatalog).not.toHaveBeenCalled();
     connect();
     await flush();
-    expect(client.moduleCatalog.mock.calls.map(([text]) => text)).toEqual(['清单']);
+    expect(client.moduleCatalog.mock.calls.map(([roots]) => roots)).toEqual([{ root: '清单' }]);
     await answer(0, [outdated('qq')]);
     expect(current()).toMatchObject({ components: [{ name: 'qq', update: { phase: 'missing' } }] });
     expect(client.install).not.toHaveBeenCalled();
@@ -138,6 +141,14 @@ describe('线上模块目录', () => {
     connect();
     await flush();
     expect(client.moduleCatalog).toHaveBeenCalledTimes(1);
+    // 正式版的清单没变，只有每日构建的变了
+    publish('清单', '每日构建');
+    publish('清单', null);
+    await flush();
+    expect(client.moduleCatalog.mock.calls.slice(1).map(([roots]) => roots.nightly)).toEqual([
+      '每日构建',
+      null,
+    ]);
   });
 
   it('后端没答上时等下次再交；后端拒收的不重交', async () => {
@@ -167,6 +178,20 @@ describe('线上模块目录', () => {
       outdated('ncm', { phase: 'installed' }),
       outdated('bilibili', { phase: 'installed', failure: 'load' }),
     ]);
+    expect(client.install.mock.calls.map(([name]) => name)).toEqual(['qq']);
+  });
+
+  it('换回正式版的模块不看更新方式，主题换回时才下载', async () => {
+    const { answer, automatic, client, connect, publish, revert } = prepare();
+    const back = { ...outdated('qq'), revert: true as const };
+    automatic();
+    connect();
+    publish('清单', null);
+    await flush();
+    await answer(0, [back]);
+    expect(client.install).not.toHaveBeenCalled();
+    revert();
+    await flush();
     expect(client.install.mock.calls.map(([name]) => name)).toEqual(['qq']);
   });
 });

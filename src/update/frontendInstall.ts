@@ -27,6 +27,8 @@ export interface InstallOptions {
   readonly suffix: () => string;
   /** 两次宿主写入之间让出主线程。 */
   readonly pause: () => Promise<void>;
+  /** 每个文件写入与读回各算一次。 */
+  readonly progress?: (done: number, total: number) => void;
 }
 
 const MARKER = 'installed.json';
@@ -85,17 +87,23 @@ export async function installFrontend(
     for (const entry of entries) files.path(`${root}/${entry.path}`);
 
     const hashes: Record<string, string> = {};
+    let done = 0;
+    const step = async () => {
+      done += 1;
+      options.progress?.(done, entries.length * 2);
+      await options.pause();
+    };
     for (const entry of entries) {
       hashes[entry.path] = await sha256(entry.bytes);
       await files.writeBytes(`${root}/${entry.path}`, entry.bytes);
-      await options.pause();
+      await step();
     }
     // 网络盘、U 盘上写入未必可靠，全部读回核对过才写标记。
     for (const entry of entries) {
       const stored = await files.readBytes(`${root}/${entry.path}`);
       if (!stored || (await sha256(stored)) !== hashes[entry.path])
         return { ok: false, problem: 'verify', detail: entry.path };
-      await options.pause();
+      await step();
     }
     await files.writeText(
       `${root}/${MARKER}`,

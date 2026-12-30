@@ -211,6 +211,7 @@ export function QueueMenu({
         page: removing,
       }}
       usable
+      tracks={tracks}
       targets={targets}
       handlers={handlers}
       anchor={anchor.track}

@@ -8,7 +8,7 @@ import type { AlbumWallSection } from '../../nav/places.ts';
 import type { MusicRef } from '../../server/musicObjects.ts';
 import { CoverGrid, STANDARD_GRID_SHAPE } from '../cover-tile/CoverGrid.tsx';
 import { OnlineObjectMenu } from '../search/online/OnlineObjectMenu.tsx';
-import { OnlineAlbumTile, refKey } from '../search/online/OnlineTiles.tsx';
+import { albumKey, OnlineAlbumTile } from '../search/online/OnlineTiles.tsx';
 import { useOnlineTileActions } from '../search/online/useOnlineTileActions.ts';
 import { tileText } from './ArtistReleasePane.tsx';
 import { DEFAULT_RELEASE_SORT } from './artistReleases.ts';
@@ -60,7 +60,7 @@ export function OnlineArtistAlbums({
           <section key={key} aria-label={title} data-artist-section={key}>
             <CoverGrid
               shape={STANDARD_GRID_SHAPE}
-              keyOf={refKey}
+              keyOf={albumKey}
               label={title}
               items={albums}
               scroller={scroller}
@@ -88,6 +88,7 @@ export function OnlineArtistAlbums({
               render={(album, size) => (
                 <OnlineAlbumTile
                   album={album}
+                  foreign={album.ref.platform !== artist.platform}
                   size={size}
                   {...tileText(key, album, t)}
                   {...tileActions(album)}

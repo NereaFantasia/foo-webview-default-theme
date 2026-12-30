@@ -1,6 +1,6 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { FluentProvider, webDarkTheme, webLightTheme } from '@fluentui/react-components';
-import { Provider } from 'jotai';
+import { Provider } from 'jotai/react';
 import { atom, createStore } from 'jotai/vanilla';
 import { createRoot } from 'react-dom/client';
 import { PluginUpdateRow } from '../../src/app/PluginUpdateRow.tsx';
@@ -16,7 +16,7 @@ import {
   type ConfirmedStartup,
 } from '../../src/update/loaderConfirmation.ts';
 import { startPluginUpdater, pluginUpdaterKey } from '../../src/update/pluginUpdater.ts';
-import { startUpdater } from '../../src/update/updater.ts';
+import { startUpdater, updaterKey } from '../../src/update/updater.ts';
 import { createMemoryConfigWriter } from './dataWriter.ts';
 
 const REQUESTS: string[] = [];
@@ -73,7 +73,12 @@ export function mountPluginUpdatePage(
   const root = createRoot(element);
   root.render(
     <Provider store={store}>
-      <ServicesContext value={serviceMap([bindService(pluginUpdaterKey, service)])}>
+      <ServicesContext
+        value={serviceMap([
+          bindService(pluginUpdaterKey, service),
+          bindService(updaterKey, updater),
+        ])}
+      >
         <FluentProvider
           theme={matchMedia('(prefers-color-scheme: dark)').matches ? webDarkTheme : webLightTheme}
         >

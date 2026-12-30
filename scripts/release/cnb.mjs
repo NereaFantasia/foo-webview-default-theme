@@ -4,9 +4,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUILT_IN_KEYS, ROOT_URL } from '../../src/update/contract.ts';
 import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
 import { sha256 } from './artifacts.mjs';
+import { STABLE } from './targets.mjs';
 
 const API = 'https://api.cnb.cool';
 export const REPO = 'foo-ui-webview2/default-theme';
@@ -175,37 +175,39 @@ export function cnbGit(token) {
 }
 
 /**
- * 把本地克隆对齐到线上 main，克隆不存在时先克隆。远端不是分发仓库或有未提交的改动时停下
+ * 把本地克隆对齐到线上的分支，克隆不存在时先克隆。远端不是分发仓库或有未提交的改动时停下
  * @param {ReturnType<typeof cnbGit>} git @param {string} checkout
- * @param {boolean} remoteMain 线上 main 是否已有提交
+ * @param {boolean} published 线上是否已有这个分支。没有时，main 以外的分支从空目录开始
  */
-export function syncCheckout(git, checkout, remoteMain) {
+export function syncCheckout(git, checkout, published, branch = STABLE.branch) {
   if (!existsSync(join(checkout, '.git'))) git(['clone', REMOTE, checkout]);
   if (git(['remote', 'get-url', 'origin'], { cwd: checkout }) !== REMOTE)
     throw new Error('--checkout 指向的不是 CNB 分发仓库');
   if (git(['status', '--porcelain'], { cwd: checkout }))
     throw new Error('CNB 仓库的本地克隆有未提交的改动');
-  if (remoteMain) {
-    git(['fetch', 'origin', 'main'], { cwd: checkout });
-    git(['checkout', '-B', 'main', 'origin/main'], { cwd: checkout });
+  if (published) {
+    git(['fetch', 'origin', branch], { cwd: checkout });
+    git(['checkout', '-B', branch, `origin/${branch}`], { cwd: checkout });
+  } else if (branch === STABLE.branch) {
+    git(['checkout', '-B', branch], { cwd: checkout });
   } else {
-    git(['checkout', '-B', 'main'], { cwd: checkout });
+    git(['switch', '--orphan', branch], { cwd: checkout });
   }
 }
 
 /**
- * 推送前核对线上根清单：线上清单须通过内置公钥验签，新序号须正好比它大 1。
+ * 推送前核对线上根清单：线上清单须通过这个渠道的公钥验签，新序号须正好比它大 1。
  * 线上还没有根清单时，新序号须为 1
  * @param {number} serial 要推送的根清单序号
  * @returns {Promise<Uint8Array | null>} 线上根清单的字节，线上还没有时为 null
  */
-export async function checkLiveSerial(serial) {
-  const bytes = await downloadPublic(ROOT_URL);
+export async function checkLiveSerial(serial, target = STABLE) {
+  const bytes = await downloadPublic(target.rootUrl);
   if (!bytes) {
     if (serial !== 1) throw new Error('线上还没有根清单，第一份的序号应为 1');
     return null;
   }
-  const live = await acceptRoot(INITIAL_TRUST, new TextDecoder().decode(bytes), BUILT_IN_KEYS);
+  const live = await acceptRoot(INITIAL_TRUST, new TextDecoder().decode(bytes), target.keys);
   if (live.kind !== 'accepted') throw new Error(`线上根清单没有通过验签：${live.kind}`);
   if (serial !== live.payload.serial + 1)
     throw new Error(
@@ -216,18 +218,18 @@ export async function checkLiveSerial(serial) {
 
 /**
  * 提交并推送根清单，再匿名轮询公开地址，读到同样的字节才算生效
- * @param {ReturnType<typeof cnbGit>} git @param {string} checkout 已对齐线上 main 的本地克隆
+ * @param {ReturnType<typeof cnbGit>} git @param {string} checkout 已对齐线上分支的本地克隆
  * @param {string} manifest @param {string} message 提交说明
  * @param {(message: string) => void} step
  */
-export async function pushRoot(git, checkout, manifest, message, step) {
+export async function pushRoot(git, checkout, manifest, message, step, target = STABLE) {
   writeFileSync(join(checkout, 'manifest.json'), manifest);
   git(['add', 'manifest.json'], { cwd: checkout });
   git([...AUTHOR, 'commit', '-m', message], { cwd: checkout });
-  git(['push', 'origin', 'main'], { cwd: checkout, auth: true });
+  git(['push', 'origin', target.branch], { cwd: checkout, auth: true });
   step('已推送根清单');
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const live = await downloadPublic(ROOT_URL);
+    const live = await downloadPublic(target.rootUrl);
     if (live && sha256(live) === sha256(Buffer.from(manifest, 'utf8'))) {
       step('线上根清单已更新');
       return;

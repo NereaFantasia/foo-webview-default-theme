@@ -121,18 +121,12 @@
   flex: none;
 }
 
-/*
- * 正文变高时底边与页脚一起移下去，途中页脚压在已经排到位的正文上。铺对话框的底色，并用阴影补满页脚到底边的
- * 内边距，正文不从按键后面透出来
- */
 .footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--spacingHorizontalS);
   padding-top: var(--spacingVerticalS);
-  background-color: var(--colorNeutralBackground1);
-  box-shadow: 0 var(--spacingVerticalXXL) 0 var(--colorNeutralBackground1);
 }
 
 .actions {

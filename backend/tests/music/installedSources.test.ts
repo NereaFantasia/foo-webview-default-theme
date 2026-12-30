@@ -1,5 +1,6 @@
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,10 +12,14 @@ import { COMPONENT_MARKER } from '../../music/componentInstall.ts';
 import { startInstalledSources } from '../../music/installedSources.ts';
 import type { LoadedSource } from '../../music/sourcePackages.ts';
 
-const PRIVATE_KEY = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
-  .privateKey.export({ type: 'pkcs8', format: 'pem' })
-  .toString();
+const privateKey = () =>
+  generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+    .privateKey.export({ type: 'pkcs8', format: 'pem' })
+    .toString();
+const PRIVATE_KEY = privateKey();
 const KEYS = [{ keyId: 'test', spki: publicSpki(PRIVATE_KEY) }];
+const NIGHTLY_KEY = privateKey();
+const NIGHTLY_KEYS = [{ keyId: 'nightly', spki: publicSpki(NIGHTLY_KEY) }];
 const encode = (text: string) => new TextEncoder().encode(text);
 
 /** 来源对象带上版本，用例据此认出加载的是哪一版；`broken` 的包启动时抛错 */
@@ -76,7 +81,7 @@ async function start(descriptors: readonly Descriptor[]) {
     states: join(state, 'sources'),
     hooks: { invalidate() {}, probe: async () => 200 },
     directories: [],
-    bundled: { components, descriptors, fetch, keys: KEYS },
+    bundled: { components, descriptors, fetch, keys: KEYS, nightlyKeys: NIGHTLY_KEYS },
     packages,
   });
   running.push(service);
@@ -98,11 +103,14 @@ async function start(descriptors: readonly Descriptor[]) {
   };
 }
 
-const signed = (serial: number, modules: unknown) =>
-  signEnvelope(
-    JSON.stringify({ format: 1, serial, minUpdater: 1, channels: { stable: [] }, modules }),
-    [{ keyId: 'test', privateKeyPem: PRIVATE_KEY }],
-  );
+const rootOf = (serial: number, fields: Record<string, unknown>) =>
+  JSON.stringify({ format: 1, serial, minUpdater: 1, channels: { stable: [] }, ...fields });
+const signed = (serial: number, modules: unknown, revokedKeys: readonly string[] = []) =>
+  signEnvelope(rootOf(serial, { modules, revokedKeys }), [
+    { keyId: 'test', privateKeyPem: PRIVATE_KEY },
+  ]);
+const signedNightly = (serial: number, modules: unknown, privateKeyPem = NIGHTLY_KEY) =>
+  signEnvelope(rootOf(serial, { modules }), [{ keyId: 'nightly', privateKeyPem }]);
 /** 更新器先接受根清单并存下信任集，页面随后才把原文交给后端 */
 async function trusted(text: string): Promise<string> {
   const decision = await acceptRoot(INITIAL_TRUST, text, KEYS);
@@ -175,6 +183,106 @@ describe('线上模块目录', () => {
     const unreadable = await start([await published('ncm', '1.0.0')]);
     expect(unreadable.service.components().map((item) => item.name)).toEqual(['ncm']);
     expect(console.error).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('每日构建的模块目录', () => {
+  const NIGHTLY = '1.0.2026123001';
+  const versionOf = (backend: Awaited<ReturnType<typeof start>>, name = 'ncm') =>
+    backend.entry(name)?.package?.version;
+
+  it('渠道是每日构建时用它的模块，重启后不等联网仍在', async () => {
+    const backend = await start([await published('ncm', '1.0.0')]);
+    const stable = await trusted(await signed(5, []));
+    await backend.service.accept(stable, await signedNightly(1, [await published('ncm', NIGHTLY)]));
+    expect(versionOf(backend)).toBe(NIGHTLY);
+    expect(versionOf(await start([await published('ncm', '1.0.0')]))).toBe(NIGHTLY);
+  });
+
+  it('渠道换回正式版后可以换回正式版的模块：重启后换上并删掉每日构建的，登录信息留着', async () => {
+    // 每日构建的后端里只有每日构建的描述，正式版的从正式版清单里取
+    const backend = await start([await published('ncm', NIGHTLY)]);
+    await backend.install('ncm');
+    const login = join(state, 'sources', 'ncm', 'login.json');
+    await writeFile(login, '{}');
+    expect(backend.entry('ncm')).toMatchObject({ installed: NIGHTLY, update: null });
+    const stable = await trusted(await signed(5, [await published('ncm', '1.0.0')]));
+    await backend.service.accept(stable, null);
+    expect(backend.entry('ncm')).toMatchObject({
+      installed: NIGHTLY,
+      revert: true,
+      update: { phase: 'missing', package: { version: '1.0.0' } },
+    });
+    await backend.install('ncm');
+    expect(backend.loaded()).toEqual([`ncm ${NIGHTLY}`]);
+
+    const back = await start([await published('ncm', '1.0.0')]);
+    expect(back.loaded()).toEqual(['ncm 1.0.0']);
+    expect(back.entry('ncm')).toMatchObject({ installed: '1.0.0', update: null });
+    expect(back.entry('ncm')).not.toHaveProperty('revert');
+    await vi.waitFor(() => expect(existsSync(directory('ncm', NIGHTLY))).toBe(false));
+    expect(existsSync(login)).toBe(true);
+  });
+
+  it('用每日构建时留着正式版的模块，换回时不下载', async () => {
+    const first = await start([await published('ncm', '1.0.0')]);
+    await first.install('ncm');
+    const stable = await trusted(await signed(5, []));
+    await first.service.accept(stable, await signedNightly(1, [await published('ncm', NIGHTLY)]));
+    await first.install('ncm');
+
+    const nightly = await start([await published('ncm', '1.0.0')]);
+    expect(nightly.loaded()).toEqual([`ncm ${NIGHTLY}`]);
+    await nightly.service.accept(stable, null);
+    expect(nightly.entry('ncm')).toMatchObject({
+      revert: true,
+      update: { phase: 'installed', package: { version: '1.0.0' } },
+    });
+    expect(nightly.fetch).not.toHaveBeenCalled();
+    expect((await start([await published('ncm', '1.0.0')])).loaded()).toEqual(['ncm 1.0.0']);
+  });
+
+  it('下载了正式版的模块又改回每日构建：重启后仍用每日构建的', async () => {
+    const backend = await start([await published('ncm', NIGHTLY)]);
+    await backend.install('ncm');
+    const stable = await trusted(await signed(5, [await published('ncm', '1.0.0')]));
+    await backend.service.accept(stable, null);
+    await backend.install('ncm');
+    await backend.service.accept(stable, await signedNightly(1, [await published('ncm', NIGHTLY)]));
+    expect(backend.entry('ncm')).toMatchObject({ installed: NIGHTLY, update: null });
+    expect((await start([await published('ncm', NIGHTLY)])).loaded()).toEqual([`ncm ${NIGHTLY}`]);
+  });
+
+  it('不知道渠道或取不到正式版的描述时，不提供换回', async () => {
+    const backend = await start([await published('ncm', NIGHTLY)]);
+    await backend.install('ncm');
+    const stable = await trusted(await signed(5, []));
+    await backend.service.accept(stable);
+    expect(backend.entry('ncm')).toMatchObject({ update: null });
+    await backend.service.accept(stable, null);
+    expect(backend.entry('ncm')).toMatchObject({ package: { version: NIGHTLY }, update: null });
+  });
+
+  it('没取到每日构建的清单时沿用上次的；它的公钥吊销后不再提供', async () => {
+    const backend = await start([await published('ncm', '1.0.0')]);
+    const nightly = await signedNightly(1, [await published('ncm', NIGHTLY)]);
+    await backend.service.accept(await trusted(await signed(5, [])), nightly);
+    await backend.service.accept(await trusted(await signed(6, [])));
+    expect(versionOf(backend)).toBe(NIGHTLY);
+    await backend.service.accept(await trusted(await signed(7, [], ['nightly'])));
+    expect(versionOf(backend)).toBe('1.0.0');
+    expect(versionOf(await start([await published('ncm', '1.0.0')]))).toBe('1.0.0');
+  });
+
+  it('只认每日构建的版本号；用别的钥签的整份不收，不影响正式版的目录', async () => {
+    const backend = await start([await published('ncm', '1.0.0')]);
+    const stable = await trusted(await signed(5, [await published('qq', '0.1.0')]));
+    await backend.service.accept(stable, await signedNightly(1, [await published('ncm', '9.0.0')]));
+    expect(versionOf(backend)).toBe('1.0.0');
+    const forged = await signedNightly(1, [await published('ncm', NIGHTLY)], PRIVATE_KEY);
+    await backend.service.accept(stable, forged);
+    expect(versionOf(backend)).toBe('1.0.0');
+    expect(versionOf(backend, 'qq')).toBe('0.1.0');
   });
 });
 
@@ -283,5 +391,93 @@ describe('更新已装的模块', () => {
     expect(existsSync(directory('qq', '0.1.1'))).toBe(false);
     expect(orphan.service.installer('qq')).toBeNull();
     expect(orphan.service.installer('ncm')).toBeNull();
+  });
+});
+
+describe('加载途中断掉的模块', () => {
+  const NIGHTLY = '1.0.2026123001';
+  const record = () => join(state, 'module-loads.v1.json');
+  const saved = async () => JSON.parse(await readFile(record(), 'utf8')).loading;
+  const interrupted = (times: number, version = NIGHTLY, open: string | null = null) =>
+    writeFile(
+      record(),
+      JSON.stringify({ schema: 1, open, loading: { [`ncm-${version}`]: times } }),
+    );
+  /** 本机装着正式版与每日构建两份，渠道是每日构建 */
+  async function both() {
+    const first = await start([await published('ncm', '1.0.0')]);
+    await first.install('ncm');
+    const root = await trusted(await signed(5, []));
+    await first.service.accept(root, await signedNightly(1, [await published('ncm', NIGHTLY)]));
+    await first.install('ncm');
+  }
+
+  it('加载前记下，有了结果就去掉：进程中途退出时留下记录', async () => {
+    const only = await published('ncm', '1.0.0');
+    await (await start([only])).install('ncm');
+    const entry = join(directory('ncm', '1.0.0'), 'index.cjs');
+    const seen = join(root, 'seen.json');
+    await writeFile(
+      entry,
+      `require('node:fs').copyFileSync(${JSON.stringify(record())}, ${JSON.stringify(seen)});` +
+        entryOf('1.0.0', false),
+    );
+    // 同一进程里加载过的模块不会重新执行，去掉它的缓存
+    delete createRequire(entry).cache[realpathSync(entry)];
+    expect((await start([only])).loaded()).toEqual(['ncm 1.0.0']);
+    expect(JSON.parse(await readFile(seen, 'utf8')).loading).toEqual({ 'ncm-1.0.0': 1 });
+    expect(await saved()).toEqual({});
+  });
+
+  it('上次没能加载完的排到最后：换用正式版的，删掉它且不自动重新下载', async () => {
+    await both();
+    await interrupted(1);
+    const backend = await start([await published('ncm', '1.0.0')]);
+    expect(backend.loaded()).toEqual(['ncm 1.0.0']);
+    await vi.waitFor(() => expect(existsSync(directory('ncm', NIGHTLY))).toBe(false));
+    expect(backend.entry('ncm')).toMatchObject({
+      installed: '1.0.0',
+      update: { failure: 'load', package: { version: NIGHTLY } },
+    });
+    expect((await start([await published('ncm', '1.0.0')])).entry('ncm')?.update?.failure).toBe(
+      'load',
+    );
+    // 用户重新下载后再试一次
+    await backend.install('ncm');
+    expect((await start([await published('ncm', '1.0.0')])).loaded()).toEqual([`ncm ${NIGHTLY}`]);
+  });
+
+  it('上次启动在加载模块时断掉：这次都先用正式版的，没坏的每日构建留着，下次换上', async () => {
+    await both();
+    await interrupted(1, '9.9.9', 'qq-9.9.9');
+    const stable = await published('ncm', '1.0.0');
+    const backend = await start([stable]);
+    expect(backend.loaded()).toEqual(['ncm 1.0.0']);
+    expect(backend.entry('ncm')?.update).toMatchObject({ phase: 'installed', failure: null });
+    expect((await start([stable])).loaded()).toEqual([`ncm ${NIGHTLY}`]);
+  });
+
+  it('只有这一版时再试；连续三次没能加载完就不再加载，写明原因', async () => {
+    const only = await published('ncm', '1.0.0');
+    await (await start([only])).install('ncm');
+    await interrupted(2, '1.0.0');
+    expect((await start([only])).loaded()).toEqual(['ncm 1.0.0']);
+    expect(await saved()).toEqual({});
+    await interrupted(3, '1.0.0');
+    const backend = await start([only]);
+    expect(backend.loaded()).toEqual([]);
+    expect(backend.entry('ncm')).toMatchObject({ phase: 'missing', failure: 'load' });
+  });
+
+  it('记录损坏时当作没有；读不出时照常加载，不改写它', async () => {
+    const only = await published('ncm', '1.0.0');
+    await (await start([only])).install('ncm');
+    await writeFile(record(), '{"loading":');
+    expect((await start([only])).loaded()).toEqual(['ncm 1.0.0']);
+    // 同名目录占着，读取报的不是文件不存在
+    await rm(record());
+    await mkdir(record());
+    expect((await start([only])).loaded()).toEqual(['ncm 1.0.0']);
+    expect(existsSync(record())).toBe(true);
   });
 });

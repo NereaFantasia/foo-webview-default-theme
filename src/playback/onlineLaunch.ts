@@ -40,6 +40,8 @@ const TRACK_FAILURES: ReadonlySet<MusicFailureCode> = new Set([
   'track-missing',
   'unblock-missing',
   'unplayable',
+  'audio-too-large',
+  'no-compatible-audio',
   'unsupported',
 ]);
 

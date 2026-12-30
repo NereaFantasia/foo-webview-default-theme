@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOWNLOAD_BASE } from '../../scripts/release/manifests.mjs';
 
-const mocks = vi.hoisted(() => ({ args: [] as string[] }));
+const mocks = vi.hoisted(() => ({ args: [] as string[], live: vi.fn() }));
+vi.mock('../../scripts/release/live-nightly.mjs', () => ({ liveNightly: mocks.live }));
 vi.mock('node:util', async (original) => {
   const module = await original<typeof import('node:util')>();
   return {
@@ -20,6 +21,7 @@ let logged: unknown[] = [];
 beforeEach(() => {
   vi.resetModules();
   vi.stubEnv('CNB_TOKEN', '');
+  mocks.live.mockResolvedValue(null);
   logged = [];
   vi.spyOn(console, 'log').mockImplementation((line: string) => logged.push(JSON.parse(line)));
 });
@@ -56,11 +58,11 @@ function component(
   );
 }
 
-async function publish(setup: (directory: string) => void) {
+async function publish(setup: (directory: string) => void, ...args: string[]) {
   const directory = mkdtempSync(join(tmpdir(), 'theme-component-publish-'));
   temporary.push(directory);
   setup(directory);
-  mocks.args = ['--dir', directory, '--dry-run'];
+  mocks.args = ['--dir', directory, '--dry-run', ...args];
   await import('../../scripts/release/publish-component.mjs');
 }
 
@@ -72,6 +74,29 @@ describe('组件附件发布', () => {
     vi.resetModules();
     await publish((directory) => component(directory, 'apple', '0.1.0', ['am']));
     expect(logged).toEqual([{ tag: 'apple-0.1.0', upload: ['apple-0.1.0.zip'], dryRun: true }]);
+  });
+
+  it('每日构建的版本号与 --nightly 要对得上', async () => {
+    await publish((directory) => component(directory, 'qq', '0.1.2026123001'), '--nightly');
+    expect(logged).toMatchObject([{ tag: 'qq-0.1.2026123001' }]);
+    vi.resetModules();
+    const stable = publish((directory) => component(directory, 'qq', '0.1.1'), '--nightly');
+    await expect(stable).rejects.toThrow('不是每日构建的版本号');
+    vi.resetModules();
+    const nightly = publish((directory) => component(directory, 'qq', '0.1.2026123001'));
+    await expect(nightly).rejects.toThrow('是每日构建的版本号');
+  });
+
+  it('正式版的包不高于线上每日构建的同名包时停下，装过每日构建的用户才收得到', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'theme-component-live-'));
+    temporary.push(directory);
+    component(directory, 'qq', '0.1.2026123001');
+    const held: unknown = JSON.parse(readFileSync(join(directory, 'qq.json'), 'utf8'));
+    mocks.live.mockResolvedValue({ payload: { modules: [held] } });
+    await expect(publish((work) => component(work, 'qq', '0.1.1'))).rejects.toThrow('次版本号加一');
+    vi.resetModules();
+    await publish((work) => component(work, 'qq', '0.2.0'));
+    expect(logged).toMatchObject([{ tag: 'qq-0.2.0' }]);
   });
 
   it('没有描述或两份都在时停下', async () => {

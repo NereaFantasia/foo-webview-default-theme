@@ -1,0 +1,17 @@
+.heading {
+  display: flex;
+  align-items: end;
+  padding: 0 var(--spacingHorizontalM) var(--spacingVerticalXS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+}
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  white-space: nowrap;
+}

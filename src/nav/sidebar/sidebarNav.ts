@@ -65,6 +65,7 @@ const PARENT_ITEM: Partial<Record<PlaceId, SidebarItemId>> = {
   channel: 'home',
   album: 'albums',
   song: 'songs',
+  albumBatch: 'albums',
 };
 
 /**

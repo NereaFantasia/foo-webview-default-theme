@@ -415,10 +415,17 @@ test('多碟专辑每张碟前写碟号、序号各自从 1 起，双击碟号�
   expect(errors).toEqual([]);
 });
 
-test('专辑页尾列出 MV 与收录它的歌单：点 MV 插播并进视频页，点歌单打开歌单', async ({ page }) => {
+test('专辑页尾写日期、首数与版权行，列出 MV 与收录它的歌单：点 MV 插播并进视频页，点歌单打开歌单', async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const host = await openOnlineHarness(page, { list: 'album:5200' });
   acceptInterject(host);
+  await expect(listPage(page).locator('[data-album-credits] > div')).toHaveText([
+    /^2005年\d+月\d+日$/,
+    /^\d+ 首歌曲/,
+    '℗ 2005 Hydeout Productions',
+  ]);
   const tail = (name: string) => listPage(page).locator(`[data-info-section="${name}"]`);
   await tail('playlists').locator('[data-online-tile]').click();
   await expect(listPage(page).getByRole('heading', { name: '深夜 Jazzy Hip Hop' })).toBeVisible();

@@ -106,7 +106,12 @@ async function start(
       results: paths.map((path) => ({
         path,
         success: true,
-        result: path.includes('Big Box\\2-') ? 'lossless|24|Live' : 'lossless|16|',
+        result: [
+          path.includes('Big Box\\2-') ? 'lossless|24|Live' : 'lossless|16|',
+          'Harvest',
+          'SHVL 804',
+          '℗ 1979 Harvest',
+        ].join('\u001f'),
       })),
     };
   });
@@ -147,6 +152,12 @@ test('从下拉的 › 进：页头写名字、艺人与信息块，曲目表列
     .toBe(400);
   await expect(row(page, 'The Wall 1')).toBeVisible();
   await expect(row(page, 'The Wall 2')).toBeVisible();
+  await expect(page$(page).locator('[data-album-credits] > div')).toHaveText([
+    '1979年',
+    '2 首歌曲、6 分钟',
+    'Harvest SHVL 804',
+    '℗ 1979 Harvest',
+  ]);
   const nav = page.getByRole('navigation', { name: '侧边栏' });
   await expect(nav.getByRole('button', { name: '专辑', exact: true })).toHaveAttribute(
     'aria-current',

@@ -1,5 +1,6 @@
 import type { MusicPlatform } from '../../src/server/musicObjects.ts';
 import {
+  artistAlbumsRequest,
   discoverRequest,
   empty,
   personalRequest,
@@ -21,7 +22,7 @@ interface UpstreamReadsDeps {
 }
 
 /**
- * 答复存档的几类读取：推荐、搜索页的类别与曲目资料，存档过期或没有时才问来源包。
+ * 答复存档的几类读取：推荐、搜索页的类别、艺人的专辑名单与曲目资料，存档过期或没有时才问来源包。
  * 几个请求共用一次取数，它不跟着某一个请求撤销，卸载时照样停下
  */
 export function createUpstreamReads({ replies, ownerOf, accountOf, hold }: UpstreamReadsDeps) {
@@ -68,6 +69,15 @@ export function createUpstreamReads({ replies, ownerOf, accountOf, hold }: Upstr
         ref,
         signal,
         shared((held) => owned.category(ref, held)),
+      );
+    },
+    'artist-albums'(body: unknown, signal: AbortSignal) {
+      const input = artistAlbumsRequest(body);
+      const owned = ownerOf(input.ref.platform);
+      return replies.artistAlbums(
+        input,
+        signal,
+        shared((held) => owned.artistAlbums(input, held)),
       );
     },
     facts(body: unknown, signal: AbortSignal) {

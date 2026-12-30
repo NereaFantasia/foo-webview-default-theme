@@ -1,0 +1,186 @@
+/* 对话框经 Portal 挂出去，专辑页的局部主题不带文字角色，颜色直接取 Fluent 的 */
+.notices {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacingVerticalS);
+}
+
+.notices:not(:empty) {
+  margin-bottom: var(--spacingVerticalM);
+}
+
+.loading {
+  padding: var(--spacingVerticalXXXL) 0;
+}
+
+.compare {
+  display: grid;
+  grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--spacingHorizontalL);
+}
+
+/* 一行跨三列，增删时整行一起动 */
+.row,
+.list,
+.compare > :has(> .row) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+/* 收起途中不占高，各行留在原处由底边盖住 */
+.list[data-closing] {
+  height: 0;
+  align-items: start;
+  align-content: start;
+}
+
+/* 与查到之后的几行差不多高，结果出来时对话框少动一点 */
+.waiting {
+  grid-column: 1 / -1;
+  align-content: center;
+  min-height: 200px;
+}
+
+.wide {
+  grid-column: 1 / -1;
+  margin: var(--spacingVerticalM) 0;
+}
+
+.head,
+.label,
+.none,
+.side small,
+.next small,
+.step {
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  min-width: 0;
+  padding: var(--spacingVerticalXS) 0 var(--spacingVerticalM);
+}
+
+.side > div {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.side strong {
+  font-weight: var(--fontWeightSemibold);
+}
+
+.line {
+  grid-column: 1 / -1;
+  border-top: var(--strokeWidthThin) solid
+    color-mix(in srgb, var(--colorNeutralForeground1) 12%, transparent);
+}
+
+.label,
+.now,
+.next,
+.fold {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.now,
+.value {
+  overflow-wrap: anywhere;
+}
+
+/* 勾选框自带的留白不算在列的左缘里 */
+.next {
+  margin-inline-start: calc(var(--spacingHorizontalS) * -1);
+}
+
+.value {
+  min-width: 0;
+  padding: var(--spacingVerticalXXS) var(--spacingHorizontalXS);
+  border: none;
+  border-radius: var(--borderRadiusMedium);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.value:enabled {
+  cursor: text;
+}
+
+button.value:hover:enabled {
+  background-color: color-mix(in srgb, var(--colorNeutralForeground1) 6%, transparent);
+}
+
+button.value:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+}
+
+.next[data-off] > .value {
+  color: var(--colorNeutralForeground3);
+}
+
+.next small {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.fold {
+  grid-column: 2 / -1;
+  gap: var(--spacingHorizontalS);
+}
+
+.fold > :last-child {
+  margin-inline-start: auto;
+}
+
+.ok {
+  color: var(--colorStatusSuccessForeground1);
+}
+
+.warn,
+.track[data-differs] > :nth-child(2) {
+  color: var(--colorStatusWarningForeground1);
+}
+
+.track {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--spacingHorizontalXS);
+  padding: var(--spacingVerticalXS) 0;
+  color: var(--colorNeutralForeground2);
+  overflow-wrap: anywhere;
+}
+
+.track > :not(:nth-child(2)) {
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightRegular);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

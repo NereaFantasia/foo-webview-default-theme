@@ -40,6 +40,14 @@
   --title-line-align: center;
 }
 
+/* 来自别的平台的专辑：封面变淡，角标照常 */
+.tile[data-foreign] .face > :first-child {
+  opacity: 0.55;
+}
+.tile[data-foreign] .labels {
+  color: var(--text-muted);
+}
+
 /* 封面右下角的标识与悬停的「更多」键同位，按钮出现时淡出 */
 .mark {
   position: absolute;

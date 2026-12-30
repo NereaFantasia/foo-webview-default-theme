@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ROOT_URL } from '../../src/update/contract.ts';
+import { NIGHTLY_KEYS, NIGHTLY_ROOT_URL, ROOT_URL } from '../../src/update/contract.ts';
+import { candidateOf, nextRootPayload, releaseManifest } from '../../scripts/release/manifests.mjs';
 import { runtimeArtifacts } from '../../scripts/release/runtime-artifacts.mjs';
 
 const mocks = vi.hoisted(() => ({
@@ -39,7 +40,20 @@ const CNB_README = readFileSync(
   'utf8',
 );
 const PROBE_TAG = 'probe-20261004';
-const MANIFEST = 'signed-manifest';
+const themeOf = (version: string, plugin: string) =>
+  candidateOf(
+    releaseManifest({
+      version,
+      upgradeFrom: '>=0.1.0',
+      plugin,
+      loader: 1,
+      notes: {},
+      zip: { size: 1, sha256: 'a'.repeat(64) },
+    }),
+    'b'.repeat(64),
+  );
+const FIRST = nextRootPayload(null, themeOf('0.1.0', '2.0.0'));
+const MANIFEST = JSON.stringify({ payload: FIRST, signatures: [] });
 const ASSETS = ['release.json', 'fe-0.1.0.zip', 'foo-webview-default-theme-0.1.0.zip'].map(
   (name) => {
     const bytes = new TextEncoder().encode(name);
@@ -60,6 +74,7 @@ function network(
     existingStable?: boolean;
     runtime?: Map<string, Uint8Array>;
     components?: Map<string, Uint8Array>;
+    image?: Uint8Array<ArrayBuffer>;
   } = {},
 ) {
   const calls: NetworkCall[] = [];
@@ -81,7 +96,7 @@ function network(
       events.push(`component-download:${url.split('/').pop()}`);
       return bytes ? new Response(new Uint8Array(bytes)) : new Response(null, { status: 404 });
     }
-    if (url === ROOT_URL)
+    if (url === ROOT_URL || url === NIGHTLY_ROOT_URL)
       return events.some((event) => event.endsWith('manifest.json'))
         ? new Response(MANIFEST)
         : new Response(null, { status: options.rootStatus ?? 404 });
@@ -101,6 +116,10 @@ function network(
       );
     if (url.startsWith('https://upload.example/') || url.includes('/asset-upload-confirmation/'))
       return new Response(null, { status: 200 });
+    if (url.includes('/download/changelog-images/')) {
+      events.push('download:image');
+      return new Response(options.image ?? null, { status: options.image ? 200 : 404 });
+    }
     const asset = ASSETS.find((item) => url.endsWith(`/${item.name}`));
     if (asset && url.includes('/-/releases/download/')) {
       events.push(`download:${asset.name}`);
@@ -145,6 +164,33 @@ function gitArgs(): string[][] {
 }
 
 describe('CNB 发布命令', () => {
+  it.each([true, false])(
+    '更新内容的图片传到单独的发行版，公开取得到（%s）才推根清单',
+    async (reachable) => {
+      const bytes = new TextEncoder().encode('image');
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      mocks.verify.mockResolvedValue({
+        ...(await mocks.verify()),
+        images: [{ name: 'one.webp', bytes, sha256 }],
+      });
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void) => {
+        queueMicrotask(run);
+        return 0;
+      }) as never);
+      const { calls, events } = network({ image: reachable ? bytes : undefined });
+      if (reachable) await command();
+      else await expect(command()).rejects.toThrow('匿名下载图片 one.webp');
+      const releases = calls.filter(
+        (call) => call.method === 'POST' && call.url.endsWith('/-/releases'),
+      );
+      expect(releases.map(({ body }) => body)).toEqual([
+        expect.objectContaining({ tag_name: 'v0.1.0' }),
+        expect.objectContaining({ tag_name: 'changelog-images', make_latest: 'false' }),
+      ]);
+      expect(events.some((event) => event.endsWith('manifest.json'))).toBe(reachable);
+    },
+  );
+
   it.each(['runtime.json', 'node.part000', 'LICENSE', null])(
     '公共运行时附件 %s 缺失时不推进根清单，完整时才能发布',
     async (missing) => {
@@ -322,6 +368,16 @@ describe('CNB 发布命令', () => {
     expect(releaseBeforePush).toBe(false);
   });
 
+  it('有旧版本更新不到新版时，在写 CNB 之前停下', async () => {
+    const payload = nextRootPayload(FIRST, themeOf('0.2.0', '2.4.0'));
+    const verified: object = await mocks.verify();
+    mocks.verify.mockResolvedValue({ ...verified, manifest: JSON.stringify({ payload }) });
+    const { calls } = network();
+    await expect(command()).rejects.toThrow('有旧版本更新不到最新版');
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+    expect(mocks.git).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('干跑不写文件、不上传、不推送（探测=%s）', async (probe) => {
     mocks.args.push('--dry-run');
     if (probe) mocks.args.push('--probe', PROBE_TAG);
@@ -373,6 +429,36 @@ describe('CNB 发布命令', () => {
       calls.find((call) => call.url.endsWith('/-/releases') && call.method === 'POST')?.body,
     ).toMatchObject({ tag_name: 'v0.1.0', prerelease: false, make_latest: 'true' });
     expect(gitArgs().filter((args) => args[0] === 'push')).toHaveLength(2);
+  });
+
+  it('每日构建标为预发布，清单推到自己的分支，不读写 main 与正式版清单', async () => {
+    mocks.args.push('--nightly');
+    const { calls } = network();
+    await expect(command()).resolves.toBeUndefined();
+    expect(mocks.verify).toHaveBeenCalledWith('artifacts', NIGHTLY_KEYS);
+    expect(
+      calls.find((call) => call.url.endsWith('/-/releases') && call.method === 'POST')?.body,
+    ).toMatchObject({ prerelease: true, make_latest: 'false' });
+    expect(calls.some((call) => call.url === ROOT_URL)).toBe(false);
+    expect(mocks.copy).not.toHaveBeenCalled();
+    expect(gitArgs().filter((args) => args[0] === 'push' || args[0] === 'switch')).toEqual([
+      ['switch', '--orphan', 'nightly'],
+      ['push', 'origin', 'nightly'],
+    ]);
+    expect(gitArgs().flat()).not.toContain('main');
+  });
+
+  it('线上已有每日构建的分支时接着它提交', async () => {
+    mocks.args.push('--nightly');
+    network();
+    mocks.git.mockImplementation((_command: string, args: string[]) => ({
+      status: 0,
+      stderr: '',
+      stdout:
+        args[0] === 'remote' ? REMOTE : args[0] === 'ls-remote' ? 'abc\trefs/heads/nightly' : '',
+    }));
+    await expect(command()).resolves.toBeUndefined();
+    expect(gitArgs()).toContainEqual(['checkout', '-B', 'nightly', 'origin/nightly']);
   });
 
   it('匿名下载失败时保留已传附件，根清单不写也不推', async () => {

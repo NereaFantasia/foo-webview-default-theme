@@ -50,15 +50,11 @@ function limitOf(candidate: Candidate, context: SelectionContext): SelectionLimi
   return null;
 }
 
-/** 每次只升一步，从不降级：选中版本确认之后，下一次检查再看能不能继续升。 */
-export function selectRelease(
-  candidates: readonly Candidate[],
-  context: SelectionContext,
-): ReleaseChoice {
-  const newer = candidates
+/** 去掉撤回与拉黑的版本，从高到低排列。 */
+function offered(candidates: readonly Candidate[], context: SelectionContext): Candidate[] {
+  return candidates
     .filter(
       (candidate) =>
-        (compareVersions(candidate.version, context.current) ?? 0) > 0 &&
         !context.revoked.includes(candidate.version) &&
         !context.failed.some(
           (entry) =>
@@ -66,6 +62,24 @@ export function selectRelease(
         ),
     )
     .sort((a, b) => compareVersions(b.version, a.version) ?? 0);
+}
+
+/** 从每日构建换回正式版时能装的最高版本，不看它是否比当前版本低；没有时答 null。 */
+export function selectRollback(
+  stable: readonly Candidate[],
+  context: SelectionContext,
+): Candidate | null {
+  return offered(stable, context).find((candidate) => limitOf(candidate, context) === null) ?? null;
+}
+
+/** 每次只升一步，从不降级：选中版本确认之后，下一次检查再看能不能继续升。 */
+export function selectRelease(
+  candidates: readonly Candidate[],
+  context: SelectionContext,
+): ReleaseChoice {
+  const newer = offered(candidates, context).filter(
+    (candidate) => (compareVersions(candidate.version, context.current) ?? 0) > 0,
+  );
   const latest = newer[0];
   if (!latest) return { kind: 'current' };
   const limit = limitOf(latest, context);

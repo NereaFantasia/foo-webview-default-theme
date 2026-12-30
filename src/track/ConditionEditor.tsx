@@ -6,7 +6,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { useState, type ReactElement } from 'react';
 import { translateAtom } from '../i18n/locale.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
-import { PopoverSurface } from '../theme/PopoverSurface.tsx';
+import { KeyPopoverSurface } from '../theme/PopoverSurface.tsx';
 import {
   CONDITION_FIELDS,
   CONDITION_OPERATORS,
@@ -62,7 +62,7 @@ export function ConditionEditor({
           </Button>
         )}
       </PopoverTrigger>
-      <PopoverSurface>
+      <KeyPopoverSurface>
         <div className={styles.root}>
           <Field label={t('query.conditionField')}>
             <Dropdown
@@ -151,7 +151,7 @@ export function ConditionEditor({
             {t('query.addCondition')}
           </Button>
         </div>
-      </PopoverSurface>
+      </KeyPopoverSurface>
     </Popover>
   );
 }

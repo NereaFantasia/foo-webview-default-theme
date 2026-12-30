@@ -50,10 +50,14 @@ export interface AudioSettingsState {
   readonly presets: readonly DspPresetEntry[];
   /** 选着的预设的位置；一个都没选时为 null */
   readonly activePreset: number | null;
-  /** 正在使用的 DSP 个数；读不到时为 null。没选预设而个数不为 0，说明用户自己改过 DSP */
-  readonly dspCount: number | null;
+  /** 正在使用的各个 DSP 的名称，按处理的先后；读不到时为 null。没选预设而不为空，说明用户自己改过 DSP */
+  readonly dsps: readonly string[] | null;
   /** 输出缓冲长度，毫秒；读不到时为 null */
   readonly bufferMs: number | null;
+  /** 输出位深的设置；读不到时为 null。只对 `usesBitDepth` 的设备生效 */
+  readonly bitDepth: number | null;
+  /** 输出抖动的设置，生效范围同 `bitDepth` */
+  readonly dither: boolean;
   /** 最近一次写被宿主拒了或没有应答的几项；之后一次写成功时收起 */
   readonly failed: readonly AudioSettingKind[];
 }
@@ -63,8 +67,10 @@ const INITIAL: AudioSettingsState = {
   replayGain: null,
   presets: [],
   activePreset: null,
-  dspCount: null,
+  dsps: null,
   bufferMs: null,
+  bitDepth: null,
+  dither: false,
   failed: [],
 };
 
@@ -99,8 +105,8 @@ export interface AudioSettingsFace extends HostReadyFace {
 export interface AudioSettingsService {
   /** 连上宿主后的订阅与初读都做完时兑现，不会拒绝 */
   readonly ready: Promise<void>;
-  /** 开关增益时保留已有来源与峰值限制，前置增益不变 */
-  setReplayGainEnabled(enabled: boolean): Promise<void>;
+  /** 开关增益时保留已有来源与峰值限制，前置增益不变；给了 `source` 时一并换来源 */
+  setReplayGainEnabled(enabled: boolean, source?: ReplayGainSource): Promise<void>;
   /**
    * 改 ReplayGain 的来源与处理，没给的那项保持原值。不乐观更新：成败都回读，以宿主为准。
    * 上一次写还没答时再写，把几次合成一次，答了再发。没连上宿主时什么都不发。其余三个写入口同理
@@ -118,7 +124,7 @@ export interface AudioSettingsService {
   selectPreset(index: number | null): Promise<void>;
   /** 设输出缓冲长度，毫秒；值夹在 `BUFFER_RANGE_MS` 里 */
   setBufferMs(ms: number): Promise<void>;
-  /** 现读一次；输出缓冲宿主不发变更事件，打开设置页时靠它 */
+  /** 现读一次；输出缓冲、位深与抖动宿主不发变更事件，打开设置页与输出菜单时靠它 */
   refresh(): void;
   dispose(): void;
 }
@@ -133,7 +139,7 @@ export function startAudioSettings(
   store.set(stateAtom, INITIAL);
   let disposed = false;
   let connected = false;
-  const reads = { replayGain: 0, presets: 0, buffer: 0 };
+  const reads = { replayGain: 0, presets: 0, output: 0 };
   const offs: (() => void)[] = [];
   const waiter = waitForHost(host);
 
@@ -171,20 +177,24 @@ export function startAudioSettings(
     update({
       presets: list.presets.map((preset) => ({ index: preset.index, name: preset.name })),
       activePreset: active && active.success !== false ? active.index : null,
-      dspCount: chain && chain.success !== false ? chain.dsps.length : null,
+      dsps: chain && chain.success !== false ? chain.dsps.map((dsp) => dsp.name) : null,
     });
   }
 
-  async function readBuffer(): Promise<void> {
+  async function readOutput(): Promise<void> {
     if (disposed || !connected) return;
-    const mine = ++reads.buffer;
+    const mine = ++reads.output;
     const answer = await settle(() => host.config.getOutputConfig());
-    if (disposed || mine !== reads.buffer) return;
+    if (disposed || mine !== reads.output) return;
     if (!answer || answer.success === false) return;
-    update({ bufferMs: Math.round(answer.bufferLength * 1000) });
+    update({
+      bufferMs: Math.round(answer.bufferLength * 1000),
+      bitDepth: answer.bitDepth,
+      dither: answer.useDither,
+    });
   }
 
-  const readAll = () => Promise.all([readReplayGain(), readPresets(), readBuffer()]).then(() => {});
+  const readAll = () => Promise.all([readReplayGain(), readPresets(), readOutput()]).then(() => {});
 
   function markFailed(kind: AudioSettingKind, failed: boolean): void {
     const others = current().failed.filter((item) => item !== kind);
@@ -283,7 +293,7 @@ export function startAudioSettings(
     async ({ ms }) =>
       (await settle(() => host.config.setOutputBuffer(clamp(Math.round(ms), BUFFER_RANGE_MS))))
         ?.success === true,
-    readBuffer,
+    readOutput,
   );
 
   async function connect(): Promise<void> {
@@ -297,6 +307,7 @@ export function startAudioSettings(
     offs.push(
       host.on('audio:replaygainModeChanged', () => void readReplayGain()),
       host.on('audio:dspPresetChanged', () => void readPresets()),
+      host.on('audio:outputDeviceChanged', () => void readOutput()),
     );
     connected = true;
     await readAll();
@@ -305,8 +316,9 @@ export function startAudioSettings(
 
   return {
     ready: connect(),
-    setReplayGainEnabled(enabled) {
-      return current().replayGain ? writeModes({ enabled }) : Promise.resolve();
+    setReplayGainEnabled(enabled, source) {
+      if (!current().replayGain) return Promise.resolve();
+      return writeModes({ enabled, ...(source && { source }) });
     },
     setReplayGainModes(modes) {
       // 后选的处理方式或「不使用」优先于还在排队的开关

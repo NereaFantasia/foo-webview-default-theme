@@ -13,8 +13,8 @@ import {
   type BackendIdentity,
 } from './backendProtocol.ts';
 
-/** 只有音乐来源包的动作名可以含数字，格式与后端 musicService.ts 的 packageAction 一致 */
-export const BACKEND_REQUEST_PATH = /^\/(?:[a-z]+(?:\/[a-z-]+)*|music\/[a-z][a-z0-9-]{0,39})$/;
+/** 服务名与动作名都可用连字符分词。只有音乐来源包的动作名可以含数字，规则与后端的 packageAction 一致 */
+export const BACKEND_REQUEST_PATH = /^\/(?:[a-z]+(?:[/-][a-z]+)*|music\/[a-z][a-z0-9-]{0,39})$/;
 
 export interface BackendLaunch extends BackendIdentity {
   readonly directory: string;
@@ -252,9 +252,11 @@ export function startBackendConnection(
       host.file.read(`${target.directory}\\state\\backend-start-${id}.json`),
     );
     current();
-    throw new Error(
-      `本地后端连接超时：${stalled ?? (marker && marker.success !== false ? '进程启动未完成' : '进程没有开始运行')}`,
-    );
+    stalled ??=
+      marker && marker.success !== false
+        ? '进程启动未完成'
+        : '进程已创建，但没有写出启动标记，请检查安全软件的拦截记录';
+    throw new Error(`本地后端连接超时：${stalled}`);
   }
   /**
    * 手动起的后端没有可写停止标记的目录，断开只靠 `dispose`；与引导的连接互斥，后建的胜出（先停掉旧的）

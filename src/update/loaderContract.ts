@@ -155,11 +155,15 @@ export function loadedVersion(url: URL): VersionRef | null {
  * 构建启动确认后的版本指针
  * 清理引导流程中实际跳过的失效引用，运行阶段新增的 pending 保留至下次启动；
  * 手动解压安装包缺失 previous 时，从 known 历史完整版本中补入回退目标
+ *
+ * `stable` 是用每日构建时留在本机的正式版，有它就作为 previous。引导页只试指针里的版本，previous
+ * 写成上一个每日构建时，两个每日构建都无法启动就没有版本可用了
  */
 export function confirmedPointer(
   pointer: Pointer,
   session: LoaderSession,
   known: readonly VersionRef[] = [],
+  stable: VersionRef | null = null,
 ): Record<string, unknown> | null {
   if (!pointer.refs.some((ref) => sameVersion(ref, session.version))) return null;
   const frontend = { ...pointer.frontend };
@@ -178,9 +182,9 @@ export function confirmedPointer(
   }
   for (const key of ['pending', 'previous'])
     if (skipped(versionRef(frontend[key]))) delete frontend[key];
-  const fallback = versionRef(frontend.previous)
-    ? undefined
-    : known.find((ref) => !sameVersion(ref, session.version) && !skipped(ref));
+  const usable = (ref: VersionRef) => !sameVersion(ref, session.version) && !skipped(ref);
+  if (stable && usable(stable)) frontend.previous = { v: stable.v, dir: stable.dir };
+  const fallback = versionRef(frontend.previous) ? undefined : known.find(usable);
   if (fallback) frontend.previous = { v: fallback.v, dir: fallback.dir };
   return { ...pointer.raw, frontend };
 }

@@ -26,10 +26,9 @@ import { ENABLED_CONTROL, useViewControlStyles } from '../../theme/controlStyles
 
 const NO_FILL = { backgroundColor: 'transparent' };
 
-// 静音键：面板里与图标列同宽 16，浮层里 24（图标 16 居中，与设备行的图标对齐），播放栏里图标 18
+// 静音键：浮层里 24（图标 16 居中，与设备行的图标对齐），播放栏里图标 18
 const useStyles = makeStyles({
   mute: { padding: '0', color: roleVar('text-secondary') },
-  panel: { minWidth: '16px', width: '16px', height: '16px' },
   flyout: { minWidth: '24px', width: '24px', height: '24px' },
   // 悬停与按下的底由整件画（`VolumeSlider.module.css`），键上不再叠一层
   bar: {
@@ -49,10 +48,10 @@ const useStyles = makeStyles({
 });
 
 /**
- * 三种样子。`panel`、`flyout` 的根就是外面给的那一行网格（`className`），静音键、滑条与数值依次落进图标列、
- * 滑条列、数值列，与同一处的设备行同一套列（`VolumeStack`）。`bar` 用在播放栏里，静音键与轨道合成 36 高的一件
+ * 两种样子。`flyout` 的根就是外面给的那一行网格（`className`），静音键、滑条与数值依次落进图标列、滑条列、
+ * 数值列。`bar` 用在播放栏里，静音键与轨道合成 36 高的一件
  */
-export type VolumeSliderVariant = 'panel' | 'flyout' | 'bar';
+export type VolumeSliderVariant = 'flyout' | 'bar';
 
 /** 拖动中与松手后等宿主追上时显示的位置（0–100） */
 interface VolumeDraft {
@@ -63,19 +62,17 @@ interface VolumeDraft {
 export interface VolumeSliderProps {
   readonly sender: VolumeSender;
   readonly scale: VolumeScale;
-  /** 浮层里在滑条右边写出音量数值（0–100）；轨道上的滑块面板里 12、浮层里 16，通栏里不画 */
+  /** 浮层里画出滑块，并在滑条右边写出音量数值（0–100） */
   readonly variant: VolumeSliderVariant;
   /** 只对 `bar` 有效：静音键的颜色提亮，与旁边大档的键一致（`usePlayerKeyStyles`） */
   readonly large?: boolean;
-  /** 挂在根上；`panel`、`flyout` 用它把根排成外面那一行的网格 */
+  /** 挂在根上；`flyout` 用它把根排成外面那一行的网格 */
   readonly className?: string;
   /** 写在滑条和静音键上的属性，宿主用它找键、交接焦点 */
   readonly keyAttributes?: {
     readonly slider?: Readonly<Record<string, string>>;
     readonly mute?: Readonly<Record<string, string>>;
   };
-  /** 拖动开始与结束；外面的浮层据此在拖动中不收起 */
-  onDragChange?(dragging: boolean): void;
 }
 
 /**
@@ -91,7 +88,6 @@ export function VolumeSlider({
   large = false,
   className,
   keyAttributes,
-  onDragChange,
 }: VolumeSliderProps) {
   const t = useAtomValueRawSync(translateAtom);
   const connected = useAtomValueRawSync(playbackConnectedAtom);
@@ -107,10 +103,6 @@ export function VolumeSlider({
   const { preview, show } = useVolumePreview();
   const [tip, setTip] = useState(false);
   const finish = useRef<(() => void) | null>(null);
-  const latestDrag = useRef(onDragChange);
-  useLayoutEffect(() => {
-    latestDrag.current = onDragChange;
-  });
   useLayoutEffect(() => () => finish.current?.(), []);
 
   // 松手后接着显示拖到的位置，等宿主报回的音量追上（或等够时限）再交还，滑块不先跳回一两步前的值
@@ -145,7 +137,6 @@ export function VolumeSlider({
     element.setPointerCapture(pointerId);
     setDraft({ value, settling: false });
     sender.live(dbOf(value, scale));
-    latestDrag.current?.(true);
     const move = (moved: globalThis.PointerEvent) => {
       value = at(moved.clientX);
       setDraft({ value, settling: false });
@@ -160,7 +151,6 @@ export function VolumeSlider({
       finish.current = null;
       sender.commit(dbOf(value, scale));
       setDraft({ value, settling: true });
-      latestDrag.current?.(false);
     };
     finish.current = end;
     element.addEventListener('pointermove', move);

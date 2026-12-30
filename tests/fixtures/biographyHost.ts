@@ -1,4 +1,4 @@
-import { atom, createStore } from 'jotai/vanilla';
+import { atom, createStore, type Atom } from 'jotai/vanilla';
 import { onTestFinished } from 'vitest';
 import {
   lastfmInput,
@@ -37,6 +37,7 @@ export function setupBiography(
     language: BiographyLanguage,
     fallback: boolean,
   ) => Promise<BiographyFetchResult>,
+  sourceKey?: Atom<string>,
 ) {
   const host = installFakeHost({ available });
   const files = new Map<string, string>(cached ? [[BIOGRAPHY_FILE, cached]] : []);
@@ -77,6 +78,7 @@ export function setupBiography(
       enabled,
       active,
       input,
+      ...(sourceKey ? { sourceKey } : {}),
       ...(fetchText
         ? {
             fetchText: (subject, language, fallback) => fetchText(subject.id, language, fallback),

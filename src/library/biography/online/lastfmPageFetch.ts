@@ -14,6 +14,8 @@ import {
  * 同站地址，上限 N 跳；每跳仍由宿主做私网地址校验
  */
 const MAX_HOPS = 3;
+/** Last.fm 拦自动请求的人机校验页以 200 返回，靠标题认 */
+const CHALLENGE_TITLE = '<title>Client Challenge</title>';
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export type LastfmPageAnswer = Awaited<ReturnType<(typeof fb)['http']['request']>>;
@@ -123,7 +125,8 @@ export function judgeLastfmPage(
     return failure(classifyHostHttpFailure(page.failure) ?? 'network', 30_000, page.failure.text);
   const { answer } = page;
   if (answer.status === 429) return failure('rateLimited', 60_000);
-  if (answer.status === 403) return failure('blocked', 15 * 60_000);
+  if (answer.status === 403 || answer.body?.includes(CHALLENGE_TITLE))
+    return failure('blocked', 15 * 60_000);
   if (answer.status !== 200 && answer.status !== 404) return failure('network', 30_000);
   return {
     ok: true,

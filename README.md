@@ -23,13 +23,14 @@ Default Theme is the default theme for [foo_ui_webview2](https://github.com/Nere
 - Home — quick entries, local statistics and recommendations, plus personal recommendations and radio from online platforms
 - Discover — new songs, new albums, charts and playlists from online platforms
 - Artist pages — a header image, top tracks and albums, with biographies from Apple Music or Last.fm
+- [Fill in album info](./GUIDE.md#fill-in-album-info) — compare releases, write missing tags to one or more local albums and undo changes
 - Song page — lyrics, waveform, loudness and spectrogram
 - Filters — a filter pane beside songs, albums and playlists, where each choice narrows the others
 - Drag and drop — drag albums, tracks and external files into a playlist or the queue
 - Immersive view — a Blueprint style with spectrum, stereo field and waveform in real time, a lyrics-first style with an optional full-bleed cover, Coverflow for browsing CD cases and taking out the booklet, and an optional Glitter background
 - Lyrics — word-by-word highlighting, with translations, and an optional desktop window
-- Online music — search and play content from Apple Music, NetEase Cloud Music, QQ Music, Kugou Music and Bilibili, with each platform installed as needed and updated separately
-- Downloads — save tracks from NetEase Cloud Music, QQ Music, Kugou Music and Bilibili as local files with tags and cover art
+- Online music — install and update Apple Music, NetEase Cloud Music, QQ Music, Kugou Music and Bilibili separately. Search results and artist pages can include [songs and albums from other services](./GUIDE.md#find-on-other-services)
+- Downloads — save eligible tracks as local files with tags and cover art
 - Video — subtitles, chapters, multiple audio streams and quality selection, with support for Bilibili videos and music videos of online tracks
 - Autoplaylists — create and edit them from query conditions, with syntax coloring and completion in the query box
 - Player bar — four positions: bottom bar, title bar, floating bar and top floating bar, with adjustable size and content
@@ -124,7 +125,7 @@ See the [user guide](./GUIDE.md) for setup and everyday use.
 
 ## Online updates
 
-Choose an update mode under **Settings > About**. The default is **Check manually**.
+Choose an update channel and mode under **Settings > About**. The defaults are **Stable** and **Check manually**. To try upcoming features, choose [Nightly](./GUIDE.md#switch-update-channels). Nightly builds may be unstable. You can switch back to Stable in the same place.
 
 | Mode | Behavior |
 |----|------|
@@ -132,7 +133,9 @@ Choose an update mode under **Settings > About**. The default is **Check manuall
 | Notify only | Notifies when a new version is available; installation requires confirmation |
 | Install automatically | Downloads and installs new versions in the background |
 
-A new version takes effect the next time foobar2000 starts. Every download is checked against its signature and hash, and a version that fails to start three times in a row is rolled back to the previous one. The theme never restarts foobar2000 by itself and does not update foobar2000. Component updates are installed from **Component update** under **Settings > About**; after confirmation, foobar2000 exits and restarts.
+A new version takes effect the next time foobar2000 starts. If an update requires multiple restarts, the theme continues downloading and restarts foobar2000 automatically after you confirm the first restart. You can also install component updates separately under **Settings > About > Component update**. The theme does not update foobar2000 itself.
+
+The updater verifies the manifest signature and the hash of each download. If a new version fails to confirm startup three times in a row, the loader tries an available older version.
 
 Online music modules are updated separately, independently of theme releases. A new module version takes effect after foobar2000 restarts.
 
@@ -166,6 +169,12 @@ npm run test:e2e   # Browser tests (Playwright)
 To work against the live player, turn on **Use development server** on the Developer page of the foo_ui_webview2 preferences and enter `http://127.0.0.1:5190`.
 
 `vendor/applemusic-like-lyrics-core.tgz` is the lyrics core built from a pinned upstream commit; the commit, checksum and build steps are recorded in `vendor/applemusic-like-lyrics-core.json`.
+
+The source of the Apple Music module is in `sources/apple/` and builds on Windows only. The first build downloads the Go toolchain and dependencies, so it needs an internet connection. This command writes the module's zip and descriptor to `release/modules/`:
+
+```powershell
+node sources/build-package.mjs apple --out release/modules
+```
 
 ### Tech Stack
 

@@ -35,7 +35,7 @@ export const savingZhCN = {
   'info.pluginAvailableDetail': 'foo_ui_webview2 {version}',
   'info.moduleAvailable': '在线音乐模块有新版本',
   'info.moduleAvailableDetail': '{modules}',
-  'info.moduleReady': '在线音乐模块的新版本已下载',
+  'info.moduleReady': '在线音乐模块已下载',
   'info.moduleReadyDetail': '{modules}。重启 foobar2000 后生效。',
   'info.viewModules': '查看模块',
   'info.pluginFailed': '组件更新失败',

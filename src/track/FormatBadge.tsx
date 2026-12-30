@@ -9,6 +9,8 @@ export interface FormatBadgeProps {
   readonly size: 'small' | 'medium';
   /** 为假时只留编码框，位深、采样率与 Hi-Res 块都收起，高解析度由编码框的金色描边表示 */
   readonly showDetail?: boolean;
+  /** 为假时框后不写位深、采样率与比特率，Hi-Res 块照出 */
+  readonly showSpec?: boolean;
   /** 给出时框内只写这段文字，不写格式 */
   readonly label?: string | undefined;
   /** 在所在行里的位置，如靠行尾、与曲名的间距，由使用方给 */
@@ -25,6 +27,7 @@ export function FormatBadge({
   reading,
   size,
   showDetail = true,
+  showSpec = true,
   label,
   className,
 }: FormatBadgeProps) {
@@ -42,7 +45,9 @@ export function FormatBadge({
         <span className={styles.codec}>{badge.codec}</span>
         {showDetail && hiRes && <span className={styles.tier}>Hi-Res</span>}
       </span>
-      {showDetail && badge.detail && <span className={styles.detail}>{badge.detail}</span>}
+      {showDetail && showSpec && badge.detail && (
+        <span className={styles.detail}>{badge.detail}</span>
+      )}
     </span>
   );
 }

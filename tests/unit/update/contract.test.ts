@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILT_IN_KEYS,
+  NIGHTLY_KEYS,
   compareVersions,
   readRelease,
   readRootPayload,
@@ -259,12 +260,14 @@ describe('sha256', () => {
   });
 });
 
-describe('BUILT_IN_KEYS', () => {
-  it('内置两把不同的 P-256 公钥，WebCrypto 都能导入', async () => {
+describe('内置公钥', () => {
+  it('正式版两把、每日构建一把，互不相同，WebCrypto 都能导入', async () => {
     expect(BUILT_IN_KEYS).toHaveLength(2);
-    expect(new Set(BUILT_IN_KEYS.map((key) => key.keyId)).size).toBe(2);
-    expect(new Set(BUILT_IN_KEYS.map((key) => key.spki)).size).toBe(2);
-    for (const key of BUILT_IN_KEYS) {
+    expect(NIGHTLY_KEYS).toHaveLength(1);
+    const keys = [...BUILT_IN_KEYS, ...NIGHTLY_KEYS];
+    expect(new Set(keys.map((key) => key.keyId)).size).toBe(3);
+    expect(new Set(keys.map((key) => key.spki)).size).toBe(3);
+    for (const key of keys) {
       const der = Uint8Array.from(atob(key.spki), (char) => char.charCodeAt(0));
       await expect(
         crypto.subtle.importKey('spki', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, [

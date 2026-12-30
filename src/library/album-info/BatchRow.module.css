@@ -1,0 +1,123 @@
+.row,
+.header {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns:
+    32px 40px minmax(0, 2fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr)
+    minmax(0, 0.8fr) 32px;
+  align-items: center;
+  column-gap: var(--spacingHorizontalM);
+  padding: 0 var(--spacingHorizontalS);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  color: var(--text-muted);
+}
+
+.row {
+  height: 56px;
+  border-radius: var(--borderRadiusMedium);
+  cursor: default;
+}
+
+.header {
+  height: 32px;
+  border-bottom: var(--strokeWidthThin) solid var(--line);
+}
+
+.row:hover {
+  background-color: var(--state-hover);
+}
+
+.row[data-selected] {
+  background-image: linear-gradient(var(--bg-selected), var(--bg-selected));
+}
+
+[role='listbox']:focus-visible .row[data-focused] {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .row[data-selected] {
+    border-block-end: var(--strokeWidthThick) solid Highlight;
+  }
+}
+
+.tick {
+  display: flex;
+  justify-content: center;
+}
+
+.names {
+  display: grid;
+  min-width: 0;
+}
+
+.title,
+.artist,
+.cell,
+.summary,
+.status > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+/* 将要填入的内容 */
+.cell[data-fill] {
+  color: var(--colorBrandForeground1);
+}
+
+/* 没有选进「补全内容」的一列 */
+.cell[data-off] {
+  opacity: 0.5;
+}
+
+.mark {
+  flex: none;
+  color: var(--colorBrandForeground1);
+}
+
+.summary {
+  display: none;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+  min-width: 0;
+}
+
+.keys {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 窄时各字段合成一句 */
+@container (max-width: 860px) {
+  .row,
+  .header {
+    grid-template-columns: 32px 40px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 0.8fr) 32px;
+  }
+
+  .row > .cell,
+  .header > .cell {
+    display: none;
+  }
+
+  .summary {
+    display: block;
+  }
+
+  .header > .status {
+    grid-column: 5;
+  }
+}

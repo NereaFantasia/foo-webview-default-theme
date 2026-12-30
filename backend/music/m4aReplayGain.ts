@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { open, type FileHandle } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { MusicSourceFile } from '../../src/server/musicSource.ts';
 import type { AudioRequest } from '../../src/server/onlineAddress.ts';
@@ -58,9 +59,9 @@ function padding(size: number): Buffer {
 
 const EMPTY = padding(SLOT_BYTES);
 
-/** 响度（LUFS）与真峰值（dBTP）写成标签位的内容；读数缺失或超出可信范围时是空位 */
-function tagBytes(levels: unknown): Buffer {
-  if (!levels || typeof levels !== 'object') return EMPTY;
+/** 响度（LUFS）与真峰值（dBTP）写成 `ilst` 里的两个字段；读数缺失或超出可信范围时答 null */
+function gainFields(levels: unknown): Buffer | null {
+  if (!levels || typeof levels !== 'object') return null;
   const level: unknown = Reflect.get(levels, 'integrated');
   const peak: unknown = Reflect.get(levels, 'truePeak');
   if (
@@ -73,7 +74,7 @@ function tagBytes(levels: unknown): Buffer {
     peak < -90 ||
     peak > 12
   )
-    return EMPTY;
+    return null;
   // 只对峰值上限向下取整，舍入不能吃掉预留的余量
   const gain =
     Math.min(
@@ -81,11 +82,17 @@ function tagBytes(levels: unknown): Buffer {
       Math.floor((PEAK_LIMIT_DBTP - peak) * 100),
       MAX_GAIN_DB * 100,
     ) / 100;
-  const values = box(
-    'ilst',
+  return Buffer.concat([
     field('replaygain_track_gain', (gain >= 0 ? '+' : '') + gain.toFixed(2) + ' dB'),
     field('replaygain_track_peak', (10 ** (peak / 20)).toFixed(8)),
-  );
+  ]);
+}
+
+/** 标签位的内容，没有可用的读数时是空位 */
+function tagBytes(levels: unknown): Buffer {
+  const fields = gainFields(levels);
+  if (!fields) return EMPTY;
+  const values = box('ilst', fields);
   const handler = box('hdlr', word(0), word(0), Buffer.from('mdirappl'), Buffer.alloc(9));
   const metadata = box('udta', box('meta', word(0), handler, values));
   return Buffer.concat([metadata, padding(SLOT_BYTES - metadata.length)]);
@@ -101,14 +108,13 @@ function tags(cache: GainCache, key: string): Buffer {
   }
 }
 
+/** 等平台的读数，失败或超过 `LEVELS_WAIT_MS` 时答 null */
+export const waitLevels = <T>(levels: Promise<T>): Promise<T | null> =>
+  Promise.race([levels.catch(() => null), delay(LEVELS_WAIT_MS, null, { ref: false })]);
+
 /** 平台读数量的是立体声母带，空间混音不取 */
-function platformLevels(file: MusicSourceFile, signal: AbortSignal) {
-  if (file.actualMix !== 'stereo' || !file.loudness) return null;
-  return Promise.race([
-    file.loudness(signal).catch(() => null),
-    delay(LEVELS_WAIT_MS, null, { ref: false }),
-  ]);
-}
+const platformLevels = (file: MusicSourceFile, signal: AbortSignal) =>
+  file.actualMix === 'stereo' && file.loudness ? waitLevels(file.loudness(signal)) : null;
 
 interface Box {
   readonly type: string;
@@ -292,5 +298,79 @@ export async function prepareGainFile(
   } catch {
     signal.throwIfAborted();
     return file;
+  }
+}
+
+/** 读文件时要换掉的一段字节 */
+export interface BytePatch {
+  readonly at: number;
+  readonly bytes: Buffer;
+}
+
+async function boxAt(file: FileHandle, at: number, limit: number): Promise<Box | null> {
+  const { buffer, bytesRead } = await file.read(Buffer.alloc(8), 0, 8, at);
+  const end = at + buffer.readUInt32BE(0);
+  if (bytesRead < 8 || end < at + 8 || end > limit) return null;
+  return { type: buffer.toString('latin1', 4, 8), at, end };
+}
+
+async function findBox(file: FileHandle, type: string, from: number, limit: number) {
+  for (let at = from; at < limit;) {
+    const found = await boxAt(file, at, limit);
+    if (!found || found.type === type) return found;
+    at = found.end;
+  }
+  return null;
+}
+
+/**
+ * 给写过标签的 M4A 补上曲目增益要换掉的字节，磁盘上的文件不变。两个字段接在 `ilst` 末尾，占用 `moov` 后面
+ * `free` 的空间，所以文件长度与音频的位置都不变。没有可用的读数、`free` 放不下或布局不是这样时答 null
+ */
+export async function gainPatches(
+  path: string,
+  levels: unknown,
+): Promise<readonly BytePatch[] | null> {
+  const fields = gainFields(levels);
+  if (!fields) return null;
+  const file = await open(path);
+  try {
+    const patches: BytePatch[] = [];
+    let from = 0;
+    let limit = (await file.stat()).size;
+    let end = 0;
+    for (const type of ['moov', 'udta', 'meta', 'ilst']) {
+      const found = await findBox(file, type, from, limit);
+      // 每一层都要是上一层的最后一个，字段才能直接接在 `moov` 末尾
+      if (!found || (end && found.end !== end)) return null;
+      patches.push({ at: found.at, bytes: word(found.end - found.at + fields.length) });
+      from = found.at + (type === 'meta' ? 12 : 8);
+      limit = end = found.end;
+    }
+    const free = await boxAt(file, end, (await file.stat()).size);
+    const left = free?.type === 'free' ? free.end - end - fields.length : 0;
+    if (left < 8) return null;
+    patches.push({ at: end, bytes: Buffer.concat([fields, word(left), Buffer.from('free')]) });
+    return patches;
+  } finally {
+    await file.close();
+  }
+}
+
+/** 把 `patches` 套到从 `at` 起读出的字节上 */
+export async function* patched(
+  chunks: AsyncIterable<Uint8Array>,
+  at: number,
+  patches: readonly BytePatch[],
+): AsyncGenerator<Uint8Array> {
+  for await (const chunk of chunks) {
+    const end = at + chunk.byteLength;
+    for (const patch of patches) {
+      const from = Math.max(at, patch.at);
+      const to = Math.min(end, patch.at + patch.bytes.length);
+      if (from < to) chunk.set(patch.bytes.subarray(from - patch.at, to - patch.at), from - at);
+    }
+    yield chunk;
+    at = end;
   }
 }

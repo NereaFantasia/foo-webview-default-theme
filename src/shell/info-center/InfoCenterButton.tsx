@@ -32,14 +32,13 @@ import { BACK_BUTTON, BACK_KEYS } from '../../nav/navCommands.ts';
 import { escapeOnOtherSurface } from '../../nav/surfaceFocus.ts';
 import { useCommand } from '../../nav/useCommand.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
-import { PopoverSurface } from '../../theme/PopoverSurface.tsx';
+import { KeyPopoverSurface } from '../../theme/PopoverSurface.tsx';
 import styles from './InfoCenterButton.module.css';
 import { InfoMessages } from './InfoMessages.tsx';
 import { infoKeyLabel } from './infoText.ts';
 
 /** 浮层离窗口边至少这么远，CSS 像素 */
 const EDGE = 8;
-const TRAY_OFFSET = 6;
 
 const useStyles = makeStyles({
   plain: { minWidth: '32px', width: '32px', height: '32px', padding: '0' },
@@ -120,7 +119,6 @@ export function InfoCenterButton({
         align: 'end',
         autoSize: 'height',
         overflowBoundaryPadding: EDGE,
-        offset: { mainAxis: tray ? TRAY_OFFSET : 0 },
       }}
     >
       <PopoverTrigger disableButtonEnhancement>
@@ -135,9 +133,9 @@ export function InfoCenterButton({
           />
         </Tooltip>
       </PopoverTrigger>
-      <PopoverSurface className={classes.surface} aria-label={t('info.title')} data-info-center>
+      <KeyPopoverSurface className={classes.surface} aria-label={t('info.title')} data-info-center>
         <InfoMessages close={() => changeOpen(false)} />
-      </PopoverSurface>
+      </KeyPopoverSurface>
     </Popover>
   );
   return (
@@ -151,7 +149,7 @@ export function InfoCenterButton({
     >
       {tray ? (
         <NavKeyTray round>
-          <span className={styles.wash} aria-hidden />
+          <span className={styles.wash} data-key-wash aria-hidden />
           {key}
         </NavKeyTray>
       ) : (

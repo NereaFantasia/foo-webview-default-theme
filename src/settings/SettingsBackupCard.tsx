@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { ArrowSyncCircle20Regular } from '@fluentui/react-icons';
@@ -14,6 +13,7 @@ import { translateAtom } from '../i18n/locale.ts';
 import { useService } from '../kit/useService.ts';
 import { Dialog } from '../motion/Surfaces.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { settingsBackupKey, type SettingsBackup } from './settingsBackup.ts';
 import type { SettingsCardIds } from './SettingsCard.tsx';
 import { SettingsExpander } from './SettingsExpander.tsx';

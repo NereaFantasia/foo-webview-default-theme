@@ -76,7 +76,8 @@ function formatText(fact: FormatFact | null, t: Translate): string {
   }
 }
 
-function DetailCover({ album, size }: { readonly album: Album; readonly size: number }) {
+/** 本地专辑的页头封面 */
+function AlbumDetailCover({ album, size }: { readonly album: Album; readonly size: number }) {
   const albums = useService(albumsKey);
   const covers = albums.covers;
   useAtomValueRawSync(albumCoversVersionAtom);
@@ -146,7 +147,7 @@ export function AlbumDetailHeader(props: AlbumDetailHeaderProps) {
 
   return (
     <DetailHeader
-      cover={<DetailCover album={album} size={narrow ? DETAIL_COVER_NARROW : DETAIL_COVER} />}
+      cover={<AlbumDetailCover album={album} size={narrow ? DETAIL_COVER_NARROW : DETAIL_COVER} />}
       title={album.name}
       subtitle={
         artists.length > 0 && (

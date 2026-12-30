@@ -27,6 +27,7 @@ import { LibraryMirrorRoot } from './app/LibraryMirrorRoot.tsx';
 import { OnboardingDialog } from './settings/onboarding/OnboardingDialog.tsx';
 import { AutoplaylistEditHost } from './playlist/PlaylistAutoplaylistEdit.tsx';
 import { SendToDialogHost } from './track/SendToMenu.tsx';
+import { AlbumInfoDialogHost } from './library/album-info/AlbumInfoDialog.tsx';
 import { DownloadConfirmHost } from './track/download/DownloadConfirmHost.tsx';
 import { AppleLibraryRemovalHost } from './track/AppleLibraryRemovalHost.tsx';
 import { WindowRoot } from './app/WindowRoot.tsx';
@@ -95,6 +96,7 @@ export function App({ services }: AppProps) {
                                 <AutoplaylistEditHost />
                                 <SendToDialogHost />
                                 <DownloadConfirmHost />
+                                <AlbumInfoDialogHost />
                                 <AppleLibraryRemovalHost />
                               </ImmersiveSettingsContext>
                             </UpdateRoot>

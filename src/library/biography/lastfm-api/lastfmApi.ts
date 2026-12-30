@@ -82,6 +82,7 @@ export async function requestLastfmApi(
     if (code === 10) return fail('keyInvalid', 15 * 60_000);
     if (code === 26) return fail('keySuspended', 60 * 60_000);
     if (code === 29) return fail('rateLimited', 60_000);
+    if (code === 33) return fail('keyNeedsPro', 60 * 60_000);
     if (RETRY_CODES.has(code)) return fail('network', 30_000);
     return fail('invalid', 5 * 60_000);
   }

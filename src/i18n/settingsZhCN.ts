@@ -332,6 +332,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.mouseWheelDownVideo': '在画面上向下滚动滚轮',
   'settings.version': '版本',
   'settings.versionTheme': '默认主题 {version}',
+  'settings.versionNightly': '默认主题 {version}（每日构建）',
   'settings.versionBuild': '{foobar}（{bits} 位）',
   'settings.copy': '复制',
   'settings.copied': '已复制',

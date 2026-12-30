@@ -6,6 +6,9 @@
 /** 根清单的唯一地址，发出去以后永不改动。 */
 export const ROOT_URL =
   'https://cnb.cool/foo-ui-webview2/default-theme/-/git/raw/main/manifest.json';
+/** 每日构建的根清单，与正式版同仓库、不同分支；信封与字段相同，签名钥不同。 */
+export const NIGHTLY_ROOT_URL =
+  'https://cnb.cool/foo-ui-webview2/default-theme/-/git/raw/nightly/manifest.json';
 /** manifest.json 永远是第 1 版格式；新格式另发新文件，旧文件继续发布。 */
 export const ROOT_FORMAT = 1;
 /** 本更新器的协议版本，根清单的 minUpdater 高于它时只提示手动更新。 */
@@ -31,6 +34,15 @@ export const BUILT_IN_KEYS: readonly PublishedKey[] = [
   {
     keyId: '2026b',
     spki: 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDz0+HggqZI8MCIpAlKBjCldshL35nggUn84DY0VJiMUXKsMPr9/BgVB+cZACYOirgyz/x939ws0g0O2rRoxwBA==',
+  },
+];
+/**
+ * 每日构建清单的公钥，只验那一份清单，不能签发正式版与组件。泄露时在正式版的根清单里吊销它。
+ */
+export const NIGHTLY_KEYS: readonly PublishedKey[] = [
+  {
+    keyId: 'nightly-2026a',
+    spki: 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDdPx5y2zoy+2RvfUOR4cpz+5CssPn12YFXJ2a+Qy818AuttvzlK1xwSoZVq0jg2VUcjtgnajYnkGycbALUjFWA==',
   },
 ];
 interface Requirements {

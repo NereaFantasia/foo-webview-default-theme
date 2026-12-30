@@ -2,7 +2,11 @@ import { atom, type Atom } from 'jotai/vanilla';
 import type { MessageKey } from '../i18n/en.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
-import type { MusicComponentEntry, NcmComponentState } from '../server/ncmComponent.ts';
+import type {
+  ModuleRoots,
+  MusicComponentEntry,
+  NcmComponentState,
+} from '../server/ncmComponent.ts';
 import { MusicClientError, type MusicClient, type MusicClientFailureCode } from './musicClient.ts';
 import type { MusicStatusService } from './musicStatus.ts';
 
@@ -47,7 +51,7 @@ const busy = (components: readonly MusicComponentEntry[]) =>
  * 照样跟到结束，再重读在线音乐状态，在线入口随之出现
  *
  * 更新器取到根清单、后端也连上之后，把清单交给后端，模块目录随之更新；更新方式是自动时接着下载
- * 已装模块的新版本，没装的不下载
+ * 已装模块的新版本，没装的不下载。换回正式版的模块不看更新方式，主题换回时才下载
  */
 export function startMusicComponents(
   store: Store,
@@ -55,10 +59,12 @@ export function startMusicComponents(
     readonly client: Pick<MusicClient, 'components' | 'install' | 'moduleCatalog'>;
     readonly status: Pick<MusicStatusService, 'refresh' | 'state'>;
     readonly updates: {
-      /** 更新器验过签的根清单原文；还没检查或正在检查时为 null */
-      readonly root: Atom<string | null>;
+      /** 更新器验过签的清单；还没检查或正在检查时为 null */
+      readonly roots: Atom<ModuleRoots | null>;
       /** 更新方式是自动 */
       readonly auto: Atom<boolean>;
+      /** 主题已换回或正在换回正式版，模块跟着换回 */
+      readonly revert: Atom<boolean>;
     };
   },
 ): MusicComponentsService {
@@ -103,25 +109,33 @@ export function startMusicComponents(
   }
 
   /** 已交出的清单。后端没答上时清空，等连接状态或清单再变时重交；后端拒收的不重交 */
-  let given: string | null = null;
+  let given: ModuleRoots | null = null;
   async function offer(): Promise<void> {
-    const root = store.get(updates.root);
-    if (root === null || root === given || store.get(status.state).status !== 'ready') return;
-    given = root;
+    const roots = store.get(updates.roots);
+    if (roots === null || store.get(status.state).status !== 'ready') return;
+    if (roots.root === given?.root && roots.nightly === given.nightly) return;
+    given = roots;
     try {
-      await client.moduleCatalog(root, { signal });
+      await client.moduleCatalog(roots, { signal });
     } catch (error) {
       const rejected = error instanceof MusicClientError && error.code === 'invalid-request';
-      if (!rejected && given === root) given = null;
+      if (!rejected && given === roots) given = null;
       return;
     }
     await ask(null);
-    const current = store.get(state);
-    if (current.status !== 'ready' || !store.get(updates.auto)) return;
-    for (const { name, update } of current.components)
-      if (update?.phase === 'missing' && update.failure === null) await ask(name);
+    await download();
   }
-  const offs = [updates.root, status.state].map((source) => store.sub(source, () => void offer()));
+  async function download(): Promise<void> {
+    const current = store.get(state);
+    if (current.status !== 'ready') return;
+    for (const { name, update, revert } of current.components)
+      if (update?.phase === 'missing' && update.failure === null)
+        if (store.get(revert ? updates.revert : updates.auto)) await ask(name);
+  }
+  const offs = [
+    ...[updates.roots, status.state].map((source) => store.sub(source, () => void offer())),
+    store.sub(updates.revert, () => void download()),
+  ];
   void offer();
 
   return {

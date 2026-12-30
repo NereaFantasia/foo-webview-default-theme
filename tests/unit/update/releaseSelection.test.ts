@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Candidate } from '../../../src/update/contract.ts';
-import { selectRelease, type SelectionContext } from '../../../src/update/releaseSelection.ts';
+import {
+  selectRelease,
+  selectRollback,
+  type SelectionContext,
+} from '../../../src/update/releaseSelection.ts';
 
 function candidate(version: string, fields: Partial<Candidate> = {}): Candidate {
   return {
@@ -21,6 +25,22 @@ const CONTEXT: SelectionContext = {
   revoked: [],
   failed: [],
 };
+
+describe('selectRollback', () => {
+  it('答能装的最高正式版：跳过撤回、拉黑与组件版本不够的', () => {
+    const failed = candidate('0.5.4');
+    const context = {
+      ...CONTEXT,
+      current: '0.5.2026123001',
+      revoked: ['0.5.3'],
+      failed: [{ v: failed.version, releaseSha256: failed.releaseSha256 }],
+    };
+    const needsPlugin = candidate('0.5.5', { requires: { foo_ui_webview2: '>=9.0.0' } });
+    const list = [candidate('0.5.1'), needsPlugin, failed, candidate('0.5.3'), candidate('0.5.2')];
+    expect(selectRollback(list, context)?.version).toBe('0.5.2');
+    expect(selectRollback([needsPlugin], context)).toBeNull();
+  });
+});
 
 describe('selectRelease', () => {
   it('没有更高的版本时停在当前版本', () => {

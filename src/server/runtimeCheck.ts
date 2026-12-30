@@ -45,7 +45,8 @@ export async function checkNodeRuntime(
     }),
   );
   current();
-  if (!started || started.success === false) throw new Error('Node 运行时无法启动');
+  if (!started || started.success === false)
+    throw new Error('主题自带的 Node 未能启动，请检查安全软件的拦截记录');
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     const answer = await settle(() => host.file.read(resultPath));
@@ -78,5 +79,5 @@ export async function checkNodeRuntime(
     await new Promise<void>((resolve) => setTimeout(resolve, 150));
     current();
   }
-  throw new Error('Node 自检超时');
+  throw new Error('主题自带的 Node 自检超时，请检查安全软件的拦截记录');
 }

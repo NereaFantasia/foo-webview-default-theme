@@ -22,6 +22,7 @@ import {
   type LoaderSession,
   type VersionRef,
 } from './loaderContract.ts';
+import { keptStable } from './installedThemes.ts';
 import { templateFiles } from './templateFiles.ts';
 
 export const loaderConfirmationAtom = atom<'waiting' | 'confirmed' | 'disabled' | 'failed'>(
@@ -67,7 +68,7 @@ export const confirmedStartupAtom = atom<ConfirmedStartup | null>(null);
 export interface LoaderHost {
   readonly ui: Pick<typeof fb.ui, 'getMode' | 'getCurrentWindowId'>;
   readonly config: Pick<typeof fb.config, 'getVersionInfo'>;
-  readonly file: Pick<typeof fb.file, 'read' | 'write' | 'exists'>;
+  readonly file: Pick<typeof fb.file, 'read' | 'write' | 'exists' | 'list'>;
   readonly getSource: typeof webview.getSource;
 }
 export interface LoaderConfirmationOptions {
@@ -228,7 +229,10 @@ export function startLoaderConfirmation(
           )
             known.push(ref);
         }
-      const next = confirmedPointer(pointer, session, known);
+      // 坏版本记录读不出时不换回退目标，下面需要写它时再报错
+      const stable = await keptStable(files, host, session.version).catch(() => null);
+      current();
+      const next = confirmedPointer(pointer, session, known, stable);
       if (!next) throw new Error('版本指针已变化');
       const skipped = session.skipped.filter((ref) =>
         pointer.refs.some((candidate) => sameVersion(candidate, ref)),
@@ -251,7 +255,9 @@ export function startLoaderConfirmation(
           throw new Error('坏版本记录损坏');
         for (const ref of skipped) {
           const bad = marker(json(await read(`fe/${ref.dir}/installed.json`)), ref);
-          if (!bad?.releaseSha256) throw new Error('跳过的版本没有发行身份，不能移除引用');
+          // 目录已被删掉或不完整：引导页不会再选它，直接去掉引用
+          if (!bad) continue;
+          if (!bad.releaseSha256) throw new Error('跳过的版本没有发行身份，不能移除引用');
           if (
             !releases.some(
               (entry) =>

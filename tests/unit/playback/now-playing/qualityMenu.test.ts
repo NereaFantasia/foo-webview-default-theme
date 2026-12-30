@@ -307,6 +307,26 @@ describe('在线曲目的音质菜单', () => {
     expect(model('flac')?.choices.some((choice) => choice.disabled)).toBe(false);
   });
 
+  it('账号没有会员时，要会员的档位置灰写「需要会员」；正在放的那档及更低的不锁', () => {
+    const tracks = new Map([
+      ['wy:7', { ...info(['128k', '320k', 'flac']), memberQualities: ['320k', 'flac'] as const }],
+    ]);
+    const locked = model('320k', { tracks, member: false, reading: lossy, bitrate: 128 });
+    expect(locked?.current).toBe('128k');
+    expect(details(locked)?.slice(0, 3)).toEqual(['128k', '需要会员', '需要会员']);
+    expect(locked?.choices.map((choice) => choice.disabled).slice(0, 3)).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    const playing = model('320k', { tracks, member: false, reading: lossy, bitrate: 320 });
+    expect(details(playing)?.slice(1, 3)).toEqual(['320k', '需要会员']);
+    for (const member of [true, null]) {
+      const open = model('320k', { tracks, member });
+      expect(open?.choices.slice(0, 3).some((choice) => choice.disabled)).toBe(false);
+    }
+  });
+
   it('右侧有体积写体积，没有写规格；规格与徽章上的字相同时不写', () => {
     const tracks = new Map([
       ['wy:7', info(['128k', '320k', 'flac'], { '320k': 8598323, flac: 33974272 })],

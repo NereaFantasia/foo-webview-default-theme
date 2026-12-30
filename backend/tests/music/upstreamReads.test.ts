@@ -6,6 +6,7 @@ import { openUpstreamCache } from '../../music/upstreamCache.ts';
 import { createUpstreamReads } from '../../music/upstreamReads.ts';
 import type { MusicCategoryPage } from '../../../src/server/musicCategory.ts';
 import type { MusicRef } from '../../../src/server/musicObjects.ts';
+import { musicAlbum } from '../../../tests/fixtures/music.ts';
 
 const signal = () => new AbortController().signal;
 
@@ -24,6 +25,12 @@ async function setup() {
     category: vi.fn<(ref: MusicRef, signal: AbortSignal) => Promise<MusicCategoryPage>>(
       async () => ({ banners: [], groups: [] }),
     ),
+    artistAlbums: vi.fn(async () => ({
+      items: [musicAlbum('1')],
+      nextCursor: null,
+      total: 1,
+      discardedCount: 0,
+    })),
   };
   const reads = createUpstreamReads({
     replies,
@@ -68,4 +75,16 @@ it('请求方撤销只影响自己，取数接着做完并存下；卸载来源�
   uninstall.abort();
   await reads.category(pageOf('2'), signal());
   expect(owned.category.mock.calls[1]?.[1].aborted).toBe(true);
+});
+
+it('艺人的专辑名单按页存下来，有效期内不再问来源包', async () => {
+  const { reads, owned } = await setup();
+  const page = (cursor: string | null) => ({ ref: { platform: 'wy', id: '7' }, cursor });
+  for (let time = 0; time < 2; time += 1) {
+    const { items } = await reads['artist-albums'](page(null), signal());
+    expect(items.map((album) => album.ref.id)).toEqual(['1']);
+  }
+  expect(owned.artistAlbums).toHaveBeenCalledOnce();
+  await reads['artist-albums'](page('200'), signal());
+  expect(owned.artistAlbums).toHaveBeenCalledTimes(2);
 });

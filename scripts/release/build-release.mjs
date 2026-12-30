@@ -9,31 +9,36 @@
 // 用法：node scripts/release/build-release.mjs --out <目录> --key <keyId>=<私钥路径> [--key …]
 //   [--previous <上一份 manifest.json>] [--upgrade-from >=X.Y.Z] [--skip-build]
 //   [--runtime <runtime.json> --package <包名>.json …]  带后端时都要给，描述里要有 ncm 与 lxserver
+//   [--nightly]  每日构建：用每日构建的签名钥，版本号的第三段是日期加两位序号
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { LOADER_VERSION } from '../../src/boot/loader.ts';
 import {
   changelogJson,
+  changelogPictures,
   parseChangelogSource,
   releaseNotes,
 } from '../../src/update/changelogSource.ts';
-import { BUILT_IN_KEYS } from '../../src/update/contract.ts';
+import { isNightlyVersion } from '../../src/kit/nightlyVersion.ts';
 import { INITIAL_TRUST, acceptRoot } from '../../src/update/rootTrust.ts';
 import { verifyArtifacts } from './artifacts.mjs';
+import { IMAGES_DIR, readPicture } from './changelog-images.mjs';
 import {
   candidateOf,
   downloadUrl,
+  mergedModules,
   nextRootPayload,
   packageFile,
   packageName,
   releaseManifest,
 } from './manifests.mjs';
 import { checkVectors, readSigners, signEnvelope } from './signing.mjs';
+import { NIGHTLY, STABLE } from './targets.mjs';
 import { zipForRelease } from './zip.mjs';
 import { backendArtifacts } from './backend-artifacts.mjs';
 
@@ -48,6 +53,7 @@ const { values } = parseArgs({
     dist: { type: 'string', default: 'dist' },
     runtime: { type: 'string' },
     package: { type: 'string', multiple: true },
+    nightly: { type: 'boolean', default: false },
   },
 });
 if (!values.out || !values.key?.length) throw new Error('需要 --out 与至少一个 --key');
@@ -57,14 +63,26 @@ if (Boolean(values.runtime) !== Boolean(values.package?.length))
 /** @type {{ version: string, hostRequirements: { foo_ui_webview2: string } }} */
 const metadata = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
 const version = metadata.version;
+const target = values.nightly ? NIGHTLY : STABLE;
+if (isNightlyVersion(version) !== values.nightly)
+  throw new Error(`${version} ${values.nightly ? '不是' : '是'}每日构建的版本号`);
 const plugin = metadata.hostRequirements.foo_ui_webview2.replace(/^>=/, '');
 const sha256 = (/** @type {Uint8Array} */ bytes) =>
   createHash('sha256').update(bytes).digest('hex');
 
 await checkVectors();
-const signers = readSigners(values.key);
+const signers = readSigners(values.key, target.keys);
 
-const changelog = parseChangelogSource(readFileSync(new URL('CHANGELOG.md', root), 'utf8'));
+/** @type {Map<string, Buffer>} 图片地址对应的内容 */
+const pictures = new Map();
+const changelog = parseChangelogSource(
+  readFileSync(new URL('CHANGELOG.md', root), 'utf8'),
+  (path) => {
+    const { bytes, picture } = readPicture(path);
+    pictures.set(picture.url, bytes);
+    return picture;
+  },
+);
 const releaseEntry = changelog.find((item) => item.version === version);
 if (!releaseEntry) throw new Error(`CHANGELOG.md 里没有 ${version} 的条目`);
 const changelogText = changelogJson(changelog, version);
@@ -134,10 +152,12 @@ const firstInstall = await zipForRelease(
 const previousText = values.previous ? readFileSync(values.previous, 'utf8') : null;
 let previousPayload = null;
 if (previousText !== null) {
-  const decision = await acceptRoot(INITIAL_TRUST, previousText, BUILT_IN_KEYS);
+  const decision = await acceptRoot(INITIAL_TRUST, previousText, target.keys);
   if (decision.kind !== 'accepted') throw new Error(`上一份根清单没有通过验签：${decision.kind}`);
   previousPayload = JSON.parse(previousText).payload;
 }
+/** 来源包也列进清单：每日构建的用户不必等主题换版本就能更新，换回正式版时能取到正式版的 */
+const descriptors = (values.package ?? []).map((path) => JSON.parse(readFileSync(path, 'utf8')));
 const changelogBytes = Buffer.from(changelogText, 'utf8');
 const manifest = await signEnvelope(
   nextRootPayload(
@@ -148,6 +168,10 @@ const manifest = await signEnvelope(
       size: changelogBytes.length,
       sha256: sha256(changelogBytes),
     },
+    target.keep,
+    values.nightly
+      ? descriptors.filter((item) => isNightlyVersion(item.version))
+      : mergedModules(previousPayload, descriptors),
   ),
   signers,
 );
@@ -161,8 +185,11 @@ if (backend) writeFileSync(join(out, backend.name), backend.bytes);
 writeFileSync(join(out, packageName(version)), firstInstall);
 writeFileSync(join(out, 'manifest.json'), manifest);
 writeFileSync(join(out, 'changelog.json'), changelogBytes);
+mkdirSync(join(out, IMAGES_DIR));
+for (const { url } of changelogPictures(changelog))
+  writeFileSync(join(out, IMAGES_DIR, basename(url)), pictures.get(url) ?? '');
 // 回读本地工件并调用客户端校验管道执行一致性验收
-const verified = await verifyArtifacts(out);
+const verified = await verifyArtifacts(out, target.keys);
 console.log(
   JSON.stringify({
     version,

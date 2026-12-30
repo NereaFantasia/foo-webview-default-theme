@@ -11,6 +11,7 @@ import {
 import type { MusicSourceBytes } from '../../src/server/musicSource.ts';
 import type { AudioRequest } from '../../src/server/onlineAddress.ts';
 import { AUDIO_TYPES, audioFileKey } from './audioFiles.ts';
+import { gainPatches, patched, waitLevels } from './m4aReplayGain.ts';
 
 /** 选定的结果在最后一次请求后保留这么久，毫秒。暂停后再跳转时，读的仍是同一份音频 */
 const KEEP_MS = 30 * 60_000;
@@ -23,10 +24,16 @@ export interface LocalAudio extends MusicSourceBytes {
   readonly type: string;
 }
 
+interface Decision {
+  /** 选定本地文件时是它的字节数，用平台的音频时为 0 */
+  readonly size: number;
+  /** 平台的响度读数，读文件时据此补上曲目增益；不用补时为 null */
+  readonly levels?: unknown;
+}
+
 interface Choice {
   readonly file: LocalMusicFile;
-  /** 选定本地文件时是它的字节数，用平台的音频时为 0 */
-  readonly size: Promise<number>;
+  readonly decision: Promise<Decision>;
   at: number;
 }
 
@@ -51,27 +58,41 @@ const keyOf = (ref: MusicRef) => `${ref.platform}:${ref.id}`;
 const same = (a: LocalMusicFile | undefined, b: LocalMusicFile) =>
   a?.path === b.path && a.quality === b.quality && a.gain === b.gain;
 
-/** `offered` 答曲目在平台上有哪几档，不知道时答空数组 */
-export function createLocalTracks(offered: (ref: MusicRef) => readonly MusicQuality[]) {
+const PLATFORM: Decision = { size: 0 };
+
+/** 文件读不出或布局不支持时答 null，照原文件读 */
+const patchesOf = (path: string, levels: unknown) => gainPatches(path, levels).catch(() => null);
+
+/**
+ * `offered` 答曲目在平台上有哪几档，不知道时答空数组。`loudness` 答平台标的整曲响度与真峰值，没有时答 null
+ */
+export function createLocalTracks(
+  offered: (ref: MusicRef) => readonly MusicQuality[],
+  loudness: (ref: MusicRef) => Promise<unknown> = async () => null,
+) {
   let files = new Map<string, LocalMusicFile>();
   const choices = new Map<string, Choice>();
 
   async function decide(
-    { ref, quality, loudness }: AudioRequest,
+    request: AudioRequest,
     file: LocalMusicFile,
     beats: LocalPickOptions['beats'],
-  ): Promise<number> {
+  ): Promise<Decision> {
+    const { ref, quality } = request;
     const size = await sizeOf(file.path);
-    if (!size) return 0;
-    // 请求带增益而文件没写增益时，响度与其他曲目不一致，只在平台打不开时才用
-    const level = !loudness || file.gain === true;
+    if (!size) return PLATFORM;
+    const tagged = !request.loudness || file.gain === true;
+    const levels = tagged ? null : await waitLevels(loudness(ref));
+    // 请求带增益，文件没写也补不上时，响度与其他曲目不一致，只在平台打不开时才用
+    const level = tagged || (await patchesOf(file.path, levels)) !== null;
+    const local = { size, levels };
     const best = Math.max(...offered(ref).map(qualityRank));
     const wanted = Math.min(qualityRank(quality), best < 0 ? Infinity : best);
-    if (level && qualityRank(file.quality) >= wanted) return size;
+    if (level && qualityRank(file.quality) >= wanted) return local;
     try {
-      return !(await beats(file.quality)) && level ? size : 0;
+      return !(await beats(file.quality)) && level ? local : PLATFORM;
     } catch {
-      return size;
+      return local;
     }
   }
 
@@ -107,25 +128,31 @@ export function createLocalTracks(offered: (ref: MusicRef) => readonly MusicQual
       for (const [old, { at }] of choices) if (now - at >= KEEP_MS) choices.delete(old);
       let choice = choices.get(key);
       if (!choice || fresh || choice.file !== file) {
-        choice = { file, size: decide(request, file, beats), at: now };
+        choice = { file, decision: decide(request, file, beats), at: now };
         choices.set(key, choice);
       }
       choice.at = now;
-      const chosen = await choice.size;
+      const { size: chosen, levels } = await choice.decision;
       if (!chosen) return null;
       const { path } = file;
       const size = await sizeOf(path);
       if (resumed && size !== chosen) throw new MusicError('unplayable');
       const extension = EXTENSIONS.find((item) => path.toLowerCase().endsWith(`.${item}`));
       if (size && extension) {
-        if (size !== chosen) choices.set(key, { file, size: Promise.resolve(size), at: now });
+        if (size !== chosen)
+          choices.set(key, { file, decision: Promise.resolve({ size, levels }), at: now });
+        // 每次都按文件此刻的布局算：写标签会移动各盒的位置，字节数却可能不变
+        const patches = levels ? await patchesOf(path, levels) : null;
         return {
           size,
           type: AUDIO_TYPES[extension],
-          read: (start, end, signal) => createReadStream(path, { start, end, signal }),
+          read(start, end, signal) {
+            const bytes: AsyncIterable<Buffer> = createReadStream(path, { start, end, signal });
+            return patches ? patched(bytes, start, patches) : bytes;
+          },
         };
       }
-      choices.set(key, { file, size: Promise.resolve(0), at: now });
+      choices.set(key, { file, decision: Promise.resolve(PLATFORM), at: now });
       return null;
     },
   };

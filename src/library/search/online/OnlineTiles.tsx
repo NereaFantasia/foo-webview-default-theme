@@ -6,12 +6,13 @@ import { TileMotion } from '../../../covers/MotionCover.tsx';
 import { translateAtom } from '../../../i18n/locale.ts';
 import { pluralAtom } from '../../../i18n/plural.ts';
 import { AlbumIcon48 } from '../../../kit/albumIcons.ts';
-import { onlineCoverUrl } from '../../../playback/onlineTracks.ts';
+import { onlineCoverUrl, onlineKey } from '../../../playback/onlineTracks.ts';
 import type {
   MusicAlbum,
   MusicArtist,
   MusicMotion,
   MusicPlaylist,
+  MusicPlatform,
 } from '../../../server/musicObjects.ts';
 import type { MusicStation } from '../../../server/musicPersonal.ts';
 import {
@@ -24,10 +25,16 @@ import { STANDARD_TILE_SIZE } from '../../cover-tile/tileGeometry.ts';
 import { FavoriteStarMark } from '../../../track/TitleMarks.tsx';
 import { LinkedArtists } from '../../../track/TrackCredits.tsx';
 import { musicArtistLinks } from '../../../track/trackLinks.ts';
+import { PlatformBadge } from '../../home/HomeSourceMenu.tsx';
+import { platformName } from '../../../playback/musicPlatforms.ts';
+import { usePlatformLogo } from './ElsewhereMark.tsx';
 import { useOnlineDrag } from './useOnlineDrag.ts';
 
 /** 网格条目稳定唯一键：映射在线对象的平台 ID */
 export const refKey = (item: { readonly ref: { readonly id: string } }) => item.ref.id;
+
+/** 几个平台的专辑混在一个网格里时的键 */
+export const albumKey = ({ ref }: MusicAlbum) => onlineKey(ref);
 
 /** 按图块边长与像素比向图床要的封面地址；图块的图与悬停按钮取色读的是同一个，取色用浏览器已有的那份 */
 const coverSrc = (cover: string, size: number) =>
@@ -69,6 +76,7 @@ function Tile({
   round = false,
   themed = false,
   motion,
+  dataset,
   ...props
 }: {
   readonly cover: string | null;
@@ -83,6 +91,7 @@ function Tile({
   readonly aside?: string;
   readonly titleMark?: ReactNode;
   readonly mark?: ReactNode;
+  readonly dataset?: Readonly<Record<`data-${string}`, string>>;
   onDragStart?(event: DragEvent<HTMLElement>): void;
 } & ObjectTileActions) {
   return (
@@ -90,7 +99,7 @@ function Tile({
       {...props}
       art={<OnlineArt cover={cover} size={size} round={round} motion={motion} />}
       round={round}
-      dataset={{ 'data-online-tile': true }}
+      dataset={{ 'data-online-tile': true, ...dataset }}
       {...(themed
         ? {
             keysTheme: (keys: ReactElement) => (
@@ -106,7 +115,8 @@ function Tile({
 
 /**
  * 专辑图块：副标题缺省展示署名艺人，每位各自可点（超过三位整串弹菜单）；`firstArtistOnly` 只写第一署名（艺人页里
- * 「参与的专辑」一节）；`detail` 换成纯文字的自定义信息（如年份与类型），不再是艺人，`aside` 是右端的短字
+ * 「参与的专辑」一节）；`detail` 换成纯文字的自定义信息（如年份与类型），不再是艺人，`aside` 是右端的短字。
+ * `foreign` 为真时是从别的平台补进来的：封面变淡，压上那个平台的标识
  */
 export function OnlineAlbumTile({
   album,
@@ -114,11 +124,13 @@ export function OnlineAlbumTile({
   aside,
   firstArtistOnly = false,
   mark,
+  foreign = false,
   size = STANDARD_TILE_SIZE,
   live = false,
   ...actions
 }: {
   readonly album: MusicAlbum;
+  readonly foreign?: boolean;
   readonly detail?: string;
   readonly aside?: string;
   readonly firstArtistOnly?: boolean;
@@ -135,9 +147,18 @@ export function OnlineAlbumTile({
     return firstArtistOnly ? links.slice(0, 1) : links;
   }, [album.artists, firstArtistOnly]);
   const names = credits.map((artist) => artist.text).join(', ');
+  const t = useAtomValueRawSync(translateAtom);
+  const tip = [
+    album.title,
+    detail ?? names,
+    t('online.openOn', { platform: platformName(t, album.ref.platform) }),
+  ];
   return (
     <Tile
       {...actions}
+      {...(foreign
+        ? { dataset: { 'data-foreign': '', 'data-tip': tip.filter(Boolean).join('\n') } }
+        : {})}
       onDragStart={(event) => drag.list(event, album)}
       cover={album.artwork}
       motion={live ? album.motion : undefined}
@@ -152,8 +173,15 @@ export function OnlineAlbumTile({
         ) : undefined
       }
       aside={aside}
-      mark={mark}
+      mark={foreign ? <ForeignBadge platform={album.ref.platform} /> : mark}
     />
+  );
+}
+
+function ForeignBadge({ platform }: { readonly platform: MusicPlatform }) {
+  const t = useAtomValueRawSync(translateAtom);
+  return (
+    <PlatformBadge mark={{ name: platformName(t, platform), logo: usePlatformLogo(platform) }} />
   );
 }
 

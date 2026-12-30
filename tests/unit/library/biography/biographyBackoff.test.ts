@@ -24,6 +24,7 @@ describe('简介请求退避', () => {
       'blocked',
       'keyInvalid',
       'keySuspended',
+      'keyNeedsPro',
     ] as const) {
       backoff.record({ ok: false, problem, retryAt: later }, 'a');
       backoff.release();

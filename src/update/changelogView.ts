@@ -3,9 +3,12 @@ import { atom, type Atom } from 'jotai/vanilla';
 import { defineConfigPref, startConfigPrefs, type ConfigPrefFace } from '../host/configPref.ts';
 import type { ConfigWriter } from '../host/configWrite.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
+import { isNightlyVersion } from '../kit/nightlyVersion.ts';
 import type { Store } from '../kit/store.ts';
+import { CHANGELOG_IMAGE_LIMIT, type LogPicture } from './changelogBlocks.ts';
 import { compareVersions, isStableVersion } from './contract.ts';
 import { confirmedStartupAtom } from './loaderConfirmation.ts';
+import { fetchVerified, type ReleaseHttp } from './releaseFetch.ts';
 import type { UpdaterService } from './updater.ts';
 
 const SEEN = defineConfigPref<string | null>('defaultTheme.changelog.seen', null, (value) =>
@@ -18,6 +21,8 @@ export interface ChangelogView {
   show(): void;
   close(): void;
   select(version: string): void;
+  /** 取回更新内容里的一张图，答可以直接显示的地址，关窗后作废；取不到时为 null，再次调用会重取 */
+  picture(file: LogPicture): Promise<string | null>;
   dispose(): void;
 }
 
@@ -26,6 +31,7 @@ export function startChangelogView(
   updater: Pick<UpdaterService, 'changelog' | 'catalog' | 'check'>,
   writer: Pick<ConfigWriter, 'set'>,
   host: ConfigPrefFace = fb,
+  http: ReleaseHttp = fb.http,
 ): ChangelogView {
   const prefs = startConfigPrefs(store, [SEEN], host, writer);
   const opened = atom(false);
@@ -35,6 +41,15 @@ export function startChangelogView(
   let initialized = false;
   let picked = false;
   let manual = false;
+  const pictures = new Map<string, Promise<string | null>>();
+
+  function dropPictures(): void {
+    for (const loading of pictures.values())
+      void loading.then((url) => {
+        if (url) URL.revokeObjectURL(url);
+      });
+    pictures.clear();
+  }
 
   function choose(): void {
     if (!store.get(opened)) return;
@@ -57,7 +72,8 @@ export function startChangelogView(
   function sync(): void {
     if (disposed) return;
     const current = store.get(confirmedStartupAtom)?.session.version.v;
-    if (ready && current && !initialized) {
+    // 每日构建不弹出也不记已读：记下它，换回正式版后更低的版本号就不再弹出
+    if (ready && current && !initialized && !isNightlyVersion(current)) {
       const seen = store.get(SEEN.atom);
       const upgraded = seen !== null && (compareVersions(current, seen) ?? 0) > 0;
       const entry = store.get(updater.changelog)?.entries.find((item) => item.version === current);
@@ -98,7 +114,23 @@ export function startChangelogView(
       void updater.check();
     },
     close() {
-      if (!disposed) store.set(opened, false);
+      if (disposed) return;
+      store.set(opened, false);
+      dropPictures();
+    },
+    picture({ url, sha256, size }) {
+      const known = pictures.get(sha256);
+      if (known) return known;
+      const loading = fetchVerified(http, url, { sha256, size, limit: CHANGELOG_IMAGE_LIMIT }).then(
+        (answer) =>
+          answer.ok ? URL.createObjectURL(new Blob([answer.value], { type: 'image/webp' })) : null,
+        () => null,
+      );
+      pictures.set(sha256, loading);
+      void loading.then((made) => {
+        if (made === null && pictures.get(sha256) === loading) pictures.delete(sha256);
+      });
+      return loading;
     },
     select(version) {
       if (
@@ -111,6 +143,7 @@ export function startChangelogView(
     },
     dispose() {
       disposed = true;
+      dropPictures();
       for (const off of offs) off();
       prefs.dispose();
     },

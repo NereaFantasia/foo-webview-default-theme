@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -29,6 +28,7 @@ import { musicStatusKey } from '../playback/musicStatus.ts';
 import { LX_PLATFORMS, type MusicLxSource } from '../server/musicLxSources.ts';
 import { componentOf } from '../server/ncmComponent.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { LxSourceRow } from './LxSourceRow.tsx';
 import { SettingsExpander } from './SettingsExpander.tsx';
 import { SettingsRow } from './SettingsRow.tsx';

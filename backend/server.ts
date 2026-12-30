@@ -12,6 +12,7 @@ import { DISK_SPACE_PATH, type DiskSpace } from '../src/server/diskSpace.ts';
 import { diskVolume } from './diskVolume.ts';
 import type { ProxyControl } from './proxySetting.ts';
 import { CHECK_FAILURE_HEADER } from '../src/server/onlineAddress.ts';
+import { startAlbumLookups } from './library/albumLookups.ts';
 import { startLyricsCache } from './lyrics/lyricsCache.ts';
 import { ListenHistoryWriteError, startListenHistory } from './history/listenHistory.ts';
 import { startMirrorThread } from './library/mirrorThread.ts';
@@ -23,6 +24,11 @@ import {
   DOWNLOAD_DETAILS_BODY_LIMIT,
   type DownloadDetailsAction,
 } from '../src/server/downloadDetails.ts';
+import {
+  ALBUM_LOOKUPS_ACTIONS,
+  ALBUM_LOOKUPS_BODY_LIMIT,
+  type AlbumLookupsAction,
+} from '../src/server/albumLookupsProtocol.ts';
 import { LYRICS_CACHE_ACTIONS, type LyricsCacheAction } from '../src/server/lyricsCacheProtocol.ts';
 import {
   LISTEN_HISTORY_ACTIONS,
@@ -189,6 +195,7 @@ export async function startBackend(options: BackendOptions): Promise<BackendServ
       legacyLxData: join(directory, 'lxserver'),
     },
   });
+  const albumLookups = startAlbumLookups(state);
   const lyricsCache = startLyricsCache(state);
   const listenHistory = startListenHistory(state);
   const libraryMirror = startMirrorThread(() => options.mirrorWorker(state));
@@ -235,6 +242,28 @@ export async function startBackend(options: BackendOptions): Promise<BackendServ
     } catch (error) {
       respond(response, 400, {
         error: error instanceof Error ? error.message : '整轨分析缓存请求失败',
+      });
+    }
+  }
+  async function albumLookupsRequest(
+    request: IncomingMessage,
+    response: ServerResponse,
+    action: AlbumLookupsAction,
+  ): Promise<void> {
+    try {
+      let size = 0;
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+        size += bytes.length;
+        if (size > ALBUM_LOOKUPS_BODY_LIMIT) return respond(response, 413);
+        chunks.push(bytes);
+      }
+      const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      respond(response, 200, albumLookups.request(action, body));
+    } catch (error) {
+      respond(response, 400, {
+        error: error instanceof Error ? error.message : '专辑查找记录请求失败',
       });
     }
   }
@@ -458,6 +487,13 @@ export async function startBackend(options: BackendOptions): Promise<BackendServ
       void historyRequest(request, response, historyAction);
       return;
     }
+    const lookupsAction = ALBUM_LOOKUPS_ACTIONS.find(
+      (item) => request.url === `/album-lookups/${item}`,
+    );
+    if (request.method === 'POST' && lookupsAction) {
+      void albumLookupsRequest(request, response, lookupsAction);
+      return;
+    }
     const coverAction = COVER_CACHE_ACTIONS.find((item) => request.url === `/covers/${item}`);
     if (request.method === 'POST' && coverAction) {
       void coverRequest(request, response, coverAction);
@@ -582,6 +618,7 @@ export async function startBackend(options: BackendOptions): Promise<BackendServ
     }).then(async () => {
       await musicStopped;
       lyricsCache.dispose();
+      albumLookups.dispose();
       listenHistory.dispose();
       await libraryMirror.dispose();
       coverCache.dispose();

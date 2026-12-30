@@ -28,6 +28,7 @@ import {
 } from '../../../track/trackMenuEntries.ts';
 import { useLinkedGoTo } from '../../../track/useTrackGoTo.ts';
 import { artistNames } from './OnlineItems.tsx';
+import { useFindElsewhere } from './useFindElsewhere.ts';
 import { usePlayMv } from './usePlayMv.ts';
 import { onlinePlayKey } from './onlinePlay.ts';
 
@@ -108,11 +109,12 @@ export function OnlineTrackMenu({
       ]
     : [];
   const playMv = usePlayMv(onFailed);
+  const findElsewhere = useFindElsewhere();
   const items = trackMenuEntries(
     arrangeTrackMenu({
       play: ['play', 'play-next', 'enqueue', ...videoEntries, 'play-mv', 'create-station'],
       keep: [...favoriteEntries, ...(noDownload ? [] : downloadMenu(targets))],
-      goTo: GO_TO_ITEMS,
+      goTo: [...GO_TO_ITEMS, ...findElsewhere(single)],
       page: extra,
       info: [
         {

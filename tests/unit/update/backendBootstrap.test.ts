@@ -10,7 +10,7 @@ import {
 import { sha256 } from '../../../src/update/contract.ts';
 import { runtimeArtifacts } from '../../../scripts/release/runtime-artifacts.mjs';
 import { zipEntries } from '../../../scripts/release/zip.mjs';
-import { toBase64 } from '../../../src/update/templateFiles.ts';
+import { templateFiles, toBase64 } from '../../../src/update/templateFiles.ts';
 import { installTemplateHost, TEMPLATE_DIRECTORY } from '../../fixtures/templateHost.ts';
 import type { BackendLaunch } from '../../../src/server/backendConnection.ts';
 
@@ -197,6 +197,39 @@ describe('当前版本后端补装', () => {
     held.release();
     await vi.waitFor(() => expect(env.store.get(env.service.status).phase).toBe('off'));
     expect(env.connect).not.toHaveBeenCalled();
+  });
+
+  it('重启前备好下一版的后端：不连接也不改状态，换到它之后离线也能就绪', async () => {
+    const env = await setup();
+    const next = { v: '0.1.5', dir: '0.1.5' };
+    env.write('fe/0.1.4/installed.json', JSON.stringify({ files: {} }));
+    env.store.set(confirmedStartupAtom, {
+      ...env.startup,
+      session: { ...env.startup.session, version: { v: '0.1.4', dir: '0.1.4' } },
+    });
+    await env.service.prepareNext(templateFiles(env.file, TEMPLATE_DIRECTORY), next);
+    expect(env.files.has('be/0.1.5_abc123/installed.json')).toBe(true);
+    expect(env.store.get(env.service.status)).toEqual({ phase: 'off' });
+    expect(env.connect).not.toHaveBeenCalled();
+    env.routes.clear();
+    env.store.set(confirmedStartupAtom, env.startup);
+    await vi.waitFor(() => expect(env.store.get(env.service.status).phase).toBe('ready'));
+  });
+
+  it('当前版本的后端还在准备时，下一版等它结束再开始', async () => {
+    const env = await setup();
+    const held = env.host.hold('http.get');
+    env.store.set(confirmedStartupAtom, env.startup);
+    await vi.waitFor(() => expect(held.pending.length).toBe(1));
+    env.write('fe/0.1.6/installed.json', '{');
+    const next = env.service.prepareNext(templateFiles(env.file, TEMPLATE_DIRECTORY), {
+      v: '0.1.6',
+      dir: '0.1.6',
+    });
+    const failed = expect(next).rejects.toThrow('前端安装信息');
+    held.release();
+    await failed;
+    expect(env.store.get(env.service.status).phase).toBe('ready');
   });
 
   it('下载途中释放后不再安装或连接', async () => {

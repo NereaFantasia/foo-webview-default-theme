@@ -8,6 +8,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import {
   checkVectors,
   publicSpki,
+  readSigners,
   signEnvelope,
   signPayload,
 } from '../../scripts/release/signing.mjs';
@@ -39,6 +40,20 @@ describe('根清单签名', () => {
       { keyId: 'k1', spki: publicSpki(key) },
     ]);
     expect(decision.kind).toBe('accepted');
+  });
+
+  it('签名钥要对应所签清单的公钥：别的渠道的公钥不算', () => {
+    const work = mkdtempSync(join(tmpdir(), 'signers-'));
+    onTestFinished(() => rmSync(work, { recursive: true, force: true }));
+    const key = pem();
+    writeFileSync(join(work, 'key.pem'), key);
+    const entry = `n1=${join(work, 'key.pem')}`;
+    const keys = [{ keyId: 'n1', spki: publicSpki(key) }];
+    expect(readSigners([entry], keys)).toEqual([{ keyId: 'n1', privateKeyPem: key }]);
+    expect(() => readSigners([entry], [{ keyId: 'n1', spki: publicSpki(pem()) }])).toThrow(
+      '客户端验不过',
+    );
+    expect(() => readSigners([entry])).toThrow('客户端验不过');
   });
 
   it('拒绝非 P-256 的私钥与空签名列表', async () => {

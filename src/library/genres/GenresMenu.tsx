@@ -99,7 +99,7 @@ export function GenresMenu({ keys, at, onClose, fill }: GenresMenuProps) {
       </Menu>
     );
   return (
-    <Menu origin="trigger">
+    <Menu>
       <MenuTrigger disableButtonEnhancement>
         <Tooltip content={t('common.more')} relationship="label">
           <Button

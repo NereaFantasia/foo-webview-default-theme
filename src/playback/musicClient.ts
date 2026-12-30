@@ -125,6 +125,7 @@ import {
 import {
   readMusicComponents,
   readNcmComponentState,
+  type ModuleRoots,
   type MusicComponentEntry,
   type NcmComponentState,
 } from '../server/ncmComponent.ts';
@@ -154,7 +155,8 @@ export interface MusicClient {
   /** 在后台开始安装这个包并答它此刻的状态；之后的进度经 `components` 查询 */
   install(name: string, options?: BackendRequestOptions): Promise<NcmComponentState>;
   /** 交出验过签的根清单原文，后端改用其中的模块目录；后端自己再验一次签 */
-  moduleCatalog(root: string, options?: BackendRequestOptions): Promise<void>;
+  /** 把更新器取到的清单交给后端，更新可以下载的模块 */
+  moduleCatalog(roots: ModuleRoots, options?: BackendRequestOptions): Promise<void>;
   search<K extends MusicSearchKind>(
     input: MusicSearchRequest & { readonly kind: K },
     options?: BackendRequestOptions,
@@ -465,8 +467,8 @@ export function startMusicClient(connection: Pick<BackendConnection, 'request'>)
       await request('/music/cache-clear', {}, readEmpty, options);
     },
     install: (name, options) => request('/music/install', { name }, readNcmComponentState, options),
-    async moduleCatalog(root, options) {
-      await request('/music/module-catalog', { root }, readEmpty, options);
+    async moduleCatalog(roots, options) {
+      await request('/music/module-catalog', { ...roots }, readEmpty, options);
     },
     search(input, options) {
       const expected = {

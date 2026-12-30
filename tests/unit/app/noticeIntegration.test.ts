@@ -152,6 +152,17 @@ describe('sourcedNotices', () => {
     const available = (modules: string) => ({ kind: 'moduleAvailable', params: { modules } });
     const ready = (modules: string) => ({ kind: 'moduleReady', params: { modules } });
 
+    it('可以换回正式版的模块不当作新版本提醒，下载后照常提醒重启', () => {
+      const { store, mode, modules, read } = setup();
+      store.set(mode, 'notify');
+      const back = { ...module('qq', {}, '0.1.2026123001'), revert: true as const };
+      store.set(modules, { status: 'ready', components: [back] });
+      expect(read()).toEqual([]);
+      const downloaded = { ...module('qq', { phase: 'installed' }), revert: true as const };
+      store.set(modules, { status: 'ready', components: [downloaded] });
+      expect(read()).toEqual([ready('QQ Music')]);
+    });
+
     it('仅提醒时几个模块合成一条；手动检查时不提醒；没有新版本与没装的不算', () => {
       const { store, mode, modules, read } = setup();
       expect(read()).toEqual([]);

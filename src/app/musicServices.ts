@@ -1,5 +1,6 @@
 import { atom } from 'jotai/vanilla';
 import type { ConfigWriter } from '../host/configWrite.ts';
+import { isNightlyVersion } from '../kit/nightlyVersion.ts';
 import type { ServiceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
 import { musicCategoriesKey, startMusicCategories } from '../library/category/musicCategories.ts';
@@ -10,6 +11,9 @@ import { readSongSubject, type Place, type PlaceId } from '../nav/places.ts';
 import { accountFavoritesKey, startAccountFavorites } from '../playback/accountFavorites.ts';
 import { accountProfilesKey, startAccountProfiles } from '../playback/accountProfiles.ts';
 import { startAutoplay } from '../playback/autoplay.ts';
+import { elsewhereKey, startElsewhere } from '../playback/elsewhere.ts';
+import { startElsewhereMatches } from '../playback/elsewhereMatches.ts';
+import { ELSEWHERE_HIDDEN, ELSEWHERE_SHOWN } from '../playback/elsewherePref.ts';
 import type { MusicClient } from '../playback/musicClient.ts';
 import { musicComponentsKey, startMusicComponents } from '../playback/musicComponents.ts';
 import { musicSourcesAtom, musicStatusKey, startMusicStatus } from '../playback/musicStatus.ts';
@@ -34,11 +38,13 @@ import { searchOnlinePrefKey, startSearchOnlinePref } from '../playback/searchOn
 import type { BackendConnection } from '../server/backendConnection.ts';
 import { connectDevBackend } from '../server/devBackend.ts';
 import type { TrackActionsService } from '../track/trackActions.ts';
+import { THEME_VERSION } from '../settings/about.ts';
 import type { BackendBootstrap } from '../update/backendBootstrap.ts';
 import type { UpdaterService } from '../update/updater.ts';
 import { addFavoriteToLibrary } from '../playback/appleLibrary.ts';
 import { appleMusicKey, startAppleMusic } from '../playback/appleMusic.ts';
 import { startOnlineListServices } from './onlineListServices.ts';
+import { themeAfterRestart } from './updateIntegration.ts';
 
 interface ServiceScope {
   add<T extends { dispose(): void }>(key: ServiceKey<T>, service: T): T;
@@ -78,11 +84,13 @@ export function startMusicServices(
     readonly onlineTracks: OnlineTracksService;
     readonly playback: PlaybackService;
     readonly main: Pick<StackHistoryService, 'replace'>;
-    readonly updater: Pick<UpdaterService, 'publication' | 'mode'>;
+    readonly updater: Pick<UpdaterService, 'publication' | 'mode' | 'channel' | 'status'>;
   },
 ) {
   const { music, connection, backend, configWriter } = deps;
   PREFERRED_PLATFORM.load(store);
+  ELSEWHERE_SHOWN.load(store);
+  ELSEWHERE_HIDDEN.load(store);
   const status = scope.add(
     musicStatusKey,
     startMusicStatus(store, music, connection.port, async () => {
@@ -105,6 +113,10 @@ export function startMusicServices(
     startOnlineSources(store, { status, client: music }),
   );
   scope.add(
+    elsewhereKey,
+    startElsewhere(store, { client: music, matches: startElsewhereMatches(connection), status }),
+  );
+  scope.add(
     musicCategoriesKey,
     startMusicCategories(store, { client: music, status, platform: onlineSources.selected }),
   );
@@ -114,8 +126,18 @@ export function startMusicServices(
       client: music,
       status,
       updates: {
-        root: atom((get) => get(deps.updater.publication)?.text ?? null),
+        roots: atom((get) => {
+          const found = get(deps.updater.publication);
+          if (!found) return null;
+          const { text: root, nightly } = found;
+          return nightly === undefined ? { root } : { root, nightly };
+        }),
         auto: atom((get) => get(deps.updater.mode) === 'auto'),
+        revert: atom(
+          (get) =>
+            get(deps.updater.channel) === 'stable' &&
+            !isNightlyVersion(themeAfterRestart(get(deps.updater.status), THEME_VERSION)),
+        ),
       },
     }),
   );
@@ -186,5 +208,13 @@ export function startMusicServices(
   scope.stop(store.sub(musicSourcesAtom, leave));
   scope.stop(store.sub(mainHistoryAtom, leave));
   leave();
-  return { onlineSources, onlinePlay: player, addressed, appleMusic, components, onlineFailures };
+  return {
+    status,
+    onlineSources,
+    onlinePlay: player,
+    addressed,
+    appleMusic,
+    components,
+    onlineFailures,
+  };
 }

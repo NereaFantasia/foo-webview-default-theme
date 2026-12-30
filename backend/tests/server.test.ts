@@ -59,6 +59,23 @@ async function start(prepare?: (directory: string) => Promise<void>, proxy?: Pro
 }
 
 describe('本地后端', () => {
+  it('专辑查找记录经接口存取，不带令牌或格式不对时拒绝', async () => {
+    const env = await start();
+    const post = (action: string, body: unknown, headers: Record<string, string> = env.headers) =>
+      fetch(`${env.url}/album-lookups/${action}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      });
+    expect((await post('page', { after: '' }, {})).status).toBe(403);
+    expect((await post('put', { rows: [{ key: '', data: '1' }] })).status).toBe(400);
+    expect((await post('put', { rows: [{ key: 'a', data: '1' }] })).status).toBe(200);
+    expect(await (await post('page', { after: '' })).json()).toEqual({
+      rows: [{ key: 'a', data: '1' }],
+      next: null,
+    });
+  });
+
   it('插件接口复用来源与令牌验证，拒绝未知操作及无效请求', async () => {
     const env = await start();
     expect((await fetch(env.url + '/plugin/status', { method: 'POST' })).status).toBe(403);

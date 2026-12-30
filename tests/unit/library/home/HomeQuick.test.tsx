@@ -7,6 +7,7 @@ import { albumDetailKey } from '../../../../src/library/album-detail/albumDetail
 import { HomeContext } from '../../../../src/library/home/homeContext.ts';
 import type { HomeListened } from '../../../../src/library/home/homeListened.ts';
 import { HomeQuick } from '../../../../src/library/home/HomeQuick.tsx';
+import { idleElsewhere } from '../../../fixtures/elsewhere.ts';
 import { onlinePlayKey } from '../../../../src/library/search/online/onlinePlay.ts';
 import { musicClientKey, startMusicClient } from '../../../../src/playback/musicClient.ts';
 import { onlineListsKey, startOnlineLists } from '../../../../src/playback/onlineLists.ts';
@@ -43,6 +44,7 @@ it.each([
   env.bind(
     bindService(onlineListsKey, lists),
     bindService(musicClientKey, client),
+    idleElsewhere(),
     bindService(onlinePlayKey, {} as never),
     bindService(albumDetailKey, {} as never),
     bindService(downloadsKey, {} as never),

@@ -71,6 +71,7 @@ export const biographyEn = {
   'biography.keyValid': 'Valid',
   'biography.keyInvalid': 'Invalid Last.fm API key',
   'biography.keySuspended': 'Last.fm API key suspended',
+  'biography.keyNeedsPro': 'Last.fm API key requires Last.fm Pro',
   'biography.keyUnverified': 'Could not reach Last.fm to check the key',
   'biography.keyEmpty': 'Not set; using Last.fm web pages',
   'biography.artists': 'Artists',

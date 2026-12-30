@@ -7,6 +7,7 @@ import {
   type ConfigPersistence,
   type ConfigPrefFace,
 } from '../../../host/configPref.ts';
+import type { BiographyProblem } from '../biographyModel.ts';
 import { requestLastfmApi } from './lastfmApi.ts';
 
 /** 空串表示没填。Last.fm 发的 key 是 32 位十六进制，存成小写 */
@@ -23,7 +24,22 @@ export const LASTFM_KEY_PREF = defineConfigPref('defaultTheme.online.lastfmKey',
  * malformed 只说明这一次填的不像 key，存着的那个没动
  */
 export type LastfmKeyCheck =
-  'idle' | 'malformed' | 'checking' | 'valid' | 'invalid' | 'suspended' | 'unverified';
+  'idle' | 'malformed' | 'checking' | 'valid' | 'invalid' | 'suspended' | 'needsPro' | 'unverified';
+
+/** 原因在 key 本身的失败 */
+export type LastfmKeyProblem = 'keyInvalid' | 'keySuspended' | 'keyNeedsPro';
+
+const CHECK_OF: Readonly<Record<LastfmKeyProblem, LastfmKeyCheck>> = {
+  keyInvalid: 'invalid',
+  keySuspended: 'suspended',
+  keyNeedsPro: 'needsPro',
+};
+
+export function isLastfmKeyProblem(
+  problem: BiographyProblem | null | undefined,
+): problem is LastfmKeyProblem {
+  return !!problem && problem in CHECK_OF;
+}
 
 export interface LastfmKeyService {
   readonly persistence: ConfigPersistence;
@@ -35,8 +51,8 @@ export interface LastfmKeyService {
   readonly checkDetail: Atom<string | null>;
   /** 用户填完一次。`online` 关着时只存不校验：没开在线内容就不发请求。格式不对答 false */
   commit(value: string, online: boolean): boolean;
-  /** 取数时 Last.fm 说 key 无效或停用了，改成对应状态 */
-  report(problem: 'keyInvalid' | 'keySuspended'): void;
+  /** 取数时 Last.fm 拒绝了 key，改成对应状态 */
+  report(problem: LastfmKeyProblem): void;
   dispose(): void;
 }
 
@@ -60,8 +76,7 @@ export function startLastfmKey(
     const result = await request('artist.getInfo', { artist: 'Cher', autocorrect: '0' }, key, host);
     if (disposed || mine !== generation) return;
     if (result.kind !== 'failed') store.set(check, 'valid');
-    else if (result.problem === 'keyInvalid') store.set(check, 'invalid');
-    else if (result.problem === 'keySuspended') store.set(check, 'suspended');
+    else if (isLastfmKeyProblem(result.problem)) store.set(check, CHECK_OF[result.problem]);
     else {
       store.set(check, 'unverified');
       store.set(checkDetail, result.detail ?? null);
@@ -94,7 +109,7 @@ export function startLastfmKey(
     report(problem) {
       if (disposed) return;
       generation += 1;
-      store.set(check, problem === 'keyInvalid' ? 'invalid' : 'suspended');
+      store.set(check, CHECK_OF[problem]);
       store.set(checkDetail, null);
     },
     dispose() {

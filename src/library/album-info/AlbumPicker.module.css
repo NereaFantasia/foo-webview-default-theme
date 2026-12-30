@@ -1,0 +1,93 @@
+.finder {
+  display: grid;
+  gap: var(--spacingVerticalS);
+  width: min(400px, calc(100vw - 96px));
+}
+
+.finder > .box {
+  max-width: none;
+}
+
+/* 结果到齐前后浮层不跳高 */
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXXS);
+  height: 280px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.results > p {
+  margin: var(--spacingVerticalS) var(--spacingHorizontalS);
+  color: var(--colorNeutralForeground3);
+}
+
+.result {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+  border: none;
+  border-radius: var(--borderRadiusMedium);
+  background: none;
+  color: var(--colorNeutralForeground1);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.result:hover {
+  background-color: color-mix(in srgb, var(--colorNeutralForeground1) 6%, transparent);
+}
+
+.result:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+.result[aria-pressed='true'] {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--colorNeutralForeground1) 6%, transparent) 0 100%
+  );
+}
+
+.result[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-start: 0;
+  border-inline-start: var(--strokeWidthThicker) solid var(--colorCompoundBrandForeground1);
+  border-radius: var(--borderRadiusSmall);
+}
+
+.names {
+  display: grid;
+  min-width: 0;
+}
+
+.names > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result small {
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+/* 逐个比对完曲目时淡入 */
+.verdict:not(:empty) {
+  animation: verdict-in var(--motion-faster) var(--curveLinear);
+}
+
+@keyframes verdict-in {
+  from {
+    opacity: 0;
+  }
+}

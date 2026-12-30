@@ -127,6 +127,9 @@ export function useFloatSurface() {
 
 type SurfaceProps = ComponentProps<typeof MenuPopover>;
 
+/** 弹出层盖住标题栏的那一截退出宿主的拖动区 */
+export const OVER_TITLEBAR_CLASS = styles['over-titlebar'] ?? '';
+
 /**
  * 换主题的那一层不占版面：菜单键在控制条里，菜单开着时这一层也在那一行。写成行内样式：FluentProvider 的
  * 类名会抄到里面弹出层的 Portal 挂载节点上，挂载节点成了 `display: contents` 就不再是层叠上下文，
@@ -205,7 +208,7 @@ function Surface({ className, style, children, ...props }: SurfaceProps) {
         className,
         surface.className,
         classes.root,
-        overTitlebar && styles['over-titlebar'],
+        overTitlebar && OVER_TITLEBAR_CLASS,
       )}
       style={{ ...style, ...surface.style }}
     >

@@ -8,8 +8,8 @@ import {
 } from '../fixtures/hostAnswers.ts';
 import { choosePlayerBar, openPlayer, type PlayerPage } from '../fixtures/playerPage.ts';
 
-// 输出设备与音量的几处件：标题栏、胶囊与窄窗通栏的音量浮层（两栏，设备栏原地展开），宽窗通栏的输出设备键。设备列表按模块分组、当前设备标出、选了按两个 GUID 切换、
-// 勾以宿主回读为准。对齐按像素断言；观感实机看
+// 输出设备与音量的几处件：标题栏、胶囊与窄窗通栏的音量浮层（正在用的设备一行，点开在原地换成音源、处理与全部设备），
+// 宽窗通栏的输出设备键（同一套内容）。设备按模块分组、当前设备标出、选了按两个 GUID 切换，选中以宿主回读为准
 
 const SPEAKERS = '{0000000D-0000-0000-0000-000000000001}';
 const EXCLUSIVE = '{0000000D-0000-0000-0000-000000000002}';
@@ -58,7 +58,7 @@ async function settled(locator: Locator): Promise<void> {
 
 const deviceRow = (page: Page, key: string) => page.locator(`[data-output-device="${key}"]`);
 
-test('标题栏音量浮层的设备栏弹出分组列表：当前设备标出，选另一个按两个 GUID 切换，回读后设备栏跟着换', async ({
+test('标题栏音量浮层的设备一行展开成分组列表：当前设备标出，选另一个按两个 GUID 切换，回读后收回并换成新设备', async ({
   page,
 }) => {
   await choosePlayerBar(page, 'titlebar');
@@ -71,7 +71,7 @@ test('标题栏音量浮层的设备栏弹出分组列表：当前设备标出�
   await device.click();
   const list = panel.getByRole('group', { name: '输出设备', exact: true });
   await expect(list).toBeVisible();
-  await expect(device).toHaveAttribute('aria-expanded', 'true');
+  await expect(device).toBeHidden();
   await expect(list.getByRole('group', { name: 'DirectSound' })).toBeVisible();
   await expect(list.getByRole('group', { name: 'WASAPI (shared)' })).toBeVisible();
   await expect(
@@ -89,14 +89,14 @@ test('标题栏音量浮层的设备栏弹出分组列表：当前设备标出�
   await expect(list).toHaveCount(0);
   await expect(device).toBeFocused();
   await expect(device).toContainText('Speakers (Realtek(R) Audio) [exclusive]');
-  // 选完只收列表，浮层留着，等用户自己 Esc 或点别处
+  // 选完只收回这一块，浮层留着，等用户自己 Esc 或点别处
   await page.mouse.move(640, 400);
   await page.waitForTimeout(700);
   await expect(panel).toBeVisible();
   expect(player.errors).toEqual([]);
 });
 
-test('宿主没接受切换：列表留着、顶上写原因，勾不挪；下次打开时原因已收起', async ({ page }) => {
+test('宿主没接受切换：列表留着、顶上写原因，选中不挪；下次打开时原因已收起', async ({ page }) => {
   await choosePlayerBar(page, 'titlebar');
   const player = await openPlayer(page);
   player.host.answer('config.setOutputDevice', hostFailure('OPERATION_FAILED'));
@@ -111,8 +111,9 @@ test('宿主没接受切换：列表留着、顶上写原因，勾不挪；下�
   await expect(
     deviceRow(page, `${OUTPUT_MODULES.directSound}|${DEFAULT_DEVICE_ID}`),
   ).toHaveAttribute('aria-current', 'true');
-  await device.click();
-  await expect(list).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.locator('header [data-player-key="volume"]').click();
   await device.click();
   await expect(list).toBeVisible();
   await expect(list.getByRole('alert')).toHaveCount(0);
@@ -143,12 +144,11 @@ test('设备很多、当前设备排在中段：打开时当前设备滚到列�
   await panel.locator('[data-player-key="output"]').click();
   const list = panel.getByRole('group', { name: '输出设备', exact: true });
   const current = list.locator('[aria-current="true"]');
-  await expect(current).toHaveText('Device 12');
-  // 从设备栏点开时焦点还在设备栏上，列表只滚到位；走进列表后上下键才在各行之间挪
+  await expect(current).toContainText('Device 12');
+  await expect(current).toBeFocused();
   const [box, row] = await Promise.all([edgesOf(list), edgesOf(current)]);
   const middle = box.top + box.height / 2;
   expect(Math.abs(row.top + row.height / 2 - middle)).toBeLessThanOrEqual(row.height);
-  await current.focus();
   await page.keyboard.press('ArrowDown');
   await expect(list.getByRole('button', { name: 'Device 13' })).toBeFocused();
   await page.keyboard.press('Home');
@@ -164,7 +164,7 @@ test('设备列表开着时窗口跨过 1008：焦点跟到胶囊的音量键上
   await settled(panel);
   await panel.locator('[data-player-key="output"]').click();
   const list = panel.getByRole('group', { name: '输出设备', exact: true });
-  await list.locator('[aria-current="true"]').focus();
+  await expect(list.locator('[aria-current="true"]')).toBeFocused();
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(page.locator('[data-player-capsule] [data-player-key="volume"]')).toBeFocused();
   expect(errors).toEqual([]);
@@ -194,7 +194,7 @@ test('设备列表开着按 Esc 收起整个浮层、焦点回到音量键', asy
   expect(errors).toEqual([]);
 });
 
-test('胶囊浮层的设备栏在原地展开成列表，再点收起；收起浮层再打开时是收着的', async ({ page }) => {
+test('胶囊浮层里选了设备收回到一行、焦点落在它上面；收起浮层再打开时是收着的', async ({ page }) => {
   await choosePlayerBar(page, 'capsule');
   // 窄窗里胶囊是药丸，音量收进音量键
   const player = await openPlayer(page, { width: 900 });
@@ -204,68 +204,104 @@ test('胶囊浮层的设备栏在原地展开成列表，再点收起；收起�
   const flyout = page.locator('[data-volume-popover]');
   const device = flyout.locator('[data-player-key="output"]');
   await device.click();
-  await expect(device).toHaveAttribute('aria-expanded', 'true');
   await expect(flyout.getByRole('group', { name: 'WASAPI (shared)' })).toBeVisible();
-  await device.click();
-  await expect(device).toHaveAttribute('aria-expanded', 'false');
-  await expect(flyout.getByRole('group', { name: 'DirectSound' })).toHaveCount(0);
-
-  await device.click();
   await flyout.locator(`[data-output-device="${OUTPUT_MODULES.directSound}|${SPEAKERS}"]`).click();
   await expect
     .poll(() => player.calls('config.setOutputDevice'))
     .toEqual([{ outputId: OUTPUT_MODULES.directSound, deviceId: SPEAKERS }]);
   await expect(device).toHaveAttribute('aria-expanded', 'false');
   await expect(device).toContainText('Speakers (Realtek(R) Audio)');
-  // 选中的那一行随列表卸掉，焦点回到设备栏、浮层还开着
   await expect(device).toBeFocused();
-  await expect(flyout).toBeVisible();
+  await expect(flyout.locator('[data-output-device]')).toHaveCount(0);
 
   await device.click();
   await page.keyboard.press('Escape');
   await expect(flyout).toHaveCount(0);
   await key.click();
-  await expect(flyout.locator('[data-player-key="output"]')).toHaveAttribute(
-    'aria-expanded',
-    'false',
-  );
+  await expect(device).toHaveAttribute('aria-expanded', 'false');
   expect(player.errors).toEqual([]);
 });
 
-test('设备栏的提示开着时收起列表：浮层贴着音量键的一边一直露着，不会整块消失', async ({ page }) => {
+test('选了设备收回时，浮层贴着音量键的一边一直露着，不会整块消失', async ({ page }) => {
   await choosePlayerBar(page, 'capsule');
   const player = await openPlayer(page, { width: 900 });
   switchableDevices(player);
   await page.locator('[data-player-capsule] [data-player-key="volume"]').click();
   const flyout = page.locator('[data-volume-popover]');
-  const device = flyout.locator('[data-player-key="output"]');
-  await device.click();
-  // 指针停在设备栏上，提示挂上页面，在设备栏后面留一个不占位的锚点。浮层外的部分对读屏隐藏，提示按属性找
-  await expect(page.locator('[role="tooltip"]')).toHaveCount(1);
+  await flyout.locator('[data-player-key="output"]').click();
   await settled(flyout);
-  const misses = await device.evaluate(async (button) => {
-    const surface = button.closest('[data-volume-popover]');
-    if (!surface || !(button instanceof HTMLElement)) throw new Error('没有浮层');
-    const box = surface.getBoundingClientRect();
-    // 浮层朝上开，下沿贴着音量键；逐帧看下沿里侧那一点还是不是浮层
-    const x = box.left + box.width / 2;
-    const y = box.bottom - 4;
-    const missed: number[] = [];
-    button.click();
-    for (let frame = 0; frame < 60; frame += 1) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      if (!surface.querySelector('[data-output-device]')) break;
-      const hit = document.elementFromPoint(x, y);
-      if (!hit || !surface.contains(hit)) missed.push(frame);
-    }
-    return missed;
-  });
+  const misses = await deviceRow(page, `${OUTPUT_MODULES.directSound}|${SPEAKERS}`).evaluate(
+    async (button) => {
+      const surface = button.closest('[data-volume-popover]');
+      if (!surface || !(button instanceof HTMLElement)) throw new Error('没有浮层');
+      const box = surface.getBoundingClientRect();
+      // 浮层朝上开，下沿贴着音量键；逐帧看下沿里侧那一点还是不是浮层
+      const x = box.left + box.width / 2;
+      const y = box.bottom - 6;
+      const missed: number[] = [];
+      button.click();
+      for (let frame = 0; frame < 90; frame += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (!surface.querySelector('[data-output-device]')) break;
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !surface.contains(hit)) missed.push(frame);
+      }
+      return missed;
+    },
+  );
   expect(misses).toEqual([]);
-  await expect(device).toHaveAttribute('aria-expanded', 'false');
+  await expect(flyout.locator('[data-output-device]')).toHaveCount(0);
   expect(player.errors).toEqual([]);
 });
 
-test('宽窗通栏的输出设备键：点开朝上的设备列表，选一个就收起、焦点回到键上', async ({ page }) => {
+test('输出设备键的浮层写出音源与处理：在子菜单里改 ReplayGain，浮层留着、值跟着换；Esc 只收子菜单', async ({
+  page,
+}) => {
+  let album = false;
+  const settings = () =>
+    ({
+      sourceMode: album ? 'album' : 'track',
+      processingMode: album ? 'gain' : 'none',
+    }) as const;
+  const player = await openPlayer(page, {
+    answers: {
+      replaygain: {
+        getSettings: () => ({
+          success: true,
+          ...settings(),
+          preampWithRg: 0,
+          preampWithoutRg: 0,
+          active: true,
+        }),
+        setMode: (params) => {
+          album = params['sourceMode'] === 'album' && params['processingMode'] === 'gain';
+          return { success: true, ...settings(), changed: true };
+        },
+      },
+    },
+  });
+  await page.locator('[data-player-bar] [data-player-key="output"]').click();
+  const panel = page.locator('[data-device-list]');
+  await settled(panel);
+  await expect(panel.locator('[data-output-source]')).toContainText('FLAC');
+  const stage = panel.locator('[data-output-stage="ReplayGain"]');
+  await expect(stage).toContainText('未应用');
+  await stage.click();
+  await page.getByRole('menuitemradio', { name: '专辑增益' }).click();
+  await expect(stage).toContainText('专辑增益');
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(stage).toBeFocused();
+  await stage.click();
+  await expect(page.getByRole('menuitemradio', { name: '专辑增益' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(stage).toBeFocused();
+  expect(player.errors).toEqual([]);
+});
+
+test('宽窗通栏的输出设备键：朝上长成浮层，选一个设备就收起、焦点回到键上', async ({ page }) => {
   const player = await openPlayer(page);
   switchableDevices(player);
   const key = page.locator('[data-player-bar] [data-player-key="output"]');
@@ -274,7 +310,9 @@ test('宽窗通栏的输出设备键：点开朝上的设备列表，选一个�
   await settled(list);
   const keyBox = await edgesOf(key);
   const listBox = await edgesOf(list);
-  expect(listBox.top + listBox.height).toBeLessThanOrEqual(keyBox.top);
+  expect(Math.abs(listBox.top + listBox.height - keyBox.top - keyBox.height)).toBeLessThanOrEqual(
+    1,
+  );
   expect(Math.abs(listBox.right - keyBox.right)).toBeLessThanOrEqual(1);
   await deviceRow(page, `${OUTPUT_MODULES.wasapi}|${EXCLUSIVE}`).click();
   await expect

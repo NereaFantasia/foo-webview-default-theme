@@ -75,10 +75,16 @@ export function onlineSort(column: OnlineColumn, descending: boolean): OnlineTra
   return column === 'number' && !descending ? null : { column, descending };
 }
 
-/** 页内查找：不分大小写，按空白拆词，每个词都要出现在标题、艺人或专辑里 */
+/** 页内查找：不分大小写，按空白拆词，每个词都要出现在标题、别名、艺人或专辑里 */
 function matches(words: readonly string[]) {
   return (track: MusicTrack) => {
-    const text = [track.title, artistNames(track), track.album?.title ?? '']
+    const text = [
+      track.title,
+      track.subtitle ?? '',
+      ...(track.aliases ?? []),
+      artistNames(track),
+      track.album?.title ?? '',
+    ]
       .join('\n')
       .toLocaleLowerCase();
     return words.every((word) => text.includes(word));

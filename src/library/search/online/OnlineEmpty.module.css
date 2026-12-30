@@ -2,6 +2,12 @@
 .detail {
   color: var(--colorNeutralForeground2);
 }
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacingHorizontalS);
+}
 .progress {
   width: 240px;
 }

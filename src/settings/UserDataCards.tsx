@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { Bookmark20Regular, Delete20Regular, History20Regular } from '@fluentui/react-icons';
@@ -19,6 +18,7 @@ import { listenHistoryKey } from '../playback/listenHistory.ts';
 import { backendStateKey } from '../server/backendConnection.ts';
 import type { StoreUsage } from '../server/storeUsage.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { SettingsCard } from './SettingsCard.tsx';
 
 const MIB = 1024 * 1024;

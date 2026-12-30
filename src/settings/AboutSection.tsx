@@ -23,6 +23,7 @@ import { useCopyAction } from './useCopyAction.ts';
 import { UpdateSettingsContext } from './updateSettingsContext.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { Metadata, MetadataItem } from '../kit/Metadata.tsx';
+import { isNightlyVersion } from '../kit/nightlyVersion.ts';
 import styles from './AboutSection.module.css';
 
 /**
@@ -49,7 +50,12 @@ function VersionCard() {
         diagnostics && !failed ? (
           <Metadata className={styles.versions}>
             <MetadataItem icon={<Color16Regular />}>
-              {t('settings.versionTheme', { version: THEME_VERSION })}
+              {t(
+                isNightlyVersion(THEME_VERSION)
+                  ? 'settings.versionNightly'
+                  : 'settings.versionTheme',
+                { version: THEME_VERSION },
+              )}
             </MetadataItem>
             <MetadataItem icon={<Box16Regular />}>
               {diagnostics.pluginName} {diagnostics.pluginVersion}

@@ -59,7 +59,7 @@ export function LastfmKeySetting({
         autoComplete="off"
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
-        aria-invalid={check === 'malformed' || check === 'invalid' || check === 'suspended'}
+        aria-invalid={['malformed', 'invalid', 'suspended', 'needsPro'].includes(check)}
         onChange={(_, data) => setDraft(data.value)}
         onBlur={commit}
         contentAfter={
@@ -105,6 +105,7 @@ export function lastfmKeyStatus(
   if (check === 'valid') return { text: t('biography.keyValid'), error: false };
   if (check === 'invalid') return { text: t('biography.keyInvalid'), error: true };
   if (check === 'suspended') return { text: t('biography.keySuspended'), error: true };
+  if (check === 'needsPro') return { text: t('biography.keyNeedsPro'), error: true };
   if (check === 'unverified')
     return {
       text: detail ? `${t('biography.keyUnverified')} · ${detail}` : t('biography.keyUnverified'),

@@ -153,7 +153,7 @@ export interface BiographyCacheEntry {
 }
 
 /**
- * keyInvalid、keySuspended 只来自 Last.fm API：key 无效或被停用
+ * keyInvalid、keySuspended、keyNeedsPro 只来自 Last.fm API：key 无效、被停用、持有者未订阅 Last.fm Pro
  * dns、localRelay 是宿主 http 失败的细分（host/hostHttpFailure.ts 的归类）
  */
 export type BiographyProblem =
@@ -164,7 +164,8 @@ export type BiographyProblem =
   | 'rateLimited'
   | 'invalid'
   | 'keyInvalid'
-  | 'keySuspended';
+  | 'keySuspended'
+  | 'keyNeedsPro';
 
 export interface BiographyState {
   readonly status:

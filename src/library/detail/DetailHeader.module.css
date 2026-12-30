@@ -104,6 +104,17 @@
   line-height: var(--lineHeightHero700);
 }
 
+.translation {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase400);
+  line-height: var(--lineHeightBase400);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .facts {
   max-width: 100%;
   margin-top: calc(var(--spacingVerticalM) - var(--spacingVerticalXS));

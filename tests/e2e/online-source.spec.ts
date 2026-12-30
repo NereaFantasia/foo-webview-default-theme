@@ -8,12 +8,19 @@ test.use({ screenshot: 'off' });
 
 const results = (page: Page) => page.locator('[data-online-results]');
 const rows = (page: Page) => results(page).locator('[data-online-track]');
+/** 当前平台自己的行，不含补进来的别的平台的歌 */
+const ownRows = (page: Page) =>
+  results(page).locator('[data-online-track]:not(:has([data-elsewhere]))');
 const sourceButton = (page: Page) => page.locator('[data-search-source]');
 const HOSTED = { lx: 'hosted' } as const;
 
+/** 按查询词发的搜索；逐首核对别的平台的歌时查的是曲名，不在内 */
 const searches = async (page: Page) =>
   (await onlineLog(page)).flatMap((entry) =>
-    typeof entry === 'object' && entry !== null && Reflect.get(entry, 'kind') === 'search'
+    typeof entry === 'object' &&
+    entry !== null &&
+    Reflect.get(entry, 'kind') === 'search' &&
+    Reflect.get(entry, 'query') === 'Nujabes'
       ? [
           {
             platform: Reflect.get(entry, 'platform'),
@@ -111,7 +118,7 @@ test('当前是专辑分类时换到酷我，落到「曲目」', async ({ page 
   );
   await choose(page, '酷我');
   await expect(page.getByRole('tab', { name: '曲目' })).toHaveAttribute('aria-selected', 'true');
-  await expect(rows(page).first()).toContainText('KW Track 01');
+  await expect(ownRows(page).first()).toContainText('KW Track 01');
   // 列表放得下时会接着取下一页；酷我只被问过曲目
   const kuwo = (await searches(page)).filter((entry) => entry.platform === 'kw');
   expect(kuwo.length).toBeGreaterThan(0);
@@ -126,9 +133,11 @@ test('切回网易云不重搜，结果还在', async ({ page }) => {
     'true',
   );
   await expect(rows(page).first()).toContainText('Track 01');
-  const before = (await searches(page)).filter((entry) => entry.platform === 'wy').length;
   await choose(page, '酷我');
-  await expect(rows(page).first()).toContainText('KW Track 01');
+  await expect(ownRows(page).first()).toContainText('KW Track 01');
+  // 酷我没有的歌从网易云补上，这一次也搜网易云；等它搜完再数
+  await expect(results(page).getByText('其他平台上的歌曲')).toBeVisible();
+  const before = (await searches(page)).filter((entry) => entry.platform === 'wy').length;
   await choose(page, '网易云');
   await expect(sourceButton(page)).toHaveText('网易云');
   await expect(page.getByRole('tab', { name: '曲目', exact: true })).toBeVisible();

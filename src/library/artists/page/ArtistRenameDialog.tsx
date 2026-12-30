@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -15,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { translateAtom } from '../../../i18n/locale.ts';
 import type { MessageKey } from '../../../i18n/en.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
+import { DialogSurface } from '../../../theme/DialogSurface.tsx';
 import { useArtists } from '../artistsContext.ts';
 import type { ArtistBasis } from '../artistPrefs.ts';
 import { artistWritePlan, type ArtistWritePlan } from '../artistWrites.ts';

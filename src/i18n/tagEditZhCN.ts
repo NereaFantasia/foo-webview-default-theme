@@ -26,7 +26,8 @@ export const tagEditZhCN: Record<keyof typeof tagEditEn, string> = {
   'tagEdit.undone': '已恢复为写入前的标签',
   'tagEdit.unread': '无法读取文件里的标签',
   'tagEdit.changed': '编辑期间文件的标签有变化，改动尚未写入。未修改的字段已更新，请重新核对。',
-  'tagEdit.ascii': 'WAV 文件的标签只能保存英文字母、数字与常用符号，改动没有写入',
+  'tagEdit.ascii':
+    '改动没有写入：修改 WAV 的标签会使其中的中文、日文等文字变成问号。转换为 FLAC 后可以编辑',
   'tagEdit.failed': '部分字段没有按填写的内容写入文件，这些改动仍保留在上方',
   'tagEdit.undoChanged': '写入之后标签又有变化，没有撤销',
   'tagEdit.undoFailed': '撤销没有写入文件',

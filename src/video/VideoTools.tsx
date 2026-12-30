@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -25,6 +24,7 @@ import { keyHint } from '../nav/commandRegistry.ts';
 import { VIDEO_KEYS } from '../nav/videoKeys.ts';
 import { clockText, parseClock } from '../playback/seekDraft.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import type { VideoBindings } from './videoContext.ts';
 import type { VideoChapters } from './VideoChapters.tsx';
 import type { OsdMessage } from './VideoOsd.tsx';

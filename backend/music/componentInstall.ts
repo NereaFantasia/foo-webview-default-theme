@@ -112,7 +112,7 @@ export interface ComponentInstallOptions {
   /** 扩展组件根目录 */
   readonly components: string;
   readonly package: ComponentPackage | null;
-  /** 这个版本装好了却加载不了：状态带上 `load`，再安装时换掉原有的目录 */
+  /** 这个版本加载不了，目录可能已经删掉：状态带上 `load`，不自动重新下载；再安装时换掉原有的目录 */
   readonly unloadable?: boolean;
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
@@ -131,8 +131,7 @@ export function startComponentInstall(options: ComponentInstallOptions) {
   const installed = () => target !== null && existsSync(join(target, COMPONENT_MARKER));
   let phase: NcmComponentState['phase'] = installed() ? 'installed' : 'missing';
   let received = 0;
-  let failure: NcmInstallFailure | null =
-    options.unloadable && phase === 'installed' ? 'load' : null;
+  let failure: NcmInstallFailure | null = options.unloadable ? 'load' : null;
   let running = false;
 
   // 全量下载至内存校验 SHA-256 后解压；中断后重新完整下载

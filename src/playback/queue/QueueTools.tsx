@@ -121,7 +121,7 @@ export function QueueMoreKey({
   const more = useQueueMore();
   if (!more) return null;
   return (
-    <Menu origin="trigger">
+    <Menu>
       <MenuTrigger disableButtonEnhancement>
         <Tooltip content={t('common.more')} relationship="label">
           <Button

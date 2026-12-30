@@ -189,6 +189,16 @@ export interface MusicSourceFile extends MusicSourceBytes {
   loudness?(
     signal: AbortSignal,
   ): Promise<{ readonly integrated: number; readonly truePeak: number } | null>;
+  /**
+   * 下载专用。将独占的临时文件写完并移交至后端指定的同盘路径，避免再复制一份。
+   * 按已写完的连续字节数报告进度。成功后由后端管理目标文件，close 只释放包内资源。
+   * 失败或取消时仍由包清理原文件。未提供此方法的来源由后端用 read 分块读取
+   */
+  stageDownload?(
+    destination: string,
+    signal: AbortSignal,
+    progress: (written: number) => void,
+  ): Promise<void>;
   /** 释放临时文件与在途请求：无活跃读取时立即释放，有读取进行中时在读取结束后释放；一次性下载结束或中止后调用，播放缓存不调用 */
   close?(): Promise<void> | void;
 }
@@ -268,12 +278,16 @@ export interface MusicSource {
     input: MusicPersonalRequest & { readonly kind: K },
     signal: AbortSignal,
   ): Promise<MusicPersonalResults[K]>;
-  /** 直接交出音频文件，用于要转封装或补请求头的上游。声明了 `open` 的包，后端取音频时只调用它 */
+  /**
+   * 直接交出音频文件，用于要转封装或补请求头的上游。声明了 `open` 的包，后端取音频时只调用它。
+   * 下载只取立体声。所选音频超过模块上限时抛 `audio-too-large`，后端可改用较低音质
+   */
   open?(
     ref: MusicRef,
     quality: MusicQuality,
     signal: AbortSignal,
     mix?: SpatialMix,
+    purpose?: 'download',
   ): Promise<MusicSourceFile>;
   /**
    * 同轨画面：页面的 `<video>` 能直接放的 MP4，只有画面，与音频同一时间轴。

@@ -1,4 +1,4 @@
-import { Button, DialogSurface, DialogTitle, makeStyles, tokens } from '@fluentui/react-components';
+import { Button, DialogTitle, makeStyles, tokens } from '@fluentui/react-components';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { MessageKey } from '../../i18n/en.ts';
@@ -18,6 +18,7 @@ import { ONBOARDING_STEPS, onboardingKey, type OnboardingStep } from './onboardi
 import styles from './OnboardingDialog.module.css';
 import { AppearanceStep, LibraryStep, OnlineStep, SystemStep } from './OnboardingSteps.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
+import { DialogSurface } from '../../theme/DialogSurface.tsx';
 
 const TITLES: Readonly<Record<OnboardingStep, MessageKey>> = {
   library: 'onboarding.titleLibrary',

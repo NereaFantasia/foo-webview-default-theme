@@ -9,10 +9,13 @@ import { onlineKey } from '../../playback/onlineTracks.ts';
 import type { MusicTrack } from '../../server/musicObjects.ts';
 import { durationText } from '../../table/cellText.ts';
 import type { PlayingState } from '../../table/TrackTableRow.tsx';
+import { TrackSubtitle } from '../../track/Subtitle.tsx';
 import { LinkedAlbum, LinkedArtists } from '../../track/TrackCredits.tsx';
 import { musicTrackLinks } from '../../track/trackLinks.ts';
 import { DETAIL_TRACK_COVER, DetailTrackLine } from '../detail/DetailTrackLine.tsx';
+import { ElsewhereMark } from '../search/online/ElsewhereMark.tsx';
 import { FavoriteCell } from '../search/online/FavoriteCell.tsx';
+import { useElsewhere } from '../search/online/useElsewhere.ts';
 import {
   artistNames,
   bestQuality,
@@ -26,7 +29,8 @@ import type { SearchListItemProps } from '../search/SearchResultList.tsx';
 const useStyles = makeStyles({
   // 这一页的行不画选中指示条，选中只看底色
   row: { position: 'relative', height: '100%', ...LIST_ROW_FILL_MOTION },
-  quality: { minWidth: '72px' },
+  // 放得下「Apple Music」与它的 LOGO：别的平台有的曲目在这一列标平台，各行的专辑列仍对齐
+  quality: { width: '108px' },
 });
 
 export interface OnlineListTrackRowProps extends SearchListItemProps<MusicTrack> {
@@ -71,11 +75,18 @@ export const OnlineListTrackRow = memo(function OnlineListTrackRow({
 }: OnlineListTrackRowProps) {
   const t = useAtomValueRawSync(translateAtom);
   const classes = useStyles();
-  const blocked = useBlockedTrack(unblock);
+  const blocked = useBlockedTrack(unblock)(track);
+  const elsewhere = useElsewhere(track, { blocked });
   const quality = bestQuality(track);
   const links = useMemo(() => musicTrackLinks(track), [track]);
   return (
-    <OnlineRowShell {...item} track={track} unblock={unblock} className={classes.row}>
+    <OnlineRowShell
+      {...item}
+      track={track}
+      unblock={unblock}
+      elsewhere={elsewhere}
+      className={classes.row}
+    >
       <DetailTrackLine
         number={number}
         popular={popular}
@@ -90,6 +101,7 @@ export const OnlineListTrackRow = memo(function OnlineListTrackRow({
             instrumental={markInstrumental}
           />
         }
+        subtitle={<TrackSubtitle track={track} />}
         credit={
           artistNames(track) !== headCredit && (
             <LinkedArtists artists={links.artists} tabIndex={-1} />
@@ -97,15 +109,19 @@ export const OnlineListTrackRow = memo(function OnlineListTrackRow({
         }
         album={showAlbum ? <LinkedAlbum album={links.album} tabIndex={-1} /> : undefined}
         extra={
-          showQuality && (
+          (showQuality || elsewhere) && (
             <span className={classes.quality}>
-              {quality && (
-                <TierMark
-                  platform={track.ref.platform}
-                  quality={quality}
-                  label={qualityLabel(t, track.ref.platform, quality)}
-                  size="small"
-                />
+              {elsewhere ? (
+                <ElsewhereMark platform={elsewhere.track.ref.platform} />
+              ) : (
+                quality && (
+                  <TierMark
+                    platform={track.ref.platform}
+                    quality={quality}
+                    label={qualityLabel(t, track.ref.platform, quality)}
+                    size="small"
+                  />
+                )
               )}
             </span>
           )
@@ -115,11 +131,12 @@ export const OnlineListTrackRow = memo(function OnlineListTrackRow({
         }
         duration={track.durationMs === null ? '' : durationText(track.durationMs / 1000)}
         playing={playing}
-        opens={onlineKey(track.ref)}
+        opens={onlineKey((elsewhere?.track ?? track).ref)}
         active={item.selected || item.focused}
-        dimmed={blocked(track)}
+        dimmed={blocked}
+        reachable={elsewhere !== null}
         muted={notSaved}
-        onPlay={() => item.onActivate(track, true)}
+        onPlay={() => (elsewhere ? elsewhere.play() : item.onActivate(track, true))}
         onMenu={(at) => item.onMenu(track, at)}
       />
     </OnlineRowShell>

@@ -344,7 +344,7 @@ export function AppToasts() {
   useNoticeToast(
     toasterId,
     'brief',
-    brief && t(brief.text),
+    brief && t(brief.text, brief.params),
     () => setBrief(null),
     brief?.action && { label: t(brief.action.label), run: brief.action.run },
     'info',

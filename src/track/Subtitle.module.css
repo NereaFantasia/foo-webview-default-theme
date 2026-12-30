@@ -1,0 +1,9 @@
+/* 缩小的倍率要足够大：曲名哪怕只缩零点几像素也会出省略号 */
+.subtitle {
+  flex: 0 99999 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

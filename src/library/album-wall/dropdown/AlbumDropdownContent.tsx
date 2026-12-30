@@ -28,6 +28,7 @@ import {
 } from '../../../host/libraryContract.ts';
 import { playbackPausedAtom, playingAlbumKeyAtom } from '../../playingAlbum.ts';
 import { AlbumColorTheme } from '../../AlbumColorTheme.tsx';
+import { albumSummary } from '../../albumSummary.ts';
 import { useService } from '../../../kit/useService.ts';
 import { beginTrackDrag } from '../../../track/drop/beginTrackDrag.ts';
 import { dropsKey } from '../../../track/drop/drops.ts';
@@ -89,12 +90,6 @@ export const AlbumDropdownContent = memo(function AlbumDropdownContent(
   const codecs = [...new Set((tracks ?? []).map((track) => track.codec).filter(Boolean))];
   const total = tracks?.length ?? album.trackCount;
   const seconds = tracks ? tracks.reduce((sum, track) => sum + track.duration, 0) : album.duration;
-  // 总时长按分钟四舍五入，写成「44 分钟」「2 小时 5 分钟」
-  const minutes = Math.round(Math.max(0, seconds) / 60);
-  const span =
-    minutes >= 60
-      ? t('album.dropdownHours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
-      : t('album.dropdownMinutes', { minutes });
   const playLabel = playing
     ? t(paused ? 'album.tileResume' : 'album.tilePause')
     : t('album.tilePlay');
@@ -130,14 +125,7 @@ export const AlbumDropdownContent = memo(function AlbumDropdownContent(
                 </ObjectLink>
               </span>
               <DetailChips chips={chips} oneLine />
-              <span className={styles.summary}>
-                {t('album.dropdownSummary', {
-                  songs: t(plural(total, 'album.dropdownSongsOne', 'album.dropdownSongs'), {
-                    count: total,
-                  }),
-                  span,
-                })}
-              </span>
+              <span className={styles.summary}>{albumSummary(total, seconds, t, plural)}</span>
             </div>
           </div>
           <div className={styles.keys}>

@@ -24,7 +24,7 @@ import { translateAtom } from '../i18n/locale.ts';
 import { Popover } from '../motion/Surfaces.tsx';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { roleVar } from '../theme/roles.ts';
-import { PopoverSurface } from '../theme/PopoverSurface.tsx';
+import { KeyPopoverSurface } from '../theme/PopoverSurface.tsx';
 import { useCommandButtonStyles } from './CommandBar.tsx';
 import { ScrollDropdown } from './ScrollDropdown.tsx';
 import { SegmentedTabs } from './SegmentedTabs.tsx';
@@ -80,9 +80,9 @@ const useStyles = makeStyles({
 });
 
 /** 面板的表面：宽度、留白与各节的间隔。「视图」以外的显示设置面板也用它 */
-export function ViewPanelSurface(props: ComponentProps<typeof PopoverSurface>) {
+export function ViewPanelSurface(props: ComponentProps<typeof KeyPopoverSurface>) {
   const classes = useStyles();
-  return <PopoverSurface {...props} className={classes.surface} />;
+  return <KeyPopoverSurface {...props} className={classes.surface} />;
 }
 
 export interface ViewPanelProps {

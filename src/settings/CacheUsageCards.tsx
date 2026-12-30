@@ -3,6 +3,7 @@ import {
   DataHistogram20Regular,
   ImageMultiple20Regular,
   MusicNote220Regular,
+  TagMultiple20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
@@ -11,6 +12,7 @@ import { translateAtom } from '../i18n/locale.ts';
 import { pluralAtom } from '../i18n/plural.ts';
 import { useService } from '../kit/useService.ts';
 import { musicClientKey } from '../playback/musicClient.ts';
+import { albumLookupsKey } from '../server/albumLookups.ts';
 import { analysisCacheKey } from '../server/analysisCache.ts';
 import { backendStateKey } from '../server/backendConnection.ts';
 import type { StoreUsage } from '../server/storeUsage.ts';
@@ -86,6 +88,26 @@ export function AnalysisCacheCard() {
       title={t('settings.analysisCache')}
       source={source}
       describe={(usage) => t('settings.cacheSize', { size: sizeOf(usage.bytes) })}
+    />
+  );
+}
+
+/** 设置 ›「常规」›「缓存」里补全专辑信息的查找记录。清掉后忽略过的专辑重新列出 */
+export function AlbumLookupsCard() {
+  const t = useAtomValueRawSync(translateAtom);
+  const plural = useAtomValueRawSync(pluralAtom);
+  const source = useService(albumLookupsKey);
+  return (
+    <CacheUsageCard
+      icon={<TagMultiple20Regular />}
+      title={t('albumBatch.store')}
+      source={source}
+      describe={(usage) =>
+        t(plural(usage.count, 'albumBatch.storeUsageOne', 'albumBatch.storeUsage'), {
+          count: usage.count,
+          size: sizeOf(usage.bytes),
+        })
+      }
     />
   );
 }

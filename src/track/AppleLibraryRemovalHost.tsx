@@ -3,7 +3,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
 } from '@fluentui/react-components';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
@@ -14,6 +13,7 @@ import { Dialog } from '../motion/Surfaces.tsx';
 import { accountFavoritesKey } from '../playback/accountFavorites.ts';
 import { appleMusicKey } from '../playback/appleMusic.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { appleLibraryRemovalAtom, removeFromAppleLibrary } from './appleLibraryRemoval.ts';
 
 /** 从 Apple 账号的资料库批量删除歌曲前的确认框，整页一份 */
