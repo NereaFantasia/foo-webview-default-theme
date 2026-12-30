@@ -2,13 +2,13 @@ English | [中文](./GUIDE.zh-CN.md)
 
 # Default Theme User Guide
 
-Default Theme is the default theme for [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2), providing a standalone window interface for foobar2000. This guide covers theme version 0.5.1.
+Default Theme is the default theme for [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2), providing a standalone window interface for foobar2000. This guide covers theme version 0.5.2.
 
 ## Installation
 
 ### Install with the installer
 
-Download `foo-webview-default-theme-setup-0.5.1.exe` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases) and run it. Choose the foobar2000 folder. The installer adds the foo_ui_webview2 component and the theme without changing foobar2000's configuration. An installed component of the same or a newer version is kept, and the files of an existing theme are left unchanged.
+Download `foo-webview-default-theme-setup-0.5.2.exe` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases) and run it. Choose the foobar2000 folder. The installer adds the foo_ui_webview2 component and the theme without changing foobar2000's configuration. An installed component of the same or a newer version is kept, and the files of an existing theme are left unchanged.
 
 Start foobar2000 and, when it asks which user interface module to use, select `Webview2 UI`. If it does not ask and the interface does not change, select `Webview2 UI` as the user interface under `File > Preferences > Display`.
 
@@ -24,27 +24,22 @@ After installing the component, select `Webview2 UI` as the user interface in fo
 
 ### Install the theme
 
-1. Download `foo-webview-default-theme-0.5.1.zip` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases).
+1. Download `foo-webview-default-theme-0.5.2.zip` from [GitHub Releases](https://github.com/NereaFantasia/foo-webview-default-theme/releases) or the [CNB mirror](https://cnb.cool/foo-ui-webview2/default-theme/-/releases).
 2. Open `File > Preferences > Display > WebView2 UI`. Use template management to create a new template for the theme, then open its folder.
 3. Extract the installation package into that folder, replacing the new template's placeholder page. Keep `index.html` directly inside the template folder, not an extra subfolder.
 4. Select that template in preferences and apply the settings.
 
 Template folders are stored under `<profile>\webview-ui\<template>\`. Opening the folder from the component preferences helps avoid placing files in another foobar2000 installation's profile.
 
-`fe-0.5.1.zip` contains the frontend update, `be-0.5.1.zip` contains the local service, and runtime parts provide its execution environment. The updater handles these files; they are not first-install packages. GitHub's `Source code` archives are not installable themes either.
+`fe-0.5.2.zip` contains the frontend update, `be-0.5.2.zip` contains the local service, and runtime parts provide its execution environment. The updater handles these files; they are not first-install packages. GitHub's `Source code` archives are not installable themes either.
 
 ### Update from an earlier version
 
-Update the component first, then the theme.
+- If you have **component 2.4.0 or later**, open **Settings > About**, select **Check for updates**, download 0.5.2 and restart foobar2000. If you use theme 0.5.0 or 0.5.1, you can keep your existing component. Check **Online music modules** on the same page for updates to installed modules.
+- If your **component is older than 2.4.0**, install the available updates under **Settings > About**. If your theme is older than 0.4.1, you may need to update the theme and component in several steps to reach 0.4.1. Select **Restart and install** under **Component update** to install 2.4.0, then check for theme updates again.
+- To **upgrade manually**, make sure component 2.4.0 or later is installed and restart foobar2000. Extract the complete theme package over the existing template folder. Your settings and history are preserved. The installer leaves existing themes in place.
 
-1. Click **Restart and install** next to **Component update** under **Settings > About** to update the component to 2.4.0.
-2. After foobar2000 restarts, check for theme updates under **Settings > About**. Once the new version is downloaded, restart foobar2000 to apply it.
-
-The online update to component 2.4.0 is available only to theme version 0.4.1 and later. Theme versions 0.4.0 and earlier must first be updated to 0.4.1.
-
-To update manually, update the component to 2.4.0 or later and restart foobar2000, then extract the complete installation package over the existing template folder. Personal settings and history are retained.
-
-On the first start after updating, installed NetEase Cloud Music and lxserver components are replaced with the new modules automatically. The platform is unavailable while its module downloads. Account sign-ins, favorites and imported sources are retained.
+When you upgrade from 0.4.1 or earlier, the theme automatically replaces the old NetEase Cloud Music and lxserver components with separate modules. Each service is unavailable while its module downloads. Sign-ins, favorites and imported sources are preserved.
 
 ## First Launch
 
@@ -105,6 +100,14 @@ The theme stores a listening history on this computer for the recommendations an
 ### Artists
 
 Artists appear as round portraits. Open an artist to see a page with a header image, top tracks and albums; **Singles & EPs** are listed separately.
+
+### Fill in album info
+
+Right-click a library album and select **Fill in album info**. Check the release and track list. If the match is wrong, select **Choose another album** to search again. Select the fields you want to change, then click **Write**. For a single album, you can fill in the date, genre, label, catalog number, barcode, album artist and track numbers. Changing the album artist may change how the library groups tracks.
+
+To work on several albums, open **Albums > More > Fill in album info**. Choose the fields to fill in and click **Start search**. Batch searches cover missing dates, genres, labels and catalog numbers. You can pause and resume a search. Check the **To review** tab, select the albums to write and confirm.
+
+Lookups send album and artist names to MusicBrainz and to the NetEase Cloud Music and QQ Music services when their modules are available. Searching and reviewing leave files unchanged. **Writing changes the tags in your audio files.** You can undo the last write. Check the result before closing the window or starting another batch. The theme skips WAV files if changing their tags would replace characters with question marks.
 
 ### Song page
 
@@ -274,6 +277,12 @@ Enter keywords in the search box; online results follow the results from the lib
 
 Tracks, albums, artists, playlists and music videos can be searched and played directly. The player bar displays the audio quality and offers other levels; the default quality is set under **Settings > Online music**. After a platform is chosen in the source menu, the Tracks category can be filtered by field, and by playable, lossless, hi-res, artist, album and quality. Only the results already loaded are filtered.
 
+### Find on other services
+
+Search results and artist pages can show songs and albums missing from the current service. If another service appears next to an unavailable song, click the row to open the album there or click the play button on the cover to play that version. You can also right-click an online song, album or artist and select **Find on other services**.
+
+When at least two eligible music services are available, **Settings > Online music > Show content from other services** is on by default. Lookups send search terms, song titles, album titles or artist names to the selected services. You can exclude individual services or turn off automatic lookups and use the context menu instead. Bilibili does not participate in these lookups.
+
 ### Signing in
 
 Sign in to platform accounts under **Settings > Online music**. Playback then follows the entitlements of the account.
@@ -314,11 +323,12 @@ With Apple Music selected, the page displays the library of the account. Songs a
 
 ### Downloads
 
-Turn on **Downloads** under **Settings > Online music** to add download commands to the context menu of online tracks and to album and playlist pages. Progress is shown on the **Downloads** page in the sidebar. This feature is off by default and supports NetEase Cloud Music, QQ Music, Kugou Music and Bilibili. Music videos and tracks from imported sources cannot be downloaded.
+Turn on **Downloads** under **Settings > Online music** to add download commands to the context menu of online tracks and to album and playlist pages. Check progress on the **Downloads** page in the sidebar. Downloads are off by default. Supported content includes tracks from NetEase Cloud Music, QQ Music and Kugou Music, audio from Bilibili and stereo tracks from Apple Music. Music videos and tracks from imported sources cannot be downloaded.
 
-- When a track is not available in the chosen quality, the next lower version is downloaded. Members-only tracks require signing in to an account with the corresponding entitlements.
-- The location, file names and folders are set in the same place. Tags and cover art are written to the files.
-- Downloaded tracks are marked, and playing them online reads the local file.
+- Available quality depends on the service and your account. Apple Music downloads have a limit of 1 GiB per song. If the file is too large, the theme tries a lower quality.
+- Set the location, file names and folder structure in the same settings. The theme writes tags and cover art to the files.
+- When you play a song online, the theme prefers the downloaded file if it meets the selected quality. The quality badge shows the file’s actual format.
+- For songs downloaded in 0.5.0 or 0.5.1 that still have the `ONLINE_SOURCE` tag, open the song page while online to retrieve any credits and analysis the service still provides. There is no need to download the audio again.
 - On the **Downloads** page, the context menu of a completed track offers **Upgrade quality** and **Move to Recycle Bin**.
 
 ### Privacy and limits
@@ -343,7 +353,9 @@ Open **Settings > About** and choose an update mode:
 | Notify only | Check automatically and notify about new versions, without downloading them |
 | Install automatically | Check, download and install new versions in the background |
 
-A downloaded update takes effect the next time foobar2000 starts, or after clicking **Restart now**. The theme does not restart foobar2000 automatically and does not update foobar2000 itself. New component versions are installed from **Component update** in Settings and require confirmation. With the update mode set to **Install automatically**, the component files are downloaded and verified in advance and Settings shows that the component is ready to install; foobar2000 exits and the files are replaced only after **Restart and install** is clicked.
+A downloaded theme update takes effect the next time foobar2000 starts. You can also click **Restart now**. The updater shows download and installation progress. If the update needs several restarts, confirm once to let the updater download each step and restart foobar2000 automatically. Playback is unavailable during this process. Select **Continue later** while checking or downloading to stop automatic restarts and keep downloaded files. Versions 0.5.1 and earlier still use the previous step-by-step process.
+
+To update foo_ui_webview2 separately, select **Restart and install** under **Component update** and confirm. With **Install automatically** selected, the updater downloads and verifies component files in advance. After foobar2000 restarts, keep it open until the new component finishes startup confirmation. The theme does not update foobar2000 itself.
 
 When an installed online music module has a new version, its row under **Online music modules** shows **Update**; the new version takes effect after foobar2000 restarts. With the update mode set to **Install automatically**, new versions are downloaded automatically; with **Notify only**, the message center displays a reminder. Once a new version is downloaded, foobar2000 can also be restarted from the message center. After a check for updates, newly added modules are listed in the same place.
 
@@ -351,11 +363,17 @@ Downloads are checked using signatures and hashes. If a new version fails to con
 
 Do not share one theme folder between multiple foobar2000 instances. Automatic updates pause when sharing is detected.
 
+### Switch update channels
+
+**Settings > About > Update channel** defaults to **Stable**. Select **Nightly** to try upcoming features. Nightly builds may be less stable. To switch back, select **Stable** in the same place.
+
+Changing channels immediately checks for and prepares the selected version, even in **Check manually** mode. Wait until both the theme and your installed online music modules are ready, then restart foobar2000. Switching back to Stable also restores stable module versions and keeps your sign-ins. If a usable stable version is still on your computer, you can switch back offline.
+
 ### Local service
 
-After the theme starts, it downloads the Node runtime and matching local-service files from CNB as needed, verifies them and starts the service. Node and npm do not need to be installed separately. Installed files that pass verification can be reused offline. When the theme is updated online, the files for the new version are downloaded before the restart prompt appears. The online music modules are not included and are downloaded separately on first use (see Online Music). The update mode does not affect the initial download of these files; they are also downloaded when **Check manually** is selected.
+On first launch, the theme downloads the Node runtime and matching local service from CNB as needed, verifies the files and starts the service. You do not need to install Node or npm separately. These required downloads also run in **Check manually** mode. Verified files can be reused offline.
 
-Check the status under **Settings > About > Local service**. If it is unavailable, view diagnostic details or retry, and see "The local service is unavailable" under Troubleshooting. Music playback and the theme remain available.
+Starting with 0.5.2, the updater tries to prepare the local service and runtime before prompting you to restart. If that fails, the download continues after restart. When upgrading to 0.5.2 from an earlier version, stay online after restarting until the local service is ready. Online music modules are downloaded separately. See [Online Music](#online-music).
 
 ## Troubleshooting
 

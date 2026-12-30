@@ -2,6 +2,168 @@
 
 foo-webview-default-theme 每个版本的变化。主题里显示的更新日志和发行页正文都由这份文件生成，写法见 `src/update/changelogSource.ts` 开头的说明。
 
+## 0.5.2 - 2026-12-30
+
+### zh-CN
+
+#### 补全专辑信息，跨平台找歌
+
+本版本支持为本地专辑批量补写标签，并在搜索结果与艺人页列出当前平台没有的歌曲和专辑。更新主题后，请在「设置 > 关于」中一并更新已安装的在线音乐模块。
+
+::cover[批量补全专辑信息的列表与搜索结果]{src=.github/assets/whatsnew/0.5.2/cover.webp}
+
+:::split
+![核对专辑信息的对话框](.github/assets/whatsnew/0.5.2/info.webp)
+
+##### 补全专辑信息
+
+从网易云音乐、QQ 音乐与 MusicBrainz 查找日期、流派、厂牌、目录编号与条码，核对曲目和发行版本后写入文件标签。
+
+- 单张专辑：在右键菜单中选择「补全专辑信息」
+- 多张专辑：打开「专辑」页的「更多」菜单
+- 写入后，本次运行期间支持撤销
+
+::button[打开「专辑」]{to="theme:albums" primary}
+:::
+
+:::split{side=left}
+![搜索结果中列出的其他平台上的歌曲](.github/assets/whatsnew/0.5.2/elsewhere.webp)
+
+##### 其他平台的内容
+
+搜索结果与艺人页单独列出其他平台上的歌曲和专辑。当前平台无版权的歌曲标明所在平台，点击标识即可打开对应专辑。
+
+歌曲、专辑与艺人的右键菜单新增「在其他平台查找」。
+
+::button[设置查找范围]{to="theme:settings/music#online.elsewhereShow"}
+:::
+
+:::split
+![列出音源与输出规格的输出设备菜单](.github/assets/whatsnew/0.5.2/output.webp)
+
+##### 音源与输出规格
+
+播放栏的「输出设备」列出音源规格、ReplayGain、DSP 与送往设备的格式。使用 foobar2000 自带的独占输出，且音频数据未经改动时，显示 **Bit-Perfect**。
+
+::button[打开播放设置]{to="theme:settings/playback#player.outputDevice"}
+:::
+
+:::note
+**更新渠道**
+
+新增「每日构建」渠道，包含尚未正式发布的功能，可能不稳定。默认使用正式版，支持随时切换。
+
+::button[选择更新渠道]{to="theme:settings/about#update.channelTitle"}
+:::
+
+::::cards
+:::card[更新进度]{icon=update}
+自本版本起，更新时显示下载量与安装进度。需要多次重启时仅确认一次，其余步骤自动完成。
+:::
+:::card[下载与播放]{icon=player}
+Apple Music 立体声曲目的下载上限提高至 1 GiB，超出时改用较低的音质。播放已下载的曲目时，音质标记显示本地文件的格式。
+:::
+:::card[译名与发行信息]{icon=library}
+艺人、专辑与歌曲显示平台提供的译名。专辑页的曲目表下方列出发行日期、厂牌、目录编号与版权信息。
+:::
+::::
+
+::button[管理在线音乐模块]{to="theme:settings/about#online.components"}
+
+:::details[改进]
+- 音量、输出设备与消息中心等浮层从对应的按键展开，对话框采用半透明模糊背景。
+- 更新完成后，自动清理不再使用的本地服务、运行环境与组件安装包。
+:::
+
+:::details[修复]
+- 修复已下载曲目的制作名单与分析资料无法保存或读取的问题。文件保留来源标签时，联网打开单曲页即可补取平台仍提供的资料，无需重新下载音频。
+- 修复部分 QQ 音乐专辑因个别曲目下架而无法打开，以及多位歌手的署名连成一个名字的问题。
+- 修复酷狗音乐未按所选音质播放的问题。账号权益不支持的音质显示为不可用。
+- 修复播放整张专辑时，遇到过大或格式不兼容的音频即停止的问题。
+- 修复登录信息无法保存时仍显示登录成功的问题。Apple Music 登录遇到设备数量上限或需要接受服务条款时，显示具体原因。
+- 修复 Last.fm 拒绝 API 密钥或要求浏览器验证时，艺人简介未显示原因的问题。
+:::
+
+### en
+
+#### Fill in album info and find music across services
+
+This release writes missing tags to multiple albums at once, and lists songs and albums that the current service lacks in search results and on artist pages. After updating the theme, update the installed online music modules under Settings > About as well.
+
+::cover[Album info lookup and search results]{src=.github/assets/whatsnew/0.5.2/cover-en.webp}
+
+:::split
+![Dialog for reviewing album info](.github/assets/whatsnew/0.5.2/info-en.webp)
+
+##### Fill in album info
+
+Looks up the date, genre, label, catalog number and barcode on NetEase Cloud Music, QQ Music and MusicBrainz. Compare the tracks and editions, then write the selected fields to the file tags.
+
+- One album: select Fill in album info in its context menu
+- Multiple albums: open the More menu on the Albums page
+- Changes can be undone during the current session
+
+::button[Open Albums]{to="theme:albums" primary}
+:::
+
+:::split{side=left}
+![Songs on other services in search results](.github/assets/whatsnew/0.5.2/elsewhere-en.webp)
+
+##### Content from other services
+
+Search results and artist pages list songs and albums available on other services. Songs that are not licensed on the current service show where they are available; select the mark to open the album there.
+
+Context menus for songs, albums and artists add Find on other services.
+
+::button[Choose services]{to="theme:settings/music#online.elsewhereShow"}
+:::
+
+:::split
+![Output device menu with source and output formats](.github/assets/whatsnew/0.5.2/output-en.webp)
+
+##### Source and output formats
+
+Output device in the player bar lists the source format, ReplayGain, DSP and the format sent to the device. **Bit-Perfect** appears when foobar2000 uses its built-in exclusive output and the audio data is unchanged.
+
+::button[Open playback settings]{to="theme:settings/playback#player.outputDevice"}
+:::
+
+:::note
+**Update channel**
+
+The new Nightly channel includes unreleased features and may be unstable. Stable is the default, and the channel can be changed at any time.
+
+::button[Choose an update channel]{to="theme:settings/about#update.channelTitle"}
+:::
+
+::::cards
+:::card[Update progress]{icon=update}
+Starting with this version, updates show the download size and installation progress. When several restarts are needed, confirm once and the remaining steps run automatically.
+:::
+:::card[Downloads and playback]{icon=player}
+Apple Music stereo downloads support files up to 1 GiB and fall back to a lower quality beyond that. Downloaded tracks show the format of the local file.
+:::
+:::card[Translations and release details]{icon=library}
+Artists, albums and songs show translated names provided by the service. Album pages list the release date, label, catalog number and copyright below the tracks.
+:::
+::::
+
+::button[Manage online music modules]{to="theme:settings/about#online.components"}
+
+:::details[Improved]
+- Volume, output device, message center and similar panels expand from their buttons, and dialogs use a translucent, blurred background.
+- Local service, runtime and component files that are no longer used are removed after an update.
+:::
+
+:::details[Fixed]
+- Fixed credits and analysis for downloaded songs that could not be saved or read. If the file still has its source tag, open the song page while online to retrieve the details that the service still provides. The audio does not need to be downloaded again.
+- Fixed QQ Music albums that could not be opened when some tracks had been removed, and names of multiple artists that were joined into one.
+- Fixed Kugou Music not using the selected quality. Options not included in the account are unavailable.
+- Fixed playback of a whole album stopping at audio that was too large or in an incompatible format.
+- Fixed sign-in being reported as successful when the sign-in details could not be saved. Apple Music now explains when the device limit is reached or the terms of service must be accepted.
+- Fixed artist biographies not explaining why Last.fm rejected an API key or required browser verification.
+:::
+
 ## 0.5.1 - 2026-12-28
 
 ### zh-CN
