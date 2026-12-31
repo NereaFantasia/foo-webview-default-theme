@@ -59,8 +59,10 @@
   line-height: var(--lineHeightBase200);
 }
 
+/* 列窄时按钮整个换到列名下面，自己不折行 */
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   min-height: 32px;
 }

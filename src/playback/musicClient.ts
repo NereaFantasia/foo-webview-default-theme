@@ -1,5 +1,6 @@
 import { countMusicFailure } from '../diagnostics/musicStats.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
+import { accountFavoritesClient, type AccountFavoritesClient } from './accountFavoritesClient.ts';
 import type { LocalMusicFile } from '../server/localFiles.ts';
 import { readAudioMixReport, type AudioMixReport } from '../server/musicMix.ts';
 import { readStoreUsage, type StoreUsage } from '../server/storeUsage.ts';
@@ -27,21 +28,13 @@ import {
   type MusicAccountProfile,
 } from '../server/musicAccount.ts';
 import {
-  readAccountFavoriteKeys,
-  readAccountFavoriteList,
-  readAccountFavoriteSnapshot,
   readFavoriteKeys,
   readFavoriteList,
   readFavoriteRemoved,
   readFavoriteStamps,
-  type AccountFavoriteKeys,
-  type AccountFavoriteList,
-  type AccountFavoriteSnapshot,
-  type AccountFavoriteWrite,
   type FavoriteKeys,
   type FavoriteKind,
   type FavoriteList,
-  type AccountFavoriteListRequest,
   type FavoriteListRequest,
   type FavoriteRemoveRequest,
   type FavoriteStamp,
@@ -144,7 +137,7 @@ export class MusicClientError extends Error {
   }
 }
 
-export interface MusicClient {
+export interface MusicClient extends AccountFavoritesClient {
   status(options?: BackendRequestOptions): Promise<MusicStatus>;
   /** 各来源包的安装状态 */
   components(options?: BackendRequestOptions): Promise<MusicComponentEntry[]>;
@@ -239,29 +232,6 @@ export interface MusicClient {
     input: FavoriteListRequest & { readonly kind: K },
     options?: BackendRequestOptions,
   ): Promise<FavoriteList<K>>;
-  /** 平台账号里一类收藏的一页；带 `library` 时是云端媒体库的一页 */
-  accountFavorites<K extends FavoriteKind>(
-    input: AccountFavoriteListRequest & { readonly platform: MusicPlatform; readonly kind: K },
-    options?: BackendRequestOptions,
-  ): Promise<AccountFavoriteList<K>>;
-  /** 后端存下的这一类账号收藏，`library` 为真时是云端媒体库；没有存档、存档属于别的账号或没登录时为 null */
-  savedAccountFavorites<K extends FavoriteKind>(
-    platform: MusicPlatform,
-    kind: K,
-    library: boolean,
-    options?: BackendRequestOptions,
-  ): Promise<AccountFavoriteSnapshot<K> | null>;
-  /** 平台账号里各类收藏了的对象 ID */
-  accountFavoriteKeys(
-    platform: MusicPlatform,
-    options?: BackendRequestOptions,
-  ): Promise<AccountFavoriteKeys>;
-  /** 在平台账号里收藏或取消一项 */
-  setAccountFavorite(
-    platform: MusicPlatform,
-    input: AccountFavoriteWrite,
-    options?: BackendRequestOptions,
-  ): Promise<void>;
   /** 把一次结束了的播放计入曲目所属平台的账号 */
   reportPlay(report: MusicPlayReport, options?: BackendRequestOptions): Promise<void>;
   /** 加入收藏：已有的只换快照、不动收藏时间。答复按请求里的顺序给各项的收藏时间 */
@@ -651,38 +621,7 @@ export function startMusicClient(connection: Pick<BackendConnection, 'request'>)
         options,
       );
     },
-    accountFavorites(input, options) {
-      const expected = {
-        platform: input.platform,
-        kind: input.kind,
-        cursor: input.cursor,
-        ...(input.library ? { library: true } : {}),
-      };
-      return request(
-        '/music/account-favorites',
-        expected,
-        (data) => readAccountFavoriteList(data, input.kind),
-        options,
-      );
-    },
-    async savedAccountFavorites(platform, kind, library, options) {
-      const { saved } = await request(
-        '/music/account-favorites-saved',
-        { platform, kind, ...(library ? { library } : {}) },
-        (data) => {
-          if (data === null) return { saved: null };
-          const snapshot = readAccountFavoriteSnapshot(data, kind);
-          return snapshot && { saved: snapshot };
-        },
-        options,
-      );
-      return saved;
-    },
-    accountFavoriteKeys: (platform, options) =>
-      request('/music/account-favorite-keys', { platform }, readAccountFavoriteKeys, options),
-    async setAccountFavorite(platform, input, options) {
-      await request('/music/account-favorite-set', { platform, ...input }, readEmpty, options);
-    },
+    ...accountFavoritesClient(request),
     async reportPlay(report, options) {
       await request('/music/report-play', report, readEmpty, options);
     },

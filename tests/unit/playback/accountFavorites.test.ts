@@ -1,7 +1,7 @@
 import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it, vi } from 'vitest';
 import { startAccountFavorites } from '../../../src/playback/accountFavorites.ts';
-import { MusicClientError } from '../../../src/playback/musicClient.ts';
+import { MusicClientError, type MusicClient } from '../../../src/playback/musicClient.ts';
 import type { MusicStatusRead } from '../../../src/playback/musicStatus.ts';
 import {
   FAVORITE_KINDS,
@@ -11,7 +11,12 @@ import {
   type AccountFavoriteList,
   type FavoriteKind,
 } from '../../../src/server/musicFavorites.ts';
-import { musicStatusRead, musicStatusSources, musicTrack } from '../../fixtures/music.ts';
+import {
+  musicPlaylist,
+  musicStatusRead,
+  musicStatusSources,
+  musicTrack,
+} from '../../fixtures/music.ts';
 
 /** 网易云登录着、昵称是 `nickname`、四类都能写回的状态；给 null 是退出了登录 */
 function signedIn(nickname: string | null): MusicStatusRead {
@@ -19,7 +24,11 @@ function signedIn(nickname: string | null): MusicStatusRead {
   return musicStatusRead(
     sources.map((source) => ({
       ...source,
-      capabilities: { ...source.capabilities, favoriteWrites: FAVORITE_KINDS },
+      capabilities: {
+        ...source.capabilities,
+        favoriteWrites: FAVORITE_KINDS,
+        playlists: { nameLimit: 40 },
+      },
     })),
   );
 }
@@ -37,6 +46,11 @@ function setup(keys: AccountFavoriteKeys = NO_KEYS, saved: AccountFavoriteList |
   const store = createStore();
   const accountFavoriteKeys = vi.fn(async () => keys);
   const setAccountFavorite = vi.fn(async () => {});
+  const writeAccountPlaylist = vi.fn<MusicClient['writeAccountPlaylist']>(async (_, input) =>
+    input.op === 'create'
+      ? { changed: [], created: musicPlaylist('9', { title: input.name, trackCount: 0 }) }
+      : { changed: input.op === 'delete' ? [] : input.tracks },
+  );
   const status = atom(signedIn('听众'));
   const replies: {
     readonly cursor: string | null;
@@ -67,6 +81,7 @@ function setup(keys: AccountFavoriteKeys = NO_KEYS, saved: AccountFavoriteList |
         saved && readAccountFavoriteSnapshot({ ...saved, savedAt: 1 }, kind),
       accountFavoriteKeys,
       setAccountFavorite,
+      writeAccountPlaylist,
     },
     status: { state: status },
   });
@@ -83,6 +98,7 @@ function setup(keys: AccountFavoriteKeys = NO_KEYS, saved: AccountFavoriteList |
     flush,
     accountFavoriteKeys,
     setAccountFavorite,
+    writeAccountPlaylist,
   };
 }
 
@@ -357,5 +373,66 @@ describe('账号收藏', () => {
     expect(store.get(service.has('wy', 'track', '1'))).toBeNull();
     await flush();
     expect(store.get(service.has('wy', 'track', '5'))).toBe(true);
+  });
+
+  it('能加歌的歌单只列可编辑的；加歌、移除、新建与删除写成后，首数与列表随即更新', async () => {
+    const lists = (...ids: string[]) => ({
+      items: ids.map((id) => ({
+        kind: 'playlist' as const,
+        item: musicPlaylist(id, { trackCount: 5 }),
+        addedAt: null,
+        created: true as const,
+      })),
+      nextCursor: null,
+      total: ids.length,
+    });
+    const liked = musicPlaylist('1', { title: '我喜欢的音乐' });
+    const { service, store, replies, flush, writeAccountPlaylist } = setup({
+      ...NO_KEYS,
+      created: ['1', '7', '8'],
+      editable: ['7'],
+      liked,
+    });
+    service.wantOwnLists('wy');
+    replies[0]?.resolve(lists('7', '8'));
+    await flush();
+    const own = () =>
+      store.get(service.ownLists('wy')).items.map(({ ref, trackCount }) => [ref.id, trackCount]);
+    expect(own()).toEqual([['7', 5]]);
+    expect(store.get(service.liked('wy'))).toEqual(liked);
+    expect(store.get(service.playlistNames('wy'))).toBe(40);
+
+    await service.writePlaylist('wy', { op: 'add', id: '7', tracks: ['a', 'b'] });
+    expect(own()).toEqual([['7', 7]]);
+    await service.writePlaylist('wy', { op: 'remove', id: '7', tracks: ['a'] });
+    expect(own()).toEqual([['7', 6]]);
+    await service.writePlaylist('wy', { op: 'create', name: '夜航' });
+    expect(own()).toEqual([
+      ['9', 0],
+      ['7', 6],
+    ]);
+    expect(store.get(service.editable('wy', '9'))).toBe(true);
+    await service.writePlaylist('wy', { op: 'delete', id: '9' });
+    expect(own()).toEqual([['7', 6]]);
+    expect(store.get(service.editable('wy', '9'))).toBe(false);
+
+    writeAccountPlaylist.mockClear();
+    const many = Array.from({ length: 150 }, (_, index) => String(index));
+    expect(await service.writePlaylist('wy', { op: 'add', id: '7', tracks: many })).toEqual({
+      changed: many,
+    });
+    expect(writeAccountPlaylist).toHaveBeenCalledTimes(2);
+    expect(own()).toEqual([['7', 156]]);
+  });
+
+  it('写歌单失败时抛出，读到的首数不动', async () => {
+    const { service, writeAccountPlaylist } = setup();
+    writeAccountPlaylist.mockRejectedValueOnce(new MusicClientError('timeout'));
+    await expect(
+      service.writePlaylist('wy', { op: 'add', id: '7', tracks: ['a'] }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+    await expect(
+      service.writePlaylist('wy', { op: 'add', id: '7', tracks: ['a'] }),
+    ).resolves.toEqual({ changed: ['a'] });
   });
 });

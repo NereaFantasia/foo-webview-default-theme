@@ -101,7 +101,36 @@ export const ACCOUNT_FAVORITE_KEYS_LIMIT = 20000;
 export type AccountFavoriteKeys = { readonly [K in FavoriteKind]: readonly string[] } & {
   /** 账号自己建的歌单 ID：不在 `playlist` 里，也收不进这个账号的收藏。分不出的平台省略 */
   readonly created?: readonly string[];
+  /** 能往里加歌、从中移除歌曲的歌单 ID；平台不能写歌单时省略 */
+  readonly editable?: readonly string[];
+  /** 收藏的歌曲所在的那张系统歌单，如「我喜欢的音乐」；平台没给时省略 */
+  readonly liked?: MusicPlaylist;
 };
+
+/** 一次往一张歌单里加入或移除的歌曲数上限 */
+export const PLAYLIST_WRITE_LIMIT = 100;
+
+/** 对账号自己建的歌单的一次写入。`tracks` 是曲目 ID，不含 MV */
+export type AccountPlaylistWrite =
+  | {
+      readonly op: 'add' | 'remove';
+      readonly id: string;
+      readonly tracks: readonly string[];
+    }
+  | { readonly op: 'create'; readonly name: string }
+  | { readonly op: 'delete'; readonly id: string };
+
+export interface AccountPlaylistWriteRequest {
+  readonly platform: MusicPlatform;
+  readonly input: AccountPlaylistWrite;
+}
+
+export interface AccountPlaylistWritten {
+  /** 实际加入或移除了的曲目 ID，按请求里的次序；加入时不含歌单里已有的，移除时不含歌单里没有的 */
+  readonly changed: readonly string[];
+  /** 新建的歌单，只有 `create` 有 */
+  readonly created?: MusicPlaylist;
+}
 
 /** 账号收藏的单项写入：`on` 为真是收藏，为假是取消 */
 export interface AccountFavoriteWrite {
@@ -276,8 +305,47 @@ export function readAccountFavoriteKeys(value: unknown): AccountFavoriteKeys | n
       : null;
   const [track, album, artist, playlist] = FAVORITE_KINDS.map((kind) => idsOf(value[kind]));
   const created = value.created === undefined ? undefined : idsOf(value.created);
-  if (!track || !album || !artist || !playlist || created === null) return null;
-  return { track, album, artist, playlist, ...(created ? { created } : {}) };
+  const editable = value.editable === undefined ? undefined : idsOf(value.editable);
+  const liked = value.liked === undefined ? undefined : readMusicPlaylist(value.liked);
+  if (!track || !album || !artist || !playlist) return null;
+  if (created === null || editable === null || liked === null) return null;
+  return {
+    track,
+    album,
+    artist,
+    playlist,
+    ...(created ? { created } : {}),
+    ...(editable ? { editable } : {}),
+    ...(liked ? { liked } : {}),
+  };
+}
+
+const isTrackIds = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.length <= PLAYLIST_WRITE_LIMIT &&
+  value.every((id) => typeof id === 'string' && /^\S{1,256}$/.test(id)) &&
+  new Set(value).size === value.length;
+
+export function readAccountPlaylistWrite(value: unknown): AccountPlaylistWrite | null {
+  if (!isRecord(value)) return null;
+  const { op, id, name, tracks, ...rest } = value;
+  if (Object.keys(rest).length) return null;
+  if (op === 'create')
+    return id === undefined && tracks === undefined && isText(name, 200) && name.trim() === name
+      ? { op, name }
+      : null;
+  if (name !== undefined || typeof id !== 'string' || !/^\S{1,256}$/.test(id)) return null;
+  if (op === 'delete') return tracks === undefined ? { op, id } : null;
+  return (op === 'add' || op === 'remove') && isTrackIds(tracks) && tracks.length
+    ? { op, id, tracks }
+    : null;
+}
+
+export function readAccountPlaylistWritten(value: unknown): AccountPlaylistWritten | null {
+  if (!isRecord(value) || !isTrackIds(value.changed)) return null;
+  const created = value.created === undefined ? undefined : readMusicPlaylist(value.created);
+  if (created === null) return null;
+  return { changed: value.changed, ...(created ? { created } : {}) };
 }
 
 export function readFavoriteStamps(value: unknown): readonly FavoriteStamp[] | null {

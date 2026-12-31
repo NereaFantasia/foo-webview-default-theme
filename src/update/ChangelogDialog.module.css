@@ -24,6 +24,7 @@
 .version {
   display: grid;
   justify-items: start;
+  text-align: start;
 }
 
 .version small {

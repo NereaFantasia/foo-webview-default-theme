@@ -71,6 +71,11 @@
   min-width: 0;
 }
 
+/* Fluent 的开关四周各留 8，右边的去掉，与其他控件的右缘对齐 */
+.control :global(.fui-Switch):last-child {
+  margin-inline-end: calc(-1 * var(--spacingHorizontalS));
+}
+
 .stacked .control {
   grid-column: 2;
   justify-content: stretch;

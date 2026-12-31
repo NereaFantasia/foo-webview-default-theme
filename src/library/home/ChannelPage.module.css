@@ -7,7 +7,7 @@
   gap: var(--spacingVerticalM);
 }
 .header {
-  padding-inline: var(--spacingHorizontalXL);
+  padding-inline: var(--spacingHorizontalXXL);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -30,12 +30,12 @@
   gap: var(--spacingHorizontalS);
 }
 .status {
-  padding-inline: var(--spacingHorizontalXL);
+  padding-inline: var(--spacingHorizontalXXL);
   color: var(--colorNeutralForeground2);
 }
 .table {
-  --table-inset-start: var(--spacingHorizontalXL);
-  --table-inset-end: var(--spacingHorizontalXL);
+  --table-inset-start: var(--spacingHorizontalXXL);
+  --table-inset-end: var(--spacingHorizontalXXL);
   --table-bottom-inset: calc(var(--spacingVerticalL) + var(--player-inset, 0px));
   flex: 1;
   min-width: 0;

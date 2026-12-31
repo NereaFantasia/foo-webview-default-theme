@@ -17,6 +17,16 @@
   margin: 0;
 }
 
+/* 标题、地区选项与翻页键合起来放不下时，先收窄选项两侧的留白，标题不折行 */
+.head:has(> [role='tablist']) > h2 {
+  flex-shrink: 0;
+}
+
+.head > [role='tablist'] {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 .title {
   display: inline-flex;
   align-items: center;

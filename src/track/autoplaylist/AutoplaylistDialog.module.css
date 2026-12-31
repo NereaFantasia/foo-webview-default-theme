@@ -21,8 +21,14 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  /* 左右留出内边距：`overflow-y: auto` 使横向同样裁切，开关的焦点环画在控件外，需要这段空间 */
+  /* 左右留出内边距：`overflow-y: auto` 使横向同样裁切，开关的焦点环画在控件外，需要这段空间。外边距抵消这一截，
+     内容与对话框标题左对齐 */
+  margin-inline: calc(-1 * var(--spacingHorizontalXS));
   padding-inline: var(--spacingHorizontalXS);
+}
+/* Fluent 的开关四周各留 8，左边的去掉，与上面的框左对齐 */
+.form > :global(.fui-Switch) {
+  margin-inline-start: calc(-1 * var(--spacingHorizontalS));
 }
 /* 右侧常驻的语法参考栏：贴着表单的高度；里面分组标题粘顶的底色换成对话框的实底，不用浮层的底 */
 .column {
@@ -72,13 +78,14 @@
   align-items: center;
   gap: var(--spacingHorizontalXXS);
 }
-/* 底部的键并成一组靠右，总宽不超过右侧参考栏；每个键的宽见组件里的 `action`。新建时只有两个键，仍靠右 */
+/* 底部的键并成一组靠右，按各自的文字占宽，放不下时换行 */
 .buttons {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--spacingHorizontalS);
-  width: min(var(--reference-width), 100%);
+  max-width: 100%;
 }
 /* 窄窗：参考栏收掉，语法参考收成查询标题右端的一个键，点开成弹出面板 */
 @media (max-width: 760px) {

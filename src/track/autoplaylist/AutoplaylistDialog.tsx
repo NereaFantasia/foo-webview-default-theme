@@ -9,8 +9,6 @@ import {
   Label,
   makeStyles,
   Switch,
-  tokens,
-  mergeClasses,
 } from '@fluentui/react-components';
 import { Tooltip } from '../../kit/Tooltip.tsx';
 import { Dialog, useDialogExit } from '../../motion/Surfaces.tsx';
@@ -49,17 +47,7 @@ const FAILURE_KEY = {
   edit: { failed: 'autoplaylist.saveFailed', lost: 'autoplaylist.saveLost' },
 } as const;
 
-// 底部操作按钮均分宽度，紧凑内边距容纳原生属性按钮换行；覆盖 Fluent 按钮默认 minWidth 与内边距
 const useButtonStyles = makeStyles({
-  action: {
-    flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: `calc((100% - 2 * ${tokens.spacingHorizontalS}) / 3)`,
-    minWidth: 0,
-    paddingLeft: tokens.spacingHorizontalXS,
-    paddingRight: tokens.spacingHorizontalXS,
-    textAlign: 'center',
-  },
   // 按钮行占满对话框宽度并靠右对齐
   actions: { justifySelf: 'stretch', justifyContent: 'flex-end' },
   // 宽窗常驻参考栏，窄窗收为按钮；合并 Fluent 按钮的 display 属性
@@ -279,7 +267,7 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
             <div className={styles.buttons}>
               {editing && onNative && (
                 <Button
-                  className={mergeClasses(controls.field, buttonStyles.action)}
+                  className={controls.field}
                   appearance="secondary"
                   disabled={creating}
                   onClick={onNative}
@@ -289,7 +277,6 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
                 </Button>
               )}
               <Button
-                className={buttonStyles.action}
                 appearance="primary"
                 disabled={!ready}
                 onClick={() => void submit()}
@@ -298,7 +285,7 @@ export function AutoplaylistDialog(props: AutoplaylistDialogProps) {
                 {t(editing ? 'autoplaylist.save' : 'autoplaylist.create')}
               </Button>
               <Button
-                className={mergeClasses(controls.field, buttonStyles.action)}
+                className={controls.field}
                 appearance="secondary"
                 disabled={creating}
                 onClick={exit.close}

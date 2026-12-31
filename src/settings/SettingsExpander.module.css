@@ -45,6 +45,11 @@
   cursor: default;
 }
 
+/* 没有展开区时没有开合键，右内边距同设置卡 */
+.head:not(.interactive) {
+  padding-inline-end: var(--spacingHorizontalL);
+}
+
 /* 展开区在场时下沿接着展开区，下面两个角是直角；下沿的线就是两块之间的分隔线 */
 .attached {
   border-end-start-radius: 0;
@@ -117,6 +122,11 @@ button.head:focus-visible {
   flex: none;
   justify-content: flex-end;
   min-width: 0;
+}
+
+/* Fluent 的开关四周各留 8，右边的去掉，与其他控件的右缘对齐 */
+.control :global(.fui-Switch):last-child {
+  margin-inline-end: calc(-1 * var(--spacingHorizontalS));
 }
 
 /* 卡窄：控件换到下一行，与文字左对齐、占满一行；开合键留在首行右端 */

@@ -145,8 +145,8 @@
 
 .problem {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  column-gap: var(--spacingHorizontalM);
   margin-top: var(--spacingVerticalS);
   color: var(--text-secondary);
   font-size: var(--fontSizeBase200);

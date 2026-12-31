@@ -4,6 +4,7 @@ import {
   startAccountFavorites,
   type AccountFavoritesService,
 } from '../../src/playback/accountFavorites.ts';
+import type { AccountFavoritesClient } from '../../src/playback/accountFavoritesClient.ts';
 import { startAppleMusic } from '../../src/playback/appleMusic.ts';
 import type { MusicComponentsState } from '../../src/playback/musicComponents.ts';
 import { MusicClientError, type MusicClient } from '../../src/playback/musicClient.ts';
@@ -79,11 +80,6 @@ export function musicStatusRead(sources: readonly MusicStatusSource[]): MusicSta
   };
 }
 
-type AccountFavoritesClient = Pick<
-  MusicClient,
-  'accountFavorites' | 'savedAccountFavorites' | 'accountFavoriteKeys' | 'setAccountFavorite'
->;
-
 /**
  * 账号收藏服务。缺省的状态里网易云没登录，收藏都保存到本地收藏；后端没有存档，没给的其他客户端方法答不支持
  */
@@ -100,6 +96,7 @@ export function startTestAccountFavorites(
       savedAccountFavorites: () => Promise.resolve(null),
       accountFavoriteKeys: unsupported,
       setAccountFavorite: unsupported,
+      writeAccountPlaylist: unsupported,
       ...client,
     },
     status: { state: atom(musicStatusRead(sources)) },

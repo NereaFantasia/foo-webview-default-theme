@@ -19,7 +19,8 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  /* `overflow-y: auto` 使横向同样裁切，左右留出编辑框焦点环的位置 */
+  /* `overflow-y: auto` 使横向同样裁切，左右留出编辑框焦点环的位置。外边距抵消这一截，内容与对话框标题左对齐 */
+  margin-inline: calc(-1 * var(--spacingHorizontalXS));
   padding-inline: var(--spacingHorizontalXS);
 }
 /* 参考栏里分组标题粘顶的底色换成对话框的实底，不用浮层的底 */

@@ -33,6 +33,7 @@ const ACCOUNT_OPERATIONS = new Set([
   'library-search',
   'library-state',
   'library-set',
+  'playlist-write',
   'favorites',
   'favorite',
   'personal',

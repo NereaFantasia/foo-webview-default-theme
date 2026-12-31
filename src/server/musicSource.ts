@@ -6,6 +6,8 @@ import type {
   AccountFavoriteList,
   AccountFavoriteListRequest,
   AccountFavoriteWrite,
+  AccountPlaylistWrite,
+  AccountPlaylistWritten,
   FavoriteKind,
 } from './musicFavorites.ts';
 import type {
@@ -106,6 +108,11 @@ export interface MusicSourceCapabilities {
   readonly library?: readonly FavoriteKind[];
   /** 登录后能写回账号的收藏种类，包要实现 `account.favoriteKeys` 与 `account.setFavorite`；省略时不能写回 */
   readonly favoriteWrites?: readonly FavoriteKind[];
+  /**
+   * 登录后能新建歌单、往自己建的歌单里加歌与移除歌曲，包要实现 `account.writePlaylist`，
+   * `account.favoriteKeys` 要给 `editable`。`nameLimit` 是歌单名称的字数上限
+   */
+  readonly playlists?: { readonly nameLimit: number };
   /** 登录后能把播放计入账号的播放记录，包要实现 `account.reportPlay` */
   readonly playReports?: true;
   /** 支持把曲目保存为本地文件（不含 MV） */
@@ -360,6 +367,12 @@ export interface MusicSource {
       input: AccountFavoriteWrite,
       signal: AbortSignal,
     ): Promise<void>;
+    /** 写账号自己建的歌单；只有能力里声明了 `playlists` 的平台会收到 */
+    writePlaylist?(
+      platform: MusicPlatform,
+      input: AccountPlaylistWrite,
+      signal: AbortSignal,
+    ): Promise<AccountPlaylistWritten>;
     /** 把一次结束了的播放计入账号的播放记录；只会收到这个包提供的平台的曲目，不含 MV */
     reportPlay?(report: MusicPlayReport, signal: AbortSignal): Promise<void>;
   };

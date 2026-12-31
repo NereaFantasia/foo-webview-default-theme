@@ -10,28 +10,23 @@
   border-top: var(--strokeWidthThin) solid var(--line);
 }
 
-/* 左边空出图标底那一列：28 的底加 8 的间隔，正好是卡头图标 20 加 16 的间隔 */
 .heading {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  column-gap: var(--spacingHorizontalS);
+  display: flex;
   align-items: center;
   min-height: 24px;
-  padding: 0 var(--spacingHorizontalL);
+  padding: 0 var(--spacingHorizontalL) 0 var(--settings-row-start);
   color: var(--text-muted);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
 
-.heading::before {
-  content: '';
-}
-
-/* 一行：图标底、文字、许可、箭头；整行是一个按钮 */
+/* 一行：图标底、文字、许可、箭头；整行是一个按钮。图标底占到文字的左缘 */
 .row {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  grid-template-columns:
+    calc(var(--settings-row-start) - var(--spacingHorizontalL) - var(--spacingHorizontalS))
+    minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: var(--spacingHorizontalS);
   width: 100%;
@@ -142,22 +137,17 @@
 }
 
 .arrow {
+  /* 没有许可的行，箭头也留在最后一列 */
+  grid-column: 4;
   margin-inline-start: var(--spacingHorizontalXS);
   color: var(--text-muted);
 }
 
-/* 脚注的文字同样让出图标那一列 */
 .note {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  column-gap: var(--spacingHorizontalS);
   margin: 0;
-  padding: var(--spacingVerticalMNudge) var(--spacingHorizontalL) var(--spacingVerticalM);
+  padding: var(--spacingVerticalMNudge) var(--spacingHorizontalL) var(--spacingVerticalM)
+    var(--settings-row-start);
   color: var(--text-muted);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
-}
-
-.note::before {
-  content: '';
 }

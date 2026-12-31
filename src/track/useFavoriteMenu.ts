@@ -7,6 +7,7 @@ import {
   Star16Regular,
   StarOff16Regular,
   Subtract16Regular,
+  TextBulletList16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { createElement } from 'react';
@@ -20,8 +21,9 @@ import { platformName } from '../playback/musicPlatforms.ts';
 import { favorablePlatformsAtom } from '../playback/musicStatus.ts';
 import { onlineFavoritesKey } from '../playback/onlineFavorites.ts';
 import type { FavoriteItems, FavoriteKind } from '../server/musicFavorites.ts';
-import type { MusicRef } from '../server/musicObjects.ts';
+import { isMvTrack, type MusicRef, type MusicTrack } from '../server/musicObjects.ts';
 import { useAppleLibraryRemoval } from './appleLibraryRemoval.ts';
+import { useFavoriteTo } from './FavoriteToDialog.tsx';
 
 /** 菜单里一个要收藏的对象：身份与快照；曲目的展示信息还没取到时快照为 null */
 export interface FavoriteTarget<K extends FavoriteKind> {
@@ -32,6 +34,7 @@ export interface FavoriteTarget<K extends FavoriteKind> {
 /**
  * 右键菜单里的收藏项。「收藏」按各平台的收藏保存位置收藏或取消：所选都已收藏时取消，否则只收还没收的。
  * 所选同属一个登录了、能写回这一类的平台时，右侧可展开「收藏到」（艺人是「关注到」），临时指定本地收藏或账号，不改设置。
+ * 平台能写自己建的歌单时，曲目不展开「收藏到」，另有一项打开对话框，歌单也在里面选。
  * 收藏状态还没读到时不出。`place` 给了时「收藏」固定管那一处，收藏页的本地与账号视图用。
  * 账号自己建的歌单收不进这个账号的收藏：保存位置是账号时不出「收藏」，也不出「收藏到」。
  * 登录了 Apple Music、所选都能进它的媒体库时，另跟一项添加或移出
@@ -48,6 +51,7 @@ export function useFavoriteMenu(): <K extends FavoriteKind>(
   const favorable = useAtomValueRawSync(favorablePlatformsAtom);
   const apple = useService(appleMusicKey);
   const removeFromLibrary = useAppleLibraryRemoval();
+  const favoriteTo = useFavoriteTo();
   const appleSignedIn = useAtomValueRawSync(apple.account).status === 'signed-in';
   // 开着的菜单里「添加」与「删除」跟着查询结果换
   useAtomValueRawSync(apple.library.changes);
@@ -193,6 +197,21 @@ export function useFavoriteMenu(): <K extends FavoriteKind>(
       !targets.some(own) &&
       targets.every((target) => onAt(target, 'account') !== null);
     if (!platform || !choosable) return [main, ...library(kind, targets)];
+    const tracks = targets.flatMap(({ item }): MusicTrack[] =>
+      item && 'durationMs' in item && !isMvTrack(item.ref) ? [item] : [],
+    );
+    if (tracks.length === targets.length && store.get(account.playlistNames(platform)) !== null)
+      return [
+        main,
+        {
+          kind: 'command',
+          id: 'favorite-to',
+          label: t('favoriteTo.open'),
+          icon: createElement(TextBulletList16Regular),
+          onSelect: () => favoriteTo(platform, tracks),
+        },
+        ...library(kind, targets),
+      ];
     const where = (place: FavoritePlace): ContextMenuEntry => {
       const on = targets.every((target) => onAt(target, place));
       return {

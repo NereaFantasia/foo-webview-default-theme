@@ -198,6 +198,8 @@ func (c *catalog) run(ctx context.Context, operation, input string) (any, error)
 		return private(ctx, c, input, c.libraryState)
 	case "library-set":
 		return private(ctx, c, input, c.librarySet)
+	case "playlist-write":
+		return private(ctx, c, input, c.playlistWrite)
 	case "report-play":
 		return private(ctx, c, input, c.reportPlay)
 	case "replay":

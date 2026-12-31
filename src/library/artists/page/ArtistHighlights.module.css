@@ -1,13 +1,17 @@
 .root {
   min-width: 0;
 }
+/* 页签的文字与别节的标题左对齐：抵消页签自带的内边距 */
 .heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-inline-start: calc(-1 * var(--spacingHorizontalS));
 }
 .root small {
   color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
 }
 /* 最多 10 首，不限高滚动 */
 .content {

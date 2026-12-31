@@ -76,6 +76,10 @@ export interface OnlineListsService {
    * 留进缓存
    */
   tracks(list: OnlineList): Promise<readonly MusicTrack[] | null>;
+  /**
+   * 这张列表的曲目在主题里改过。给了 `removed` 时去掉这几首；没给时重取第一页，没有页面在看的丢掉，下次打开时再取
+   */
+  changed(list: OnlineList, removed?: ReadonlySet<string>): void;
   /** 本地后端已连上。没连上时 `cover` 读不到存档 */
   readonly connected: Atom<boolean>;
   /** 这张列表的封面（见 `ownerCover`）。只读页面内存与后端存档，不向平台请求；读不到时答 null */
@@ -308,6 +312,20 @@ export function startOnlineLists(
         prune();
       }
       return state?.phase === 'ready' ? state.items : null;
+    },
+    changed(list, removed) {
+      const key = onlineListKey(list);
+      const state = store.get(lists).get(key);
+      const record = holders.get(key);
+      if (!state || !record) return;
+      if (removed) {
+        const items = state.items.filter((track) => !removed.has(track.ref.id));
+        const total = state.total && state.total - (state.items.length - items.length);
+        patch(key, record.round.signal, { items, total });
+      } else if (record.count > 0) {
+        record.asked = 0;
+        void load(list, true);
+      } else drop(key);
     },
     connected: atom((get) => !port || get(port) !== null),
     async cover(list) {

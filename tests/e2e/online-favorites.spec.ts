@@ -134,3 +134,65 @@ test('收藏页的专辑可以调封面大小，写的是专辑页的同一个�
   await expect(view).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('收藏到对话框：勾选歌单、新建一张，按「完成」才写进账号；查找时已勾的保留', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors = collectPageErrors(page);
+  const written = async () =>
+    (await onlineLog(page)).flatMap((entry) =>
+      typeof entry === 'object' && entry && Reflect.get(entry, 'kind') === 'account-playlist'
+        ? [Reflect.get(entry, 'detail')]
+        : [],
+    );
+  await openOnlineHarness(page, { category: 'tracks', account: 'signed-in', playlists: '' });
+  await rows(page).nth(1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '收藏到…', exact: true }).click();
+  const dialog = page.locator('[data-favorite-to]');
+  const place = (name: string) => dialog.locator(`[data-favorite-place="${name}"]`);
+  const done = dialog.getByRole('button', { name: '完成', exact: true });
+  await expect(done).toBeDisabled();
+  await place('工作专注').click();
+  await expect(place('工作专注')).toHaveAttribute('aria-checked', 'true');
+
+  await dialog.getByRole('searchbox').fill('日');
+  await expect(place('工作专注')).toHaveCount(0);
+  await place('日语').click();
+  await expect(dialog.getByRole('status')).toHaveText('已选 2 个歌单');
+  await dialog.getByRole('searchbox').fill('');
+
+  await dialog.locator('[data-favorite-new]').click();
+  await dialog.getByRole('textbox', { name: '歌单名称' }).fill('夜航');
+  await page.keyboard.press('Enter');
+  await expect(place('夜航')).toHaveAttribute('aria-checked', 'true');
+  expect(await written()).toEqual([]);
+  await done.click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(written).toEqual([
+    { op: 'create', name: '夜航' },
+    { op: 'add', id: '4102', tracks: ['1001'] },
+    { op: 'add', id: '4000', tracks: ['1001'] },
+    { op: 'add', id: '4001', tracks: ['1001'] },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('自建歌单里右键一首：从歌单中移除后，这一行随即去掉；别人的歌单没有这一项', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const track = page.locator('[data-page="onlineList"] [data-detail-track-title]');
+  const remove = page.getByRole('menuitem', { name: '从歌单中移除', exact: true });
+  await openOnlineHarness(page, { list: 'playlist:4000', account: 'signed-in', playlists: '' });
+  const title = await track.first().innerText();
+  await track.first().click({ button: 'right' });
+  await remove.click();
+  await expect(track.first()).not.toHaveText(title);
+
+  // 替身已经装在这个页面上，换地址即可
+  await page.goto('/?list=playlist:4005&account=signed-in&playlists=');
+  await track.first().click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: '收藏到…', exact: true })).toBeVisible();
+  await expect(remove).toHaveCount(0);
+});

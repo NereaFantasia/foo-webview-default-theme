@@ -18,6 +18,7 @@ import {
   type AccountFavoriteKeys,
   type FavoriteKeys,
 } from '../../../src/server/musicFavorites.ts';
+import { mvTrackRef } from '../../../src/server/musicObjects.ts';
 import { useFavoriteMenu } from '../../../src/track/useFavoriteMenu.ts';
 import {
   appleStatusSources,
@@ -49,6 +50,8 @@ async function mount(options: {
   readonly account?: AccountFavoriteKeys;
   /** 给了时登录着的是 Apple 账号（`account` 是账号里喜爱的），这里是资料库里的目录 ID */
   readonly library?: readonly string[];
+  /** 平台能写自建歌单 */
+  readonly playlists?: true;
 }) {
   const store = createStore();
   const addFavorites = vi.fn<MusicClient['addFavorites']>(async (input) =>
@@ -70,7 +73,11 @@ async function mount(options: {
           ? appleStatusSources()
           : musicStatusSources(['wy'], { nickname: '听众', vip: false }).map((source) => ({
               ...source,
-              capabilities: { ...source.capabilities, favoriteWrites: FAVORITE_KINDS },
+              capabilities: {
+                ...source.capabilities,
+                favoriteWrites: FAVORITE_KINDS,
+                ...(options.playlists ? { playlists: { nameLimit: 40 } } : {}),
+              },
             })),
         { accountFavoriteKeys: async () => account, setAccountFavorite },
       )
@@ -163,6 +170,24 @@ describe('收藏菜单', () => {
     const other = m.entries()('playlist', [playlist('8')]);
     expect(other.map((entry) => entry.id)).toEqual(['favorite']);
     expect(command(other, 'favorite').branch?.id).toBe('favorite-in');
+  });
+
+  it('平台能写自建歌单时，曲目另出一项打开对话框，不展开「收藏到」；MV 与专辑仍是展开', async () => {
+    const m = await mount({
+      playlists: true,
+      account: { track: [], album: [], artist: [], playlist: [] },
+    });
+    const entries = m.entries()('track', [track('1'), track('2')]);
+    expect(entries.map((entry) => entry.id)).toEqual(['favorite', 'favorite-to']);
+    expect(command(entries, 'favorite').branch).toBeUndefined();
+    const mv = musicTrack('3', { ref: mvTrackRef({ platform: 'wy', id: '3' }) });
+    expect(command(m.entries()('track', [{ ref: mv.ref, item: mv }]), 'favorite').branch?.id).toBe(
+      'favorite-in',
+    );
+    const album = musicAlbum('4');
+    expect(
+      command(m.entries()('album', [{ ref: album.ref, item: album }]), 'favorite').branch?.id,
+    ).toBe('favorite-in');
   });
 
   it('收藏保存到账号时「收藏」管账号；「收藏到」标出两处各收没收，点了只动那一处', async () => {

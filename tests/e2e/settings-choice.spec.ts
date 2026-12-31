@@ -126,7 +126,7 @@ test('主播放按钮：缩略图选中即生效，播放键在缩略图正中�
   for (const offset of offsets) expect(Math.abs(offset.x)).toBeLessThan(0.5);
 });
 
-test('窄卡：缩略图最多三列，多出的折行', async ({ page }) => {
+test('窄卡：缩略图按宽度减成两列，多出的折行', async ({ page }) => {
   const settings = await openSettings(page, {}, '外观');
   await page.setViewportSize({ width: 390, height: 800 });
   await settings.expand('强调色');
@@ -135,9 +135,9 @@ test('窄卡：缩略图最多三列，多出的折行', async ({ page }) => {
     .locator('label[aria-hidden]')
     .evaluateAll((labels) => labels.map((label) => Math.round(label.getBoundingClientRect().top)));
   expect(tops).toHaveLength(6);
-  expect(new Set(tops.slice(0, 3)).size).toBe(1);
-  expect(tops[3]).toBeGreaterThan(tops[0] ?? 0);
-  expect(tops[3]).toBe(tops[4]);
+  expect(tops[1]).toBe(tops[0]);
+  expect(tops[2]).toBeGreaterThan(tops[0] ?? 0);
+  expect(tops[3]).toBe(tops[2]);
 });
 
 test('基础强调色：宽卡是图标分段，窄卡换成单选，选中的一项在两种形态里一致', async ({ page }) => {

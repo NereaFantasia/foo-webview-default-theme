@@ -128,6 +128,10 @@ export function openListStore(path: string, limitBytes = STORE_BYTES) {
         // 存不下只是下次照常问来源包
       }
     },
+    /** 删掉这一张；失败时抛出 */
+    forget(kind: MusicListKind, ref: MusicRef): void {
+      db.prepare('DELETE FROM lists WHERE key = ?').run(keyOf(kind, ref));
+    },
     /** 删掉这些平台的全部列表；失败时抛出 */
     remove(platforms: readonly MusicPlatform[]): void {
       db.prepare('DELETE FROM lists WHERE platform IN (SELECT value FROM json_each(?))').run(

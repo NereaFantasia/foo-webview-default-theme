@@ -49,6 +49,7 @@ export const updateZhCN = {
   'update.logFixes': '修复',
   'update.logCurrent': '当前版本',
   'update.logPending': '已下载，重启生效',
+  'update.logPendingShort': '待重启',
   'update.logRevoked': '已撤回',
   'update.logAvailable': '可更新',
   'update.logIncluded': '已包含在可更新版本中',

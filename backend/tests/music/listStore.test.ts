@@ -91,6 +91,15 @@ describe('在线列表的存档', () => {
     expect(store.saved('daily', ref)).toBeNull();
   });
 
+  it('只删掉给出的那一张', async () => {
+    const store = await open();
+    store.put(request('playlist', null), page(['1'], null, 1));
+    store.forget('playlist', { platform: 'wy', id: '8' });
+    expect(store.saved('playlist', ref)).not.toBeNull();
+    store.forget('playlist', ref);
+    expect(store.saved('playlist', ref)).toBeNull();
+  });
+
   it('按平台删掉、清空后都没有存档', async () => {
     const store = await open();
     store.put(request('playlist', null), page(['1'], null, 1));

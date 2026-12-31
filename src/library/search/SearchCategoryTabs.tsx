@@ -4,6 +4,7 @@ import {
   MenuList,
   MenuTrigger,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components';
 import { Tooltip } from '../../kit/Tooltip.tsx';
@@ -31,6 +32,8 @@ export interface CategoryOption<C extends string> {
 const useStyles = makeStyles({
   // 按内容占宽，不被同一行的命令压窄：命令收不收文字按这里量到的宽度定
   hold: { flex: 'none' },
+  // 文字按钮缺省最窄 96 并居中，短名称会离左缘很远；下拉按内容占宽，再抵消内边距，文字与页标题左对齐
+  picker: { minWidth: 0, marginInlineStart: `calc(-1 * ${tokens.spacingHorizontalM})` },
   count: {
     marginInlineStart: tokens.spacingHorizontalSNudge,
     color: tokens.colorNeutralForeground3,
@@ -86,7 +89,7 @@ export function CategoryTabs<C extends string>({
         <MenuTrigger disableButtonEnhancement>
           <MenuButton
             appearance="subtle"
-            className={controls.icon}
+            className={mergeClasses(controls.icon, styles.picker)}
             aria-label={`${label}: ${current?.label ?? ''}`}
             data-search-category={category}
           >

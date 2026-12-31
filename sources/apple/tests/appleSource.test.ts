@@ -117,6 +117,7 @@ describe('Apple 来源包', () => {
           download: true,
           favorites: ['track', 'album', 'artist', 'playlist'],
           favoriteWrites: ['track', 'album', 'artist', 'playlist'],
+          playlists: { nameLimit: 100 },
           library: ['track', 'album', 'artist', 'playlist'],
         },
         account: null,

@@ -7,6 +7,8 @@ import {
   readFavoriteItem,
   type AccountFavoriteRequest,
   type AccountFavoriteWriteRequest,
+  type AccountPlaylistWriteRequest,
+  readAccountPlaylistWrite,
   type FavoriteListRequest,
   type FavoriteRemoveRequest,
   type FavoriteWriteRequest,
@@ -332,6 +334,14 @@ export function accountFavoriteWriteRequest(value: unknown): AccountFavoriteWrit
   )
     throw new MusicError('invalid-request');
   return { platform, input: { kind, id: rest.id, on: rest.on } };
+}
+
+/** `/music/account-playlist-write` 的请求：平台加一次歌单写入 */
+export function accountPlaylistWriteRequest(value: unknown): AccountPlaylistWriteRequest {
+  const { platform, rest } = platformRequest(value);
+  const input = readAccountPlaylistWrite(rest);
+  if (!input) throw new MusicError('invalid-request');
+  return { platform, input };
 }
 
 /** 加入与刷新：一类的一批对象，格式不对、重复或超过一批的上限都算请求无效；首期只收网易云的 */

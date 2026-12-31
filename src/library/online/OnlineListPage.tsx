@@ -1,6 +1,6 @@
 import { Spinner } from '@fluentui/react-components';
-import { Search48Regular } from '@fluentui/react-icons';
-import { useAtomValueRawSync } from 'jotai/react';
+import { Search48Regular, Subtract16Regular } from '@fluentui/react-icons';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { EmptyState } from '../../kit/EmptyState.tsx';
 import { CoverTheme } from '../../covers/CoverTheme.tsx';
@@ -13,6 +13,7 @@ import { useService } from '../../kit/useService.ts';
 import { createSnapshotSlot, readSnapshot } from '../../nav/navHistory.ts';
 import { readOnlineListSubject, type OnlineListSubject, type PageProps } from '../../nav/places.ts';
 import { PageEntryContext, usePageSnapshot } from '../../nav/usePageSnapshot.ts';
+import { accountFavoritesKey } from '../../playback/accountFavorites.ts';
 import { musicStatusKey } from '../../playback/musicStatus.ts';
 import { onlineListKey, onlineListsKey, ownerCover } from '../../playback/onlineLists.ts';
 import { onlineCoverUrl, onlineKey } from '../../playback/onlineTracks.ts';
@@ -68,6 +69,7 @@ import {
 import styles from './OnlineListPage.module.css';
 import { useOpenElsewhere } from '../search/online/useElsewhere.ts';
 import { usePlayMv } from '../search/online/usePlayMv.ts';
+import { removeFromPlaylist } from '../../track/playlistWrites.ts';
 import { usePartlySaved } from '../../track/useAppleLibrary.ts';
 
 const ORDER_LABELS = {
@@ -172,6 +174,9 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
   const [active, setActive] = useState<string | null>(null);
   const [notice, setNotice] = useState<MessageKey | null>(null);
   const playMv = usePlayMv(setNotice);
+  const store = useStore();
+  const accounts = useService(accountFavoritesKey);
+  const editable = useAtomValueRawSync(accounts.editable(list.ref.platform, list.ref.id));
   const preview = usePreviewOnlineTrack();
   const [trackMenu, setTrackMenu] = useState<{
     readonly at: TablePoint;
@@ -386,6 +391,24 @@ function OnlineList({ list }: { readonly list: OnlineListSubject }) {
               }}
               onQueued={(ok) => setNotice(ok ? null : 'online.queueFailed')}
               library={list.library}
+              {...(editable && list.kind === 'playlist' && trackMenu
+                ? {
+                    extra: [
+                      {
+                        kind: 'command',
+                        id: 'remove-from-playlist',
+                        label: t('favoriteTo.remove'),
+                        icon: <Subtract16Regular />,
+                        onSelect: () =>
+                          void removeFromPlaylist(
+                            { store, accounts, lists },
+                            list.ref,
+                            trackMenu.tracks.map((track) => track.ref.id),
+                          ),
+                      },
+                    ],
+                  }
+                : {})}
             />
             <OnlineObjectMenu
               menu={

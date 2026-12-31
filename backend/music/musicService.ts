@@ -30,6 +30,7 @@ import {
   accountFavoriteSavedRequest,
   accountFavoritesRequest,
   accountFavoriteWriteRequest,
+  accountPlaylistWriteRequest,
   accountRequest,
   catalogRequest,
   downloadRequest,
@@ -135,6 +136,7 @@ export const MUSIC_ACTIONS = [
   'list-saved',
   'account-favorite-keys',
   'account-favorite-set',
+  'account-playlist-write',
   'report-play',
   'check-in',
   'components',
@@ -605,6 +607,17 @@ export async function startMusicService(directory: string, options: MusicService
         const owned = ownerOf(platform);
         await owned.setAccountFavorite(input, signal);
         return {};
+      }
+      case 'account-playlist-write': {
+        const { platform, input } = accountPlaylistWriteRequest(body);
+        const written = await ownerOf(platform).writePlaylist(input, signal);
+        if (input.op !== 'create')
+          try {
+            lists.forget('playlist', { platform, id: input.id });
+          } catch {
+            // 留下的存档在下次核对第一页时换掉，写入已经成功，不因此失败
+          }
+        return written;
       }
       case 'report-play': {
         const report = readMusicPlayReport(body);

@@ -27,7 +27,7 @@ import {
 } from './albumSources.ts';
 import { originName } from './originName.ts';
 
-const useStyles = makeStyles({ key: { marginLeft: 'auto' } });
+const useStyles = makeStyles({ key: { marginLeft: 'auto', whiteSpace: 'nowrap' } });
 
 /** 停止输入这么久之后才查，毫秒 */
 const TYPING_MS = 500;

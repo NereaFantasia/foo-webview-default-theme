@@ -50,8 +50,13 @@ const REASON_TEXT: Partial<Record<ChangelogVersionState, MessageKey>> = {
   manual: 'update.logManualHint',
   unavailable: 'update.logUnavailableHint',
 };
-/** 版本列表里除日期外还要写出来的状态 */
-const LISTED_STATES = ['current', 'pending', 'available', 'revoked'] as const;
+/** 版本列表里除日期外还要写出来的状态。列表窄，与日期同在一行，只写短语 */
+const LISTED_STATES = [
+  ['current', 'update.logCurrent'],
+  ['pending', 'update.logPendingShort'],
+  ['available', 'update.logAvailable'],
+  ['revoked', 'update.logRevoked'],
+] as const satisfies readonly (readonly [ChangelogVersionState, MessageKey])[];
 const useStyles = makeStyles({
   surface: {
     width: `min(980px, calc(100vw - ${tokens.spacingHorizontalL} * 2))`,
@@ -193,8 +198,8 @@ export function ChangelogDialog({ links }: { readonly links: ThemeLinks }) {
             >
               {log?.entries.map((item) => {
                 const known = catalog ? changelogVersionState(item.version, catalog) : null;
-                const listed = LISTED_STATES.find((state) => state === known);
-                const line = [item.date && dayText(item.date), listed && t(STATE_TEXT[listed])];
+                const listed = LISTED_STATES.find(([state]) => state === known);
+                const line = [item.date && dayText(item.date), listed && t(listed[1])];
                 return (
                   <Tab
                     key={item.version}
@@ -202,7 +207,7 @@ export function ChangelogDialog({ links }: { readonly links: ThemeLinks }) {
                     className={classes.tab}
                     aria-controls={panelId}
                   >
-                    <span className={styles.version} data-state={listed}>
+                    <span className={styles.version} data-state={listed?.[0]}>
                       {item.version}
                       <small>{line.filter(Boolean).join(' · ')}</small>
                     </span>

@@ -38,6 +38,7 @@ const CAPABILITIES: MusicSourceCapabilities = {
   download: true,
   favorites: FAVORITE_KINDS,
   favoriteWrites: FAVORITE_KINDS,
+  playlists: { nameLimit: 100 },
   library: FAVORITE_KINDS,
 };
 
@@ -224,6 +225,7 @@ export function startAppleSource(
       favorites: personal.favorites,
       favoriteKeys: personal.favoriteKeys,
       setFavorite: personal.setFavorite,
+      writePlaylist: personal.writePlaylist,
       async reportPlay({ ref, startedAt, listenedMs, durationMs, origin }, signal) {
         if (!isAppleCatalogId(ref.id)) throw new MusicError('invalid-request');
         const play = { id: ref.id, startedAt, listenedMs, durationMs };

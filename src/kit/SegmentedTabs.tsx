@@ -151,8 +151,13 @@ const useStyles = makeStyles({
       },
     },
   },
-  // 列宽不够时文字往两侧的留白里伸，不缩到自己的宽度以下被截断
-  content: { flexShrink: 0, overflow: 'visible', fontSize: tokens.fontSizeBase200 },
+  // 列宽不够时文字往两侧的留白里伸，不折行，也不缩到自己的宽度以下被截断
+  content: {
+    flexShrink: 0,
+    overflow: 'visible',
+    fontSize: tokens.fontSizeBase200,
+    whiteSpace: 'nowrap',
+  },
   contentMedium: { fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300 },
 });
 

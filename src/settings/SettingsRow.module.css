@@ -5,10 +5,11 @@
 .root {
   position: relative;
   box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   column-gap: var(--spacingHorizontalL);
+  row-gap: var(--spacingVerticalSNudge);
   min-height: 52px;
   padding: var(--spacingVerticalS) var(--settings-row-end) var(--spacingVerticalS)
     var(--settings-row-start);
@@ -42,14 +43,21 @@
 
 /* 控件换到标题下面，与文字左对齐、占满一行 */
 .stacked {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--spacingVerticalSNudge);
   padding-bottom: var(--spacingVerticalM);
 }
 
-/* 标题取字体本身的行高，说明行紧接在下面，与 WinUI 展开卡里的子行同高 */
+.stacked > .text,
+.stacked > .control {
+  flex-basis: 100%;
+}
+
+/*
+ * 标题取字体本身的行高，说明行紧接在下面，与 WinUI 展开卡里的子行同高。至少留 120 宽，控件放不下时换到下一行。
+ * 余量几乎全归文字：同一行时控件贴右缘，换行后控件占满一行、从左排起
+ */
 .text {
   display: flex;
+  flex: 9999 1 120px;
   flex-direction: column;
   min-width: 0;
 }
@@ -100,12 +108,14 @@
 
 .control {
   display: flex;
-  justify-content: flex-end;
+  flex: 1 1 auto;
+  max-width: 100%;
   min-width: 0;
 }
 
-.stacked .control {
-  justify-content: stretch;
+/* Fluent 的开关四周各留 8，右边的去掉，与其他控件的右缘对齐 */
+.control :global(.fui-Switch):last-child {
+  margin-inline-end: calc(-1 * var(--spacingHorizontalS));
 }
 
 /* 缩略图组撑满整行，宽度由组自己按列数限 */

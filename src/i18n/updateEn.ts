@@ -51,6 +51,7 @@ export const updateEn = {
   'update.logFixes': 'Fixes',
   'update.logCurrent': 'Current version',
   'update.logPending': 'Downloaded · restart to apply',
+  'update.logPendingShort': 'Restart pending',
   'update.logRevoked': 'Withdrawn',
   'update.logAvailable': 'Update available',
   'update.logIncluded': 'Included in the update',

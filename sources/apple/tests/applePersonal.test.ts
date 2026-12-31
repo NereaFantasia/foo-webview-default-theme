@@ -111,7 +111,7 @@ describe('Apple 云端媒体库收藏与个人推荐', () => {
   });
 
   it('各类收藏的 ID 逐页读全，自己建的歌单用媒体库里的 ID', async () => {
-    const { personal } = setup((_operation, { kind, offset }) => {
+    const { personal } = setup((operation, { kind, offset }) => {
       const page = (nextOffset: number | null, ...items: object[]) => ({ nextOffset, items });
       const song = (catalogId: string) => ({
         kind: 'library-songs',
@@ -121,13 +121,12 @@ describe('Apple 云端媒体库收藏与个人推荐', () => {
         artistName: '王菲',
       });
       if (kind === 'songs') return offset ? page(null, song('2')) : page(100, song('1'));
-      if (kind === 'playlists')
-        return page(null, {
-          kind: 'library-playlists',
-          id: 'p.own1',
-          name: '我的歌单',
-          editable: true,
-        });
+      if (kind === 'playlists') {
+        const list = { kind: 'library-playlists', id: 'p.own1', name: '我的歌单', editable: true };
+        const liked = { kind: 'library-playlists', id: 'p.liked', name: '喜爱歌曲' };
+        const added = { ...liked, id: 'p.x', catalogId: 'pl.a1', name: '别人的歌单' };
+        return page(null, list, ...(operation === 'library' ? [added, liked] : []));
+      }
       if (kind === 'artists')
         return page(null, { kind: 'library-artists', id: 'r.1', catalogId: '3', name: '高桥优' });
       return page(null);
@@ -137,7 +136,29 @@ describe('Apple 云端媒体库收藏与个人推荐', () => {
       album: [],
       artist: ['3'],
       playlist: ['p.own1'],
+      editable: ['p.own1'],
+      liked: expect.objectContaining({ ref: { platform: 'am', id: 'p.liked' }, title: '喜爱歌曲' }),
     });
+  });
+
+  it('写自建歌单：答实际改了哪几首，新建时答歌单；不是自建歌单或目录歌曲时不发请求', async () => {
+    const { personal, calls } = setup((_operation, { op }) =>
+      op === 'create' ? { changed: [], created: 'p.new1' } : { changed: ['7'] },
+    );
+    const add = { op: 'add', id: 'p.own1', tracks: ['7', '8'] } as const;
+    expect(await personal.writePlaylist('am', add, signal)).toEqual({ changed: ['7'] });
+    expect(
+      await personal.writePlaylist('am', { op: 'create', name: '夜航' }, signal),
+    ).toMatchObject({ created: { ref: { platform: 'am', id: 'p.new1' }, title: '夜航' } });
+    for (const input of [
+      { ...add, id: 'pl.a1' },
+      { ...add, tracks: ['i.7'] },
+      { op: 'delete', id: 'pl.a1' },
+    ] as const)
+      await expect(personal.writePlaylist('am', input, signal)).rejects.toMatchObject({
+        code: 'invalid-request',
+      });
+    expect(calls).toHaveLength(2);
   });
 
   it('收藏与取消按种类写回，不是 Apple 的 ID 时不发请求', async () => {

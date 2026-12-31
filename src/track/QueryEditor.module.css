@@ -10,6 +10,8 @@
   border: var(--strokeWidthThin) solid var(--colorNeutralStrokeAlpha);
   border-radius: var(--borderRadiusMedium);
   background: var(--bg-view-control);
+  /* 着色层跟着输入元素的折行规则（`styles/global.css`） */
+  text-wrap-style: auto;
 }
 .frame:hover {
   background: var(--state-hover);

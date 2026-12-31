@@ -14,7 +14,9 @@ import type { MusicPersonalRequest } from '../../src/server/musicPersonal.ts';
 import {
   readAccountFavoriteKeys,
   readAccountFavoriteList,
+  readAccountPlaylistWritten,
   type AccountFavoriteWrite,
+  type AccountPlaylistWrite,
   type AccountFavoriteListRequest,
 } from '../../src/server/musicFavorites.ts';
 import type { MusicPlayReport } from '../../src/server/musicPlayReport.ts';
@@ -411,6 +413,20 @@ export function sourceFor(loaded: readonly LoadedSource[], platform: MusicPlatfo
         if (!capabilities.favoriteWrites?.includes(input.kind) || !source.account?.setFavorite)
           throw unsupported();
         await source.account.setFavorite(platform, input, signal);
+      });
+    },
+    writePlaylist(input: AccountPlaylistWrite, signal: AbortSignal) {
+      return guarded(async () => {
+        const limit = capabilities.playlists?.nameLimit;
+        if (limit === undefined || !source.account?.writePlaylist) throw unsupported();
+        if (input.op === 'create' && [...input.name].length > limit)
+          throw new MusicError('invalid-request');
+        const written = readAccountPlaylistWritten(
+          await source.account.writePlaylist(platform, input, signal),
+        );
+        if (!written || (input.op === 'create') !== (written.created !== undefined))
+          throw new MusicError('invalid-upstream');
+        return written;
       });
     },
     reportPlay(report: MusicPlayReport, signal: AbortSignal) {

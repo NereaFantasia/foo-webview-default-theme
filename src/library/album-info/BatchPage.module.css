@@ -20,7 +20,7 @@
   gap: var(--spacingVerticalXS) var(--spacingHorizontalM);
 }
 
-/* 右端的键向外移出内边距，文字与上面的按钮对齐；页签收成下拉时左端同样处理 */
+/* 右端的键向外移出内边距，文字与上面的按钮对齐 */
 .tools {
   display: flex;
   align-items: center;
@@ -29,20 +29,12 @@
   margin-inline-end: calc(var(--spacingHorizontalM) * -1);
 }
 
-.tools[data-tier='narrow'] {
-  margin-inline-start: calc(var(--spacingHorizontalM) * -1);
-}
-
 .tools > :first-child {
   margin-inline-end: auto;
 }
 
 .tools > :last-child {
   flex: none;
-}
-
-.titleRow {
-  min-height: 40px;
 }
 
 .titles {
@@ -65,7 +57,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacingHorizontalXS);
+  gap: var(--spacingHorizontalS);
 }
 
 /* 只露一行：宽度不够时依次藏起剩余时间、进度条与文字，不截断 */

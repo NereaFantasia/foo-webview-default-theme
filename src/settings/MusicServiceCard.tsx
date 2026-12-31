@@ -54,7 +54,7 @@ function Value({ lines }: { readonly lines: readonly ReactNode[] }) {
 
 /**
  * 「关于」里的「在线音乐服务」：后端、网易云组件、其他平台的模块、lxserver（装了或配置了才出）与最近一次播放失败，只读，排障时用
- * 卡头写正常或不可用，「复制」把这些放进剪贴板（`musicServiceReport`）。进页时重读一次在线音乐状态与组件版本，
+ * 说明行写正常或不可用，「复制」把这些放进剪贴板（`musicServiceReport`）。进页时重读一次在线音乐状态与组件版本，
  * 不轮询；后端连接与播放失败本来就跟着变
  */
 export function MusicServiceCard() {
@@ -99,12 +99,12 @@ export function MusicServiceCard() {
     failures,
   };
   // 连着、还在读第一次时不写，免得进页先闪一下不对的状态
-  const preview =
+  const serviceState =
     !connected || state.status === 'failed'
       ? t('online.serviceDown')
       : music
         ? t('online.serviceReady')
-        : null;
+        : undefined;
   const copyFailed = outcome === 'failed';
   const lx = snapshot.music && snapshot.music.lx !== 'unconfigured' ? snapshot.music : null;
   const others =
@@ -115,9 +115,8 @@ export function MusicServiceCard() {
     <SettingsExpander
       icon={<Pulse20Regular />}
       title={t('online.service')}
-      description={copyFailed ? t('settings.copyFailed') : undefined}
+      description={copyFailed ? t('settings.copyFailed') : serviceState}
       error={copyFailed}
-      preview={preview && <span className={styles.status}>{preview}</span>}
       control={({ labelId, descriptionId }) => (
         <Button
           className={viewControls.field}

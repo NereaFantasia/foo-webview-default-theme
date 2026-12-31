@@ -45,6 +45,8 @@ import {
   type MusicClient,
 } from '../../src/playback/musicClient.ts';
 import { accountFavoritesKey, startAccountFavorites } from '../../src/playback/accountFavorites.ts';
+import { FavoriteToDialogHost } from '../../src/track/FavoriteToDialog.tsx';
+import { ONLINE_ACCOUNT_CAPABILITIES, onlineAccount } from './onlineAccount.ts';
 import { playReportsKey, startPlayReports } from '../../src/playback/playReports.ts';
 import { appleMusicKey, startAppleMusic } from '../../src/playback/appleMusic.ts';
 import { musicComponentsKey, startMusicComponents } from '../../src/playback/musicComponents.ts';
@@ -359,38 +361,43 @@ function fakeClient(params: URLSearchParams): MusicClient {
       platforms: offered,
       ...(params.get('apple') === 'spatial' && { appleLoudness: true }),
       sources: musicStatusSources(offered, account).map((source) =>
-        qqPackage && source.platform === 'tx'
-          ? { ...source, module: 'qq', capabilities: netease.capabilities, account: qqAccount }
-          : kgPackage && source.platform === 'kg'
-            ? {
-                ...source,
-                module: 'kugou',
-                capabilities: kgAccount ? netease.capabilities : KUGOU_SIGNED_OUT,
-                account: kgAccount,
-              }
-            : blPackage && source.platform === 'bl'
+        params.has('playlists') && source.platform === 'wy'
+          ? {
+              ...source,
+              capabilities: { ...source.capabilities, ...ONLINE_ACCOUNT_CAPABILITIES },
+            }
+          : qqPackage && source.platform === 'tx'
+            ? { ...source, module: 'qq', capabilities: netease.capabilities, account: qqAccount }
+            : kgPackage && source.platform === 'kg'
               ? {
                   ...source,
-                  module: 'bilibili',
-                  // 各平台的能力是后端各自读出来的，分类表不与网易云共用一个数组
-                  capabilities: {
-                    ...netease.capabilities,
-                    search: [...netease.capabilities.search],
-                    videos: true,
-                  },
-                  account: blAccount,
+                  module: 'kugou',
+                  capabilities: kgAccount ? netease.capabilities : KUGOU_SIGNED_OUT,
+                  account: kgAccount,
                 }
-              : source.platform === 'am'
+              : blPackage && source.platform === 'bl'
                 ? {
                     ...source,
-                    module: 'apple',
+                    module: 'bilibili',
+                    // 各平台的能力是后端各自读出来的，分类表不与网易云共用一个数组
                     capabilities: {
-                      ...source.capabilities,
-                      audioExtension: 'm4a',
-                      mixes: ['binaural', 'downmix'],
+                      ...netease.capabilities,
+                      search: [...netease.capabilities.search],
+                      videos: true,
                     },
+                    account: blAccount,
                   }
-                : source,
+                : source.platform === 'am'
+                  ? {
+                      ...source,
+                      module: 'apple',
+                      capabilities: {
+                        ...source.capabilities,
+                        audioExtension: 'm4a',
+                        mixes: ['binaural', 'downmix'],
+                      },
+                    }
+                  : source,
       ),
       ncm: component.phase === 'installed' ? 'installed' : 'missing',
       lx: lx.phase === 'installed' ? 'ready' : 'unconfigured',
@@ -567,11 +574,13 @@ function fakeClient(params: URLSearchParams): MusicClient {
       );
       return { items, nextCursor: null, total: items.length };
     },
-    // 测试台的状态里没有平台声明能读账号收藏，页面不会来要
+    // 只有带 `playlists` 参数时网易云声明能读写账号收藏，否则页面不会来要
     accountFavorites: () => Promise.reject(new MusicClientError('unsupported')),
     savedAccountFavorites: () => Promise.resolve(null),
     accountFavoriteKeys: () => Promise.reject(new MusicClientError('unsupported')),
     setAccountFavorite: () => Promise.reject(new MusicClientError('unsupported')),
+    writeAccountPlaylist: () => Promise.reject(new MusicClientError('unsupported')),
+    ...(params.has('playlists') ? onlineAccount(log) : {}),
     reportPlay: async () => {},
     async addFavorites<K extends FavoriteKind>(input: FavoriteWriteRequest<K>) {
       log({
@@ -922,6 +931,7 @@ export function OnlineHarness({ services }: { readonly services: AppServices }) 
               </div>
             </TablePreviewContext>
             <EditContextMenu />
+            <FavoriteToDialogHost />
           </ThemeRoot>
         </CommandsContext>
       </ServicesContext>

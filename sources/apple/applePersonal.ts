@@ -6,6 +6,8 @@ import {
   type AccountFavoriteList,
   type AccountFavoriteListRequest,
   type AccountFavoriteWrite,
+  type AccountPlaylistWrite,
+  type AccountPlaylistWritten,
   type FavoriteItems,
   type FavoriteKind,
 } from '../../src/server/musicFavorites.ts';
@@ -15,6 +17,7 @@ import {
   isRecord,
   type MusicAlbum,
   type MusicPlatform,
+  type MusicPlaylist,
   type MusicTrack,
 } from '../../src/server/musicObjects.ts';
 import {
@@ -112,6 +115,11 @@ export interface ApplePersonal {
     input: AccountFavoriteWrite,
     signal: AbortSignal,
   ): Promise<void>;
+  writePlaylist(
+    platform: MusicPlatform,
+    input: AccountPlaylistWrite,
+    signal: AbortSignal,
+  ): Promise<AccountPlaylistWritten>;
   personal<K extends MusicPersonalKind>(
     platform: MusicPlatform,
     input: MusicPersonalRequest & { readonly kind: K },
@@ -170,7 +178,10 @@ export function createApplePersonal(account: AppleAccount): ApplePersonal {
     return { items, nextCursor, total };
   }
 
-  /** 自己建的歌单也能收藏，所以不列 `created` */
+  /**
+   * 自己建的歌单也能收藏，所以不列 `created`，另记在 `editable`。媒体库里既不能编辑、也没有目录 ID 的歌单只有
+   * 「喜爱歌曲」一张
+   */
   async function favoriteKeys(
     platform: MusicPlatform,
     signal: AbortSignal,
@@ -185,13 +196,30 @@ export function createApplePersonal(account: AppleAccount): ApplePersonal {
       } while (cursor !== null && ids.length < ACCOUNT_FAVORITE_KEYS_LIMIT);
       return ids;
     }
-    const [track, album, artist, playlist] = await Promise.all([
+    async function ownLists() {
+      const editable: string[] = [];
+      let liked: MusicPlaylist | null = null;
+      let cursor: string | null = null;
+      do {
+        const input = { kind: 'playlist', cursor, library: true } as const;
+        const page: AccountFavoriteList = await favorites(platform, input, signal);
+        for (const { item, created } of page.items) {
+          if (created) editable.push(item.ref.id);
+          else if (item.ref.id.startsWith('p.') && 'kind' in item && 'cover' in item)
+            liked ??= item;
+        }
+        cursor = page.nextCursor;
+      } while (cursor !== null && editable.length < ACCOUNT_FAVORITE_KEYS_LIMIT);
+      return { editable, ...(liked ? { liked } : {}) };
+    }
+    const [track, album, artist, playlist, own] = await Promise.all([
       idsOf('track'),
       idsOf('album'),
       idsOf('artist'),
       idsOf('playlist'),
+      ownLists(),
     ]);
-    return { track, album, artist, playlist };
+    return { track, album, artist, playlist, ...own };
   }
 
   async function setFavorite(
@@ -203,6 +231,36 @@ export function createApplePersonal(account: AppleAccount): ApplePersonal {
     if (!(kind === 'playlist' ? isApplePlaylistId(id) : isAppleCatalogId(id)))
       throw new MusicError('invalid-request');
     await account.call('favorite', { kind: LIBRARY_KINDS[kind], id, on }, signal);
+  }
+
+  async function writePlaylist(
+    platform: MusicPlatform,
+    input: AccountPlaylistWrite,
+    signal: AbortSignal,
+  ): Promise<AccountPlaylistWritten> {
+    if (platform !== APPLE_PLATFORM) throw new MusicError('unsupported');
+    if (input.op !== 'create' && !/^p\.[A-Za-z0-9]+$/.test(input.id))
+      throw new MusicError('invalid-request');
+    if ('tracks' in input && !input.tracks.every(isAppleCatalogId))
+      throw new MusicError('invalid-request');
+    const raw = await account.call('playlist-write', { ...input }, signal);
+    if (!isRecord(raw) || !Array.isArray(raw.changed)) throw new MusicError('invalid-upstream');
+    if (input.op !== 'create') return { changed: raw.changed };
+    if (typeof raw.created !== 'string' || !isApplePlaylistId(raw.created))
+      throw new MusicError('invalid-upstream');
+    return {
+      changed: [],
+      created: {
+        ref: { platform, id: raw.created },
+        title: input.name,
+        cover: null,
+        trackCount: 0,
+        kind: 'playlist',
+        description: null,
+        playCount: null,
+        updateNote: null,
+      },
+    };
   }
 
   /**
@@ -389,5 +447,5 @@ export function createApplePersonal(account: AppleAccount): ApplePersonal {
     return PERSONAL_LOADERS[input.kind](signal, input.seed);
   }
 
-  return { favorites, favoriteKeys, setFavorite, personal };
+  return { favorites, favoriteKeys, setFavorite, writePlaylist, personal };
 }

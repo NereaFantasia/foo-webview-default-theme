@@ -4,16 +4,25 @@ import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
 import {
   FAVORITE_KINDS,
+  PLAYLIST_WRITE_LIMIT,
   favoriteKeyOf,
   type AccountFavoriteEntry,
   type AccountFavoriteKeys,
   type AccountFavoriteList,
+  type AccountPlaylistWrite,
+  type AccountPlaylistWritten,
   type FavoriteItems,
   type FavoriteKind,
 } from '../server/musicFavorites.ts';
-import { MUSIC_PLATFORMS, type MusicPlatform, type MusicRef } from '../server/musicObjects.ts';
+import {
+  MUSIC_PLATFORMS,
+  type MusicPlatform,
+  type MusicPlaylist,
+  type MusicRef,
+} from '../server/musicObjects.ts';
 import { statusSource } from '../server/musicProtocol.ts';
-import { MusicClientError, type MusicClient, type MusicClientFailureCode } from './musicClient.ts';
+import type { AccountFavoritesClient } from './accountFavoritesClient.ts';
+import { MusicClientError, type MusicClientFailureCode } from './musicClient.ts';
 import type { MusicStatusService } from './musicStatus.ts';
 
 /** 账号里一类收藏的读取结果 */
@@ -25,6 +34,12 @@ export interface AccountFavoritesRead<K extends FavoriteKind = FavoriteKind> {
   readonly entries: readonly AccountFavoriteEntry<K>[];
   /** 平台报告的总数；还没读到第一页时为 null */
   readonly total: number | null;
+}
+
+/** 账号里能加歌的歌单 */
+export interface OwnPlaylists {
+  readonly phase: AccountFavoritesRead['phase'];
+  readonly items: readonly MusicPlaylist[];
 }
 
 /** 收藏保存在哪里：本地收藏，或曲目所属平台的账号 */
@@ -91,6 +106,27 @@ export interface AccountFavoritesService {
     item: FavoriteItems[K] | null,
     on: boolean,
   ): Promise<boolean>;
+  /** 这个平台登录着、能写自己建的歌单时是歌单名称的字数上限，否则为 null */
+  playlistNames(platform: MusicPlatform): Atom<number | null>;
+  /** 能往这张歌单里加歌、从中移除歌曲。身份表还没读到时为 false */
+  editable(platform: MusicPlatform, id: string): Atom<boolean>;
+  /** 收藏的歌曲所在的那张系统歌单，如「我喜欢的音乐」；平台没给或还没读到时为 null */
+  liked(platform: MusicPlatform): Atom<MusicPlaylist | null>;
+  /**
+   * 账号里能加歌的歌单，按平台的次序，`phase` 同 `read`。要有人 `wantOwnLists` 才会去读
+   */
+  ownLists(platform: MusicPlatform): Atom<OwnPlaylists>;
+  /** 要读自己建的歌单；返回放手函数 */
+  wantOwnLists(platform: MusicPlatform): () => void;
+  retryOwnLists(platform: MusicPlatform): void;
+  /**
+   * 写一次自己建的歌单，与收藏的写入一起排队；写成后读到的歌单与首数随即更新。曲目数不限，超过一次的上限时分批写。
+   * 失败时抛出 `MusicClientError`，在那之前写成的几批保留
+   */
+  writePlaylist(
+    platform: MusicPlatform,
+    input: AccountPlaylistWrite,
+  ): Promise<AccountPlaylistWritten>;
   /** 最近一次写失败的原因（改动已撤回）；界面读了就调 `clearNotice` */
   readonly notice: Atom<MusicClientFailureCode | null>;
   clearNotice(): void;
@@ -104,6 +140,8 @@ interface Keys {
   readonly sets: Readonly<Record<FavoriteKind, ReadonlySet<string>>>;
   /** 账号自己建的歌单 */
   readonly created: ReadonlySet<string>;
+  readonly editable: ReadonlySet<string>;
+  readonly liked: MusicPlaylist | null;
 }
 
 /** `has` 与 `placeOf` 的原子缓存超过这个数就清空重来：原子本身从状态算，清掉不影响正确性 */
@@ -127,6 +165,8 @@ const NO_KEYS: Keys = {
   phase: 'idle',
   sets: { track: new Set(), album: new Set(), artist: new Set(), playlist: new Set() },
   created: new Set(),
+  editable: new Set(),
+  liked: null,
 };
 
 const keysOf = (keys: AccountFavoriteKeys): Keys['sets'] => ({
@@ -173,10 +213,7 @@ function cached<T>(cache: Map<string, T>, key: string, make: () => T): T {
 export function startAccountFavorites(
   store: Store,
   deps: {
-    readonly client: Pick<
-      MusicClient,
-      'accountFavorites' | 'savedAccountFavorites' | 'accountFavoriteKeys' | 'setAccountFavorite'
-    >;
+    readonly client: AccountFavoritesClient;
     readonly status: Pick<MusicStatusService, 'state'>;
     /** 一项收进账号收藏写成之后调用 */
     onSaved?(kind: FavoriteKind, ref: MusicRef): void;
@@ -205,6 +242,10 @@ export function startAccountFavorites(
   const writableAtoms = new Map<string, Atom<boolean>>();
   const keySetAtoms = new Map<string, Atom<ReadonlySet<string> | null>>();
   const createdAtoms = new Map<string, Atom<boolean>>();
+  const editableAtoms = new Map<string, Atom<boolean>>();
+  const nameAtoms = new Map<string, Atom<number | null>>();
+  const likedAtoms = new Map<string, Atom<MusicPlaylist | null>>();
+  const ownAtoms = new Map<string, Atom<OwnPlaylists>>();
   let writes: Promise<unknown> = Promise.resolve();
 
   const writable = (platform: MusicPlatform, kind: FavoriteKind) =>
@@ -265,6 +306,8 @@ export function startAccountFavorites(
           phase: 'ready',
           sets: keysOf(keys),
           created: new Set(keys.created),
+          editable: new Set(keys.editable),
+          liked: keys.liked ?? null,
         });
       return true;
     } catch {
@@ -404,6 +447,69 @@ export function startAccountFavorites(
     });
   }
 
+  /** 自己建的歌单在哪一份里：收藏与云端媒体库分开的平台在媒体库里 */
+  function ownInLibrary(platform: MusicPlatform): boolean {
+    const read = store.get(status.state);
+    const source = read.status === 'ready' ? statusSource(read.music, platform) : null;
+    return source?.capabilities.library?.includes('playlist') ?? false;
+  }
+
+  /** 把一次写成了的改动反映到读到的歌单与身份表 */
+  function applyPlaylist(
+    platform: MusicPlatform,
+    input: AccountPlaylistWrite,
+    { changed, created }: AccountPlaylistWritten,
+  ): void {
+    const entry = entryOf(platform);
+    const { playlist: target } = readsOf(platform, ownInLibrary(platform));
+    const now = store.get(target);
+    const keys = store.get(entry.keys);
+    const relist = (id: string, on: boolean) => {
+      if (keys.phase !== 'ready') return;
+      const change = (set: ReadonlySet<string>) => {
+        const next = new Set(set);
+        if (on) next.add(id);
+        else next.delete(id);
+        return next;
+      };
+      store.set(entry.keys, {
+        ...keys,
+        created: ownInLibrary(platform) ? keys.created : change(keys.created),
+        editable: change(keys.editable),
+      });
+    };
+    if (created) {
+      relist(created.ref.id, true);
+      if (now.phase !== 'idle')
+        store.set(target, {
+          ...now,
+          entries: [
+            { kind: 'playlist', item: created, addedAt: null, created: true },
+            ...now.entries,
+          ],
+          total: now.total === null ? null : now.total + 1,
+        });
+      return;
+    }
+    if (input.op === 'create') return;
+    if (input.op === 'delete') {
+      relist(input.id, false);
+      const entries = now.entries.filter(({ item }) => item.ref.id !== input.id);
+      if (entries.length === now.entries.length) return;
+      store.set(target, { ...now, entries, total: now.total === null ? null : now.total - 1 });
+      return;
+    }
+    const step = input.op === 'add' ? changed.length : -changed.length;
+    store.set(target, {
+      ...now,
+      entries: now.entries.map((item) =>
+        item.item.ref.id === input.id && item.item.trackCount !== null
+          ? { ...item, item: { ...item.item, trackCount: item.item.trackCount + step } }
+          : item,
+      ),
+    });
+  }
+
   /** 身份表的去留跟着登录与能力：该读的没读过就读，不该读的清掉 */
   function syncKeys(): void {
     const read = store.get(status.state);
@@ -438,37 +544,41 @@ export function startAccountFavorites(
   });
   syncKeys();
 
+  function want(platform: MusicPlatform, kind: FavoriteKind, library = false): () => void {
+    const key = wantKey(platform, kind, library);
+    let record = wanted.get(key);
+    if (!record) {
+      record = { count: 0, round: new AbortController() };
+      wanted.set(key, record);
+      void start(platform, kind, false, library);
+      // 打开收藏页看这一家时顺带重读身份表，在别处改过的收藏也反映到心形上
+      if (kind === 'track' && keyed(platform)) void loadKeys(platform);
+    }
+    record.count += 1;
+    const mine = record;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      mine.count -= 1;
+      if (mine.count > 0) return;
+      mine.round.abort();
+      wanted.delete(key);
+      // 第一次读到一半没人要了：下次从头读
+      clear(readsOf(platform, library), kind, true);
+    };
+  }
+
+  function retry(platform: MusicPlatform, kind: FavoriteKind, library?: boolean): void {
+    const read = readOf(readsOf(platform, library), kind);
+    if (read.phase === 'failed' || (read.phase === 'ready' && read.failure))
+      void start(platform, kind, false, library);
+  }
+
   return {
     read: (platform, kind, library) => readsOf(platform, library)[kind],
-    want(platform, kind, library = false) {
-      const key = wantKey(platform, kind, library);
-      let record = wanted.get(key);
-      if (!record) {
-        record = { count: 0, round: new AbortController() };
-        wanted.set(key, record);
-        void start(platform, kind, false, library);
-        // 打开收藏页看这一家时顺带重读身份表，在别处改过的收藏也反映到心形上
-        if (kind === 'track' && keyed(platform)) void loadKeys(platform);
-      }
-      record.count += 1;
-      const mine = record;
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        mine.count -= 1;
-        if (mine.count > 0) return;
-        mine.round.abort();
-        wanted.delete(key);
-        // 第一次读到一半没人要了：下次从头读
-        clear(readsOf(platform, library), kind, true);
-      };
-    },
-    retry(platform, kind, library) {
-      const read = readOf(readsOf(platform, library), kind);
-      if (read.phase === 'failed' || (read.phase === 'ready' && read.failure))
-        void start(platform, kind, false, library);
-    },
+    want,
+    retry,
     async refresh(platform, library) {
       const reads = [
         keyed(platform) ? loadKeys(platform) : Promise.resolve(true),
@@ -524,6 +634,60 @@ export function startAccountFavorites(
         const keys = entryOf(platform).keys;
         return atom((get) => get(keys).created.has(id));
       }),
+    playlistNames: (platform) =>
+      cached(nameAtoms, platform, () =>
+        atom((get) => {
+          const read = get(status.state);
+          const source = read.status === 'ready' ? statusSource(read.music, platform) : null;
+          return (source?.account && source.capabilities.playlists?.nameLimit) ?? null;
+        }),
+      ),
+    editable: (platform, id) =>
+      cached(editableAtoms, `${platform}\0${id}`, () => {
+        const keys = entryOf(platform).keys;
+        return atom((get) => get(keys).editable.has(id));
+      }),
+    liked: (platform) =>
+      cached(likedAtoms, platform, () => {
+        const keys = entryOf(platform).keys;
+        return atom((get) => get(keys).liked);
+      }),
+    ownLists: (platform) =>
+      cached(ownAtoms, platform, () => {
+        const { keys, reads, library } = entryOf(platform);
+        return atom((get) => {
+          get(status.state);
+          const read = get((ownInLibrary(platform) ? library : reads).playlist);
+          const { editable } = get(keys);
+          return {
+            phase: read.phase,
+            items: read.entries.flatMap(({ item }) => (editable.has(item.ref.id) ? [item] : [])),
+          };
+        });
+      }),
+    retryOwnLists: (platform) => retry(platform, 'playlist', ownInLibrary(platform)),
+    wantOwnLists: (platform) => want(platform, 'playlist', ownInLibrary(platform)),
+    writePlaylist(platform, input) {
+      const { generation } = entryOf(platform);
+      const run = writes
+        .catch(() => {})
+        .then(async (): Promise<AccountPlaylistWritten> => {
+          const write = async (part: AccountPlaylistWrite) => {
+            const written = await client.writeAccountPlaylist(platform, part);
+            if (entryOf(platform).generation === generation) applyPlaylist(platform, part, written);
+            return written;
+          };
+          if (input.op !== 'add' && input.op !== 'remove') return write(input);
+          const changed: string[] = [];
+          for (let at = 0; at < input.tracks.length; at += PLAYLIST_WRITE_LIMIT) {
+            const tracks = input.tracks.slice(at, at + PLAYLIST_WRITE_LIMIT);
+            changed.push(...(await write({ ...input, tracks })).changed);
+          }
+          return { changed };
+        });
+      writes = run;
+      return run;
+    },
     set(kind, ref, item, on) {
       const { platform, id } = ref;
       const generation = entryOf(platform).generation;

@@ -23,10 +23,10 @@ export interface SettingsSelectProps<T extends string> extends SettingsCardIds {
   onChange(value: T): void;
 }
 
-// Fluent 的下拉框缺省最窄 250；设置卡里固定 220，卡窄、换到标题下面时占满一行
+// Fluent 的下拉框缺省最窄 250；设置卡里取 220，选中项的名称放不下时加宽，不折行。卡窄、换到标题下面时占满一行
 const useStyles = makeStyles({
-  root: { minWidth: 0, width: '220px' },
-  fill: { width: '100%' },
+  root: { minWidth: '220px', maxWidth: '100%', whiteSpace: 'nowrap' },
+  fill: { minWidth: 0, width: '100%' },
   option: { display: 'flex', flexDirection: 'column' },
   description: {
     color: tokens.colorNeutralForeground3,

@@ -326,6 +326,10 @@ function subset<T>(value: unknown, all: readonly T[]): T[] | null {
   return picked.length === value.length ? picked : null;
 }
 
+function readPlaylistWrites(value: unknown): { readonly nameLimit: number } | null {
+  return isRecord(value) && isInteger(value.nameLimit, 1) ? { nameLimit: value.nameLimit } : null;
+}
+
 function readAccount(value: unknown): MusicSourceAccount | null | undefined {
   if (value === null) return null;
   if (!isRecord(value) || !isNullableText(value.nickname)) return undefined;
@@ -399,6 +403,7 @@ function readStatusSource(value: unknown): MusicStatusSource | null {
   const library = given.library === undefined ? [] : subset(given.library, FAVORITE_KINDS);
   const favoriteWrites =
     given.favoriteWrites === undefined ? [] : subset(given.favoriteWrites, FAVORITE_KINDS);
+  const playlists = given.playlists === undefined ? undefined : readPlaylistWrites(given.playlists);
   const personal = given.personal === undefined ? [] : subset(given.personal, MUSIC_PERSONAL_KINDS);
   const account = readAccount(value.account);
   const brand = readBrand(value.brand);
@@ -425,6 +430,7 @@ function readStatusSource(value: unknown): MusicStatusSource | null {
     !favorites ||
     !library ||
     !favoriteWrites ||
+    playlists === null ||
     !personal ||
     typeof given.tracks !== 'boolean' ||
     typeof given.artistAlbums !== 'boolean' ||
@@ -452,6 +458,7 @@ function readStatusSource(value: unknown): MusicStatusSource | null {
       ...(favorites.length ? { favorites } : {}),
       ...(library.length ? { library } : {}),
       ...(favoriteWrites.length ? { favoriteWrites } : {}),
+      ...(playlists ? { playlists } : {}),
       ...(given.playReports ? { playReports: true } : {}),
       ...(given.download ? { download: true } : {}),
       ...(personal.length ? { personal } : {}),

@@ -1,7 +1,6 @@
 import { makeStyles, Radio, RadioGroup, tokens } from '@fluentui/react-components';
 import { useId, type ReactNode } from 'react';
 import styles from './SettingsChoice.module.css';
-import { useSettingsLayout } from './useSettingsLayout.ts';
 
 export interface SettingsChoiceOption<T extends string> {
   readonly value: T;
@@ -15,11 +14,11 @@ export interface SettingsChoiceProps<T extends string> {
   readonly options: readonly SettingsChoiceOption<T>[];
   readonly value: T;
   readonly disabled?: boolean;
-  /** 列数上限；缺省自适应，常规布局最多 5 列，紧凑布局最多 3 列 */
+  /** 列数上限，缺省 5；放不下时减列 */
   readonly columns?: number;
   /** 缩略图的宽高比，缺省 16 / 10；预览是窗口里的一带时给与那一带一致的比例 */
   readonly aspect?: string;
-  /** 常规布局下缩略图宽度上限，缺省 190；宽高比很扁的预览要放宽，才看得清里面的内容 */
+  /** 缩略图宽度上限，缺省 190；宽高比很扁的预览要放宽，才看得清里面的内容 */
   readonly tileMaxWidth?: number;
   /** 关联的标题无障碍 ID，通常由外层 Field 自动注入 */
   readonly labelId?: string | undefined;
@@ -28,10 +27,11 @@ export interface SettingsChoiceProps<T extends string> {
   onChange(value: T): void;
 }
 
-/** 常规布局下缩略图宽度上限；项数不足 5 项时限制最大宽度 */
+/** 缩略图宽度上限；不足 5 列时按它限制总宽 */
 const TILE_MAX_WIDTH = 190;
-const WIDE_COLUMNS = 5;
-const COMPACT_COLUMNS = 3;
+/** 缩略图宽度下限：再窄，下面的名称就要折成三四行 */
+const TILE_MIN_WIDTH = 96;
+const MAX_COLUMNS = 5;
 
 // Fluent 单选组容器样式，通过 makeStyles 实现网格布局
 const useStyles = makeStyles({
@@ -40,6 +40,8 @@ const useStyles = makeStyles({
     columnGap: tokens.spacingHorizontalM,
     rowGap: tokens.spacingVerticalM,
   },
+  // 右边已有列距，不再留内边距：窄列里短名称少折一次行
+  label: { paddingRight: 0 },
 });
 
 /**
@@ -59,20 +61,17 @@ export function SettingsChoice<T extends string>({
   onChange,
 }: SettingsChoiceProps<T>) {
   const classes = useStyles();
-  const { compact } = useSettingsLayout();
   const idBase = useId();
-  const count = Math.max(
-    1,
-    Math.min(columns ?? options.length, compact ? COMPACT_COLUMNS : WIDE_COLUMNS),
-  );
-  const capped = !compact && count < WIDE_COLUMNS;
+  const count = Math.max(1, Math.min(columns ?? options.length, MAX_COLUMNS));
+  const gaps = `${count - 1} * ${tokens.spacingHorizontalM}`;
   return (
     <RadioGroup
       className={classes.group}
       style={{
-        gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`,
-        ...(capped && {
-          maxWidth: `calc(${count} * ${tileMaxWidth}px + ${count - 1} * ${tokens.spacingHorizontalM})`,
+        // 列数随宽度减少，最多 `count` 列
+        gridTemplateColumns: `repeat(auto-fill, minmax(max(${TILE_MIN_WIDTH}px, (100% - ${gaps}) / ${count}), 1fr))`,
+        ...(count < MAX_COLUMNS && {
+          maxWidth: `calc(${count} * ${tileMaxWidth}px + ${gaps})`,
         }),
       }}
       aria-labelledby={labelId}
@@ -104,7 +103,7 @@ export function SettingsChoice<T extends string>({
             </label>
             <Radio
               value={option.value}
-              label={option.label}
+              label={{ className: classes.label, children: option.label }}
               disabled={off}
               input={{ id: inputId, 'aria-label': option.label }}
             />

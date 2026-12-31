@@ -5,7 +5,6 @@ import {
   SettingsChoice,
   type SettingsChoiceOption,
 } from '../../../src/settings/SettingsChoice.tsx';
-import { SettingsLayoutContext } from '../../../src/settings/useSettingsLayout.ts';
 
 type Pick = 'a' | 'b' | 'c' | 'd' | 'e';
 
@@ -16,26 +15,26 @@ const OPTIONS: readonly SettingsChoiceOption<Pick>[] = (['a', 'b', 'c', 'd', 'e'
 function render(
   options: readonly SettingsChoiceOption<Pick>[],
   value: Pick,
-  extra: { compact?: boolean; disabled?: boolean; labelId?: string } = {},
+  extra: { disabled?: boolean; labelId?: string } = {},
 ): string {
   return renderToStaticMarkup(
     <FluentProvider theme={webLightTheme}>
-      <SettingsLayoutContext.Provider value={{ compact: extra.compact ?? false }}>
-        <SettingsChoice
-          options={options}
-          value={value}
-          disabled={extra.disabled ?? false}
-          labelId={extra.labelId}
-          onChange={() => {}}
-        />
-      </SettingsLayoutContext.Provider>
+      <SettingsChoice
+        options={options}
+        value={value}
+        disabled={extra.disabled ?? false}
+        labelId={extra.labelId}
+        onChange={() => {}}
+      />
     </FluentProvider>,
   );
 }
 
 const radios = (html: string) =>
   [...html.matchAll(/<input\b[^>]*type="radio"[^>]*>/g)].map((m) => m[0]);
-const columns = (html: string) => html.match(/grid-template-columns:\s*repeat\((\d+),/)?.[1];
+/** 列数上限：每列的最小宽度取「可用宽度均分成这么多列」 */
+const columnLimit = (html: string) =>
+  html.match(/grid-template-columns:\s*repeat\(auto-fill,[^;]*\/ (\d+)\)/)?.[1];
 
 describe('SettingsChoice', () => {
   it('每个选项一个单选，选中的只有 value 那一项，缩略图对读屏隐藏', () => {
@@ -85,16 +84,13 @@ describe('SettingsChoice', () => {
     );
   });
 
-  it('宽卡按选项数分列，2 到 4 项限宽，5 项均分不限；窄卡最多 3 列', () => {
+  it('列数不超过选项数与 5，放不下时减列；不足 5 列时限宽', () => {
     const two = render(OPTIONS.slice(0, 2), 'a');
-    expect(columns(two)).toBe('2');
+    expect(columnLimit(two)).toBe('2');
     expect(two).toContain('max-width:calc(2 * 190px');
-    expect(columns(render(OPTIONS.slice(0, 4), 'a'))).toBe('4');
+    expect(columnLimit(render(OPTIONS.slice(0, 4), 'a'))).toBe('4');
     const five = render(OPTIONS, 'a');
-    expect(columns(five)).toBe('5');
+    expect(columnLimit(five)).toBe('5');
     expect(five).not.toContain('max-width');
-    expect(columns(render(OPTIONS, 'a', { compact: true }))).toBe('3');
-    expect(columns(render(OPTIONS.slice(0, 2), 'a', { compact: true }))).toBe('2');
-    expect(render(OPTIONS.slice(0, 2), 'a', { compact: true })).not.toContain('max-width');
   });
 });

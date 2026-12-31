@@ -1,0 +1,210 @@
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+}
+
+.titles {
+  display: grid;
+  min-width: 0;
+}
+
+.titles small {
+  overflow: hidden;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightRegular);
+  line-height: var(--lineHeightBase300);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find {
+  width: 100%;
+  max-width: none;
+  margin: var(--spacingVerticalS) 0;
+}
+
+/* 高度固定：查找时列表变短，对话框不跟着跳。底边渐隐，末尾的留白让最后一行能滚到渐隐之上 */
+.list {
+  height: min(392px, 50vh);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(var(--colorNeutralForeground1) calc(100% - 28px), transparent);
+}
+
+.list::after {
+  content: '';
+  display: block;
+  height: 20px;
+}
+
+.sizer {
+  position: relative;
+  width: 100%;
+}
+
+.slot {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+/* 高度与 `FavoriteToDialog.tsx` 的 `SECTION_HEIGHT` 相同 */
+.section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  margin: 0;
+  padding: 0 var(--spacingHorizontalM) 0 var(--spacingHorizontalS);
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.section > :last-child:not(:first-child) {
+  font-weight: var(--fontWeightRegular);
+}
+
+/* 高度加 2 的行距是 `FavoriteToDialog.tsx` 的 `ROW_HEIGHT` */
+.row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  width: 100%;
+  height: 52px;
+  padding: 0 var(--spacingHorizontalM) 0 var(--spacingHorizontalS);
+  border: 0;
+  border-radius: var(--borderRadiusMedium);
+  background: none;
+  background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  color: var(--colorNeutralForeground1);
+  font: inherit;
+  text-align: start;
+  cursor: default;
+  transition: --hover-tint var(--motion-faster) var(--curveLinear);
+}
+
+.row:not([data-naming]):hover {
+  --hover-tint: var(--state-hover);
+}
+
+.row:not([data-naming]):active {
+  --hover-tint: var(--state-pressed);
+}
+
+.row[aria-checked='true'] {
+  background-color: var(--bg-selected);
+}
+
+.row:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(var(--strokeWidthThick) * -1);
+}
+
+.art {
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--borderRadiusMedium);
+  color: var(--colorNeutralForeground2);
+}
+
+.art > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.heart,
+.blank {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.blank {
+  background: var(--state-hover);
+}
+
+.heart {
+  background: var(--colorBrandBackground);
+  color: var(--text-on-accent);
+}
+
+.art.heart {
+  width: 40px;
+  height: 40px;
+}
+
+.names {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.names > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.names small {
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+/* 与专辑墙多选的勾同一种画法 */
+.check {
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: var(--strokeWidthThin) solid var(--colorNeutralForeground3);
+  border-radius: var(--borderRadiusCircular);
+}
+
+[aria-checked='true'] > .check,
+[aria-checked='mixed'] > .check {
+  border-color: transparent;
+  background: var(--colorBrandBackground);
+  color: var(--text-on-accent);
+}
+
+.input {
+  flex: 1;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacingHorizontalM);
+  padding: var(--spacingVerticalL) 0;
+  color: var(--colorNeutralForeground3);
+}
+
+/* 没选歌单时也占一行：窄窗里它在按钮上方，出现时按钮不移动 */
+.chosen {
+  align-self: center;
+  min-height: 1lh;
+  margin-inline-end: auto;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  [aria-checked='true'] > .check,
+  [aria-checked='mixed'] > .check {
+    border-color: Highlight;
+  }
+}

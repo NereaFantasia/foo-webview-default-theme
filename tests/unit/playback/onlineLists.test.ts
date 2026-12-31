@@ -71,6 +71,33 @@ const page = (owner: unknown, ids: string[], nextCursor: string | null, total: n
 });
 
 describe('在线列表数据', () => {
+  it('曲目在主题里改过：去掉给出的几首并减总数；没给时有页面在看就重取，没人看就丢掉', async () => {
+    const { calls, lists, stateOf } = setup();
+    const list: OnlineList = { kind: 'playlist', ref: { platform: 'wy', id: '9' } };
+    const page = (...ids: string[]) => ({
+      owner: musicPlaylist('9'),
+      items: ids.map((id) => musicTrack(id)),
+      nextCursor: null,
+      total: ids.length,
+      discardedCount: 0,
+    });
+    const ids = () => stateOf(list)?.items.map((track) => track.ref.id);
+    const release = lists.want(list);
+    calls[0]?.answer(page('1', '2', '3'));
+    await settle();
+    lists.changed(list, new Set(['2']));
+    expect(ids()).toEqual(['1', '3']);
+    expect(stateOf(list)?.total).toBe(2);
+    lists.changed(list);
+    expect(ids()).toEqual(['1', '3']);
+    calls[1]?.answer(page('2', '1', '3'));
+    await settle();
+    expect(ids()).toEqual(['2', '1', '3']);
+    release();
+    lists.changed(list);
+    expect(stateOf(list)).toBeUndefined();
+  });
+
   it('要求核对的页面：手上那份过了一分钟时先照旧显示，再取第一页，变了才换上', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => void vi.useRealTimers());

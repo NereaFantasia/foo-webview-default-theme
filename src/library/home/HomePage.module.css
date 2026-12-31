@@ -6,7 +6,7 @@
   /* 透明滚动区单独合成，滚动时复用各行已经画好的内容 */
   will-change: scroll-position;
   scroll-timeline: --page-scroll block;
-  padding: calc(var(--spacingVerticalL) + var(--nav-inset, 0px)) var(--spacingHorizontalXL)
+  padding: calc(var(--spacingVerticalL) + var(--nav-inset, 0px)) var(--spacingHorizontalXXL)
     calc(var(--spacingVerticalL) + var(--player-inset, 0px));
   scroll-padding-top: var(--nav-inset, 0px);
   scroll-padding-bottom: var(--player-inset, 0px);

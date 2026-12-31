@@ -38,7 +38,7 @@ export interface SettingsExpanderProps {
   readonly control?: (ids: SettingsCardIds) => ReactNode;
   /** 主控件要占宽度（下拉框）：卡窄时换到标题下面、占满一行 */
   readonly field?: boolean;
-  /** 箭头前面的预览，不能操作，读屏不念 */
+  /** 箭头前面的预览，不能操作，读屏不念。卡头有控件时，状态写在说明行，不放在这里 */
   readonly preview?: ReactNode;
   /** 展开区。没有（null 或 false）时没有箭头，这张卡就和设置卡一样 */
   readonly children?: ReactNode;

@@ -32,6 +32,13 @@ body {
   background: transparent;
   /* 界面文字默认不能选：Ctrl+A、拖动都不会把整页选中。要让人复制的文字单独写 user-select: text */
   user-select: none;
+  /* 折行时末行不只剩一个字 */
+  text-wrap: pretty;
+}
+
+/* 输入时不为末行重排前面的行 */
+textarea {
+  text-wrap-style: auto;
 }
 
 /* 按键按住时缩小（`motion/pressMotion.ts`）。静止的文字对齐整像素，缩放中不对齐，切换的一刻会跳将近 1 像素；

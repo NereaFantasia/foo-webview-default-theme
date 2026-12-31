@@ -143,8 +143,9 @@ func allowed(method string, address *url.URL) bool {
 		id, next := strings.CutPrefix(path, nextTracksPath)
 		return method == http.MethodGet ||
 			method == http.MethodPost && (path == stationPath || path == favoritesPath || path == libraryAddPath ||
+				path == libraryPath+"playlists" || playlistTracks.MatchString(path) ||
 				next && stationID.MatchString(id)) ||
-			method == http.MethodDelete && (path == favoritesPath || libraryEntry.MatchString(path))
+			method == http.MethodDelete && (path == favoritesPath || libraryEntry.MatchString(path) || playlistTracks.MatchString(path))
 	case activityHost:
 		return method == http.MethodPost && address.EscapedPath() == activityPath
 	case "amp.shazam.com", accountHost, "play-edge.itunes.apple.com", "fpinit.itunes.apple.com":

@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startMusicService } from '../../music/musicService.ts';
 import { MusicError } from '../../../src/server/musicError.ts';
 import { ACCOUNT_PROFILE } from '../../../tests/fixtures/accountProfile.ts';
-import { musicTrack } from '../../../tests/fixtures/music.ts';
+import { musicPlaylist, musicTrack } from '../../../tests/fixtures/music.ts';
+import type { AccountPlaylistWrite } from '../../../src/server/musicFavorites.ts';
+import type { MusicPlatform } from '../../../src/server/musicObjects.ts';
 import {
   MUSIC_SOURCE_PROTOCOL,
   type MusicSource,
@@ -521,6 +523,47 @@ describe('来源包', () => {
     favoriteKeys.mockResolvedValueOnce({ ...keys, track: [''] });
     expect(await call('/music/account-favorite-keys', { platform: 'tx' })).toMatchObject({
       error: { code: 'invalid-upstream' },
+    });
+  });
+
+  it('写自建歌单交给包并核对答复；没声明能写的平台答不支持，名称超长或请求格式不对时答请求无效', async () => {
+    const created = musicPlaylist('9', { ref: { platform: 'tx', id: '9' }, title: '夜航' });
+    const writePlaylist = vi.fn(async (_platform: MusicPlatform, input: AccountPlaylistWrite) =>
+      input.op === 'create' ? { changed: [], created } : { changed: ['1'] },
+    );
+    const provide = async (playlists?: { readonly nameLimit: number }) => {
+      const capabilities = { ...CAPABILITIES, ...(playlists ? { playlists } : {}) };
+      FIXTURES.qq = () =>
+        fakeSource({
+          platforms: () => [{ platform: 'tx', capabilities, account: null }],
+          account: { profile: vi.fn(), checkIn: vi.fn(), writePlaylist },
+        });
+      const call = await service([await sourcePackage('qq')]);
+      return (body: Record<string, unknown>) =>
+        call('/music/account-playlist-write', { platform: 'tx', ...body });
+    };
+    const write = await provide({ nameLimit: 4 });
+    expect(await write({ op: 'add', id: '9', tracks: ['1', '2'] })).toMatchObject({
+      success: true,
+      data: { changed: ['1'] },
+    });
+    expect(await write({ op: 'create', name: '夜航' })).toMatchObject({
+      success: true,
+      data: { created: { title: '夜航' } },
+    });
+    for (const body of [
+      { op: 'create', name: '超过了四个字' },
+      { op: 'create', name: ' ' },
+      { op: 'add', id: '9', tracks: [] },
+      { op: 'add', id: '9', tracks: ['1', '1'] },
+      { op: 'delete', id: '9', tracks: ['1'] },
+      { op: 'rename', id: '9', name: '夜航' },
+    ])
+      expect(await write(body)).toMatchObject({ error: { code: 'invalid-request' } });
+    expect(writePlaylist).toHaveBeenCalledTimes(2);
+    const refused = await provide();
+    expect(await refused({ op: 'delete', id: '9' })).toMatchObject({
+      error: { code: 'unsupported' },
     });
   });
 
