@@ -57,6 +57,16 @@ describe('哪些元素算', () => {
     expect(region('bleed')?.veiled).toBe(false);
   });
 
+  it('一次只显示一句的歌词：区域是这一句的外框，居中；没有显示时没有', () => {
+    const element = place('focus-lyrics', [10, 20, 1440, 810]);
+    const stage = document.createElement('div');
+    element.append(stage);
+    expect(region('line')).toBeUndefined();
+    stage.dataset['focusBox'] = '800 200';
+    expect(region('line')).toMatchObject({ x: 320, y: 305, width: 800, height: 200 });
+    expect(region('lyrics')).toBeUndefined();
+  });
+
   it('舞台上只有侧栏里的歌词与队列算', () => {
     const stage = document.createElement('div');
     stage.dataset['stage'] = 'coverflow';

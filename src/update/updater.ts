@@ -2,15 +2,13 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { log } from '../diagnostics/eventLog.ts';
 import {
-  defineConfigPref,
-  oneOf,
   startConfigPrefs,
   type ConfigPersistence,
   type ConfigPrefFace,
 } from '../host/configPref.ts';
 import type { ConfigWriter } from '../host/configWrite.ts';
 import { hostCommand } from '../host/hostCall.ts';
-import { isNightlyVersion } from '../kit/nightlyVersion.ts';
+import { isNightlyPlugin, isNightlyVersion } from '../kit/nightlyVersion.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
 import type { BackendBootstrap } from './backendBootstrap.ts';
@@ -23,6 +21,7 @@ import {
   ROOT_URL,
   compareVersions,
   readRelease,
+  type PluginCandidate,
   type PublishedKey,
   type RootPayload,
 } from './contract.ts';
@@ -39,14 +38,22 @@ import {
   type Pointer,
   type VersionRef,
 } from './loaderContract.ts';
-import { pluginPayload } from './pluginRelease.ts';
+import { offersPlugin, pluginCandidates, pluginPayload } from './pluginRelease.ts';
 import { fetchText, fetchVerified, type ReleaseHttp, type StepProgress } from './releaseFetch.ts';
 import { selectRelease, selectRollback, type SelectionLimit } from './releaseSelection.ts';
 import { installedThemes, keptStable } from './installedThemes.ts';
 import { cleanComponents, cleanVersions, type CleanupHost } from './versionCleanup.ts';
-import { INITIAL_TRUST, acceptRoot } from './rootTrust.ts';
+import { INITIAL_TRUST, acceptNightlyRoot, acceptRoot } from './rootTrust.ts';
 import { startRunMarker, type RunMarker, type RunMarkerHost } from './runMarker.ts';
 import { templateFiles, type TemplateFileHost, type TemplateFiles } from './templateFiles.ts';
+import {
+  AUTO_UPDATE,
+  EFFECTIVE_UPDATE_MODE,
+  UPDATE_CHANNEL,
+  UPDATE_MODE,
+  type UpdateChannel,
+  type UpdateMode,
+} from './updatePrefs.ts';
 import {
   UpdateStateError,
   initialUpdateState,
@@ -70,31 +77,6 @@ import {
  * 不自行重启宿主；从每日构建换回较低的正式版只由用户发起
  */
 
-/** 兼容旧版布尔更新开关；未配置新版模式键时，布尔真回退为 auto，其余回退为 off */
-export const AUTO_UPDATE = defineConfigPref('defaultTheme.update.auto', false, (value) =>
-  typeof value === 'boolean' ? value : undefined,
-);
-export const UPDATE_MODES = ['off', 'notify', 'auto'] as const;
-/** 更新策略模式：off 仅手动触发，notify 定时检查仅提示，auto 定时检查并就绪下载；均不执行自动重启 */
-export type UpdateMode = (typeof UPDATE_MODES)[number];
-/** 未显式持久化时为 null，根据旧版配置推算回退值 */
-export const UPDATE_MODE = defineConfigPref<UpdateMode | null>(
-  'defaultTheme.update.mode',
-  null,
-  oneOf(UPDATE_MODES),
-);
-/** 生效的更新模式：显式配置优先，没有时由旧版布尔开关推算 */
-export const EFFECTIVE_UPDATE_MODE = atom<UpdateMode>(
-  (get) => get(UPDATE_MODE.atom) ?? (get(AUTO_UPDATE.atom) ? 'auto' : 'off'),
-);
-export const UPDATE_CHANNELS = ['stable', 'nightly'] as const;
-/** 更新渠道：nightly 在正式版之外另收每日构建 */
-export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
-export const UPDATE_CHANNEL = defineConfigPref<UpdateChannel>(
-  'defaultTheme.update.channel',
-  'stable',
-  oneOf(UPDATE_CHANNELS),
-);
 /** 触发检查的动作语义：包含定时轮询、手动检查、即时安装、状态重置恢复，以及重启后接着做没完成的更新 */
 type CheckKind = 'scheduled' | 'manual' | 'install' | 'reset' | 'resume';
 
@@ -143,6 +125,8 @@ export type UpdateStatus =
       readonly latest: string;
       readonly limit: SelectionLimit;
       readonly pluginRange: string | null;
+      /** 要先换回正式版组件，才能换回这个正式版主题 */
+      readonly rollback?: true;
     }
   /** 仅状态损坏时允许就地重置；其余限制须由用户手动修复且保留故障版本记录 */
   | {
@@ -204,9 +188,9 @@ export interface UpdaterService {
   reset(): Promise<void>;
   /**
    * 重启 foobar2000，未能重启时答 false。更新还差几步时先经 `consent` 征得同意，再记下进度供下次启动
-   * 接着做；用户取消答 true
+   * 接着做；用户取消答 true。`component` 表示主题换好后接着更新组件
    */
-  restart(): Promise<boolean>;
+  restart(component?: boolean): Promise<boolean>;
   /**
    * 接着做上次重启前没完成的更新：不论更新方式都下载下一步。此后到 `leaveRelay` 为止，`restart` 不再
    * 征求同意。`round` 是到这次启动为止的进度
@@ -216,8 +200,8 @@ export interface UpdaterService {
   dispose(): void;
 }
 
-/** 用户确认之后已自动重启的次数与已换上的版本 */
-export type RelayRound = Pick<ResumeRecord, 'restarts' | 'done'>;
+/** 用户确认之后已自动重启的次数、已换上的版本，以及主题换好后要不要接着更新组件 */
+export type RelayRound = Pick<ResumeRecord, 'restarts' | 'done' | 'component'>;
 
 export interface RestartConsent {
   /** 要更新到的版本 */
@@ -231,6 +215,8 @@ export interface UpdatePublication {
   readonly revokedKeys: readonly string[];
   /** 每日构建的清单原文；渠道是正式版时为 null，这次没取到时省略 */
   readonly nightly?: string | null;
+  /** 两份清单里的组件候选，见 `pluginCandidates` */
+  readonly plugins: readonly PluginCandidate[];
 }
 
 const FIRST_CHECK_MS = 60_000;
@@ -371,13 +357,15 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
     | { readonly state: UpdateState; readonly payload: RootPayload; readonly text: string }
     | UpdateFailure
   > {
-    const known = state.nightly ?? INITIAL_TRUST;
-    // 每日构建的钥在正式版的清单里吊销
-    const revokedKeys = [...new Set([...known.revokedKeys, ...state.trust.revokedKeys])];
     const root = await fetchText(host.http, NIGHTLY_ROOT_URL, ROOT_LIMIT);
     alive();
     if (!root.ok) return root.problem;
-    const decision = await acceptRoot({ ...known, revokedKeys }, root.value, nightlyKeys);
+    const decision = await acceptNightlyRoot(
+      state.nightly ?? INITIAL_TRUST,
+      state.trust,
+      root.value,
+      nightlyKeys,
+    );
     alive();
     if (decision.kind === 'manual') return 'invalid';
     if (decision.kind !== 'accepted') return decision.kind;
@@ -437,9 +425,9 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
     const root = await fetchText(host.http, ROOT_URL, ROOT_LIMIT);
     checkedAt = now();
     if (!root.ok) {
-      // 断网时用本机留着的正式版换回
+      // 断网时用本机留着的正式版换回；组件也要换回时必须联网
       const kept =
-        kind === 'install' && channel === 'stable'
+        kind === 'install' && channel === 'stable' && !isNightlyPlugin(startup.plugin)
           ? await keptStable(files, host, startup.session.version, state.trust.revoked)
           : null;
       if (!kept) return idle(root.problem);
@@ -463,7 +451,6 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
     // 根清单先原子落盘更新信任集与撤回表，随后按已校验清单执行版本筛选与下载
     await saveUpdateState(files, state);
     const { payload } = decision;
-    const published = { text: root.value, payload, revokedKeys: decision.state.revokedKeys };
     let nightly: RootPayload | null = null;
     let nightlyText: string | null = null;
     let nightlyFailure: UpdateFailure | null = null;
@@ -473,7 +460,13 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
       else ({ state, payload: nightly, text: nightlyText } = answer);
     }
     // 两份清单一起公布：先公布正式版的那份，后端会以为渠道已换回正式版
-    store.set(publication, nightlyFailure ? published : { ...published, nightly: nightlyText });
+    store.set(publication, {
+      text: root.value,
+      payload,
+      revokedKeys: state.trust.revokedKeys,
+      ...(nightlyFailure === null && { nightly: nightlyText }),
+      plugins: pluginCandidates(payload, nightly),
+    });
     const changelog = nightly?.changelog ?? payload.changelog;
     // 变更日志后置拉取，避免非关键网络请求阻塞检查流程
     queue = queue.then(() => feed.refresh(host.http, changelog));
@@ -512,14 +505,7 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
       pending: pending?.v ?? null,
       target: choice.kind === 'install' ? choice.candidate.version : null,
     });
-    if (rollback)
-      choice = {
-        kind: 'install',
-        candidate: rollback,
-        latest: rollback.version,
-        limit: null,
-        pluginRange: null,
-      };
+    if (rollback) choice = rollback;
     if (choice.kind === 'current') return idle(nightlyFailure, false, nightlyFailure !== null);
     if (choice.kind === 'blocked')
       return show({
@@ -527,6 +513,7 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
         latest: choice.latest,
         limit: choice.limit,
         pluginRange: choice.pluginRange,
+        ...(rollback && { rollback: true }),
       });
     const { candidate } = choice;
     const downloaded =
@@ -535,7 +522,8 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
         ?.releaseSha256 === candidate.releaseSha256;
     const download =
       kind === 'install' ||
-      (!rollback && (kind === 'resume' || store.get(EFFECTIVE_UPDATE_MODE) === 'auto'));
+      kind === 'resume' ||
+      (!rollback && store.get(EFFECTIVE_UPDATE_MODE) === 'auto');
     if (!download && !downloaded)
       return show({
         phase: 'available',
@@ -638,7 +626,12 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
   }
 
   /** 记不下来只是下次启动不会接着做，不影响这次重启 */
-  async function remember(startup: ConfirmedStartup, target: string, last: boolean): Promise<void> {
+  async function remember(
+    startup: ConfirmedStartup,
+    target: string,
+    last: boolean,
+    component = relayed?.component,
+  ): Promise<void> {
     await saveResume(templateFiles(host.file, startup.directory, alive), {
       theme: startup.session.version.v,
       plugin: startup.plugin,
@@ -646,6 +639,7 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
       restarts: relayed ? relayed.restarts + 1 : 0,
       done: relayed?.done ?? [],
       last,
+      ...(component && { component }),
     }).catch(() => {});
   }
   function agreed(latest: string): Promise<boolean> {
@@ -661,10 +655,11 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
     });
   }
 
-  /** 最近一次接受的根清单里，比正在用的组件更新的各版安装包目录名；没有检查过时为空，要装时重新下载 */
+  /** 最近一次接受的清单里还可以安装的各版组件的安装包目录名；没有检查过时为空，要装时重新下载 */
   function neededPlugins(plugin: string): string[] {
-    return (store.get(publication)?.payload.plugins ?? [])
-      .filter((item) => compareVersions(item.version, plugin) === 1)
+    const stable = store.get(UPDATE_CHANNEL.atom) === 'stable';
+    return (store.get(publication)?.plugins ?? [])
+      .filter((item) => offersPlugin(item.version, plugin, stable))
       .map(pluginPayload);
   }
 
@@ -754,6 +749,7 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
         show({ phase: 'maintenance' });
         try {
           if (unfinished(previous)) await remember(startup, previous.latest, false);
+          else if (relayed?.component) await remember(startup, startup.session.version.v, false);
           await action();
         } catch (error) {
           await clearResume(files, host.file);
@@ -784,14 +780,15 @@ export function startUpdater(store: Store, options: UpdaterOptions = {}): Update
         const current = store.get(status);
         if (current.phase === 'manual' && current.reason === 'state') return check('reset');
       }),
-    async restart() {
+    async restart(component = false) {
       const current = store.get(status);
       if (maintaining || current.phase === 'maintenance') return false;
       const startup = store.get(confirmedStartupAtom);
       if (startup && current.phase === 'ready') {
-        const more = unfinished(current);
+        const more = component || relayed?.component === true || unfinished(current);
         if (more && relayed === null && !(await agreed(current.latest))) return true;
-        if (more || relayed !== null) await remember(startup, current.latest, !more);
+        if (more || relayed !== null)
+          await remember(startup, current.latest, !more, component || undefined);
       }
       return leaving(() => hostCommand(() => host.misc.restart()));
     },

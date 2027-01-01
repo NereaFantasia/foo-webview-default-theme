@@ -1,5 +1,5 @@
 import type { LibraryTrackPartial } from 'foo-webview-sdk';
-import { simplifyChars } from '../lyrics/online/simplifiedChars.ts';
+import { simplifyChars } from '../kit/simplifiedChars.ts';
 import type { MusicAlbum, MusicArtistCredit, MusicTrack } from '../server/musicObjects.ts';
 
 // 不同平台的同一首歌、同一张专辑：几个平台合在一起列出时据此去重，也用来在别的平台上找同一首
@@ -13,14 +13,14 @@ function folded(text: string): string {
 /** 两种写法指同一种版本时按同一个名字比，如 Live 与现场版 */
 const VERSIONS: readonly (readonly [name: string, pattern: RegExp])[] = [
   ['live', /\blive\b|现场|演唱会|音乐会/],
-  ['instrumental', /\binst(?:rumentals?)?\b|off ?vocal|karaoke|伴奏|纯音乐/],
+  ['instrumental', /\binst(?:rumentals?)?\b|off ?vocal|karaoke|カラオケ|accompaniment|伴奏|纯音乐/],
   ['remix', /remix|\bmix\b|\bdj\b|混音/],
   ['acoustic', /acoustic|unplugged|不插电/],
   ['demo', /\bdemo\b|小样/],
   ['cover', /\bcover\b|翻唱|翻自/],
 ];
-/** 其余的版本说明按原文比，如 Taylor's Version、Radio Edit、女声版 */
-const OTHER_VERSION = /version|\bver\b|\bedit\b|版|sped|slowed|reprise|extended/;
+/** 其余的版本说明按原文比，如 Taylor's Version、Radio Edit、TV Size、女声版 */
+const OTHER_VERSION = /version|\bver\b|\bedit\b|\bsize\b|版|sped|slowed|reprise|extended/;
 const FEATURING = /^(?:feat|ft|featuring|with)\b/;
 /** 只说明介质，内容与原版相同 */
 const PRESSING = /黑胶|\bvinyl\b/;
@@ -28,7 +28,7 @@ const PRESSING = /黑胶|\bvinyl\b/;
 /** 有名字的作品：曲目或专辑 */
 type Titled = Pick<MusicTrack, 'title' | 'aliases'>;
 
-interface Title {
+export interface Title {
   /** 去掉译名、客串与版本说明后的名字 */
   readonly name: string;
   /** 版本说明，按类归一后排好序 */
@@ -44,7 +44,7 @@ const hasLetters = (text: string) => /[^\p{P}\p{S}\s]/u.test(text);
  * 比标题用的写法。括号里与破折号后的译名、客串艺人与介质不计，版本说明计入：
  * 「orion (猎户座)」与「orion」相同，「晴天 (Live)」与「晴天」不同
  */
-function readTitle(title: string): Title {
+export function readTitle(title: string): Title {
   const text = simplifyChars(title.normalize('NFKC')).toLowerCase().replace(RELEASE_SUFFIX, '');
   const versions = new Set<string>();
   const note = (_: string, content: string) => {
@@ -57,6 +57,7 @@ function readTitle(title: string): Title {
   const bare = text
     .replace(/[([【]([^)\]】]*)[)\]】]/g, note)
     .replace(/(?:\s-\s|-(?=live\b))(.+)$/, note)
+    .replace(/_(inst(?:rumental)?|off ?vocal)$/, note)
     .replace(/\s(?:feat|ft|featuring)\b.*$/, '')
     .replace(/\s+/g, '');
   // 全在括号里的标题没有别的名字可比
@@ -176,6 +177,10 @@ export function sameTrack(a: MusicTrack, b: MusicTrack): boolean {
   const gap = durationGap(a, b);
   return gap !== null && gap < EXACT_SLACK_MS && differInScript(a.artists, b.artists);
 }
+
+/** 标题写明是没有人声的版本：伴奏、Instrumental、Off Vocal 等 */
+export const isInstrumentalTitle = (title: string) =>
+  readTitle(title).versions.split('\n').includes('instrumental');
 
 /** 整个标题相同，别名与译名也算；不比艺人 */
 export const sameAlbumTitle = (a: MusicAlbum, b: MusicAlbum) => shareTitle(a, b, 'whole');

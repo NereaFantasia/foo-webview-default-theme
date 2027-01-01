@@ -14,7 +14,7 @@ test('侧边栏的歌曲能点，进来按艺术家排整库；页头写首数�
   page,
 }) => {
   const songs = await openSongs(page);
-  await expect(songs.subtitle).toHaveAttribute('data-tip', /^8 首 · \d+ 分钟$/);
+  await expect(songs.subtitle).toHaveAttribute('data-tip', /^8 首\u2003\d+ 分钟$/);
   expect(await songs.titles()).toEqual([
     'Workinonit',
     'Time: The Donut of the Heart',

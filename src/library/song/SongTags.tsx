@@ -22,6 +22,7 @@ import { infoSectionNotice } from '../../track/info/trackInfoRows.ts';
 import { tagEditsKey, type TagEdit, type TagEditOutcome } from '../../track/tagEdits.ts';
 import { SongTagForm } from './SongTagForm.tsx';
 import styles from './SongTags.module.css';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 const useStyles = makeStyles({
   icon: { minWidth: '28px', width: '28px', height: '28px' },
@@ -37,18 +38,20 @@ interface TagProps {
   readonly track: LibraryTrack;
 }
 
-/** 「全部标签」：默认收起，标题后写字段数 */
+/** 「全部标签」：默认收起，标题后写字段数与标签从哪里读来 */
 export function SongTags(props: TagProps) {
   const { state, t, tags, track } = props;
   const edits = useAtomValueRawSync(useService(tagEditsKey).edits);
   const edit = edits.get(track.handle);
   const editing = edit?.phase === 'editing' || (edit?.phase === 'saving' && edit.draft.length > 0);
   const notice = infoSectionNotice(state, 'tags');
+  const count = t('trackInfo.tagCount', { count: tags.length });
+  const source = t(state.tagSource === 'file' ? 'trackInfo.fileTags' : 'trackInfo.hostTags');
   return (
     <InfoFold
       title={t('trackInfo.tags')}
       name="tags"
-      note={t('trackInfo.tagCount', { count: tags.length })}
+      note={notice ? count : `${count}${FACT_GAP}${source}`}
       // 上次离开时还在编辑，或有还没看到的结果
       startOpen={edit !== undefined}
     >
@@ -114,7 +117,6 @@ const RESULTS: Readonly<Partial<Record<TagEditOutcome, MessageKey>>> = {
 };
 
 function TagList({
-  state,
   service,
   t,
   tags,
@@ -152,9 +154,6 @@ function TagList({
         {key(t('tagEdit.edit'), <Edit16Regular />, () => void edits.begin(track), busy)}
         {key(t('trackInfo.copyTags'), <Copy16Regular />, () => void service.copyTags())}
         {key(t('trackInfo.refresh'), <ArrowSync16Regular />, () => service.refresh())}
-        <span className={styles.source}>
-          {t(state.tagSource === 'file' ? 'trackInfo.fileTags' : 'trackInfo.hostTags')}
-        </span>
       </div>
       {edit && result && (
         <PageNotice

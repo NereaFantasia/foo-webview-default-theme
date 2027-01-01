@@ -25,7 +25,7 @@ export const contextMenuZhCN: Record<keyof typeof contextMenuEn, string> = {
   'context.sendToMore': '更多播放列表…',
   'context.sendToTitle': '发送到播放列表',
   'context.sendToFind': '查找播放列表',
-  'context.sendToNoMatch': '没有名字匹配的播放列表',
+  'context.sendToNoMatch': '没有匹配的播放列表',
   'context.albumUnavailable': '媒体库中没有对应的专辑',
   'context.playNextShuffled': '播放顺序为随机或乱序时不可用',
   'context.ratingUnavailable': '所选曲目包含不能评分的非本地文件',

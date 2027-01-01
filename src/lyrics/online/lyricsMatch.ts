@@ -3,9 +3,12 @@
 // 提交 53a2f81 的 Searchers/Helpers/CompareHelper.cs 及其 MatchHelpers/NameMatch.cs、ArtistMatch.cs、DurationMatch.cs
 // 改动：改写为 TypeScript；繁转简改用 OpenCC 的单字表（原版先过一遍 Microsoft 的繁简转换库）；
 // 两处原版永远不中的判断按本意改正：「群星、Various」那条改成与小写后的艺人名比较（原版拿 "Various" 比小写后的名字）；
-// 匹配「曲名 - 注记」与「曲名 (注记)」时，破折号转括号仅在改写侧补齐闭合右括号以保持结构平衡
+// 匹配「曲名 - 注记」与「曲名 (注记)」时，破折号转括号仅在改写侧补齐闭合右括号以保持结构平衡；
+// 时长相差 1 秒上下看作相同，1.5 到 3.5 秒的记分提高；曲名连同别名一起比，署名拆开连写与括号里的名字再比，
+// 对不上的署名在有旁证时不计，版本说明不同的不算同一首；候选按总分排，不按档
 import type { LyricsCandidate, LyricsQuery } from './lyricsSource.ts';
-import { simplifyChars } from './simplifiedChars.ts';
+import { simplifyChars } from '../../kit/simplifiedChars.ts';
+import { readTitle, type Title } from '../../track/sameRecording.ts';
 
 /** 单项（曲名、艺人、时长）的档，分别记 7、6、5、4、2、0 分 */
 export type PartLevel = 'perfect' | 'veryHigh' | 'high' | 'medium' | 'low' | 'none';
@@ -199,15 +202,16 @@ export function compareArtist(
   return 'none';
 }
 
+/** 有的平台只给整秒，同一录音因此最多相差约 1 秒。毫秒 */
+const SAME_LENGTH_MS = 1100;
+
 /** 时长（毫秒）的档；任一边未知（0）答 null */
 export function compareDuration(first: number, second: number): PartLevel | null {
   if (first <= 0 || second <= 0) return null;
   const diff = Math.abs(Math.round(first) - Math.round(second));
   if (diff === 0) return 'perfect';
-  if (diff < 300) return 'veryHigh';
-  if (diff < 700) return 'high';
-  if (diff < 1500) return 'medium';
-  if (diff < 3500) return 'low';
+  if (diff <= SAME_LENGTH_MS) return 'veryHigh';
+  if (diff < 3500) return 'medium';
   return 'none';
 }
 
@@ -215,43 +219,154 @@ export function compareDuration(first: number, second: number): PartLevel | null
 const splitQueryArtists = (names: readonly string[]) => names.flatMap((name) => name.split(', '));
 
 const pointsOf = (level: PartLevel | null) => (level === null ? 0 : PART_POINTS[level]);
+const atLeast = (level: PartLevel | null, floor: PartLevel) =>
+  pointsOf(level) >= PART_POINTS[floor];
+
+/** Apple 给单曲与 EP 的专辑名加的后缀，别家没有 */
+const withoutRelease = (album: string) => album.replace(/\s-\s(?:single|ep)$/i, '');
+
+let lastQuery: { readonly title: string; readonly read: Title } | null = null;
+
+/** 整库匹配时同一个曲名要连着比几千次，保留上一次读出的结果 */
+function readQueryTitle(title: string): Title {
+  if (lastQuery?.title !== title) lastQuery = { title, read: readTitle(title) };
+  return lastQuery.read;
+}
+
+/** 曲名的档：在候选的曲名与别名里取最像的一个。去掉译名、客串与版本说明后相同的至少是很高 */
+function compareTitle(title: string, candidate: LyricsCandidate): PartLevel {
+  let best: PartLevel = 'none';
+  for (const name of [candidate.title, ...(candidate.aliases ?? [])]) {
+    let level = compareName(title, name);
+    if (level === null) continue;
+    if (!atLeast(level, 'veryHigh') && readQueryTitle(title).name === readTitle(name).name)
+      level = 'veryHigh';
+    if (atLeast(level, best)) best = level;
+  }
+  return best;
+}
+
+const SCRIPTS = [
+  /\p{Script=Latin}/u,
+  /\p{Script=Han}/u,
+  /[\p{Script=Hiragana}\p{Script=Katakana}]/u,
+  /\p{Script=Hangul}/u,
+];
+const shareScript = (a: string, b: string) =>
+  SCRIPTS.some((script) => script.test(a) && script.test(b));
+
+const NAME_SEPARATORS = /[,、;/&×()[\]]|\b(?:cv|feat|ft|vs)\b[.:]?|\sx\s/;
+const FEATURED = /\b(?:feat|ft|featuring)\b\.?\s+([^()[\]]+)/i;
+
+/** 署名与曲名的客串里出现的各个名字：连写的拆开，括号里的声优与另一种写法也各算一个，去掉标点与空白 */
+function namesOf(credits: readonly string[], title: string): readonly string[] {
+  const names = new Set<string>();
+  for (const credit of [...credits, FEATURED.exec(title)?.[1] ?? '']) {
+    const text = toSimplified(credit.normalize('NFKC')).toLowerCase();
+    for (const part of [text, ...text.split(NAME_SEPARATORS)])
+      names.add(part.replace(/[\p{P}\p{S}\s]+/gu, ''));
+  }
+  names.delete('');
+  return [...names];
+}
+
+/** 中文名与外文名连写成一个，如「G.E.M.邓紫棋」与「邓紫棋」。同一种文字的包含关系不算：Killer Queen 不是 Queen */
+const joinedWith = (long: string, short: string) =>
+  short.length > 1 && long.includes(short) && !shareScript(long.replace(short, ''), short);
+
+/** 署名的档。`foreign` 是两边用的文字完全不同，对不上可能只因为一边是译名。曲名不像时只粗略比整个名字 */
+function compareCredits(
+  query: LyricsQuery,
+  candidate: LyricsCandidate,
+  known: boolean,
+): { readonly level: PartLevel; readonly foreign: boolean } {
+  const level = compareArtist(splitQueryArtists(query.artists), candidate.artists) ?? 'none';
+  if (!known || atLeast(level, 'veryHigh')) return { level, foreign: false };
+  const ours = namesOf([...query.artists, ...query.albumArtists], query.title);
+  const theirs = namesOf(candidate.artists, candidate.title);
+  if (ours.some((name) => theirs.includes(name))) return { level: 'veryHigh', foreign: false };
+  if (atLeast(level, 'high')) return { level, foreign: false };
+  if (ours.some((a) => theirs.some((b) => joinedWith(a, b) || joinedWith(b, a))))
+    return { level: 'high', foreign: false };
+  const named = ours.length > 0 && theirs.length > 0;
+  return { level, foreign: named && !shareScript(ours.join(''), theirs.join('')) };
+}
+
+/** 两边写明的版本不同，或一边是伴奏。只有一边写了版本时，时长相同而专辑没有对不上的当作另一边漏写 */
+function otherVersion(
+  query: LyricsQuery,
+  candidate: LyricsCandidate,
+  sameLength: boolean,
+  sameAlbum: boolean,
+): boolean {
+  const ours = readQueryTitle(query.title).versions.split('\n');
+  const theirs = readTitle(candidate.title).versions.split('\n');
+  if (ours.join() === theirs.join()) return false;
+  if (ours.includes('instrumental') !== theirs.includes('instrumental')) return true;
+  if (ours.join() && theirs.join()) return true;
+  return !sameLength || (candidate.album !== '' && !sameAlbum);
+}
+
+/** 署名对不上时，靠专辑或文字不同来旁证，两边的时长最多相差这么多，毫秒 */
+const WITNESS_LENGTH_MS = 2500;
+/** 署名没有核对上的，最高到 high */
+const UNVERIFIED_LIMIT = 19;
+/** 曲名不像或版本不同的，最高到 medium，过不了缺省门槛 */
+const OTHER_SONG_LIMIT = 15;
 
 /**
- * 候选与要找的那一首有多像。曲名与艺人总是计入（缺了按 0 分）；专辑、专辑艺人、时长缺了不计，
- * 按剩下的项把总分折算回满分
+ * 候选与要找的那一首有多像。曲名总是计入；专辑、专辑艺人、时长缺了不计，按剩下的项把总分折算回满分。
+ * 艺人缺了按 0 分。对不上而曲名与时长都对得上时，一边是译名、或专辑相同（一边署社团、一边署歌手）的不计这一项
  */
 export function compareTrack(query: LyricsQuery, candidate: LyricsCandidate): MatchResult {
-  const album = compareName(query.album, candidate.album);
+  const title = compareTitle(query.title, candidate);
+  const album = compareName(withoutRelease(query.album), withoutRelease(candidate.album));
   const albumArtist = compareArtist(
     splitQueryArtists(query.albumArtists),
     candidate.albumArtists ?? [],
   );
   const duration = compareDuration(query.durationMs, candidate.durationMs);
+  const gap = duration === null ? Infinity : Math.abs(query.durationMs - candidate.durationMs);
+  const known = title !== 'none';
+  const { level: artist, foreign } = compareCredits(query, candidate, known);
+  // 单曲的专辑名就是曲名，不能再当作旁证
+  const sameAlbum =
+    atLeast(album, 'high') &&
+    readTitle(withoutRelease(query.album)).name !== readQueryTitle(query.title).name;
+  const unverified =
+    artist === 'none' &&
+    atLeast(title, 'veryHigh') &&
+    gap <= WITNESS_LENGTH_MS &&
+    (foreign || sameAlbum);
   const total =
-    pointsOf(compareName(query.title, candidate.title)) +
-    pointsOf(compareArtist(splitQueryArtists(query.artists), candidate.artists)) +
+    pointsOf(title) +
+    pointsOf(artist) +
     pointsOf(album) * 0.4 +
     pointsOf(albumArtist) * 0.2 +
     pointsOf(duration);
-  let available = (1 + 1) * 7;
+  let available = (unverified ? 1 : 2) * 7;
   if (album !== null) available += 0.4 * 7;
   if (albumArtist !== null) available += 0.2 * 7;
   if (duration !== null) available += 7;
-  const points = (total * FULL_POINTS) / available;
+  const other = !known || otherVersion(query, candidate, gap <= SAME_LENGTH_MS, sameAlbum);
+  const points = Math.min(
+    (total * FULL_POINTS) / available,
+    other ? OTHER_SONG_LIMIT : unverified ? UNVERIFIED_LIMIT : Infinity,
+  );
   const level = LEVEL_FLOORS.find(([, floor]) => points > floor)?.[0] ?? 'none';
   return { level, points };
 }
 
 /**
  * 缺省门槛。翻唱（同名不同艺人）即使时长恰好相同也只到 prettyHigh；同名同艺人、时长差 40 秒的另一首
- * 是 16.9 分，也在门槛下。代价是专辑不同且时长差 1.5 到 3.5 秒的同一首会被挡掉
+ * 是 16.9 分，也在门槛下
  */
 export const DEFAULT_MINIMUM: MatchLevel = 'high';
 
 /** 档的高低：数字越小越好 */
 export const levelRank = (level: MatchLevel) => MATCH_LEVELS.indexOf(level);
 
-/** 达到 `minimum` 的候选，按档从高到低；档相同保留来源自己的排序，同原版取第一条的做法 */
+/** 达到 `minimum` 的候选，按总分从高到低；同分保留来源自己的排序 */
 export function rankCandidates(
   query: LyricsQuery,
   candidates: readonly LyricsCandidate[],
@@ -260,5 +375,5 @@ export function rankCandidates(
   return candidates
     .map((candidate) => ({ candidate, match: compareTrack(query, candidate) }))
     .filter((item) => levelRank(item.match.level) <= levelRank(minimum))
-    .sort((a, b) => levelRank(a.match.level) - levelRank(b.match.level));
+    .sort((a, b) => b.match.points - a.match.points);
 }

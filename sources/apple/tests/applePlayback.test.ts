@@ -654,7 +654,7 @@ describe('Apple 通用播放来源', () => {
     }
   });
 
-  function streamFiles(ignoredRange = false) {
+  function streamFiles({ ignoredRange = false, largeParts = 0 } = {}) {
     const u32 = (values: readonly number[]) => {
       const buf = Buffer.alloc(values.length * 4);
       values.forEach((v, i) => buf.writeUInt32BE(v >>> 0, i * 4));
@@ -702,6 +702,16 @@ describe('Apple 通用播放来源', () => {
     moof.writeInt32BE(moof.length + 8, 8 + 8 + tfhd.length + 8 + 8);
     const segment = Buffer.concat([moof, box('mdat', encrypted)]);
     const remote = Buffer.concat([init, segment, segment]);
+    // 只打开文件时，后续分片只需提供索引，按声明的样本长度计算输出大小
+    const partBytes = 32 * 1024 ** 2;
+    const partLength = moof.length + 8 + partBytes;
+    const segments = [0, 1].map((i) => ({
+      offset: init.length + i * segment.length,
+      length: segment.length,
+      duration: 2,
+    }));
+    for (let i = 0; i < largeParts; i += 1)
+      segments.push({ offset: remote.length + i * partLength, length: partLength, duration: 2 });
 
     const streamDir = directory();
     const streamPlayback = createApplePlayback({
@@ -716,11 +726,7 @@ describe('Apple 通用播放来源', () => {
           init: init.toString('base64'),
           key: key.toString('base64'),
           iv: iv.toString('base64'),
-          segments: [0, 1].map((i) => ({
-            offset: init.length + i * segment.length,
-            length: segment.length,
-            duration: 2,
-          })),
+          segments,
         };
       }),
       fetchRange: async (_url, initReq) => {
@@ -728,6 +734,14 @@ describe('Apple 通用播放来源', () => {
         const match = /^bytes=(\d+)-(\d+)$/.exec(header);
         const start = Number(match?.[1] ?? 0);
         const end = Number(match?.[2] ?? remote.length - 1);
+        if (start >= remote.length) {
+          const head = Buffer.alloc(end - start + 1);
+          moof.copy(head);
+          head.writeUInt32BE(partBytes, moof.length - 4);
+          head.writeUInt32BE(partBytes + 8, moof.length);
+          head.write('mdat', moof.length + 4, 'ascii');
+          return new Response(head, { status: 206 });
+        }
         if (ignoredRange && start === remote.length - sample.length)
           return new Response(null, { status: 200, headers: { 'content-length': '50000000' } });
         const slice = remote.subarray(start, end + 1);
@@ -737,8 +751,25 @@ describe('Apple 通用播放来源', () => {
     return { streamDir, streamPlayback };
   }
 
+  it('分片播放能打开超过 512 MiB 的单曲，输出超过 1 GiB 时回收临时文件', async () => {
+    const ref = { platform: 'am', id: '3' } as const;
+    const large = streamFiles({ largeParts: 17 });
+    const oversized = streamFiles({ largeParts: 32 });
+    try {
+      const file = await large.streamPlayback.open(ref, '320k', signal);
+      expect(file.size).toBeGreaterThan(512 * 1024 ** 2);
+      await file.close?.();
+      await expect(oversized.streamPlayback.open(ref, '320k', signal)).rejects.toMatchObject({
+        code: 'audio-too-large',
+      });
+      expect(readdirSync(join(oversized.streamDir, 'audio'))).toEqual([]);
+    } finally {
+      await Promise.all([large.streamPlayback.dispose(), oversized.streamPlayback.dispose()]);
+    }
+  });
+
   it('索引成功后服务器忽略正文范围，按上游失败处理并释放临时文件', async () => {
-    const { streamDir, streamPlayback } = streamFiles(true);
+    const { streamDir, streamPlayback } = streamFiles({ ignoredRange: true });
     const ref = { platform: 'am', id: '3' } as const;
     const target = join(streamDir, 'partial');
     try {

@@ -125,6 +125,7 @@ describe('歌词显示设置', () => {
       ...DEFAULT_LYRICS_DISPLAY,
       fontSize: 28,
       align: 'right' as const,
+      fade: { rest: 50, translation: 25 },
       fontFamily: 'Noto Sans',
       translationFontSize: 18,
       showTranslation: false,
@@ -421,6 +422,38 @@ describe('歌词字体', () => {
       fontFamily: 'Inter',
       fontWeight: 600,
     });
+  });
+});
+
+describe('歌词淡化', () => {
+  it('没有存过时非当前行淡化 50%、译文与音译 25%、背景压暗 25%；越界的值夹在区间内', () => {
+    const fades = (raw: unknown) => {
+      const { restFade, translationFade, backdropDim } = parseLyricsViewAppearance(
+        raw,
+        'immersive',
+      );
+      return [restFade, translationFade, backdropDim];
+    };
+    expect(fades(null)).toEqual([50, 25, 25]);
+    expect(fades({ restFade: 5, translationFade: 400, backdropDim: 100 })).toEqual([20, 70, 60]);
+    expect(fades({ restFade: '50', backdropDim: null })).toEqual([50, 25, 25]);
+  });
+
+  it('各视图分别保存，恢复默认只影响所在的视图', async () => {
+    const host = installFakeHost();
+    const store = createStore();
+    const service = startLyricsDisplay(store, host.fb, createMemoryConfigWriter(host.fb));
+    onTestFinished(service.dispose);
+    await service.ready;
+    await service.updateView('immersive', { restFade: 70 });
+    await service.updateView('mini', { translationFade: 40 });
+    const fade = (view: 'main' | 'immersive' | 'mini') => store.get(service.displays[view]).fade;
+    expect(fade('immersive')).toEqual({ rest: 70, translation: 25 });
+    expect(fade('mini')).toEqual({ rest: 50, translation: 40 });
+    expect(fade('main')).toEqual({ rest: 50, translation: 25 });
+    await service.reset('immersive');
+    expect(fade('immersive')).toEqual({ rest: 50, translation: 25 });
+    expect(fade('mini')).toEqual({ rest: 50, translation: 40 });
   });
 });
 

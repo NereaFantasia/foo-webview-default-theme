@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startLyricsIntegration } from '../../../src/app/lyricsIntegration.ts';
 import type { AppleAccount, AppleMusicService } from '../../../src/playback/appleMusic.ts';
 import { miniWindowAtom } from '../../../src/host/miniWindow.ts';
+import { startLocale } from '../../../src/i18n/locale.ts';
 import { markMiniLyricsShown } from '../../../src/lyrics/currentLyricsShown.ts';
 import { startNavHistory } from '../../../src/nav/navHistory.ts';
 import { startRightCard } from '../../../src/shell/right-card/rightCard.ts';
@@ -103,7 +104,17 @@ describe('歌词装配', () => {
     expect(env.host.callsTo('lyrics.get')).toHaveLength(1);
   });
 
-  it('网易云在线曲目的查询带上它的网易云 ID，本地曲目没有', async () => {
+  it('曲名写明是伴奏的当作没有歌词，不到在线来源找', async () => {
+    const env = await setup();
+    env.play(makeTrack({ title: 'Deep in Abyss [instrumental]' }));
+    await flush();
+    expect(env.store.get(env.integration.track)).toMatchObject({ instrumental: true });
+    env.play(makeTrack({ title: 'Deep in Abyss' }));
+    await flush();
+    expect(env.store.get(env.integration.track)).not.toHaveProperty('instrumental');
+  });
+
+  it('网易云与 QQ 音乐在线曲目的查询带上平台的曲目 ID，本地曲目没有', async () => {
     const env = await setup();
     env.play(makeTrack({ title: '本地' }));
     await flush();
@@ -115,6 +126,10 @@ describe('歌词装配', () => {
       local: false,
       query: { title: '因为爱情', neteaseId: '64317' },
     });
+    const qq = onlineAddress(4000, { platform: 'tx', id: '001MFU8s2twj4U' }, '320k') ?? '';
+    env.play(makeTrack({ path: qq, title: 'アイドル' }));
+    await flush();
+    expect(env.store.get(env.integration.track)?.query).toMatchObject({ qqId: '001MFU8s2twj4U' });
     // MV 的 ID 不是网易云的曲目 ID，按曲名与艺人搜
     const mv = onlineAddress(4000, { platform: 'wy', id: 'mv_5404646' }, '128k') ?? '';
     env.play(makeTrack({ path: mv, title: '光年之外' }));
@@ -294,6 +309,36 @@ describe('歌词装配', () => {
     waiting.release();
     await flush();
     expect(env.store.get(env.integration.service.state).status).toBe('waiting');
+  });
+
+  it('中文界面且有视图显示译文时外文歌要译文；英文界面或译文全关时不要', async () => {
+    const keys: string[] = [];
+    const backend = {
+      port: atom(1),
+      request: async (path: string, body: unknown) => {
+        if (path === '/lyrics/get') keys.push(String(Reflect.get(Object(body), 'key')));
+        return { found: false };
+      },
+    };
+    const env = await setup({ backend });
+    env.host.answer('lyrics.get', { success: true, available: false, path: '' });
+    env.host.answer('http.get', onlineReply());
+    await env.integration.prefs.setSources(['lrclib']);
+    await env.integration.prefs.setEnabled(true, 'zh-CN');
+    env.play(makeTrack());
+    env.card.toggle('lyrics');
+    await vi.waitFor(() => expect(keys).toHaveLength(1));
+    const locale = startLocale(env.store, env.host.fb, 'zh-CN');
+    onTestFinished(() => locale.dispose());
+    // 要不要译文是缓存键的一部分
+    await vi.waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).not.toBe(keys[0]);
+    for (const view of ['main', 'immersive'] as const)
+      await env.integration.display.updateView(view, { showTranslation: false });
+    expect(keys).toHaveLength(2);
+    await env.integration.display.updateView('mini', { showTranslation: false });
+    await vi.waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[2]).toBe(keys[0]);
   });
 
   it('选了 Apple Music 且已登录才向它取词；没登录时不算在来源里', async () => {

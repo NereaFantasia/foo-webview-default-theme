@@ -133,6 +133,32 @@ describe('静止计时', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  test('keep 为真（歌词键正在转圈）时到点不藏，转假后从头计时；已经藏起的不因此出现', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const store = createStore();
+    const keep = atom(false);
+    const shell = startImmersiveShell(store, {
+      history: startNavHistory(store, { id: 'albums' }),
+      host: fakeHost({ available: false }).host.fb,
+      fullscreenOnEnter: () => false,
+      keep,
+    });
+    vi.advanceTimersByTime(IDLE_HIDE_MS - 1);
+    store.set(keep, true);
+    vi.advanceTimersByTime(IDLE_HIDE_MS * 2);
+    expect(visible(store)).toBe(true);
+
+    store.set(keep, false);
+    vi.advanceTimersByTime(IDLE_HIDE_MS - 1);
+    expect(visible(store)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(visible(store)).toBe(false);
+
+    store.set(keep, true);
+    expect(visible(store)).toBe(false);
+    shell.dispose();
+  });
+
   test('hold 为真（浏览面板开着）时控件层不藏，转假后从头计时', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const store = createStore();

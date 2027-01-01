@@ -229,6 +229,18 @@ export function createDrumAnalysis(signal: AbortSignal) {
     get failed() {
       return failed;
     },
+    /** 已完成的区间终点、下一块所需的音频终点（秒）和鼓点快照。未满一块的样本留给后续分析 */
+    progress() {
+      return {
+        through: start / RATE,
+        next: (start + BLOCK + MARGIN) / RATE,
+        blockSeconds: BLOCK / RATE,
+        hits:
+          narrow || failed || !start
+            ? undefined
+            : { times: Float64Array.from(times), strengths: Float32Array.from(strengths) },
+      };
+    },
     async add(piece: PcmPiece, from: number, to: number): Promise<void> {
       // 原采样率连高频段的下沿都覆盖不到时，整首只使用低频重音
       if (piece.audio.sampleRate <= 2 * HIGH_HZ) narrow = true;

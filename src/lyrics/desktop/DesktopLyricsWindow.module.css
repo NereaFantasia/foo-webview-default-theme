@@ -12,6 +12,8 @@
   display: grid;
   grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
   height: 100%;
+  /* 窗口高度按 Canvas 量的文字宽度算，量的结果不含中西文间隙 */
+  text-autospace: no-autospace;
   border-radius: var(--borderRadius2XLarge);
   /* 不穿透时全透明的像素收不到鼠标：留一点几乎看不见的底，悬停与拖动才在整个窗口上生效 */
   background-color: color-mix(in srgb, var(--colorNeutralBackground1) 0.4%, transparent);

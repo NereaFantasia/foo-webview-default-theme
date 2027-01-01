@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import metadata from '../../package.json' with { type: 'json' };
 import { GLOBAL_HOTKEYS } from '../../src/host/globalHotkeys.ts';
 import type { MessageKey } from '../../src/i18n/en.ts';
@@ -10,7 +10,7 @@ import { HOST_VERSION, hostFailure } from '../fixtures/hostAnswers.ts';
 import { openSettings } from '../fixtures/settingsPage.ts';
 import { openSidebar } from '../fixtures/sidebarPage.ts';
 
-// 「快捷键」与「关于」两组：一览的内容，版本与复制，许可与致谢的外链；已关闭的提醒的条数与恢复也在这里测，
+// 「快捷键」「更新」与「关于」三组：一览的内容，更新器不运行时的样子，版本与诊断信息的复制，许可与致谢的外链；已关闭的提醒的条数与恢复也在这里测，
 // 它的卡在「常规」的「应用」下
 // 一览里的后退、前进取的就是登记处用的常量（单测对照过），在 nav-commands.spec.ts 里真按过；侧边栏播放列表
 // 的三条是手写的，在本文件末尾按一览写的键各按一次，那边改了按键这里就会变红
@@ -97,7 +97,12 @@ test('系统热键：录下的组合交给宿主登记；录给另一项时原�
   expect(settings.errors).toEqual([]);
 });
 
-test('显示各项版本；复制把主题版本与诊断信息放进剪贴板，没复制成时写出错误', async ({ page }) => {
+/** 诊断信息里写着记录条数的一项，要先展开 */
+const logCount = (page: Page) => page.locator('[data-settings-item="运行日志"]');
+
+test('写出各项版本；诊断信息一次复制，开头是主题、组件与窗口的信息，没复制成时写出错误', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgentData', {
       configurable: true,
@@ -108,81 +113,64 @@ test('显示各项版本；复制把主题版本与诊断信息放进剪贴板�
     });
   });
   const settings = await openSettings(page, {}, '关于');
+  const versions = page.locator('[data-settings-item="版本"]');
   for (const value of [
-    `默认主题 ${metadata.version}`,
+    `正式版 ${metadata.version}`,
     `foo_ui_webview2 ${HOST_VERSION}`,
     'foobar2000 v2.25（64 位）',
   ]) {
-    await expect(settings.card('版本').getByText(value, { exact: true })).toBeVisible();
+    await expect(versions.getByText(value, { exact: true })).toBeVisible();
   }
-  const copy = page.getByRole('button', { name: '复制 版本' });
-  await copy.click();
-  await expect(page.getByRole('button', { name: '已复制 版本' })).toBeVisible();
-  expect(settings.host.callsTo('clipboard.write')).toEqual([
-    {
-      text: [
-        `foo-webview-default-theme ${metadata.version}`,
-        'foobar2000 v2.25 (64-bit, portable)',
-        `foo_ui_webview2 ${HOST_VERSION}`,
-        'Window platform: windows11',
-        'Backdrop: requested=inherit, reported=unknown, effective=unknown',
-        'Backdrop application: applied',
-      ].join('\n'),
-    },
+  await page.getByRole('button', { name: '复制 诊断信息' }).click();
+  await expect(page.getByRole('button', { name: '已复制 诊断信息' })).toBeVisible();
+  const text = String(settings.host.callsTo('clipboard.write')[0]?.['text']);
+  expect(text.split('\n').slice(0, 6)).toEqual([
+    `foo-webview-default-theme ${metadata.version}`,
+    'foobar2000 v2.25 (64-bit, portable)',
+    `foo_ui_webview2 ${HOST_VERSION}`,
+    'Window platform: windows11',
+    'Backdrop: requested=inherit, reported=unknown, effective=unknown',
+    'Backdrop application: applied',
   ]);
+  expect(text).toContain('\nbackend: ');
 
   settings.host.answer('clipboard.write', hostFailure('OPERATION_FAILED'));
-  await page.getByRole('button', { name: /版本$/ }).click();
-  await expect(settings.card('版本').getByRole('status')).toHaveText('复制失败');
+  await page
+    .getByRole('button', { name: /诊断信息$/ })
+    .first()
+    .click();
+  await expect(settings.card('诊断信息').getByRole('status')).toHaveText('复制失败');
   expect(settings.errors).toEqual([]);
 });
 
-test('宿主在、版本读不到：说明行是一道横线，不写没有宿主的原因，复制禁用', async ({ page }) => {
-  const settings = await openSettings(
-    page,
-    {
-      answers: { config: { getVersionInfo: hostFailure('OPERATION_FAILED') } },
-    },
-    '关于',
-  );
-  await expect.poll(() => settings.host.callsTo('config.getVersionInfo').length).toBeGreaterThan(0);
-  await expect(settings.card('版本')).toContainText('—');
-  await expect(settings.card('版本')).not.toContainText('只在 foobar2000 中可用');
-  await expect(page.getByRole('button', { name: '复制 版本' })).toBeDisabled();
-  expect(settings.errors).toEqual([]);
-});
-
-test('运行日志：说明行写条数；复制放进版本、窗口现状与记录，不含路径', async ({ page }) => {
+test('诊断信息里的运行日志：写条数；复制放进窗口现状与记录，不含路径', async ({ page }) => {
   const settings = await openSettings(page, {}, '关于');
-  const card = settings.card('运行日志');
+  await settings.expand('诊断信息');
   // 替身宿主对没配应答的方法会拒绝，这些也算宿主调用失败，所以起初的条数不固定
-  await expect(card).toContainText(/\d+ 条记录/);
+  await expect(logCount(page)).toContainText(/\d+ 条记录/);
   // 派发一个合成的错误事件：全局监听照常记下它，又不会算成页面真的出了错
   await page.evaluate(() => {
     window.dispatchEvent(
       new ErrorEvent('error', { error: new Error('cannot read C:\\Users\\某人\\歌单.m3u') }),
     );
   });
-  await page.getByRole('button', { name: '复制 运行日志' }).click();
-  await expect(page.getByRole('button', { name: '已复制 运行日志' })).toBeVisible();
+  await page.getByRole('button', { name: '复制 诊断信息' }).click();
+  await expect(page.getByRole('button', { name: '已复制 诊断信息' })).toBeVisible();
   const [call] = settings.host.callsTo('clipboard.write');
   const text = String(call?.['text']);
-  expect(text).toContain(`foo-webview-default-theme ${metadata.version}\nfoobar2000 v2.25`);
   expect(text).toMatch(/\n\[state\] viewport=\d+x\d+@[\d.]+ scheme=(?:dark|light) locale=zh-CN/);
-  // 说明行的条数与复制出来的是同一个数
+  // 界面上的条数与复制出来的是同一个数
   const logged = /\n\[log\] (\d+) entries, /.exec(text)?.[1];
   expect(Number(logged)).toBeGreaterThan(0);
-  await expect(card).toContainText(`${logged} 条记录`);
+  await expect(logCount(page)).toContainText(`${logged} 条记录`);
   expect(text).toContain('uncaught name=Error message="cannot read <path>"');
   for (const poison of ['某人', '歌单', 'C:\\']) expect(text).not.toContain(poison);
-
-  settings.host.answer('clipboard.write', hostFailure('OPERATION_FAILED'));
-  await page.getByRole('button', { name: /运行日志$/ }).click();
-  await expect(card.getByRole('status')).toHaveText('复制失败');
   expect(settings.errors).toEqual([]);
 });
 
-test('运行日志：读不到宿主版本时照样能复制，头里是主题版本与浏览器标识', async ({ page }) => {
+test('宿主在、版本读不到：版本处是一道横线，不写没有宿主的原因；诊断信息照样能复制', async ({
+  page,
+}) => {
   const settings = await openSettings(
     page,
     {
@@ -191,10 +179,11 @@ test('运行日志：读不到宿主版本时照样能复制，头里是主题�
     '关于',
   );
   await expect.poll(() => settings.host.callsTo('config.getVersionInfo').length).toBeGreaterThan(0);
-  const copy = page.getByRole('button', { name: '复制 运行日志' });
-  await expect(copy).toBeEnabled();
-  await copy.click();
-  await expect(page.getByRole('button', { name: '已复制 运行日志' })).toBeVisible();
+  const versions = page.locator('[data-settings-item="版本"]');
+  await expect(versions).toContainText('—');
+  await expect(versions).not.toContainText('只在 foobar2000 中可用');
+  await page.getByRole('button', { name: '复制 诊断信息' }).click();
+  await expect(page.getByRole('button', { name: '已复制 诊断信息' })).toBeVisible();
   const text = String(settings.host.callsTo('clipboard.write').at(-1)?.['text']);
   expect(text).toMatch(new RegExp(`^foo-webview-default-theme ${metadata.version}\nuser agent: `));
   expect(settings.errors).toEqual([]);
@@ -209,10 +198,8 @@ test('运行日志：宿主调用失败记方法名与错误码，已当作正�
     '关于',
   );
   await expect.poll(() => settings.host.callsTo('config.getVersionInfo').length).toBeGreaterThan(0);
-  const copy = page.getByRole('button', { name: '复制 运行日志' });
-  await expect(copy).toBeEnabled();
-  await copy.click();
-  await expect(page.getByRole('button', { name: '已复制 运行日志' })).toBeVisible();
+  await page.getByRole('button', { name: '复制 诊断信息' }).click();
+  await expect(page.getByRole('button', { name: '已复制 诊断信息' })).toBeVisible();
   const text = String(settings.host.callsTo('clipboard.write').at(-1)?.['text']);
   expect(text).toMatch(
     /WARN +host +call\.fail method=config\.getVersionInfo code=OPERATION_FAILED/,
@@ -221,9 +208,7 @@ test('运行日志：宿主调用失败记方法名与错误码，已当作正�
   expect(settings.errors).toEqual([]);
 });
 
-test('主题更新：卡头保留状态和检查按钮，方式与内容默认收起；不运行更新器时禁用', async ({
-  page,
-}) => {
+test('更新器不运行时写出原因，不给检查更新，更新方式与渠道禁用', async ({ page }) => {
   // 装着播放统计组件：缺组件的提醒与更新无关，不让它占住信息中心
   const settings = await openSettings(
     page,
@@ -239,24 +224,16 @@ test('主题更新：卡头保留状态和检查按钮，方式与内容默认�
         },
       },
     },
-    '关于',
+    '更新',
   );
-  const titles = page
-    .locator('[data-settings-card] [id], [data-settings-expander] > :first-child [id]')
-    .filter({ hasText: /^(版本|主题更新|已关闭的提醒)$/ });
-  // 设置页一次只显示一个分区。「已关闭的提醒」属于「常规」，「关于」里只有这两张卡
-  await expect(titles).toHaveText(['版本', '主题更新']);
-  await expect(settings.row('更新方式')).toHaveCount(0);
-  await settings.expand('主题更新');
   // 只有旧键时按它回退：true 视为自动下载并安装
   const select = page.getByRole('combobox', { name: '更新方式' });
   await expect(select).toHaveText('自动下载并安装');
   await expect(select).toBeDisabled();
-  // 页面地址不在 /fe/<目录>/ 下，也不是宿主的虚拟域名，按「不是从模板目录加载」说明
-  await expect(settings.card('主题更新')).toContainText('主题不是从模板目录加载的，不支持更新');
-  const check = page.getByRole('button', { name: '检查更新 主题更新' });
-  await expect(check).toHaveAttribute('aria-disabled', 'true');
-  await check.click({ force: true });
+  await expect(page.getByRole('combobox', { name: '更新渠道' })).toBeDisabled();
+  // 页面地址不在 /fe/<目录>/ 下，也不是宿主的虚拟域名，按「未从模板目录加载」说明
+  await expect(page.getByText('主题未从模板目录加载，不支持更新')).toBeVisible();
+  await expect(page.getByRole('button', { name: '检查更新' })).toHaveCount(0);
   expect(settings.host.callsTo('http.get')).toEqual([]);
   await expect(page.locator('[data-info-center-trigger]')).toHaveCount(0);
   expect(settings.errors).toEqual([]);
@@ -268,9 +245,8 @@ test('更新方式：新键有值时以新键为准，不看旧键', async ({ pa
     {
       config: { 'defaultTheme.update.mode': 'notify', 'defaultTheme.update.auto': true },
     },
-    '关于',
+    '更新',
   );
-  await settings.expand('主题更新');
   await expect(page.getByRole('combobox', { name: '更新方式' })).toHaveText('仅提醒');
   expect(settings.errors).toEqual([]);
 });

@@ -1,7 +1,7 @@
 import { Button, Switch, mergeClasses } from '@fluentui/react-components';
 import { useLyricsPrivacy } from '../../lyrics/useLyricsPrivacy.ts';
 import { Tooltip } from '../../kit/Tooltip.tsx';
-import { ArrowClockwise20Regular, Dismiss20Regular } from '@fluentui/react-icons';
+import { ArrowLeft20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,42 +10,40 @@ import { useService } from '../../kit/useService.ts';
 import { LyricsCandidateResults } from '../../lyrics/candidates/LyricsCandidateResults.tsx';
 import { LyricsCandidateSkeleton } from '../../lyrics/candidates/LyricsCandidateSkeleton.tsx';
 import { lyricsPrefsKey } from '../../lyrics/lyricsPrefs.ts';
-import { lyricsKey } from '../../lyrics/lyricsService.ts';
 import { useLyricsSearchQuery } from '../../lyrics/useLyricsSearchQuery.ts';
 import { currentTrackAtom } from '../../playback/playback.ts';
 import { playbackConnectedAtom } from '../../playback/playerAtoms.ts';
 import { FindBox } from '../../kit/FindBox.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
-import styles from './LyricsToolbar.module.css';
-import { usePanelSurface, useToolsStyles } from './toolsStyles.ts';
+import styles from './LyricsToolbarSearch.module.css';
+import { useToolsStyles } from './toolsStyles.ts';
 
 /**
- * 歌词搜索展开态的输入层与下拉结果面板
+ * 歌词搜索：一行输入与候选列表。输入预填曲名与艺人，候选列表经 Portal 放进 `resultsHost`
  *
- * 输入层内嵌于工具栏外壳（默认预填曲名与艺人），结果面板通过 Portal 挂载至外壳之外的独立宿主节点以避免溢出裁剪
- * 面板集成过滤开关与候选结果卡片，网络未就绪时提示连接状态。防抖检索与输入法合成事件遵从搜索服务契约
- * 候选卡片仅提供应用操作并于点击后收起面板。退场过渡期间（`leaving` 为真）仅执行淡出动效
+ * 联网关着时列表的位置给出开关与隐私说明。使用一条候选后调 `onClose`
  */
 export function LyricsToolbarSearch({
   active,
-  leaving,
   resultsHost,
+  resultsClassName,
+  onBack,
   onClose,
 }: {
   readonly active: boolean;
-  readonly leaving: boolean;
   readonly resultsHost: HTMLElement | null;
+  readonly resultsClassName: string;
+  /** 输入行前面的返回键 */
+  onBack(): void;
   onClose(): void;
 }) {
   const t = useAtomValueRawSync(translateAtom);
   const privacy = useLyricsPrivacy();
   const classes = useToolsStyles();
   const controls = useViewControlStyles();
-  const surface = usePanelSurface();
   const locale = useAtomValueRawSync(localeAtom).active;
   const track = useAtomValueRawSync(currentTrackAtom);
   const prefs = useService(lyricsPrefsKey);
-  const lyrics = useService(lyricsKey);
   const online = useAtomValueRawSync(prefs.pref).enabled;
   const connected = useAtomValueRawSync(playbackConnectedAtom);
   const enabled = active && online && connected;
@@ -70,6 +68,15 @@ export function LyricsToolbarSearch({
           query.submit();
         }}
       >
+        <Tooltip content={t('lyrics.closeSearch')} relationship="label">
+          <Button
+            appearance="subtle"
+            shape="rounded"
+            className={mergeClasses(classes.key, controls.icon)}
+            icon={<ArrowLeft20Regular />}
+            onClick={onBack}
+          />
+        </Tooltip>
         <FindBox
           className={classes.query}
           autoFocus
@@ -79,39 +86,15 @@ export function LyricsToolbarSearch({
           onCompositionStart={() => query.setComposing(true)}
           onCompositionEnd={() => query.setComposing(false)}
         />
-        <Tooltip content={t('lyrics.refresh')} relationship="label">
-          <Button
-            appearance="subtle"
-            shape="rounded"
-            className={mergeClasses(classes.key, controls.icon)}
-            icon={<ArrowClockwise20Regular />}
-            disabledFocusable={!connected || !track}
-            data-lyrics-tool="reload"
-            onClick={() => {
-              lyrics.refresh();
-              onClose();
-            }}
-          />
-        </Tooltip>
-        <Tooltip content={t('lyrics.closeSearch')} relationship="label">
-          <Button
-            appearance="subtle"
-            shape="rounded"
-            className={mergeClasses(classes.key, controls.icon)}
-            icon={<Dismiss20Regular />}
-            onClick={onClose}
-          />
-        </Tooltip>
       </form>
       {resultsHost &&
         showResults &&
         createPortal(
           <div
             ref={results}
-            className={mergeClasses(styles.results, surface)}
+            className={mergeClasses(styles.results, resultsClassName)}
             role="region"
             aria-label={t('lyrics.search')}
-            data-leaving={leaving || undefined}
             data-lyrics-toolbar-results
           >
             {enabled ? (

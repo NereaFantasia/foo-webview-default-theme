@@ -11,7 +11,8 @@ import { createTranslate } from '../../../src/i18n/translate.ts';
 import { en } from '../../../src/i18n/en.ts';
 import { zhCN } from '../../../src/i18n/zhCN.ts';
 import type { StartupBlock } from '../../../src/update/loaderConfirmation.ts';
-import type { UpdateStatus, UpdateMode } from '../../../src/update/updater.ts';
+import type { UpdateMode } from '../../../src/update/updatePrefs.ts';
+import type { UpdateStatus } from '../../../src/update/updater.ts';
 import type { Changelog } from '../../../src/update/changelogFeed.ts';
 
 function noticeOf(
@@ -63,6 +64,13 @@ describe('更新提示的映射', () => {
     expect(
       noticeOf({ phase: 'blocked', latest: '0.3.0', limit: 'plugin', pluginRange: '>=2.4.0' }),
     ).toEqual({ kind: 'updatePlugin', latest: '0.3.0', required: '2.4.0' });
+    const waits = {
+      phase: 'blocked',
+      latest: '0.3.0',
+      limit: 'plugin',
+      pluginRange: null,
+    } as const;
+    expect(noticeOf({ ...waits, rollback: true })).toBeNull();
     expect(
       noticeOf({ phase: 'blocked', latest: '0.3.0', limit: 'stone', pluginRange: null }),
     ).toEqual({ kind: 'updateManual' });
@@ -131,7 +139,7 @@ describe('更新提示的映射', () => {
     // 启动确认还没结束时没有原因可说
     expect(line({ phase: 'off' })).toEqual({ text: undefined, error: false });
     expect(line({ phase: 'off' }, { reason: 'layout' })).toEqual({
-      text: '主题不是用完整主题包安装的，无法更新。请将完整主题包覆盖解压到模板目录',
+      text: '主题未通过完整主题包安装，无法更新。请将完整主题包覆盖解压到模板目录',
       error: true,
     });
     expect(line({ phase: 'off' }, { reason: 'host', version: '2.0.1', required: '2.1.0' })).toEqual(
@@ -146,7 +154,7 @@ describe('更新提示的映射', () => {
     });
     // 运行方式本身不支持的只陈述，不标成错误
     expect(line({ phase: 'off' }, { reason: 'source' })).toEqual({
-      text: '主题不是从模板目录加载的，不支持更新',
+      text: '主题未从模板目录加载，不支持更新',
       error: false,
     });
     // 启动确认通过后更新器在运行，旧的原因不再显示
@@ -160,7 +168,7 @@ describe('更新提示的映射', () => {
       error: false,
     });
     expect(line({ phase: 'idle', checkedAt: 0, failure: null, gaveUp: false }).text).toMatch(
-      /^已是最新版本 · .+ 检查$/,
+      /^已是最新版本，.+ 检查$/,
     );
     expect(line({ phase: 'idle', checkedAt: 0, failure: 'clock', gaveUp: false })).toEqual({
       text: '证书校验失败，系统时间可能不准确',
@@ -192,6 +200,16 @@ describe('更新提示的映射', () => {
         rollback: true,
       }),
     ).toEqual({ text: '正在使用每日构建，可安装正式版 0.5.1', error: false });
+    const waits = {
+      phase: 'blocked',
+      latest: '0.5.1',
+      limit: 'plugin',
+      pluginRange: null,
+    } as const;
+    expect(line({ ...waits, rollback: true })).toEqual({
+      text: '安装正式版 0.5.1 前，请先安装正式版组件',
+      error: false,
+    });
     const MB = 1024 ** 2;
     const working = { version: '0.2.0', progress: { done: MB * 1.4, total: MB * 2.9 } } as const;
     expect(line({ phase: 'downloading', version: '0.2.0' }).text).toBe('正在下载 0.2.0…');

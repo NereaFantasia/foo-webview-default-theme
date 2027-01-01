@@ -1,5 +1,6 @@
 import { mergeClasses } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
+import type { ReactNode } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { DesktopLyricsKey } from '../../lyrics/desktop/DesktopLyricsKey.tsx';
 import { SeekLyricsPopover } from '../../lyrics/SeekLyrics.tsx';
@@ -20,8 +21,12 @@ import { useSceneActions } from '../scene/sceneContext.ts';
 import styles from './CoverflowBar.module.css';
 
 export interface CoverflowBarProps {
-  /** 舞台正在退场：交还过渡名并当帧藏起 */
-  readonly leaving: boolean;
+  /** 舞台正在退场：交还过渡名并当帧藏起。不随舞台进出的使用方不给 */
+  readonly leaving?: boolean;
+  /** 进度行与控制组带上过渡名，从预设里的位置滑进栏里。随整个画面淡入淡出的使用方给假 */
+  readonly glides?: boolean;
+  /** 给了就代替宽档里的桌面歌词键，其余两档放在音量键左边 */
+  readonly toolKey?: ReactNode;
 }
 
 const preview: NonNullable<SeekBarProps['preview']> = (target) => (
@@ -29,13 +34,13 @@ const preview: NonNullable<SeekBarProps['preview']> = (target) => (
 );
 
 /**
- * Coverflow 舞台底部悬浮的播放栏，版式同主窗底栏 LCD 中档：上面一行进度，下面左边控制组、正中显示屏、右边工具。
- * 显示屏不放封面，正中那张就是。栏里始终是正在播放的曲目；封面流与它下面的曲目信息是浏览中选中的那一首。
+ * 悬浮在底部的播放栏，Coverflow 舞台与聚焦歌词预设共用，版式同主窗底栏 LCD 中档：上面一行进度，下面左边控制组、正中显示屏、右边工具。
+ * 显示屏不放封面。栏里始终是正在播放的曲目；封面流与它下面的曲目信息是浏览中选中的那一首。
  * 点显示屏里的曲名去正在播放这一首的单曲页，浏览别的曲目时改为回到正在播放。
  * 进出模式时进度行与控制组接过分栏预设的过渡名（`scene-progress`、`scene-transport`），从预设里的位置滑进栏里。
- * 窗宽分档沿用底栏：宽档右边是输出设备、音量条与桌面歌词；中档只留音量键；最窄一档显示屏挪到最左，控制组收紧
+ * 窗宽分档沿用底栏：宽档右边是输出设备、音量条，以及桌面歌词或使用方给的键；中档只留音量键；最窄一档显示屏挪到最左，控制组收紧
  */
-export function CoverflowBar({ leaving }: CoverflowBarProps) {
+export function CoverflowBar({ leaving = false, glides = true, toolKey }: CoverflowBarProps) {
   const t = useAtomValueRawSync(translateAtom);
   const { tier } = useAtomValueRawSync(sidebarViewAtom);
   const browsing = useAtomValueRawSync(sceneBrowsingAtom);
@@ -44,6 +49,7 @@ export function CoverflowBar({ leaving }: CoverflowBarProps) {
   const { edge } = useCapsuleBarStyles();
   const { sender, scale } = useVolumeControl();
   const wide = tier === 'wide';
+  const named = glides && !leaving;
   return (
     <section
       className={mergeClasses(styles.bar, surface, edge)}
@@ -54,7 +60,7 @@ export function CoverflowBar({ leaving }: CoverflowBarProps) {
       <PlayerBarLight immersive />
       <div
         className={styles.progress}
-        style={leaving ? undefined : { viewTransitionName: 'scene-progress' }}
+        style={named ? { viewTransitionName: 'scene-progress' } : undefined}
       >
         <SeekBar
           interactive
@@ -68,7 +74,7 @@ export function CoverflowBar({ leaving }: CoverflowBarProps) {
       </div>
       <div
         className={styles.controls}
-        style={leaving ? undefined : { viewTransitionName: 'scene-transport' }}
+        style={named ? { viewTransitionName: 'scene-transport' } : undefined}
       >
         <PlaybackControls />
       </div>
@@ -93,10 +99,13 @@ export function CoverflowBar({ leaving }: CoverflowBarProps) {
                 keyAttributes={VOLUME_SLIDER_FOCUS}
               />
             </div>
-            <DesktopLyricsKey large />
+            {toolKey ?? <DesktopLyricsKey large />}
           </>
         ) : (
-          <CapsuleVolume roomy large />
+          <div className={styles.cluster}>
+            {toolKey}
+            <CapsuleVolume roomy large />
+          </div>
         )}
       </div>
     </section>

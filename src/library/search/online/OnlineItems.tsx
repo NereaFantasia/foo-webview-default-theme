@@ -66,6 +66,7 @@ import styles from './OnlineItems.module.css';
 import type { FavoritePlace } from '../../../playback/accountFavorites.ts';
 import { ElsewhereMark } from './ElsewhereMark.tsx';
 import { useElsewhere, type Elsewhere } from './useElsewhere.ts';
+import { FACT_GAP } from '../../../kit/factGap.ts';
 
 /** 在线曲目、专辑的方形封面，没有封面或加载失败画占位 */
 export function Cover({
@@ -677,7 +678,7 @@ export function OnlineSuggestionRow({
   const count = (value: number | null, one: MessageKey, many: MessageKey) =>
     value === null ? null : t(plural(value, one, many), { count: value });
   const line = (...parts: readonly (string | null | undefined)[]) => (
-    <span className={styles.line}>{parts.filter(Boolean).join(' · ')}</span>
+    <span className={styles.line}>{parts.filter(Boolean).join(FACT_GAP)}</span>
   );
   let title: string;
   let fields: ReactNode;

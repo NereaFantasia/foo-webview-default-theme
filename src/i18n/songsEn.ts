@@ -31,7 +31,7 @@ export const songsEn = {
   'songs.resetView': 'Reset columns and sorting',
   'songs.createAutoplaylist': 'Create autoplaylist from these conditions',
   'songs.sendToNew': 'Send these results to a new playlist',
-  'songs.listName': 'Songs · {label}',
+  'songs.listName': 'Songs ({label})',
   'songs.conditions': 'Conditions',
   'songs.conditionRemove': 'Remove “{condition}”',
   'songs.conditionsClear': 'Clear conditions',

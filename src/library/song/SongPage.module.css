@@ -41,6 +41,8 @@
   .body {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* 单独占半行的一节，旁边由后面的半行节补上 */
+    grid-auto-flow: row dense;
     align-items: start;
     column-gap: calc(var(--spacingHorizontalXXXL) + var(--spacingHorizontalS));
   }
@@ -94,5 +96,22 @@
   .main > :first-child,
   .side > :first-child {
     margin-top: var(--spacingVerticalM);
+  }
+
+  /* 左栏一节也没有：右栏的各节两两并排，不让左半边空着。读完之前不换，晚到的内容仍落在左栏 */
+  .body[data-settled]:has(> .main:empty) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .body[data-settled] > .main:empty {
+    display: none;
+  }
+
+  .body[data-settled] > .main:empty + .side {
+    display: contents;
+  }
+
+  .body[data-settled] > .main:empty + .side > :first-child {
+    margin-top: var(--info-section-gap);
   }
 }

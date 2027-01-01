@@ -34,10 +34,14 @@ function candidateOf(item: unknown): LyricsCandidate | null {
   const title = asText(field(item, 'name'));
   if (!id || !title) return null;
   const coverUrl = asText(field(field(item, 'album'), 'picUrl'));
+  const aliases = [...asList(field(item, 'transNames')), ...asList(field(item, 'alias'))]
+    .map(asText)
+    .filter(Boolean);
   return {
     source: 'netease',
     ref: String(id),
     title,
+    ...(aliases.length ? { aliases } : {}),
     artists: asList(field(item, 'artists'))
       .map((artist) => asText(field(artist, 'name')))
       .filter(Boolean),
@@ -76,6 +80,7 @@ function withExtras(
 export function createNeteaseSource(host: LyricsHttpHost): LyricsSource {
   return {
     id: 'netease',
+    byKeywords: true,
     async search(query: LyricsQuery, signal?: AbortSignal) {
       // 网易云在线曲目：这一首就是唯一的候选，取词只用 ID
       if (query.neteaseId && !query.keywords)

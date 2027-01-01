@@ -14,6 +14,11 @@ import {
 } from '../lyrics/lyricsDisplay.ts';
 import { LYRICS_ALIGN_ANCHORS, lyricsMotionKey } from '../lyrics/lyricsMotion.ts';
 import type { LyricsView } from '../lyrics/lyricsSettings.ts';
+import {
+  LYRICS_DIM_RANGE,
+  LYRICS_REST_FADE_RANGE,
+  LYRICS_TRANSLATION_FADE_RANGE,
+} from '../lyrics/lyricsFade.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { AlignIcon } from './AlignIcon.tsx';
 import { FontWeightRow } from './FontWeightRow.tsx';
@@ -30,7 +35,7 @@ import { useSettingsLayout } from './useSettingsLayout.ts';
 /**
  * 一个视图的歌词子页，分「文字」「动效」「当前行」三节，每项一张卡，末尾是恢复默认。每个视图各有一页，
  * 分别读写各自的存档。沉浸视图与迷你播放器的字体可以跟随主视图，多出字体来源一项。沉浸视图的字号是缩放比例，
- * 当前行位置可以跟随版式，再多出位置方式一项
+ * 当前行位置可以跟随版式，再多出位置方式与背景压暗两项
  */
 export function LyricsViewSubpage({ view }: { readonly view: LyricsView }) {
   const t = useAtomValueRawSync(translateAtom);
@@ -145,6 +150,18 @@ export function LyricsViewSubpage({ view }: { readonly view: LyricsView }) {
           onChange={(translationFontSize) => update({ translationFontSize })}
         />
       )}
+      <NumberSetting
+        label={t('lyrics.restFade')}
+        value={appearance.restFade}
+        {...LYRICS_REST_FADE_RANGE}
+        onChange={(restFade) => updateView({ restFade })}
+      />
+      <NumberSetting
+        label={t('lyrics.translationFade')}
+        value={appearance.translationFade}
+        {...LYRICS_TRANSLATION_FADE_RANGE}
+        onChange={(translationFade) => updateView({ translationFade })}
+      />
       {(['showTranslation', 'showRomanization', 'backgroundLast'] as const).map((name) => (
         <SettingsRow key={name} title={t(`lyrics.${name}`)}>
           {({ labelId, descriptionId }) => (
@@ -157,6 +174,14 @@ export function LyricsViewSubpage({ view }: { readonly view: LyricsView }) {
           )}
         </SettingsRow>
       ))}
+      {immersive && (
+        <NumberSetting
+          label={t('lyrics.dimPercent')}
+          value={appearance.backdropDim}
+          {...LYRICS_DIM_RANGE}
+          onChange={(backdropDim) => updateView({ backdropDim })}
+        />
+      )}
       <SettingsSubheading>{t('settings.subLyricsMotion')}</SettingsSubheading>
       <LyricsMotionRows view={view} />
       <SettingsSubheading>{t('settings.subLyricsCurrentLine')}</SettingsSubheading>

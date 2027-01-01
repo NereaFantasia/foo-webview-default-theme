@@ -421,8 +421,7 @@ function published(entry: ChangelogEntry) {
  */
 export function changelogJson(entries: readonly ChangelogEntry[], upto: string): string {
   const kept = entries.filter((entry) => (compareVersions(entry.version, upto) ?? 1) <= 0);
-  const text =
-    JSON.stringify({ format: CHANGELOG_FORMAT, entries: kept.map(published) }, null, 2) + '\n';
+  const text = JSON.stringify({ format: CHANGELOG_FORMAT, entries: kept.map(published) }) + '\n';
   if (new TextEncoder().encode(text).length > CHANGELOG_LIMIT)
     throw new Error(`更新日志超过 ${CHANGELOG_LIMIT} 字节`);
   const expected = kept.map(({ version, date, notes }) => ({ version, date, notes }));

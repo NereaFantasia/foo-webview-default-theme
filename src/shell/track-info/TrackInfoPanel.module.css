@@ -119,6 +119,11 @@
   white-space: nowrap;
 }
 
+/* 没有专辑名时不占位，年份从左缘写起。悬停提示的文字就是专辑名 */
+.album-name[data-tip=''] {
+  display: none;
+}
+
 .year {
   flex: none;
   color: var(--text-muted);

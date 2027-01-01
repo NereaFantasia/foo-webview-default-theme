@@ -9,7 +9,6 @@
   height: 40px;
   border-radius: var(--borderRadiusMedium);
   background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
-  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 
 .row[aria-current] {

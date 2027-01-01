@@ -36,12 +36,6 @@ const PREF = defineConfigPref<AlbumPatterns>(
   },
 );
 
-/**
- * 每批求值的首曲数。按实测，宿主空闲时 2000 首一批约 32 ms，与其他读取同时进行时到 170 ms；
- * 批小些，每次占宿主主线程的时间短些
- */
-const BATCH_SIZE = 1000;
-
 export interface PatternState {
   /** 空串是没设 */
   readonly pattern: string;
@@ -146,26 +140,23 @@ export function startAlbumPatterns(
       rows[0] ? [{ key, path: trackPathOf(rows[0]) }] : [],
     );
     const values = new Map<AlbumKey, string>();
-    for (let start = 0; start < leaders.length; start += BATCH_SIZE) {
-      const batch = leaders.slice(start, start + BATCH_SIZE);
-      const rows = await evalBatchRows(
-        host,
-        pattern,
-        batch.map((leader) => leader.path),
-        alive,
-      );
-      if (!alive()) return;
-      if (!rows) {
-        loaded[kind] = '';
-        update(kind, { status: 'failed' });
-        return;
-      }
-      batch.forEach((leader, at) => {
-        const row = rows[at];
-        if (row?.success && row.infoAvailable !== false && row.result)
-          values.set(leader.key, row.result);
-      });
+    const rows = await evalBatchRows(
+      host,
+      pattern,
+      leaders.map((leader) => leader.path),
+      alive,
+    );
+    if (!alive()) return;
+    if (!rows) {
+      loaded[kind] = '';
+      update(kind, { status: 'failed' });
+      return;
     }
+    leaders.forEach((leader, at) => {
+      const row = rows[at];
+      if (row?.success && row.infoAvailable !== false && row.result)
+        values.set(leader.key, row.result);
+    });
     update(kind, { status: 'ready', values });
   }
 

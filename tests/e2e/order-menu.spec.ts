@@ -24,7 +24,7 @@ async function checkedItems(page: Page): Promise<string[]> {
 
 test('右键乱序键弹出四选一，各带图标，当前一种选中，不弹浏览器的右键菜单', async ({ page }) => {
   const { errors } = await openPlayer(page, { state: { order: 4 } });
-  await expect(shuffleKey(page)).toHaveAccessibleName('播放顺序：乱序（音轨）');
+  await expect(shuffleKey(page)).toHaveAccessibleName('乱序（音轨）');
   await expect(shuffleKey(page)).toHaveAttribute('aria-pressed', 'true');
   await shuffleKey(page).click({ button: 'right' });
   const items = menu(page).getByRole('menuitemradio');
@@ -52,7 +52,7 @@ test('选中后按名字发命令；键与选中项以宿主回读为准，乱�
 
   state.order = 3;
   await host.emit('playback:orderChanged', { orderIndex: 3, order: 3 });
-  await expect(shuffleKey(page)).toHaveAccessibleName('播放顺序：随机');
+  await expect(shuffleKey(page)).toHaveAccessibleName('随机');
   await expect(shuffleKey(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(repeatKey(page)).toHaveAttribute('aria-pressed', 'false');
   expect(errors).toEqual([]);

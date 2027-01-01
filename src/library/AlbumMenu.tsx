@@ -27,6 +27,7 @@ import { albumSource } from './albumActions.ts';
 import { albumsKey } from './albumServices.ts';
 import { albumDetailKey } from './album-detail/albumDetail.ts';
 import { ratingsKey } from '../track/trackRatings.ts';
+import { FACT_GAP } from '../kit/factGap.ts';
 
 const CAPTION_NAMES = 3;
 
@@ -88,8 +89,8 @@ export function AlbumMenu({ at, onClose, lead = [], onPlay, isCurrent }: AlbumMe
     .map((album) => album.name)
     .join(t('album.nameSeparator'));
   let meta = single
-    ? `${albumArtistOf(single)} · ${count}`
-    : `${names}${menu.albums.length > CAPTION_NAMES ? '…' : ''} · ${count}`;
+    ? `${albumArtistOf(single)}${FACT_GAP}${count}`
+    : `${names}${menu.albums.length > CAPTION_NAMES ? '…' : ''}${FACT_GAP}${count}`;
   if (track) meta = multipleTracks ? (single?.name ?? '') : track.artist;
   if (menu.limited)
     meta = t('album.menuLimited', { albums: UNION_ALBUM_LIMIT, tracks: UNION_TRACK_LIMIT });

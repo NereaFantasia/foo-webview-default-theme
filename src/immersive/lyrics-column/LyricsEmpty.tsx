@@ -4,6 +4,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { useId, useRef } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { useService } from '../../kit/useService.ts';
+import { InstrumentalNote } from '../../lyrics/InstrumentalNote.tsx';
 import { LyricsPrivacy } from '../../lyrics/LyricsPrivacy.tsx';
 import { lyricsEmpty } from '../../lyrics/lyricsEmpty.ts';
 import { lyricsPrefsKey } from '../../lyrics/lyricsPrefs.ts';
@@ -37,6 +38,8 @@ export function LyricsEmpty({ state }: { readonly state: LyricsState }) {
     <div ref={box} className={styles.empty} tabIndex={-1} data-lyrics-empty>
       {empty.loading ? (
         <Spinner size="small" label={t(empty.message)} />
+      ) : empty.message === 'song.instrumental' ? (
+        <InstrumentalNote size={48} />
       ) : (
         <p role="status" className={styles.message}>
           {t(empty.message)}

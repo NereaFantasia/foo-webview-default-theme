@@ -38,7 +38,7 @@ test('视图面板选「不分组」：没有组头也没有封面列；再选�
 
   await view.locator('[data-playlist-view]').click();
   await page.locator('[data-view-grouping]').click();
-  await page.getByRole('option', { name: '专辑艺人、专辑、光盘', exact: true }).click();
+  await page.getByRole('option', { name: '专辑艺人、专辑、碟号', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(group(A1)).toBeVisible();
   expect(errors).toEqual([]);

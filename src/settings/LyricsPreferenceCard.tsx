@@ -10,7 +10,12 @@ import {
 import { useAtomValueRawSync } from 'jotai/react';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { useService } from '../kit/useService.ts';
-import { LYRICS_PRIORITY, WORD_FIRST, lyricsPrefsKey } from '../lyrics/lyricsPrefs.ts';
+import {
+  LYRICS_PRIORITY,
+  WORD_FIRST,
+  defaultLyricsSources,
+  lyricsPrefsKey,
+} from '../lyrics/lyricsPrefs.ts';
 import { LyricsSourceIcon } from '../lyrics/LyricsSourceIcon.tsx';
 import { LYRICS_SOURCE_IDS } from '../lyrics/online/lyricsSource.ts';
 import { useLyricsPrivacy } from '../lyrics/useLyricsPrivacy.ts';
@@ -44,11 +49,7 @@ export function LyricsPreferenceCard() {
       : order.join() === WORD_FIRST.join()
         ? 'word'
         : 'custom';
-  const sources =
-    pref.sources ??
-    (locale.startsWith('zh')
-      ? (['netease', 'kugou', 'ttmlDb', 'lrclib', 'lrcmux'] as const)
-      : LYRICS_SOURCE_IDS);
+  const sources = pref.sources ?? defaultLyricsSources(locale);
   const appleMusic = useService(appleMusicKey);
   const appleInstalled = useAtomValueRawSync(appleMusic.installed);
   const appleReady = appleLyricsStorefront(useAtomValueRawSync(appleMusic.account)) !== null;

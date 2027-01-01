@@ -8,7 +8,7 @@
 }
 
 /* 分区与子页的第一个小节名离大标题近一些；内容包在几层容器里时，小节名是最里层容器的第一个子元素 */
-h2 + .subheading,
-h2 + * .subheading:first-child {
+[data-settings-title] + .subheading,
+[data-settings-title] + * .subheading:first-child {
   margin-top: var(--spacingVerticalM);
 }

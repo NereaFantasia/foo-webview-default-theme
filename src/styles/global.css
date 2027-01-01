@@ -7,7 +7,7 @@
   --steady-scale: 0.9999;
 }
 
-/* 列表行悬停与按下的底色。渐变图过渡不了，过渡的是它取的这个颜色 */
+/* 列表行悬停与按下的底色，画成渐变图叠在选中底上。注册成不继承，行里的元素取不到外层行的颜色 */
 @property --hover-tint {
   syntax: '<color>';
   inherits: false;
@@ -34,11 +34,19 @@ body {
   user-select: none;
   /* 折行时末行不只剩一个字 */
   text-wrap: pretty;
+  /* 中文与西文、数字相接处留出间隙 */
+  text-autospace: normal;
 }
 
 /* 输入时不为末行重排前面的行 */
 textarea {
   text-wrap-style: auto;
+}
+
+/* 输入中的文字不加间隙，已输入的字不随后面的字移动 */
+input,
+textarea {
+  text-autospace: no-autospace;
 }
 
 /* 按键按住时缩小（`motion/pressMotion.ts`）。静止的文字对齐整像素，缩放中不对齐，切换的一刻会跳将近 1 像素；

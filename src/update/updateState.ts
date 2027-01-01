@@ -1,7 +1,7 @@
 import type { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../host/hostCall.ts';
 import type { InstallProblem } from './frontendInstall.ts';
-import { isSha256, isStableVersion } from './contract.ts';
+import { isPluginVersion, isSha256, isStableVersion } from './contract.ts';
 import { json, readPointer, record, versionRef, type Pointer } from './loaderContract.ts';
 import type { FetchProblem } from './releaseFetch.ts';
 import type { FailedRelease } from './releaseSelection.ts';
@@ -173,6 +173,8 @@ export interface ResumeRecord {
   readonly done: readonly DoneStep[];
   /** 这次重启后就是最新版，没有下一步。 */
   readonly last: boolean;
+  /** 主题换到最新后，接着更新组件。 */
+  readonly component?: true;
 }
 
 export async function saveResume(files: TemplateFiles, value: ResumeRecord): Promise<void> {
@@ -187,7 +189,7 @@ export async function loadResume(files: TemplateFiles): Promise<ResumeRecord | n
   const done = (Array.isArray(value.done) ? value.done : []).flatMap((item: unknown): DoneStep[] =>
     record(item) &&
     (item.kind === 'theme' || item.kind === 'plugin') &&
-    isStableVersion(item.version)
+    isPluginVersion(item.version)
       ? [{ kind: item.kind, version: item.version }]
       : [],
   );
@@ -198,7 +200,15 @@ export async function loadResume(files: TemplateFiles): Promise<ResumeRecord | n
     Number.isSafeInteger(restarts) &&
     restarts >= 0 &&
     typeof last === 'boolean'
-    ? { theme, plugin, target, restarts, done, last }
+    ? {
+        theme,
+        plugin,
+        target,
+        restarts,
+        done,
+        last,
+        ...(value.component === true && { component: true }),
+      }
     : null;
 }
 

@@ -3,8 +3,8 @@ import { act } from 'react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { miniWindowAtom } from '../../../../src/host/miniWindow.ts';
 import { LyricsColumn } from '../../../../src/immersive/lyrics-column/LyricsColumn.tsx';
-import { setLyricsSearchOpen } from '../../../../src/immersive/scene/lyricsSearch.ts';
-import { PanelBackgroundContext } from '../../../../src/theme/PopoverSurface.tsx';
+import { LyricsEmpty } from '../../../../src/immersive/lyrics-column/LyricsEmpty.tsx';
+import { lyricsShownAtom } from '../../../../src/immersive/scene/lyricsShown.ts';
 import { flush } from '../../../fixtures/playingTrack.ts';
 import { startSceneEnv } from '../../../fixtures/sceneEnv.ts';
 import { startSceneLyrics, type SceneLyricsAnswer } from '../../../fixtures/sceneLyrics.ts';
@@ -15,7 +15,7 @@ async function columnFor(answer: SceneLyricsAnswer, showStatus = false) {
   await startSceneLyrics(env, answer);
   env.play(makeTrack());
   await flush();
-  return env.render(<LyricsColumn size="large" showStatus={showStatus} toolbarTop={64} />);
+  return env.render(<LyricsColumn size="large" showStatus={showStatus} />);
 }
 
 describe('LyricsColumn', () => {
@@ -57,71 +57,25 @@ describe('LyricsColumn', () => {
     expect(html).toContain(`id="${id}"`);
   });
 
+  it('纯音乐用图标加文字标明，不给搜索在线歌词的入口；没找到歌词时仍是一行文字', async () => {
+    const env = await startSceneEnv();
+    await startSceneLyrics(env, null);
+    const html = (reason: 'instrumental' | 'online') =>
+      env.render(<LyricsEmpty state={{ status: 'missing', key: 'k', reason }} />);
+    expect(html('instrumental')).toMatch(/data-instrumental-note[^>]*><svg[\s\S]*Instrumental/);
+    expect(html('instrumental')).not.toContain('Search online lyrics');
+    expect(html('online')).not.toContain('data-instrumental-note');
+  });
+
   it('有歌词时展开侧栏也不画说明', async () => {
     const html = await columnFor({ text: '[00:01]第一句', synced: true }, true);
     expect(html).toContain('data-lyrics-status="ready"');
     expect(html).not.toContain('role="status"');
   });
 
-  it('栏顶有工具条，上沿距栏顶取预设给的值；没有歌词时控件照样画，没有对象的置灰', async () => {
-    const html = await columnFor(null);
-    expect(html).toContain('data-lyrics-toolbar');
-    expect(html).toContain('--lyrics-toolbar-top:64px');
-    expect(html).toContain('data-lyrics-tool="search"');
-    expect(html).toContain('data-lyrics-tool="settings"');
-    expect(toolTag(html, 'translation')).toContain('aria-disabled="true"');
-    expect(toolTag(html, 'romanization')).toContain('aria-disabled="true"');
-    expect(toolTag(html, 'search')).not.toContain('aria-disabled');
-  });
-
-  it('搜索开关读的是版式共用的那一份状态：它开着，条一出来就是搜索态', async () => {
-    const env = await startSceneEnv();
-    await startSceneLyrics(env, null);
-    env.play(makeTrack());
-    await flush();
-    setLyricsSearchOpen(env.store, true);
-    const html = env.render(<LyricsColumn size="large" toolbarTop={64} />);
-    expect(html).toContain('data-state="searching"');
-    expect(html).toContain('data-open');
-  });
-
-  it('条上有收起键，收起后的图标层里有展开键，两层各按状态置为 inert', async () => {
-    const html = await columnFor(null);
-    expect(html).toContain('data-lyrics-tool="collapse"');
-    expect(html).toContain('data-lyrics-tool="expand"');
-    expect(html).toContain('data-state="open"');
-    // 展开状态里收起后的图标层是隐藏的
-    expect(
-      /<div[^>]*data-hidden[^>]*inert[^>]*>|<div[^>]*inert[^>]*data-hidden[^>]*>/.test(html),
-    ).toBe(true);
-  });
-
-  it('有时间轴的歌词两个开关都在，带译文没有音译：译文可用，音译置灰', async () => {
-    const html = await columnFor({
-      text: '[00:01]Hello\n[00:01]你好\n[00:05]World\n[00:05]世界',
-      synced: true,
-    });
-    expect(toolTag(html, 'translation')).not.toContain('aria-disabled');
-    expect(toolTag(html, 'romanization')).toContain('aria-disabled="true"');
-  });
-
-  it('没有译文的歌词：两个开关都在，都置灰', async () => {
-    const html = await columnFor({ text: '[00:01]第一句\n[00:05]第二句', synced: true });
-    expect(toolTag(html, 'translation')).toContain('aria-disabled="true"');
-    expect(toolTag(html, 'romanization')).toContain('aria-disabled="true"');
-  });
-
-  it('纯文本歌词：两个开关置灰，字号照常可用', async () => {
-    const html = await columnFor({ text: '第一行\n第二行', synced: false });
-    expect(toolTag(html, 'translation')).toContain('aria-disabled="true"');
-    expect(toolTag(html, 'romanization')).toContain('aria-disabled="true"');
-    expect(html).toContain('data-lyrics-status="ready"');
-  });
-
   function installColumnDom() {
     vi.stubGlobal('CSS', { supports: () => true });
-    // jsdom 没有 ResizeObserver 与 matchMedia：条要量宽度定排法，浮层定位与动效也要用。量到的宽度给 400，
-    // 是一行图标键的那一档，字号在小面板里；这里只看浮层的变量，不看位置与动效
+    // jsdom 没有 ResizeObserver 与 matchMedia：歌词栏要量宽度，给 400
     vi.stubGlobal('matchMedia', (media: string) => ({
       media,
       matches: false,
@@ -175,7 +129,7 @@ describe('LyricsColumn', () => {
     await startSceneLyrics(env, { text: '[00:01]第一首\n[00:04]第二句', synced: true });
     env.play(makeTrack());
     await flush();
-    const root = env.mount(<LyricsColumn size="large" toolbarTop={64} />);
+    const root = env.mount(<LyricsColumn size="large" />);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -193,6 +147,17 @@ describe('LyricsColumn', () => {
     if (!column) throw new Error('歌词栏未挂载');
     return { env, column, mini };
   }
+
+  it('背景只在歌词栏有歌词时压暗：换到没有歌词的曲目后不再压暗', async () => {
+    const { env } = await mountedLyrics();
+    expect(env.store.get(lyricsShownAtom)).toBe(true);
+    env.host.answer('lyrics.get', { success: true, available: false, path: '' });
+    await act(async () => {
+      env.play(makeTrack({ path: 'file://E:/Music/none.flac', title: '没有歌词' }));
+      await flush();
+    });
+    expect(env.store.get(lyricsShownAtom)).toBe(false);
+  });
 
   it('短暂切到迷你播放器时复用歌词，停留较久才释放，恢复后重新显示', async () => {
     const { column, mini } = await mountedLyrics();
@@ -240,29 +205,4 @@ describe('LyricsColumn', () => {
     expect(column.textContent).toContain('新曲目');
     expect(column.textContent).not.toContain('第一首');
   });
-
-  it('工具条小面板取自己的 Acrylic 着色：主题层交下来的面板实底不写到浮层上', async () => {
-    installColumnDom();
-    const env = await startSceneEnv();
-    await startSceneLyrics(env, { text: '[00:01]第一句', synced: true });
-    env.play(makeTrack());
-    await flush();
-    const root = env.mount(
-      <PanelBackgroundContext value="rgb(1, 2, 3)">
-        <LyricsColumn size="large" toolbarTop={64} />
-      </PanelBackgroundContext>,
-    );
-    const key = root.querySelector<HTMLButtonElement>('[data-lyrics-tool="font"]');
-    act(() => key?.click());
-    const surface = document.querySelector<HTMLElement>('.fui-PopoverSurface');
-    expect(surface).not.toBeNull();
-    expect(surface?.style.getPropertyValue('--bg-panel-overlay')).toBe('');
-  });
 });
-
-/** 取带这个 data-lyrics-tool 的开始标签 */
-function toolTag(html: string, name: string): string {
-  const tag = new RegExp(`<button[^>]*data-lyrics-tool="${name}"[^>]*>`).exec(html)?.[0];
-  if (!tag) throw new Error(`没有 ${name} 键`);
-  return tag;
-}

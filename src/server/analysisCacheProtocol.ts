@@ -1,4 +1,4 @@
-/** 整轨分析缓存的请求动作；页面与后端共用，路径是 `/analysis/<动作>`。`stats` 答 `StoreUsage` */
+/** 整轨分析与声谱图分别使用 `/analysis/`、`/spectrogram/`。`stats` 答 `StoreUsage` */
 export const ANALYSIS_CACHE_ACTIONS = ['get', 'put', 'stats', 'clear'] as const;
 export type AnalysisCacheAction = (typeof ANALYSIS_CACHE_ACTIONS)[number];
 
@@ -10,6 +10,11 @@ export const APPLE_DYNAMICS_KEY = /^am-d1\.[0-9a-f]{16}\.[0-9a-f]{64}$/;
 export const ANALYSIS_CACHE_ENTRY_LIMIT = 2_000_000;
 /** 请求体的字节上限：结果之外留出键与字段名的余量 */
 export const ANALYSIS_CACHE_BODY_LIMIT = ANALYSIS_CACHE_ENTRY_LIMIT + 4096;
+
+/** 1280 × 2048 个强度字节，另留 gzip、图头与 Base64 编码的空间 */
+export const SPECTROGRAM_ENTRY_LIMIT = 3_600_000;
+export const SPECTROGRAM_BODY_LIMIT = SPECTROGRAM_ENTRY_LIMIT + 4096;
+export type AnalysisCacheKind = 'analysis' | 'spectrogram';
 
 /** `get` 的应答：`data` 为 null 是没存过 */
 export function readAnalysisCacheGet(raw: unknown): { readonly data: string | null } | null {

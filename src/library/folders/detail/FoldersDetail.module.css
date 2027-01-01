@@ -8,7 +8,7 @@
 }
 .root {
   --table-inset-start: var(--spacingHorizontalM);
-  --table-inset-end: var(--spacingHorizontalL);
+  --table-inset-end: var(--spacingHorizontalXXL);
   --table-bottom-inset: calc(var(--spacingVerticalL) + var(--player-inset, 0px));
   display: flex;
   flex-direction: column;
@@ -54,7 +54,7 @@
     color: var(--text-secondary);
   }
   .root {
-    --table-inset-start: var(--spacingHorizontalL);
+    --table-inset-start: var(--spacingHorizontalXXL);
   }
 }
 /* 筛选里的目录范围与媒体类型：并排排布，标签与切换器行内对齐 */

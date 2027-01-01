@@ -425,6 +425,22 @@ describe('账号收藏', () => {
     expect(own()).toEqual([['7', 156]]);
   });
 
+  it('第一次读与手动刷新期间记为正在同步，读成或读失败后撤下', async () => {
+    const { service, store, replies, flush } = setup();
+    const syncing = () => store.get(service.syncing('wy'));
+    service.want('wy', 'track');
+    expect(syncing()).toBe(true);
+    replies[0]?.resolve(page(['1'], null, 1));
+    await flush();
+    expect(syncing()).toBe(false);
+
+    const refreshed = service.refresh('wy');
+    expect(syncing()).toBe(true);
+    replies[1]?.reject(new MusicClientError('timeout'));
+    await refreshed;
+    expect(syncing()).toBe(false);
+  });
+
   it('写歌单失败时抛出，读到的首数不动', async () => {
     const { service, writeAccountPlaylist } = setup();
     writeAccountPlaylist.mockRejectedValueOnce(new MusicClientError('timeout'));

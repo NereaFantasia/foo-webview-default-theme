@@ -1,0 +1,28 @@
+.focus,
+.lyrics {
+  position: absolute;
+  inset: 0;
+}
+
+/* 窗口底部的译文离下沿 40，播放栏显示时抬到它上面 16。播放栏上沿离窗口下沿 100。
+   歌词面板开着时播放栏不藏，译文也不落回 */
+.lyrics {
+  --focus-foot-raise: 76px;
+}
+
+:global([data-idle]) .lyrics:not([data-menu]) {
+  --focus-foot-raise: 0px;
+}
+
+/* 整面压暗一层，浓度由模板写入：文字铺在背景中央，没唱到的字很淡，背景亮时会看不清 */
+.focus {
+  background-color: color(from var(--colorBackgroundOverlay) srgb r g b / var(--focus-dim));
+}
+
+.screenReaderText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

@@ -100,9 +100,6 @@
   color: var(--colorNeutralForeground2);
   cursor: pointer;
   opacity: 0;
-  transition:
-    opacity var(--motion-faster) var(--curveLinear),
-    background-color var(--motion-faster) var(--curveLinear);
 }
 .row:hover .more,
 .row[data-selected] .more,
@@ -177,7 +174,6 @@
   font-size: var(--fontSizeBase300);
   line-height: var(--lineHeightBase300);
   cursor: default;
-  transition: background-color var(--motion-faster) var(--curveLinear);
 }
 .row:hover {
   background-color: var(--state-hover);
@@ -312,7 +308,6 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition: background-color var(--motion-faster) var(--curveLinear);
 }
 .suggestion:hover {
   background-color: var(--state-hover);

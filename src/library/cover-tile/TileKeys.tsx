@@ -25,7 +25,7 @@ const useStyles = makeStyles({
       ...menuTone(88),
       boxShadow: `inset 0 0 0 ${tokens.strokeWidthThin} ${tokens.colorNeutralStrokeAlpha}`,
       ':hover': menuTone(94),
-      ':hover:active,:active:focus-visible': menuTone(100),
+      ':hover:active,:active:focus-visible': menuTone(94),
     },
   },
 });

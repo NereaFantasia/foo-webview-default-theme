@@ -1,62 +1,44 @@
-import { Button } from '@fluentui/react-components';
 import {
-  Box20Regular,
-  Scales20Regular,
+  BookOpen20Regular,
   Box16Regular,
-  Color16Regular,
+  Code20Regular,
+  Color32Regular,
   MusicNote216Regular,
+  PersonFeedback20Regular,
+  Scales20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import { useContext, useId } from 'react';
-import { translateAtom } from '../i18n/locale.ts';
 import { diagnosticsAtom } from '../host/infoCenter.ts';
-import { LICENSE_URL, THEME_VERSION, versionReport } from './about.ts';
-import { CreditsCard } from './CreditsCard.tsx';
-import { MusicComponentsCard } from './MusicComponentsCard.tsx';
-import { MusicServiceCard } from './MusicServiceCard.tsx';
-import { openExternal } from './hostActions.ts';
-import { RuntimeLogCard } from './RuntimeLogCard.tsx';
-import { SettingsActionCard } from './SettingsActionCard.tsx';
-import { SettingsCard } from './SettingsCard.tsx';
-import { useHostAbsent } from './useHostAbsent.ts';
-import { useCopyAction } from './useCopyAction.ts';
-import { UpdateSettingsContext } from './updateSettingsContext.ts';
-import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { Metadata, MetadataItem } from '../kit/Metadata.tsx';
 import { isNightlyVersion } from '../kit/nightlyVersion.ts';
+import { LICENSE_URL, PROJECT_URL, THEME_VERSION } from './about.ts';
 import styles from './AboutSection.module.css';
+import { CreditsCard } from './CreditsCard.tsx';
+import { DiagnosticsCard } from './DiagnosticsCard.tsx';
+import { openExternal } from './hostActions.ts';
+import { SettingsActionCard } from './SettingsActionCard.tsx';
+import { SettingsSubheading } from './SettingsSubheading.tsx';
+import { useHostAbsent } from './useHostAbsent.ts';
 
-/**
- * 版本分组显示；「复制」把它们连同构建信息放进剪贴板，报问题时直接贴
- * 读到版本之前复制禁用：确定没有宿主时说明行写明原因，还在连、读取失败时是一道横线
- */
-function VersionCard() {
-  const viewControls = useViewControlStyles();
+/** 主题、组件与 foobar2000 的版本。确定没有宿主时写明原因，还在连、读取失败时是一道横线 */
+function Identity() {
   const t = useAtomValueRawSync(translateAtom);
   const diagnostics = useAtomValueRawSync(diagnosticsAtom);
   const absent = useHostAbsent();
-  const { outcome, copy } = useCopyAction();
-  const buttonId = useId();
-
-  const line = diagnostics ? undefined : absent ? t('settings.needsHost') : '—';
-  const failed = outcome === 'failed' && diagnostics !== null;
+  const nightly = isNightlyVersion(THEME_VERSION);
   return (
-    <SettingsCard
-      icon={<Box20Regular />}
-      title={t('settings.version')}
-      description={failed ? t('settings.copyFailed') : line}
-      error={failed}
-      feedback={
-        diagnostics && !failed ? (
+    <header className={styles.identity} data-settings-item={t('settings.version')}>
+      <span className={styles.logo} aria-hidden>
+        <Color32Regular />
+      </span>
+      <div className={styles.names}>
+        <h3>{t('update.themeName')}</h3>
+        <p>
+          {t(nightly ? 'update.channelNightly' : 'update.channelStable')} {THEME_VERSION}
+        </p>
+        {diagnostics ? (
           <Metadata className={styles.versions}>
-            <MetadataItem icon={<Color16Regular />}>
-              {t(
-                isNightlyVersion(THEME_VERSION)
-                  ? 'settings.versionNightly'
-                  : 'settings.versionTheme',
-                { version: THEME_VERSION },
-              )}
-            </MetadataItem>
             <MetadataItem icon={<Box16Regular />}>
               {diagnostics.pluginName} {diagnostics.pluginVersion}
             </MetadataItem>
@@ -67,41 +49,49 @@ function VersionCard() {
               })}
             </MetadataItem>
           </Metadata>
-        ) : undefined
-      }
-    >
-      {({ labelId, descriptionId }) => (
-        <Button
-          className={viewControls.field}
-          id={buttonId}
-          disabled={!diagnostics}
-          aria-labelledby={`${buttonId} ${labelId}`}
-          aria-describedby={descriptionId}
-          onClick={() => {
-            if (diagnostics) void copy(versionReport(diagnostics));
-          }}
-        >
-          {t(outcome === 'copied' ? 'settings.copied' : 'settings.copy')}
-        </Button>
-      )}
-    </SettingsCard>
+        ) : (
+          <span>{absent ? t('settings.needsHost') : '—'}</span>
+        )}
+      </div>
+    </header>
   );
 }
 
-function UpdateSettings() {
-  return useContext(UpdateSettingsContext);
-}
-
-/** 「关于」一组：版本、运行日志、在线音乐服务的状态与组件、主题更新、开源许可与致谢 */
+/** 「关于」一组：版本、项目链接、诊断信息、开源许可与致谢 */
 export function AboutSection() {
   const t = useAtomValueRawSync(translateAtom);
+  const { base } = useAtomValueRawSync(localeAtom);
+  const guide = base === 'en' ? 'GUIDE.md' : 'GUIDE.zh-CN.md';
+  const links = [
+    { title: 'settings.projectPage', icon: <Code20Regular />, url: PROJECT_URL },
+    {
+      title: 'settings.guide',
+      icon: <BookOpen20Regular />,
+      url: `${PROJECT_URL}/blob/main/${guide}`,
+    },
+    {
+      title: 'settings.reportProblem',
+      icon: <PersonFeedback20Regular />,
+      url: `${PROJECT_URL}/issues`,
+    },
+  ] as const;
   return (
     <>
-      <VersionCard />
-      <RuntimeLogCard />
-      <MusicServiceCard />
-      <MusicComponentsCard />
-      <UpdateSettings />
+      <Identity />
+      <div className={styles.links}>
+        {links.map(({ title, icon, url }) => (
+          <SettingsActionCard
+            key={title}
+            icon={icon}
+            title={t(title)}
+            failedText="settings.openFailed"
+            run={() => openExternal(url)}
+          />
+        ))}
+      </div>
+      <SettingsSubheading>{t('settings.diagnosticsGroup')}</SettingsSubheading>
+      <DiagnosticsCard />
+      <SettingsSubheading>{t('settings.licenseGroup')}</SettingsSubheading>
       <SettingsActionCard
         icon={<Scales20Regular />}
         title={t('settings.license')}

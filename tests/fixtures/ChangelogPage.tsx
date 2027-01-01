@@ -23,7 +23,10 @@ import { startMusicClient } from '../../src/playback/musicClient.ts';
 import { musicComponentsKey, startMusicComponents } from '../../src/playback/musicComponents.ts';
 import { musicStatusKey, startMusicStatus } from '../../src/playback/musicStatus.ts';
 import { OnboardingModulesContext } from '../../src/settings/onboarding/onboardingSlots.ts';
-import { UpdateSettingsContext } from '../../src/settings/updateSettingsContext.ts';
+import {
+  BackendStatusContext,
+  UpdateSettingsContext,
+} from '../../src/settings/updateSettingsContext.ts';
 import { startChangelogView, changelogViewKey } from '../../src/update/changelogView.ts';
 import type { PublishedKey } from '../../src/update/contract.ts';
 import {
@@ -37,14 +40,19 @@ import { startPluginUpdater, pluginUpdaterKey } from '../../src/update/pluginUpd
 import { createMemoryConfigWriter } from './dataWriter.ts';
 
 function Settings() {
-  return use(UpdateSettingsContext);
+  return (
+    <>
+      {use(UpdateSettingsContext)}
+      {use(BackendStatusContext)}
+    </>
+  );
 }
 
 function OnboardingStep() {
   return use(OnboardingModulesContext);
 }
 
-/** `page` 选择挂载设置页里的更新设置，还是引导第 4 步里的本地服务与在线音乐模块卡 */
+/** `page` 选择挂载设置页里的「更新」分区与本地服务的一行，还是引导第 4 步里的本地服务与在线音乐模块卡 */
 export function mountChangelogPage(
   keys: readonly PublishedKey[],
   startup: ConfirmedStartup,

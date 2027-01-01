@@ -39,6 +39,7 @@ import type {
   SubtitleSource,
   SubtitlesService,
 } from './subtitles.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 const RADIO = 'subtitle';
 /** 「字幕偏移」每次调整的秒数 */
@@ -92,7 +93,9 @@ function formatText(format: SubtitleFormat, t: Translate): string {
 /** 副行：来源与格式，ASS 注明样式没有显示。在线字幕随详情以条目给出，没有文件格式，只写来源 */
 function detailText(source: SubtitleSource, t: Translate): string {
   const origin = t(ORIGINS[source.origin]);
-  return source.origin === 'online' ? origin : `${origin} · ${formatText(source.format, t)}`;
+  return source.origin === 'online'
+    ? origin
+    : `${origin}${FACT_GAP}${formatText(source.format, t)}`;
 }
 
 function offsetText(seconds: number, locale: string): string {
@@ -225,7 +228,7 @@ function SubtitleMenu({
                 t('subtitles.embedded'),
                 BITMAP_CODECS[item.track.codec] ?? item.track.codec,
                 t('subtitles.unsupported'),
-              ].join(' · ')}
+              ].join(FACT_GAP)}
             >
               {subtitleName(item, locale, t)}
             </MenuItemRadio>

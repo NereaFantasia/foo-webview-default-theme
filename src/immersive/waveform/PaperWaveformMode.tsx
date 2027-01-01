@@ -29,11 +29,11 @@ const MODE_LABELS: Record<WaveformMode, MessageKey> = {
 
 /** 按钮上的字与图纸其他轴说明一样写英文技术名，不走语言包 */
 const CAPTIONS: Record<WaveformMode, string> = {
-  rms: 'rms · full band',
-  weighted: 'rms · a-weighted',
-  midHigh: 'mid + high · full band shade',
-  layers: 'low · mid · high',
-  lanes: 'lanes · high / mid / low',
+  rms: 'rms (full band)',
+  weighted: 'rms (a-weighted)',
+  midHigh: 'mid + high (full band shade)',
+  layers: 'low / mid / high',
+  lanes: 'lanes (high / mid / low)',
 };
 
 /** 五个单选项同属的一组，`checkedValues` 按它记选中的那一项 */
@@ -127,9 +127,9 @@ export function PaperWaveformMode({
   const suffix = !needsBands(mode)
     ? ''
     : bandsStatus === 'loading'
-      ? ' · analysing'
+      ? ', analysing'
       : bandsStatus === 'failed'
-        ? ' · bands n/a'
+        ? ', bands n/a'
         : '';
   const label = `${t('immersive.waveformMode')}: ${t(MODE_LABELS[mode])}`;
   // 只有键盘带来的焦点算：鼠标点过、菜单关上后焦点会留在按钮上，算上的话它就再也不藏了

@@ -279,7 +279,13 @@ function Strip({
               />
             )}
             {tier === 'full' && track && trackOrigin(track.path) !== 'online' && (
-              <FormatBadge className={styles.badge} track={track} reading={format} size="small" />
+              <FormatBadge
+                className={styles.badge}
+                track={track}
+                reading={format}
+                size="small"
+                showDetail={false}
+              />
             )}
           </div>
           {has('full') && track && trackOrigin(track.path) === 'online' && (

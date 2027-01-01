@@ -83,7 +83,7 @@ function radioStub(ready: boolean, createStation = vi.fn(() => Promise.resolve(t
   return { createStation, binding: bindService(onlineRadioKey, radio as OnlineRadioService) };
 }
 
-it.each(['random', 'repeat-track'])('%s 时列出整个队列，不写「队列是空的」', async (order) => {
+it.each(['random', 'repeat-track'])('%s 时列出整个队列，不写「播放队列为空」', async (order) => {
   const env = await startSceneEnv({ answers: listAnswers(1) });
   const t = env.store.get(translateAtom);
   await startSceneQueue(env, { order: atom(order) });
@@ -93,7 +93,7 @@ it.each(['random', 'repeat-track'])('%s 时列出整个队列，不写「队列�
   expect(html).not.toContain(t('queue.empty'));
 });
 
-it('放到最后一首时写「已是最后一首」，不写「队列是空的」', async () => {
+it('放到最后一首时写「已是最后一首」，不写「播放队列为空」', async () => {
   const env = await startSceneEnv({ answers: listAnswers(2) });
   const t = env.store.get(translateAtom);
   await startSceneQueue(env, { order: atom('default') });

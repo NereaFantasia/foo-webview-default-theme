@@ -244,40 +244,49 @@ describe('按键按住时往里收', () => {
     expect(find('#keys').style.scale).toBe('');
   });
 
-  // 下拉列表按松手那一刻框的矩形定宽定位，框还缩着的话列表比框窄，框弹回时露出跳变
-  it('下拉框松手当场复原，不播弹回', () => {
+  // 下拉列表按松手那一刻框的矩形定宽定位：弹回途中量到缩放之前的矩形，列表才与框同宽
+  it('下拉框松手弹回整个外框；弹回途中框与键量到的都是缩放之前的宽', () => {
+    vi.useFakeTimers();
     document.body.insertAdjacentHTML(
       'beforeend',
-      '<div id="select" class="fui-Dropdown"><button id="field"></button></div>',
+      '<div id="select" class="fui-Dropdown"><button id="field" aria-expanded="false"></button></div>',
     );
-    box(find('#select'), 10, 10, 220, 32);
-    box(find('#field'), 10, 10, 220, 32);
+    box(find('#select'), 10, 10, 198, 32);
+    box(find('#field'), 10, 10, 198, 32);
     pointer('pointerdown', find('#field'), 50, 20);
     expect(moving).toEqual(new Set([find('#select')]));
     pointer('pointerup', find('#field'), 50, 20);
-    expect(moving.size).toBe(0);
-    expect(scales.at(-1)).toBeCloseTo(pressScale(220, 32), 4);
-  });
+    expect(scales.at(-1)).toBe(1);
 
-  // 浮层按键此刻的矩形定位，键弹回途中大小来回变，浮层会跟着抖
-  it('开菜单、浮层的键松手当场复原，不播弹回', () => {
-    for (const attribute of ['aria-haspopup', 'aria-expanded']) {
-      find('#key').setAttribute(attribute, 'false');
-      pointer('pointerdown', find('#key'), 50, 20);
-      pointer('pointerup', find('#key'), 50, 20);
-      expect(moving.size).toBe(0);
-      expect(scales.at(-1)).toBeCloseTo(pressScale(90, 32), 4);
-      find('#key').removeAttribute(attribute);
+    const computed = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockReturnValue({ scale: '0.9' } as CSSStyleDeclaration);
+    for (const id of ['#select', '#field']) {
+      expect(find(id).getBoundingClientRect().width).toBeCloseTo(220);
     }
+    computed.mockRestore();
   });
 
-  it('开浮层的键是逐帧写缩放的面时，松手后不停在缩着的值上', () => {
+  // 浮层按键的矩形定位：弹回照播，否则像播到一半被掐掉；照画面量的话，浮层会跟着键来回抖
+  it('开菜单、浮层的键松手照样弹回；弹回途中量到的是缩放之前的矩形，停稳后照画面量', () => {
     vi.useFakeTimers();
-    find('#face').setAttribute('aria-haspopup', 'menu');
-    pointer('pointerdown', find('#face'), 50, 20);
-    vi.advanceTimersByTime(600);
-    pointer('pointerup', find('#face'), 50, 20);
-    expect(find('#face').style.scale).toBe('');
+    for (const attribute of ['aria-haspopup', 'aria-expanded']) {
+      const key = find('#key');
+      key.setAttribute(attribute, 'false');
+      pointer('pointerdown', key, 50, 20);
+      pointer('pointerup', key, 50, 20);
+      expect(scales.at(-1)).toBe(1);
+
+      const computed = vi
+        .spyOn(window, 'getComputedStyle')
+        .mockReturnValue({ scale: '0.9' } as CSSStyleDeclaration);
+      const during = key.getBoundingClientRect();
+      expect([during.left, during.width]).toEqual([5, 100]);
+      vi.advanceTimersByTime(1000);
+      expect(key.getBoundingClientRect().width).toBe(90);
+      computed.mockRestore();
+      key.removeAttribute(attribute);
+    }
   });
 
   it('长条与小键每边收的像素相近，大卡片收得更多', () => {

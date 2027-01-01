@@ -3,6 +3,7 @@ import {
   DataHistogram20Regular,
   ImageMultiple20Regular,
   MusicNote220Regular,
+  SoundWaveCircle20Regular,
   TagMultiple20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
@@ -17,6 +18,7 @@ import { analysisCacheKey } from '../server/analysisCache.ts';
 import { backendStateKey } from '../server/backendConnection.ts';
 import type { StoreUsage } from '../server/storeUsage.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { spectrogramCacheKey } from '../track/info/spectrogramCache.ts';
 import { SettingsCard } from './SettingsCard.tsx';
 
 const MIB = 1024 * 1024;
@@ -86,6 +88,19 @@ export function AnalysisCacheCard() {
     <CacheUsageCard
       icon={<DataHistogram20Regular />}
       title={t('settings.analysisCache')}
+      source={source}
+      describe={(usage) => t('settings.cacheSize', { size: sizeOf(usage.bytes) })}
+    />
+  );
+}
+
+export function SpectrogramCacheCard() {
+  const t = useAtomValueRawSync(translateAtom);
+  const source = useService(spectrogramCacheKey);
+  return (
+    <CacheUsageCard
+      icon={<SoundWaveCircle20Regular />}
+      title={t('settings.spectrogramCache')}
       source={source}
       describe={(usage) => t('settings.cacheSize', { size: sizeOf(usage.bytes) })}
     />

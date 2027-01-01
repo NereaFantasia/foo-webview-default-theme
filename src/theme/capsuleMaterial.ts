@@ -4,7 +4,7 @@ import { makeStyles, tokens } from '@fluentui/react-components';
  * 悬浮半透明界面材质规范
  *
  * 基础参数：高斯模糊 24px、饱和度 1.1、中性底色 45% 着色浓度与 0.02 噪点透明度；
- * 供底栏播放胶囊与沉浸视图歌词工具条统一复用；侧栏列等纯模糊区域单独引用 CAPSULE_BLUR
+ * 供底栏播放胶囊与沉浸视图的悬浮播放栏统一复用；侧栏列等纯模糊区域单独引用 CAPSULE_BLUR
  * 浮在内容卡上的播放胶囊要压住下面的封面与文字，底色另取 CAPSULE_BODY_TINT_PERCENT
  */
 export const CAPSULE_BLUR = 'blur(24px)';

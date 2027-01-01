@@ -7,11 +7,17 @@ import { collectPageErrors, installPageHost, type PageHost } from './pageHost.ts
 import { wholeLibrary } from './wholeLibrary.ts';
 import type { ConfigGetSuccess } from 'foo-webview-sdk';
 
-/** 播放统计的求值应答：逐首给五段（添加时间、最近播放、首次播放、次数、评分），答 null 的那首这一行失败 */
+/**
+ * 播放统计的求值应答：逐首给五段（添加时间、最近播放、首次播放、次数、评分），答 null 的那首这一行失败。
+ * `index` 是这一首在本应答里第几个被问到，跨请求累计，重问时不变
+ */
 export function statsAnswer(row: (path: string, index: number) => string | null) {
+  const seen = new Map<string, number>();
   return (params: HostParams) => {
-    const results = listParam(params, 'paths').map((value, index) => {
+    const results = listParam(params, 'paths').map((value) => {
       const path = String(value);
+      const index = seen.get(path) ?? seen.size;
+      seen.set(path, index);
       const result = row(path, index);
       return result === null
         ? { path, success: false, error: 'Failed to open file' }

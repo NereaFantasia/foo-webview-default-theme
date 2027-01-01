@@ -1,6 +1,7 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
+import { eachEvalBatch } from '../host/evalBatchRows.ts';
 import { settle } from '../host/hostCall.ts';
 import { hasPlaycountComponent } from '../host/installedComponents.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
@@ -22,15 +23,10 @@ import {
 export type { PlayStatsBackend, PlayStatsRow } from './playStatsCache.ts';
 
 /**
- * 取数分批：foo_playcount 的字段只能按曲目逐首求值，整库几万首要分批。头一批取这么多，之后按量到的耗时换算，
- * 让每批在宿主主线程上占 `BATCH_TARGET_MS` 上下；批量夹在上下限之间
+ * 每读完这么多首存一次缓存。网络盘上整库要读几分钟，中途退出后下次启动从断点接着读。
+ * 不超过 `LIBRARY_STATS_PAGE`，存盘才只写这一段，不重写整份
  */
-export const FIRST_BATCH = 200;
-export const BATCH_TARGET_MS = 40;
-export const BATCH_MIN = 100;
-export const BATCH_MAX = 4000;
-/** 路径校验拒绝整批时，拆批定位最多增加的请求数 */
-const MAX_RECOVERY_CALLS = 128;
+export const SAVE_EVERY = 1000;
 
 /**
  * 五个字段拼成一个串求值，按竖线切开：添加时间（没有就退到文件修改时间）、最近播放、首次播放、播放次数、评分
@@ -95,7 +91,6 @@ export interface PlayStatsFace extends HostReadyFace {
 export interface PlayStatsOptions {
   /** 存统计的后端；没给时统计只留在页面内存 */
   readonly backend?: PlayStatsBackend | undefined;
-  readonly now?: () => number;
 }
 
 export interface PlayStatsService {
@@ -131,7 +126,6 @@ export function startPlayStats(
   host: PlayStatsFace = fb,
   options: PlayStatsOptions = {},
 ): PlayStatsService {
-  const now = options.now ?? (() => performance.now());
   const cache = createPlayStatsCache(store, host, options.backend);
   store.set(stateAtom, INITIAL);
   let disposed = false;
@@ -153,44 +147,23 @@ export function startPlayStats(
     const read = await cache.read(tracks, current);
     if (!current()) return;
     const { rows } = read;
-    let recoveryCalls = MAX_RECOVERY_CALLS;
-    async function readBatch(batch: readonly LibraryTrack[]): Promise<boolean> {
-      if (!current()) return false;
-      const answer = await settle(() =>
-        host.titleformat.evalBatch(PATTERN, batch.map(trackPathOf)),
+    for (let start = 0; start < read.pending.length; start += SAVE_EVERY) {
+      const part = read.pending.slice(start, start + SAVE_EVERY);
+      const done = await eachEvalBatch(
+        host,
+        PATTERN,
+        part.map(trackPathOf),
+        current,
+        (answers, from) =>
+          answers.forEach((row, at) => {
+            const track = part[from + at];
+            if (!track || !row?.success || row.infoAvailable === false || row.result === undefined)
+              return;
+            rows.set(track.handle, statsRowOf(track, row.result));
+          }),
       );
-      if (!current() || !answer) return false;
-      if (answer.success === false) {
-        if (answer.code !== 'PERMISSION_DENIED') return false;
-        // 宿主先校验整批路径；隔离受限曲目，其他曲目仍按原路径交给宿主检查
-        if (batch.length > 1 && recoveryCalls >= 2) {
-          recoveryCalls -= 2;
-          const middle = Math.floor(batch.length / 2);
-          return (
-            (await readBatch(batch.slice(0, middle))) && (await readBatch(batch.slice(middle)))
-          );
-        }
-        return true;
-      }
-      answer.results.forEach((row, at) => {
-        const track = batch[at];
-        if (!track || !row.success || row.infoAvailable === false || row.result === undefined)
-          return;
-        rows.set(track.handle, statsRowOf(track, row.result));
-      });
-      return true;
-    }
-    let size = FIRST_BATCH;
-    for (let start = 0; start < read.pending.length;) {
-      const batch = read.pending.slice(start, start + size);
-      const began = now();
-      if (!(await readBatch(batch))) break;
-      start += batch.length;
-      const elapsed = Math.max(1, now() - began);
-      size = Math.min(
-        BATCH_MAX,
-        Math.max(BATCH_MIN, Math.round((batch.length * BATCH_TARGET_MS) / elapsed)),
-      );
+      if (!done) break;
+      if (start + SAVE_EVERY < read.pending.length) await cache.save(read, current);
     }
     if (!current()) return;
     const readFailed = read.pending.some((track) => !rows.has(track.handle));

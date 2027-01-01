@@ -1,6 +1,6 @@
 import type { PlaylistTrack } from 'foo-webview-sdk';
 import { atom, createStore } from 'jotai/vanilla';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startPlaylistCovers } from '../../../../src/playlist/groups/playlistCovers.ts';
 import {
   NO_GROUPS,
@@ -16,7 +16,15 @@ import { installFakeHost, type UnitHost } from '../../../fixtures/unitHost.ts';
 import { hostArtwork } from '../../../fixtures/trackArtwork.ts';
 
 const MAIN = guidOf(0);
-const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+const wait = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** 一张专辑一组；每行写成「目录」或「目录#碟号」，碟号缺省为 1。 */
 function tracksIn(groups: readonly (readonly string[])[]): PlaylistTrack[] {

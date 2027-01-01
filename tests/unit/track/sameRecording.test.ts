@@ -54,6 +54,8 @@ describe('两个平台上的曲目是同一首', () => {
     ['晴天 (Live)', '晴天'],
     ["Style (Taylor's Version)", 'Style'],
     ['后来 (女声版)', '后来'],
+    ['Moments_Inst', 'Moments'],
+    ['Idol (TV Size)', 'Idol'],
   ])('版本不同不是同一首，时长相同也一样：%s / %s', (left, right) => {
     expect(sameTrack(track(left, 'Nujabes'), track(right, 'Nujabes'))).toBe(false);
   });

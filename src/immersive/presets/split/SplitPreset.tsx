@@ -7,6 +7,7 @@ import { playbackAtom } from '../../../playback/playback.ts';
 import { CoverArt } from '../../cover-art/CoverArt.tsx';
 import { HistoryPage } from '../../history-page/HistoryPage.tsx';
 import { LyricsColumn } from '../../lyrics-column/LyricsColumn.tsx';
+import { LyricsCornerKey } from '../../lyrics-column/LyricsCornerKey.tsx';
 import { FavoriteKey } from '../../playback-keys/FavoriteKey.tsx';
 import { MoreKey } from '../../playback-keys/MoreKey.tsx';
 import { OrderRepeatKey, OrderShuffleKey } from '../../playback-keys/OrderKey.tsx';
@@ -167,12 +168,7 @@ export function SplitPreset({ scene }: SplitPresetProps) {
           {sideReleased && (
             <PageSwap id={sideScene.page}>
               {sideScene.page === 'lyrics' && (
-                <LyricsColumn
-                  size={size}
-                  active={frame.visible}
-                  showStatus={sideScene.open}
-                  toolbarTop={stack.top}
-                />
+                <LyricsColumn size={size} active={frame.visible} showStatus={sideScene.open} />
               )}
               {sideScene.page === 'queue' && <QueuePage top={stack.top} height={stack.height} />}
               {sideScene.page === 'history' && (
@@ -182,6 +178,7 @@ export function SplitPreset({ scene }: SplitPresetProps) {
           )}
         </div>
       )}
+      {sideReleased && scene.showLyricsKey && <LyricsCornerKey active={frame.visible} />}
       {scene.showTabs && <Tabs />}
     </SurfaceFrame>
   );

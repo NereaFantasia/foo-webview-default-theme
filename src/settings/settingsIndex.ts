@@ -57,6 +57,8 @@ const SIGN_IN_OUT: readonly MessageKey[] = ['online.signIn', 'online.signOut'];
 const LYRICS_TEXT: readonly (MessageKey | IndexItem)[] = [
   { title: 'lyrics.textAlign', words: LYRICS_ALIGN_WORDS },
   'lyrics.translationSizeMode',
+  'lyrics.restFade',
+  'lyrics.translationFade',
   'lyrics.showTranslation',
   'lyrics.showRomanization',
   'lyrics.backgroundLast',
@@ -97,6 +99,7 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
       'settings.musicCache',
       'settings.coverCache',
       'settings.analysisCache',
+      'settings.spectrogramCache',
       'albumBatch.store',
       'settings.listenOnline',
       'settings.listenLocal',
@@ -355,6 +358,7 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
       {
         title: 'lyrics.online',
         words: [
+          'lyrics.source.qq',
           'lyrics.source.netease',
           'lyrics.source.kugou',
           'lyrics.source.lrclib',
@@ -393,6 +397,7 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
       'lyrics.fontSource',
       ...under('lyrics.fontSource', ['lyrics.fontFamily', 'lyrics.fontWeight']),
       ...LYRICS_TEXT,
+      'lyrics.dimPercent',
       ...LYRICS_MOTION,
       'lyrics.positionMode',
       ...under('lyrics.positionMode', ['lyrics.position', 'lyrics.alignPosition']),
@@ -520,6 +525,18 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
         rows: ['online.proxyAddress'],
       },
       { title: 'online.otherPlatforms', rows: ['online.lxScripts'] },
+      {
+        title: 'online.components',
+        words: [
+          'online.componentNcm',
+          'online.componentQq',
+          'online.componentKugou',
+          'online.componentBilibili',
+          'online.componentApple',
+          'online.componentLx',
+          'online.serviceLx',
+        ],
+      },
     ],
   ],
   [
@@ -566,39 +583,34 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
     ],
   ],
   [
+    'update',
+    [
+      {
+        title: 'update.checkNow',
+        words: ['update.statusTitle', 'update.pluginTitle', 'update.updateAll'],
+      },
+      'update.logTitle',
+      {
+        title: 'update.modeTitle',
+        words: ['update.modeOff', 'update.modeNotify', 'update.modeAuto'],
+      },
+      {
+        title: 'update.channelTitle',
+        words: ['update.channelStable', 'update.channelNightly'],
+      },
+    ],
+  ],
+  [
     'about',
     [
       'settings.version',
-      'settings.runtimeLog',
-      'online.service',
+      'settings.projectPage',
+      'settings.guide',
+      'settings.reportProblem',
       {
-        title: 'online.components',
-        words: [
-          'online.componentNcm',
-          'online.componentQq',
-          'online.componentKugou',
-          'online.componentBilibili',
-          'online.componentApple',
-          'online.componentLx',
-          'online.serviceLx',
-        ],
-      },
-      {
-        title: 'update.statusTitle',
-        words: ['update.checkNow'],
-        rows: [
-          {
-            title: 'update.modeTitle',
-            words: ['update.modeOff', 'update.modeNotify', 'update.modeAuto'],
-          },
-          {
-            title: 'update.channelTitle',
-            words: ['update.channelStable', 'update.channelNightly'],
-          },
-          'update.backendTitle',
-          'update.pluginTitle',
-          'update.logTitle',
-        ],
+        title: 'settings.diagnostics',
+        words: ['online.service', 'settings.copy'],
+        rows: ['update.backendTitle', 'settings.runtimeLog'],
       },
       'settings.license',
       'settings.credits',

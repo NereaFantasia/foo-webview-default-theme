@@ -12,6 +12,7 @@ import type { ListSection } from './albumListModel.ts';
 import { useService } from '../../kit/useService.ts';
 import { albumListKey } from './albumList.ts';
 import { listPrefsAtom } from './listPrefs.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 export interface ListSectionMenuProps {
   /** 开在哪一节的节头上；null 是关着 */
@@ -44,7 +45,7 @@ export function ListSectionMenu({ target, onClose }: ListSectionMenuProps) {
   const meta = [
     t(plural(albums, 'album.countOne', 'album.count'), { count: albums }),
     t(plural(tracks, 'album.menuTracksOne', 'album.menuTracks'), { count: tracks }),
-  ].join(' · ');
+  ].join(FACT_GAP);
 
   return (
     <Menu

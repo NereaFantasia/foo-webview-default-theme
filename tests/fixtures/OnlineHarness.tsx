@@ -117,7 +117,8 @@ import {
 // - `lx=hosted`：lxserver 装好，可选来源有其他平台。`lxsources=none` 时托管的 lxserver 里没有音源，
 //   `lxsources=checked` 时启用着的音源已有检测结果。`lxcheck=hold` 时检测一直不答，`lxcheck=fail` 时检测请求失败
 // - `tracks=many`：网易云搜曲目答 300 首（总数照报），超过筛选时预取的上限
-// - `platformfail=<平台>`：那个平台的搜索一律答上游不可用。其他平台的搜索只答曲目，别的类别答不支持
+// - `platformfail=<平台>`：那个平台的搜索一律答上游不可用。其他平台的搜索只答曲目，别的类别答不支持；
+//   `otheralbums=on` 时也答专辑，8 张都是网易云没有的
 // - `qq=package`：QQ 音乐由来源包提供，能力同网易云，能扫码登录；扫码后第二次查状态即登录成功，登上的账号是会员
 // - `kg=package`：酷狗由来源包提供。没登录时只能登录，登录后能力同网易云；登录过程同上，登上的账号不是会员
 // - `bl=package`：哔哩哔哩由来源包提供，能力同网易云，另声明曲目是视频；登录过程同上，登上的账号不报告会员状态。
@@ -126,7 +127,7 @@ import {
 // - `view=flyout`：只挂搜索下拉，点「搜索」打开；在线结果用同一个替身，单击在线艺人、专辑进入在线列表页
 // - `view=favorites`：挂收藏页；`favorites=track:<ID>,album:<ID>,…` 预置本地收藏
 // - `view=page`：挂整个搜索结果页（查询词 Nujabes），媒体库一侧是宿主替身的空库
-// - `view=components`：挂「关于」里的「在线音乐模块」卡。卸载记进日志，组件随即变成没装；
+// - `view=components`：挂「在线音乐模块」卡。卸载记进日志，组件随即变成没装；
 //   `uninstall=<步骤>` 时卸载停在那一步，什么也不删。给了 `qq`、`kg`、`bl` 时卡里也列出对应的来源包；
 //   `update=available` 时网易云有新版本，`update=load` 时新版本加载不了、仍用旧版本；
 //   `ncm=broken` 时唯一的版本加载不了
@@ -691,7 +692,8 @@ function fakeClient(params: URLSearchParams): MusicClient {
       }
       if (input.platform !== 'wy') {
         // lxserver 只搜曲目；`platformfail=<平台>` 时那个平台的搜索一律答上游不可用
-        if (input.kind !== 'track') return fail('unsupported');
+        const albums = input.kind === 'album' && params.get('otheralbums') === 'on';
+        if (input.kind !== 'track' && !albums) return fail('unsupported');
         if (params.get('platformfail') === input.platform) return fail('upstream-unavailable');
         const everything: readonly MusicSearchItems[K][] = otherData(input.platform)[input.kind];
         const from = Number(input.cursor ?? 0);

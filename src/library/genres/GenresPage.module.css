@@ -10,7 +10,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--spacingHorizontalM);
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL);
+  padding: var(--spacingVerticalL) var(--spacingHorizontalXXL) var(--spacingVerticalS);
 }
 .header h1 {
   margin: 0;
@@ -29,6 +29,7 @@
 }
 /* 整栏停在悬浮播放栏上方，行与滚动条不从栏的四周露出 */
 .browser {
+  --library-content-inset: var(--spacingHorizontalXXL);
   display: flex;
   flex-shrink: 0;
   min-width: 0;
@@ -44,7 +45,7 @@
   color: var(--colorNeutralForeground3);
 }
 .notice {
-  margin: 0 var(--spacingHorizontalL) var(--spacingVerticalS);
+  margin: 0 var(--spacingHorizontalXXL) var(--spacingVerticalS);
 }
 .hint {
   margin: 0;

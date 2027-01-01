@@ -36,6 +36,8 @@ export type SegmentSource = (range: { start: number; end: number }) => Promise<P
 export interface SegmentOptions {
   segmentSeconds?: number;
   prerollSeconds?: number;
+  /** 需要提前显示鼓点时，分段边界与鼓点分析所需的上下文对齐 */
+  segments?: readonly BandSegment[];
   /** 每段取回、分频之后各问一次；假就停下、给 `null`（换曲、销毁） */
   isCurrent?: () => boolean;
   render?: (audio: AudioBuffer) => Promise<BandSignals>;
@@ -111,7 +113,9 @@ export async function analyseSegments(
   windows: number,
   options: SegmentOptions = {},
 ): Promise<WaveformBands | null> {
-  const segments = planSegments(duration, windows, options.segmentSeconds, options.prerollSeconds);
+  const segments =
+    options.segments ??
+    planSegments(duration, windows, options.segmentSeconds, options.prerollSeconds);
   if (segments.length === 0) return null;
   const render = options.render ?? renderBands;
   const pause = options.pause ?? yieldToMain;

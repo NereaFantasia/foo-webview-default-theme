@@ -66,7 +66,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await enable(page);
     await expect(refresh(page)).toBeEnabled();
     await expect(panel(page).getByText('标签', { exact: true }).locator('..')).toContainText(
-      'rock · classic rock',
+      'rock, classic rock',
     );
     await expect(panel(page).getByText('London, England')).toBeVisible();
     await expect(panel(page).locator('dd[data-tip="1,234,567"]')).toHaveText('123.5万');
@@ -74,7 +74,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     const source = panel(page).getByRole('button', { name: 'Last.fm', exact: true });
     await expect(source).toBeVisible();
     host.answer('shell.openExternal', { success: true });
-    await panel(page).getByRole('button', { name: 'David Bowie · Last.fm' }).click();
+    await panel(page).getByRole('button', { name: 'David Bowie, Last.fm' }).click();
     await confirmBiographyExternal(page);
     await expect
       .poll(() => host.callsTo('shell.openExternal')[0]?.['url'])

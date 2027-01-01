@@ -1,6 +1,6 @@
 import type { PlaylistTrack } from 'foo-webview-sdk';
 import { atom, createStore } from 'jotai/vanilla';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_RUNS, startPlaylistGroups } from '../../../../src/playlist/groups/playlistGroups.ts';
 import type { PrefStorage } from '../../../../src/kit/localPref.ts';
 import {
@@ -20,7 +20,7 @@ import { hostFailure } from '../../../fixtures/hostAnswers.ts';
 import { installFakeHost, type UnitHost } from '../../../fixtures/unitHost.ts';
 
 const MAIN = guidOf(0);
-const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+const wait = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 /** 等过行服务与分组两道合并窗口，外加应答 */
 const coalesced = () => wait(350);
 
@@ -82,6 +82,14 @@ const V1 = 'default-theme.playlist-groups.v1';
 const runCalls = (host: UnitHost) => host.callsTo('playlist.getGroupRuns');
 
 describe('startPlaylistGroups', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('行取回后按缺省依据取游程，两侧总数一致才落位', async () => {
     const host = installFakeHost();
     setup(host);

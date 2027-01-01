@@ -12,6 +12,7 @@ html[data-scene-transition]::view-transition-new(root) {
 /* 整块换掉内容时（换场景、换预设、进入 Coverflow），整页的旧画面在新画面之上淡出，侧栏等不具名的内容随之淡出。
    换预设与进入 Coverflow 时背景的渲染器不变，两份画面里的背景几乎相同，看不出叠加 */
 html[data-scene-transition='scene']::view-transition-old(root),
+html[data-scene-transition='focus']::view-transition-old(root),
 html[data-scene-transition='layout']::view-transition-old(root) {
   z-index: 1;
   display: block;
@@ -71,6 +72,16 @@ html[data-scene-transition]::view-transition-group(*.scene-key) {
   border-radius: 9999px;
 }
 
+/* 切换后不再有的键，类名只在取旧画面时有。毛玻璃画在快照组上，不随快照的图淡变，图淡完会剩下一块空的玻璃，
+   因此淡出整组 */
+html[data-scene-transition]::view-transition-group(*.scene-key-gone) {
+  animation: scene-fade-out var(--scene-exit-duration) linear both;
+}
+
+html[data-scene-transition]::view-transition-old(*.scene-key-gone):only-child {
+  animation: none;
+}
+
 html[data-scene-transition]::view-transition-group(scene-panel-glass) {
   z-index: 5;
   border-radius: var(--scene-panel-radius, 0);
@@ -121,6 +132,15 @@ html[data-scene-transition]::view-transition-new(scene-info) {
    不使用过渡的默认时长，与侧封面的淡出节奏一致 */
 html[data-scene-transition]::view-transition-new(scene-cover):only-child {
   animation: scene-fade-in var(--scene-fade-duration) linear both;
+}
+
+/* 进出聚焦歌词：封面、曲目信息与播放控件只在一边有，与整页同时淡出或淡入 */
+html[data-scene-transition='focus']::view-transition-old(*):only-child {
+  animation: scene-fade-out var(--scene-exit-duration) linear both;
+}
+
+html[data-scene-transition='focus']::view-transition-new(*):only-child {
+  animation: scene-fade-in var(--scene-exit-duration) linear both;
 }
 
 @keyframes scene-fade-in {

@@ -4,7 +4,7 @@ export const songZhCN: Record<keyof typeof songEn, string> = {
   'song.genreSeparator': '、',
   'song.missing': '无法读取这首曲目。文件可能已移动或删除。',
   'song.gone': '平台上没有这首曲目。它可能已下架。',
-  'song.offline': '无法连接本地服务，暂时取不到在线曲目。',
+  'song.offline': '无法连接本地服务，暂时无法获取在线曲目。',
   'song.lyrics': '歌词',
   'song.allLyrics': '显示完整歌词',
   'song.lyricSpans': '有歌词的段落',

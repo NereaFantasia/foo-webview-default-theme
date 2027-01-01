@@ -8,11 +8,10 @@ import {
   AUTO_UPDATE,
   UPDATE_CHANNEL,
   UPDATE_MODE,
-  startUpdater,
   type UpdateChannel,
   type UpdateMode,
-  type UpdaterOptions,
-} from '../../src/update/updater.ts';
+} from '../../src/update/updatePrefs.ts';
+import { startUpdater, type UpdaterOptions } from '../../src/update/updater.ts';
 import { createMemoryConfigWriter } from './dataWriter.ts';
 import { hostFailure } from './hostAnswers.ts';
 import { publishedKey, rootPayload, rootSigner, signRoot, type RootSigner } from './rootSigning.ts';
@@ -94,6 +93,8 @@ export async function setupUpdater(
     readonly configRead?: Promise<void>;
     /** 正在运行的版本，缺省 0.1.0 */
     readonly current?: string;
+    /** 组件版本，缺省 2.0.0 */
+    readonly plugin?: string;
   } = {},
 ) {
   const running = options.current ? { v: options.current, dir: options.current } : CURRENT;
@@ -182,6 +183,7 @@ export async function setupUpdater(
     confirm: () =>
       store.set(confirmedStartupAtom, {
         ...STARTUP,
+        plugin: options.plugin ?? STARTUP.plugin,
         session: { ...STARTUP.session, version: running },
       }),
     fetched: () => env.host.callsTo('http.get').map((params) => String(params['url'])),

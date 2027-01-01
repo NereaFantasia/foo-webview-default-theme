@@ -74,7 +74,7 @@ function explain(refs: readonly VersionRef[], complete: ReadonlySet<string>): vo
     ...refs.map((ref) => {
       const item = document.createElement('li');
       const count = attempts(ledger, installId, ref.dir);
-      item.textContent = `${ref.v} · ${complete.has(ref.dir) ? (ZH ? `连续 ${count} 次未确认启动` : `${count} unconfirmed starts`) : ZH ? '文件不完整' : 'incomplete files'}`;
+      item.textContent = `${ref.v}${ZH ? '：' : ': '}${complete.has(ref.dir) ? (ZH ? `连续 ${count} 次未确认启动` : `${count} unconfirmed starts`) : ZH ? '文件不完整' : 'incomplete files'}`;
       return item;
     }),
   );

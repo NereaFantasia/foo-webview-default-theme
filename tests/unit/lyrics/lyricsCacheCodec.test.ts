@@ -110,10 +110,12 @@ describe('歌词缓存键', () => {
       lyricsQueryDigest({ ...QUERY, artists: ['艺', '二'] }, PREFS),
       lyricsQueryDigest({ ...QUERY, durationMs: 1 }, PREFS),
       lyricsQueryDigest({ ...QUERY, neteaseId: '9' }, PREFS),
+      lyricsQueryDigest({ ...QUERY, qqId: '9' }, PREFS),
+      lyricsQueryDigest(QUERY, { ...PREFS, translated: true }),
       lyricsQueryDigest(QUERY, { ...PREFS, sources: ['netease', 'lrclib'] }),
       lyricsQueryDigest(QUERY, { ...PREFS, order: ['word', 'local'] }),
     ]);
-    expect(new Set([key, ...others]).size).toBe(7);
+    expect(new Set([key, ...others]).size).toBe(9);
   });
 
   it('没选来源与没排优先级时也算得出键', async () => {

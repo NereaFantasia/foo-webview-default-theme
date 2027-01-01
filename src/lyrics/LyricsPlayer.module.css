@@ -43,6 +43,42 @@
   translate: -50% 0;
 }
 
+/*
+ * 淡显。行按是否为当前行给出 `--lyrics-level` 与遮罩的不透明度，行内的正文、副本与副行继承。
+ * 祖先不用类名片段匹配：那样页面上任何元素改类名时，它的后代都要重算样式。
+ * `_lyricMainLineDim` 是 AMLL 给逐字歌词非当前行叠的副本，成为当前行后隐去
+ */
+.root[data-fade] :global([data-amll-role='line']) {
+  --lyrics-level: var(--lyrics-rest);
+  --lyrics-copy: var(--lyrics-rest);
+  --bright-mask-alpha: var(--lyrics-rest);
+  --dark-mask-alpha: var(--lyrics-rest);
+}
+
+.root[data-fade] :global([data-amll-role='line'][class*='_gradientMask']) {
+  --lyrics-level: 1;
+  --lyrics-copy: 0;
+  --bright-mask-alpha: 1;
+  --dark-mask-alpha: var(--lyrics-unsung);
+}
+
+.root[data-fade] :global([class*='_lyricMainLineBright']) {
+  --dark-mask-alpha: var(--lyrics-unsung);
+}
+
+.root[data-fade] :global([data-amll-role][class*='_lyricMainLineDim']) {
+  opacity: var(--lyrics-copy);
+}
+
+.root[data-fade='line'] :global([data-amll-role='main']) {
+  opacity: var(--lyrics-level);
+}
+
+.root[data-fade] :global([data-amll-role='translation']),
+.root[data-fade] :global([data-amll-role='romanization']) {
+  opacity: calc(var(--lyrics-level) * var(--lyrics-translation));
+}
+
 /* AMLL 用 plus-lighter 叠在深色底上；浅色底上它会把深色的字提亮到看不见 */
 .root[data-scheme='light'] :global(.amll-lyric-player) {
   mix-blend-mode: normal;

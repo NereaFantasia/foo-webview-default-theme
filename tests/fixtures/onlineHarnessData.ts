@@ -83,7 +83,12 @@ export const otherData = (
       access: null,
     }),
   ),
-  album: [],
+  album: Array.from({ length: 8 }, (_, index) =>
+    musicAlbum(`${platform}${index + 1}`, {
+      ref: { platform, id: `${platform}${index + 1}` },
+      title: `${platform.toUpperCase()} Album ${index + 1}`,
+    }),
+  ),
   artist: [],
   playlist: [],
   mv: [],

@@ -1,0 +1,15 @@
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalS);
+  align-items: center;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.note[data-size='48'] {
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}

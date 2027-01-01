@@ -60,6 +60,7 @@ async function searchOnce(
 export function createLrclibSource(host: LyricsHttpHost): LyricsSource {
   return {
     id: 'lrclib',
+    untranslated: true,
     async search(query: LyricsQuery, signal?: AbortSignal) {
       if (query.keywords)
         return (await searchOnce(host, { q: query.keywords }, signal)) ?? 'failed';

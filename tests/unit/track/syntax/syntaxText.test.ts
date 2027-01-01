@@ -46,6 +46,6 @@ describe('issueText', () => {
     const text = 'artist IS x and title IS y';
     const [issue] = diagnose(lexQuery(text));
     expect(issue && issueText(issue, text, tEn)).toBe('Keywords must be uppercase: and');
-    expect(issue && issueText(issue, text, tZh)).toBe('关键字要大写：and');
+    expect(issue && issueText(issue, text, tZh)).toBe('关键字必须大写：and');
   });
 });

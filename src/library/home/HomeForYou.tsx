@@ -178,7 +178,7 @@ const ForYouRail = memo(function ForYouRail({
             detail={card.tracks
               .slice(0, 4)
               .map((track) => track.title)
-              .join(' · ')}
+              .join(t('album.nameSeparator'))}
             onOpen={open}
             onPlay={play}
             onMenu={(at) => openMenu({ at, name, items: commands(play, open) })}

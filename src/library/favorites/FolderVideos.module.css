@@ -9,6 +9,17 @@
     calc(var(--spacingVerticalXL) + var(--player-inset, 0px));
 }
 
+/* 视频读到时整片淡入，上面的收藏夹信息已经在，不跟着闪 */
+.root[data-ready] [role='list'] {
+  animation: arrive var(--motion-faster) var(--curveLinear) backwards;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
 .intro {
   display: grid;
   grid-template-columns: 114px minmax(0, 1fr) auto;

@@ -36,6 +36,7 @@ import type { QueueListRow } from './useQueueList.ts';
 import { ratingsKey } from '../../track/trackRatings.ts';
 import { useSendToMore } from '../../track/SendToMenu.tsx';
 import { useOnlineTrackEntries } from '../../track/useOnlineTrackEntries.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 interface CurrentMenuRow extends Omit<QueueListRow, 'kind'> {
   readonly kind: 'current';
@@ -179,11 +180,11 @@ export function QueueMenu({
   const subtitle = queued
     ? t('queue.menu.queuedAt', { index: anchor.number, artist })
     : anchor.kind === 'review' || anchor.kind === 'current'
-      ? `${t(anchor.kind === 'current' ? 'rightCard.following' : 'queue.review.title')} · ${artist}`
+      ? `${t(anchor.kind === 'current' ? 'rightCard.following' : 'queue.review.title')}${FACT_GAP}${artist}`
       : anchor.kind === 'earlier'
         ? t('queue.menu.earlierAt', { artist })
         : upNext.whole
-          ? `${t('queue.whole')} · ${artist}`
+          ? `${t('queue.whole')}${FACT_GAP}${artist}`
           : t('queue.menu.upNextAt', { artist });
   return (
     <TrackContextMenu

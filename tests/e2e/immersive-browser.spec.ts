@@ -136,7 +136,9 @@ test('光标在面板的搜索框里：Esc 先收下拉、再清空，框里没�
   expect(errors).toEqual([]);
 });
 
-test('面板里导航：沉浸与全屏都不退；离开时主窗落在面板停的那一页', async ({ page }) => {
+test('面板里导航：沉浸与全屏都不退；面板开着时按退出键，主窗落在面板停的那一页', async ({
+  page,
+}) => {
   const { errors, view, panel, nav, calls } = await openBrowse(page);
   // 视图问到宿主的全屏态之后，F11 才有记账可走
   await expect.poll(() => calls('window.isFullscreen').length).toBeGreaterThan(0);
@@ -153,9 +155,7 @@ test('面板里导航：沉浸与全屏都不退；离开时主窗落在面板�
   await expect(view).toBeVisible();
   expect(calls('window.exitFullscreen')).toHaveLength(0);
 
-  await page.keyboard.press('Escape');
-  await expect(panel).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await view.getByRole('button', { name: '退出沉浸' }).click();
   await expect(view).toHaveCount(0);
   await expect(page.locator('[data-page="folders"]')).toBeVisible();
   await expect(page.locator('[data-page="albums"]')).toHaveCount(0);

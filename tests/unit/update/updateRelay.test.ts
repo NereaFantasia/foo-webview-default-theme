@@ -20,16 +20,17 @@ const saved = (fields: Record<string, unknown> = {}) => ({
   }),
 });
 
-/** 组件更新由 `pluginUpdater.test.ts` 覆盖，这里没有可装的组件 */
-async function setup(options: Parameters<typeof setupUpdater>[0] = {}) {
+/** 组件更新由 `pluginUpdater.test.ts` 覆盖，这里只给出下载的结果，缺省没有可装的组件 */
+async function setup(options: Parameters<typeof setupUpdater>[0] = {}, staged = 'none') {
   const t = await setupUpdater({ mode: 'off', ...options });
+  const install = vi.fn(async () => {});
   const relay = startUpdateRelay(
     t.store,
     t.updater,
     {
       status: atom<PluginUpdateStatus>({ phase: 'off' }),
-      stage: async () => null,
-      install: async () => {},
+      stage: async () => staged,
+      install,
     },
     t.env.host.fb.file,
   );
@@ -37,6 +38,7 @@ async function setup(options: Parameters<typeof setupUpdater>[0] = {}) {
   return {
     ...t,
     relay,
+    install,
     state: () => t.store.get(relay.status),
     restarts: () => t.env.host.callsTo('misc.restart').length,
     resume: (): unknown => JSON.parse(t.env.text(RESUME) ?? 'null'),
@@ -78,8 +80,49 @@ describe('更新要重启几次时的后几步', () => {
     expect(t.resume()).toMatchObject({ target: '0.4.0', restarts: 1, last: false });
   });
 
+  it('一次更新主题与组件：主题换好后接着安装组件', async () => {
+    const t = await setup({ files: saved({ component: true, target: '0.1.0' }) }, 'sha');
+    await t.root(1, [await publishTheme('0.1.0')]);
+    t.confirm();
+    await vi.waitFor(() => expect(t.install).toHaveBeenCalledExactlyOnceWith('sha'));
+    expect(t.restarts()).toBe(0);
+  });
+
+  it.each([
+    ['none', { phase: 'done', version: '0.1.0' }],
+    ['failed', { phase: 'stopped' }],
+  ])('一次更新主题与组件：组件答 %s 时结束', async (staged, state) => {
+    const t = await setup({ files: saved({ component: true, target: '0.1.0' }) }, staged);
+    await t.root(1, [await publishTheme('0.1.0')]);
+    t.confirm();
+    await vi.waitFor(() => expect(t.state()).toEqual(state));
+    expect(t.install).not.toHaveBeenCalled();
+  });
+
+  it('一次更新主题与组件：主题还要再换一次时，进度里仍记着组件', async () => {
+    const t = await setup({ files: saved({ component: true }) }, 'sha');
+    await t.root(1, [await publishTheme('0.3.0')]);
+    t.confirm();
+    await vi.waitFor(() => expect(t.restarts()).toBe(1));
+    expect(t.resume()).toMatchObject({ target: '0.3.0', last: false, component: true });
+  });
+
+  it('组件换回正式版后，接着把每日构建的主题换回较低的正式版', async () => {
+    const theme = '0.5.2026123101';
+    const files = saved({ theme, plugin: '2.5.0-nightly.2026123101', target: '0.5.2' });
+    const t = await setup({ files, current: theme });
+    await t.root(1, [await publishTheme('0.5.2')]);
+    t.confirm();
+    await vi.waitFor(() => expect(t.restarts()).toBe(1));
+    expect(t.pointer()).toMatchObject({ frontend: { pending: { v: '0.5.2' } } });
+    expect(t.resume()).toMatchObject({ target: '0.5.2', last: true });
+  });
+
   it('已换上的版本逐次累加，写进下一次启动的进度', async () => {
-    const done = [{ kind: 'theme', version: '0.0.9' }];
+    const done = [
+      { kind: 'theme', version: '0.0.9' },
+      { kind: 'plugin', version: '1.9.0-nightly.2026123101' },
+    ];
     const t = await setup({ files: saved({ theme: '0.1.0', plugin: '1.9.0', done }) });
     await t.root(1, [await publishTheme('0.3.0')]);
     t.confirm();

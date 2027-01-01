@@ -55,7 +55,7 @@ export function SimilarArtists(props: SimilarArtistsProps) {
             <li key={item.url}>
               <Link
                 onClick={() => (local ? local() : props.onOpen(item.url))}
-                aria-label={local ? item.artist : `${item.artist} · ${props.note}`}
+                aria-label={local ? item.artist : `${item.artist}, ${props.note}`}
               >
                 {item.artist} {!local && <Open16Regular aria-hidden />}
               </Link>

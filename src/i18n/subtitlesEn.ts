@@ -2,7 +2,7 @@ export const subtitlesEn = {
   'subtitles.label': 'Subtitles',
   'subtitles.off': 'Off',
   'subtitles.toggle': 'Turn subtitles on or off',
-  'subtitles.formatAss': 'ASS · No styling',
+  'subtitles.formatAss': 'ASS (no styling)',
   'subtitles.denied': 'Cannot read subtitle files on the system drive',
   'subtitles.load': 'Load subtitle file…',
   'subtitles.loadTitle': 'Load subtitle file',

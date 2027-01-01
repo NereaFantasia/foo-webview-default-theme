@@ -12,7 +12,8 @@ import {
 } from '../../src/library/biography/biographyModel.ts';
 import { startBiographyPrefs } from '../../src/library/biography/biographyPrefs.ts';
 import { startBiography } from '../../src/library/biography/biographyService.ts';
-import { biographyZhCN } from '../../src/i18n/biographyZhCN.ts';
+import { createTranslate } from '../../src/i18n/translate.ts';
+import { zhCN } from '../../src/i18n/zhCN.ts';
 import { readLastfmDetails } from '../../src/library/biography/details/lastfmDetails.ts';
 import { readLastfmBiography } from '../../src/library/biography/lastfmBiography.ts';
 import { startExternalLinkGate } from '../../src/kit/external-link/externalLinkGate.ts';
@@ -65,6 +66,8 @@ Reflect.set(window, '__biographyHarness', {
   },
 });
 
+const t = createTranslate(zhCN, {});
+
 function Content() {
   const name = useAtomValueRawSync(artist);
   const lang = useAtomValueRawSync(language);
@@ -74,14 +77,8 @@ function Content() {
     >
       <ExternalLinkProvider service={links}>
         <main style={{ width: '100%', maxWidth: 360, minHeight: 500 }}>
-          <BiographyOnlineSetting prefs={prefs} t={(key) => biographyZhCN[key]} />
-          <BiographyPanel
-            artist={name}
-            language={lang}
-            service={service}
-            prefs={prefs}
-            t={(key) => biographyZhCN[key]}
-          />
+          <BiographyOnlineSetting prefs={prefs} t={t} />
+          <BiographyPanel artist={name} language={lang} service={service} prefs={prefs} t={t} />
         </main>
       </ExternalLinkProvider>
     </FluentProvider>

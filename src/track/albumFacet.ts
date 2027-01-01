@@ -94,7 +94,7 @@ export function withAlbumLabels<T extends { readonly name: string }>(
     if ((sameName.get(ref.name) ?? 0) < 2) return { ...value, label: ref.name };
     return {
       ...value,
-      label: `${ref.name} · ${ref.artist !== '' ? ref.artist : lastSegment(ref.folder)}`,
+      label: `${ref.name} (${ref.artist !== '' ? ref.artist : lastSegment(ref.folder)})`,
     };
   });
 }

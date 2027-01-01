@@ -62,8 +62,10 @@ export function readThemeLink(target: string): ThemeLink | null {
     const page = [...SETTINGS_SECTIONS, ...SETTINGS_SUBPAGES].find((known) => known === part);
     if (!page) return null;
     if (item === undefined) return { kind: 'settings', page, entry: null };
-    const entry = SETTINGS_INDEX.find((known) => known.page === page && known.title === item);
-    return entry ? { kind: 'settings', page, entry } : null;
+    const found = SETTINGS_INDEX.filter((known) => known.title === item);
+    // 更新内容里保留旧版本写下的位置，设置项换了分区时打开它现在所在的分区
+    const entry = found.find((known) => known.page === page) ?? found[0];
+    return entry ? { kind: 'settings', page: entry.page, entry } : null;
   }
   if (item !== undefined) return null;
   if (root === 'card') {

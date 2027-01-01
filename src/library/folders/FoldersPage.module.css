@@ -11,7 +11,7 @@
   container: folders / inline-size;
 }
 .root > :not(.body) {
-  margin-inline: var(--spacingHorizontalL);
+  margin-inline: var(--spacingHorizontalXXL);
 }
 .body {
   display: flex;
@@ -25,7 +25,7 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  --library-content-inset: var(--spacingHorizontalL);
+  --library-content-inset: var(--spacingHorizontalXXL);
   padding-inline-end: 0;
   /* 整栏停在悬浮播放栏上方，行与滚动条不从栏的四周露出 */
   padding-bottom: var(--player-inset, 0px);

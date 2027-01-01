@@ -97,7 +97,6 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`本地服务失败显示诊断与重试，恢复后移除提醒（${colorScheme}）`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     const disk = await mountBackendFailure(page, 'settings');
-    await page.locator('[data-settings-toggle]').click();
     await expect(page.getByText('本地服务未就绪', { exact: true }).first()).toBeVisible();
     await page.getByText('诊断详情', { exact: true }).click();
     await expect(page.getByText('后端描述校验失败', { exact: true })).toBeVisible();
@@ -264,8 +263,6 @@ async function run(
     },
     { keys: published.keys, startup, action, nightlyKeys: nightly?.keys },
   );
-  if (action === 'view' && seen === CURRENT.v && !files[RESUME])
-    await page.locator('[data-settings-toggle]').click();
   return { status, disk, host };
 }
 
@@ -342,7 +339,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     const { host, disk } = await run(page, await publish(), 'view');
-    await page.getByRole('button', { name: '查看', exact: true }).click();
+    await page.getByRole('button', { name: '查看更新内容', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Updates, your way' })).toBeVisible();
     await expect(dialog.getByText('以 en 显示')).toBeVisible();
@@ -416,7 +413,7 @@ test('自由排版的正文：图片核对后显示、取不到时不占位置�
   await run(page, published, 'view', CURRENT_VERSION, undefined, undefined, {
     [`fe/${CURRENT.dir}/changelog.json`]: log,
   });
-  await page.getByRole('button', { name: '查看', exact: true }).click();
+  await page.getByRole('button', { name: '查看更新内容', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('img', { name: '声谱图' })).toBeVisible();
   await expect(dialog.getByRole('img')).toHaveCount(1);
@@ -440,7 +437,7 @@ test('窄窗口下离线仍能看本机日志，不显示安装按钮或版本�
   const published = await publish();
   published.routes.delete(ROOT_URL);
   await run(page, published, 'view');
-  await page.getByRole('button', { name: '查看', exact: true }).click();
+  await page.getByRole('button', { name: '查看更新内容', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: '首个版本' })).toBeVisible();
   await expect(dialog.getByText('未能刷新更新内容')).toBeVisible();
@@ -470,8 +467,7 @@ test('升级首次展示只用本机日志，关闭后重开页面不再自动�
     },
     { keys: [], startup: STARTUP },
   );
-  await page.locator('[data-settings-toggle]').click();
-  await expect(page.getByRole('button', { name: '查看', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '查看更新内容', exact: true })).toBeVisible();
   await expect(dialog).not.toBeVisible();
   expect(host.callsTo('http.get')).toEqual([]);
 });
@@ -482,7 +478,7 @@ test('提醒档的消息中心展示日志标题，查看后关闭消息中心�
   await page.getByRole('combobox', { name: '更新方式' }).click();
   await page.getByRole('option', { name: /仅提醒/ }).click();
   await expect.poll(() => host.config.get('defaultTheme.update.mode')).toBe('notify');
-  await page.getByRole('button', { name: '检查更新 主题更新', exact: true }).click();
+  await page.getByRole('button', { name: '检查更新', exact: true }).click();
   const trigger = page.locator('[data-info-center-trigger]');
   await expect(trigger).toHaveAccessibleName(new RegExp(`^主题有新版本：${NEXT_VERSION}`));
   await expect(page.locator('[data-info-level="update"]')).toHaveCount(1);
@@ -530,8 +526,8 @@ test('换到每日构建再换回正式版：选了渠道就备好那边的版�
 });
 
 for (const locale of [
-  { host: 'en-US', selected: 'zh-CN', view: '查看', title: '首个版本' },
-  { host: 'zh-CN', selected: 'en', view: 'View', title: 'First version' },
+  { host: 'en-US', selected: 'zh-CN', view: '查看更新内容', title: '首个版本' },
+  { host: 'zh-CN', selected: 'en', view: "View what's new", title: 'First version' },
 ]) {
   test(`宿主为 ${locale.host} 时日志跟随手动选择的 ${locale.selected}`, async ({ page }) => {
     await run(page, await publish(), 'view', CURRENT_VERSION, locale);
@@ -631,8 +627,7 @@ test('重启后接着更新时盖住窗口：只留最小化，Esc 关不掉，�
     `^正在下载 ${NEXT_VERSION.replaceAll('.', '\\.')}：\\d\\.\\d / \\d\\.\\d MB$`,
   );
   await expect(page.getByText(amount)).toBeVisible();
-  await page.locator('[data-settings-toggle]').click();
-  await page.getByRole('button', { name: '查看', exact: true }).click();
+  await page.getByRole('button', { name: '查看更新内容', exact: true }).click();
   const log = page.getByRole('dialog');
   await expect(log.getByText(amount)).toBeVisible();
   await chunk(1, zip.slice(half));

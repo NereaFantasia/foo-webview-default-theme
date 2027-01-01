@@ -9,6 +9,9 @@ import type { MeasureReply, MeasureRequest } from './pcmWorker.ts';
 export interface PcmPlanes {
   sampleRate: number;
   frames: number;
+  truncated?: boolean;
+  /** 实际起点，秒 */
+  start?: number;
   planes: Float32Array[];
   release(): void;
 }

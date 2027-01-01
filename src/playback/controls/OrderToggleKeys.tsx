@@ -173,7 +173,7 @@ export function ShuffleKey({ className, disabled, iconSize = 20 }: OrderToggleKe
     >
       <MenuTrigger disableButtonEnhancement>
         <Tooltip
-          content={t('player.order', { order: t(ORDER_LABEL_KEYS[order ?? 'default']) })}
+          content={on && order ? t(ORDER_LABEL_KEYS[order]) : t('player.shuffleOff')}
           relationship="label"
         >
           <Button
@@ -194,7 +194,8 @@ export function ShuffleKey({ className, disabled, iconSize = 20 }: OrderToggleKe
         </Tooltip>
       </MenuTrigger>
       <MenuSurface {...SURFACE_ATTRIBUTES}>
-        <MenuList aria-label={t('player.orderMenu')}>
+        {/* Fluent 默认拿触发键的名字当菜单名，它随乱序方式变化；清掉后用固定的名字 */}
+        <MenuList aria-label={t('player.orderMenu')} aria-labelledby={undefined}>
           {SHUFFLE_ORDERS.map((id) => (
             <MenuItemRadio
               key={id}
@@ -231,7 +232,7 @@ export function RepeatKey({ className, disabled, iconSize = 20 }: OrderToggleKey
   const All = iconSize === 24 ? ArrowRepeatAll24Regular : ArrowRepeatAll20Filled;
   return (
     <Tooltip
-      content={t('player.order', { order: t(ORDER_LABEL_KEYS[order ?? 'default']) })}
+      content={on && order ? t(ORDER_LABEL_KEYS[order]) : t('player.repeatOff')}
       relationship="label"
     >
       <Button

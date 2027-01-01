@@ -51,8 +51,8 @@ export interface BrowserPanelService {
   hide(): void;
   toggle(): void;
   /**
-   * 离开沉浸：面板没打开过或仍停在起始页时，退回进入沉浸前的页面。停在其他页面时，主窗直接落在那一页，沉浸那条记录被它替换。
-   * 没有可退的记录时返回 false，由调用方决定去哪个页面
+   * 离开沉浸：面板开着且停在起始页以外时，主窗直接落在那一页，沉浸那条记录被它替换；面板没打开过、已经收起或停在起始页时，
+   * 退回进入沉浸前的页面。没有可退的记录时返回 false，由调用方决定去哪个页面
    */
   leave(): boolean;
   dispose(): void;
@@ -120,7 +120,7 @@ export function startBrowserPanel(store: Store, deps: BrowserPanelDeps): Browser
   }
 
   function leave(): boolean {
-    if (panel && seed) {
+    if (panel && seed && isOpen()) {
       const here = store.get(panelHistoryAtom);
       panel.captureCurrent();
       if (!samePlace(here.place, seed)) {

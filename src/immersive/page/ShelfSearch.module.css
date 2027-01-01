@@ -1,8 +1,10 @@
 /* 胶囊本身就是搜索框：图标、输入与清空键直接排在里面，不另套输入框。
-   打开时从搜索键的圆（边长 30）向右展开，图标留在原处，输入框与清空键随后淡入；
+   打开时从搜索键的圆向右展开，图标留在原处，输入框与清空键随后淡入；
    收回时反过来缩回圆，走完才换回搜索键。时长随减弱动效自动缩短 */
 .field {
-  height: 30px;
+  --round: calc(var(--nav-key-size, 36px) - 6px);
+
+  height: var(--round);
   border-radius: var(--borderRadiusCircular);
   animation: search-open var(--motion-normal) var(--curveDecelerateMid);
 }
@@ -21,13 +23,13 @@
 
 @keyframes search-open {
   from {
-    width: 30px;
+    width: var(--round);
   }
 }
 
 @keyframes search-close {
   to {
-    width: 30px;
+    width: var(--round);
   }
 }
 
@@ -52,15 +54,22 @@
 .icon {
   display: flex;
   flex: none;
-  padding-inline-start: var(--spacingHorizontalXS);
+  align-items: center;
+  justify-content: center;
+  width: var(--round);
   color: var(--text-secondary);
+}
+
+.icon svg {
+  width: var(--nav-glyph-size, 20px);
+  height: var(--nav-glyph-size, 20px);
 }
 
 .input {
   flex: 1 1 0;
   min-width: 0;
   align-self: stretch;
-  padding: 0 var(--spacingHorizontalS);
+  padding: 0 var(--spacingHorizontalS) 0 0;
   border: 0;
   outline: 0;
   background: transparent;

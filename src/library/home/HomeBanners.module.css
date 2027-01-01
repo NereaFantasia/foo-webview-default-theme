@@ -79,10 +79,6 @@
   filter: brightness(1.06);
 }
 
-.link:active .art img {
-  filter: brightness(0.94);
-}
-
 /* 播放键下面垫一段渐暗，图什么颜色都看得清键；随播放键一起出。
    悬停认 data-hovered，不用 :hover：滚动中从指针下经过的不出键 */
 .scrim {

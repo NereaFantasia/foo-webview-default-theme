@@ -88,11 +88,16 @@ const LIKED = {
   playlist: [],
 };
 
-/** `refused` 是从资料库删除时写失败的目录 ID，`saved` 是资料库里的 */
+/** `refused` 是从资料库删除时写失败的目录 ID，`saved` 是资料库里的，`mixesPending` 让专属歌单停在读取中 */
 async function open({
   refused = [],
   saved = ['1', '2', '3'],
-}: { readonly refused?: readonly string[]; readonly saved?: readonly string[] } = {}) {
+  mixesPending = false,
+}: {
+  readonly refused?: readonly string[];
+  readonly saved?: readonly string[];
+  readonly mixesPending?: boolean;
+} = {}) {
   const env = await startSceneEnv();
   env.host.answer('system.getLocale', {
     success: true,
@@ -188,7 +193,8 @@ async function open({
     busy: atom(false),
     online: { forYouOf: () => forYou, loadForYou() {} },
   };
-  const forYou = atom({ status: 'ready', items: cards });
+  const ready = { status: 'ready', items: cards };
+  const forYou = atom(mixesPending ? { status: 'loading', items: [] } : ready);
   function Page() {
     const { place, entry } = useAtomValue(historyAtom);
     return (
@@ -224,6 +230,11 @@ async function open({
     unliked,
     press,
     button,
+    deliverMixes: () =>
+      act(async () => {
+        env.store.set(forYou, ready);
+        await flush();
+      }),
     title: () => view.querySelector('h1')?.textContent,
     onHome: () => view.querySelector('[data-library-home]') !== null,
     entries: () => [...view.querySelectorAll('nav button')].map((item) => item.textContent),
@@ -312,6 +323,21 @@ describe('收藏页里的 Apple Music 资料库', () => {
     expect(
       new Set([...(cards[0]?.querySelectorAll('img') ?? [])].map((image) => image.src)).size,
     ).toBe(1);
+  });
+
+  it('专属歌单还没读到时，「喜爱歌曲」后面留着占位，读到后换成歌单卡', async () => {
+    const { view, deliverMixes } = await open({ mixesPending: true });
+    const rail = '[data-library-home] [data-home-rail="library-cards"]';
+    const cells = () => view.querySelectorAll(`${rail} [role="listitem"]`);
+    const cards = () =>
+      [...view.querySelectorAll(`${rail} [data-home-item]`)].map((item) =>
+        item.getAttribute('data-home-item'),
+      );
+    expect(cards()).toEqual(['p.liked']);
+    expect(cells()).toHaveLength(5);
+    await deliverMixes();
+    expect(cards()).toEqual(['p.liked', 'pl.pm-1']);
+    expect(cells()).toHaveLength(2);
   });
 
   it('「仅喜爱」列出全部喜爱的歌曲，含不在资料库里的；后退回首页，再进别的类看全部', async () => {

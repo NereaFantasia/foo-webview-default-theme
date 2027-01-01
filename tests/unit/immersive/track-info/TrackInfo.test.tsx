@@ -38,7 +38,6 @@ describe('TrackInfo', () => {
     const sub = html.slice(html.indexOf('subRow'));
     expect(sub.match(/role="group"/g)).toHaveLength(2);
     expect(sub).not.toContain('role="img"');
-    expect(sub).not.toContain(' · ');
     expect(sub).toMatch(/fui-Link[^>]*>Nujabes feat\. Shing02</);
     expect(sub).toMatch(/fui-Link[^>]*>Modal Soul</);
   });

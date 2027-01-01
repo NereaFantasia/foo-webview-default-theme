@@ -97,19 +97,19 @@ describe('成批命令', () => {
       index: 3,
       playlist: 3,
       guid: '{G}',
-      name: '歌曲 · 无损',
+      name: '歌曲（无损）',
       query: 'genre IS Jazz',
     });
     host.answer('playlist.setActive', { success: true });
     const request = {
-      name: '歌曲 · 无损',
+      name: '歌曲（无损）',
       query: 'genre IS Jazz',
       sort: '%year%',
       keepSorted: true,
     };
     expect(await actions.createAutoplaylist(request)).toBe(true);
     expect(host.callsTo('playlist.createAutoplaylist')).toEqual([
-      { name: '歌曲 · 无损', query: 'genre IS Jazz', sort: '%year%', keepSorted: true },
+      { name: '歌曲（无损）', query: 'genre IS Jazz', sort: '%year%', keepSorted: true },
     ]);
     expect(host.callsTo('playlist.setActive')).toHaveLength(1);
     expect(notice()).toBeNull();
@@ -126,8 +126,8 @@ describe('成批命令', () => {
 
   it('发送到新列表按查询', async () => {
     const { host, actions, notice } = setup();
-    expect(await actions.sendToNew(RUN, '歌曲 · 无损')).toBe(true);
-    expect(host.callsTo('playlist.create')).toEqual([{ name: '歌曲 · 无损' }]);
+    expect(await actions.sendToNew(RUN, '歌曲（无损）')).toBe(true);
+    expect(host.callsTo('playlist.create')).toEqual([{ name: '歌曲（无损）' }]);
     expect(notice()).toBeNull();
   });
 });

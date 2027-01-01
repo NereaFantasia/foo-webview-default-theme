@@ -4,7 +4,7 @@ import { Eye16Regular, EyeOff16Regular, Open16Regular } from '@fluentui/react-ic
 import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
 import { useExternalLinks } from '../../../kit/external-link/ExternalLinkProvider.tsx';
-import type { BiographyTranslate } from '../BiographyPanel.tsx';
+import type { Translate } from '../../../i18n/translate.ts';
 import type { LastfmKeyCheck, LastfmKeyService } from './lastfmKey.ts';
 import styles from './LastfmKeySetting.module.css';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
@@ -21,7 +21,7 @@ export interface LastfmKeySettingProps {
   readonly online: boolean;
   readonly labelId: string;
   readonly descriptionId: string | undefined;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
 }
 
 export function LastfmKeySetting({
@@ -96,7 +96,7 @@ export function lastfmKeyStatus(
   key: string,
   check: LastfmKeyCheck,
   online: boolean,
-  t: BiographyTranslate,
+  t: Translate,
   detail: string | null = null,
 ): { readonly text: string | undefined; readonly error: boolean } {
   if (check === 'malformed') return { text: t('biography.keyMalformed'), error: true };
@@ -108,7 +108,9 @@ export function lastfmKeyStatus(
   if (check === 'needsPro') return { text: t('biography.keyNeedsPro'), error: true };
   if (check === 'unverified')
     return {
-      text: detail ? `${t('biography.keyUnverified')} · ${detail}` : t('biography.keyUnverified'),
+      text: detail
+        ? t('common.labeled', { label: t('biography.keyUnverified'), text: detail })
+        : t('biography.keyUnverified'),
       error: false,
     };
   return { text: key ? undefined : t('biography.keyEmpty'), error: false };

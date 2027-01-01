@@ -3,7 +3,7 @@ import { collectPageErrors } from '../fixtures/pageHost.ts';
 import { onlineLog, openOnlineHarness } from '../fixtures/onlinePage.ts';
 
 // 设置里「在线音乐」一组在试验页里配音乐客户端替身跑：账号卡的扫码登录、退出与组件没下载时的引导，解灰卡的读取中与失败，
-// 其他平台卡的组件下载与音源管理；「关于」里在线音乐模块卡的下载与卸载
+// 其他平台卡的组件下载与音源管理；在线音乐模块卡的下载与卸载
 
 test.use({ screenshot: 'off' });
 
@@ -101,12 +101,12 @@ test('QQ 音乐由来源包提供时另出账号卡：按 QQ 登录，会员写�
   await expect(qq.getByRole('img', { name: '登录二维码' })).toBeVisible();
   await expect(qq).toContainText('用 QQ 音乐 App 扫描二维码，并在手机上确认登录');
   await expect(qq).toContainText('经第三方接口登录，账号可能被 QQ 音乐限制');
-  await expect(qq).toContainText(/Tester\s*已登录 · 会员/, { timeout: 10_000 });
+  await expect(qq).toContainText(/Tester\s*已登录会员账号/, { timeout: 10_000 });
   await expect(account(page)).not.toContainText('已登录');
 
   await qq.getByRole('button', { name: '退出登录', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: '退出 QQ 音乐账号？' });
-  await expect(dialog).toContainText('这台电脑仍在 QQ 音乐 App 的登录设备列表里，可以在那里移除');
+  await expect(dialog).toContainText('本机仍保留在 QQ 音乐 App 的登录设备列表中，可在该列表中移除');
   await dialog.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(qq).not.toContainText('已登录');
   await expect(qq.getByRole('button', { name: '登录', exact: true })).toBeVisible();
@@ -138,8 +138,8 @@ test('酷狗由来源包提供时另出账号卡：没登录时写明登录后�
 
   await kugou.getByRole('button', { name: '退出登录', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: '退出酷狗账号？' });
-  await expect(dialog).toContainText('退出后不能再搜索和播放酷狗的曲目');
-  await expect(dialog).toContainText('显示为「安卓酷狗音乐」，可以在那里移除');
+  await expect(dialog).toContainText('退出后将无法搜索和播放酷狗的曲目');
+  await expect(dialog).toContainText('显示为「安卓酷狗音乐」，可在该列表中移除');
   await dialog.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(kugou).not.toContainText('已登录');
   await expect(kugou.getByRole('button', { name: '登录', exact: true })).toBeVisible();
@@ -170,7 +170,7 @@ test('哔哩哔哩由来源包提供时另出账号卡：写明不登录也能�
 
   await bilibili.getByRole('button', { name: '退出登录', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: '退出哔哩哔哩账号？' });
-  await expect(dialog).toContainText('这台电脑仍在哔哩哔哩 App 的登录设备列表里');
+  await expect(dialog).toContainText('本机仍保留在哔哩哔哩 App 的登录设备列表中');
   await dialog.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(bilibili).not.toContainText('已登录');
   expect(await onlineLog(page)).toEqual(
@@ -389,13 +389,13 @@ test('其他平台：从文件与网址导入；lxserver 不收时写原因，�
 
   host.answer('file.read', { success: true, content: 'REJECT', size: 6 });
   await importFrom('从文件…');
-  await expect(card).toContainText('lxserver 没有收下这份脚本');
+  await expect(card).toContainText('lxserver 未接受这份脚本');
 
   await importFrom('从网址…');
   const dialog = page.getByRole('dialog', { name: '从网址导入音源脚本' });
   await dialog.getByRole('textbox', { name: '脚本网址' }).fill('ftp://example.test/a.js');
   await dialog.getByRole('button', { name: '导入', exact: true }).click();
-  await expect(dialog).toContainText('网址要以 http:// 或 https:// 开头');
+  await expect(dialog).toContainText('网址必须以 http:// 或 https:// 开头');
   await dialog.getByRole('textbox', { name: '脚本网址' }).fill('https://example.test/net.js');
   await dialog.getByRole('button', { name: '导入', exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -456,16 +456,16 @@ test('其他平台：全部检测——结果写在各平台项上，悬停给�
   await checkAll(page).click();
   await expect(platformItem(page, '酷我：可用')).toBeVisible();
   await expect(source(page, '星海音乐源')).toContainText('上次检测 刚刚');
-  await expect(platformItem(page, '酷狗：地址打不开')).toBeVisible();
-  await expect(platformItem(page, '咪咕：没有给出播放地址')).toBeVisible();
+  await expect(platformItem(page, '酷狗：无法访问该地址')).toBeVisible();
+  await expect(platformItem(page, '咪咕：未返回播放地址')).toBeVisible();
   await expect(platformItem(page, 'QQ 音乐：无法检测')).toBeVisible();
   await expect(checkAll(page)).toHaveText('全部检测');
   // 四个平台各检测一次；停用且载入失败的 old.js 不检测
   expect(await checks(page)).toHaveLength(4);
 
-  await expectTip(page, '酷我：可用', '可用 · 215 毫秒 · 刚刚');
-  await expectTip(page, '酷狗：地址打不开', '地址打不开 · HTTP 404 · 刚刚');
-  await expectTip(page, '咪咕：没有给出播放地址', '没有给出播放地址 · 咪咕找不到 · 刚刚');
+  await expectTip(page, '酷我：可用', '可用 215 毫秒 刚刚');
+  await expectTip(page, '酷狗：无法访问该地址', '无法访问该地址 HTTP 404 刚刚');
+  await expectTip(page, '咪咕：未返回播放地址', '未返回播放地址 咪咕找不到 刚刚');
   await expectTip(page, 'QQ 音乐：无法检测', '没有可检测的曲目');
   expect(errors).toEqual([]);
 });
@@ -505,7 +505,7 @@ test('其他平台：检测请求没答上时卡头写没有完成，平台项�
   await openOnlineHarness(page, { ...HOSTED, lxcheck: 'fail' });
   await expand(platforms(page));
   await checkAll(page).click();
-  await expect(platforms(page)).toContainText('检测没有完成');
+  await expect(platforms(page)).toContainText('检测未完成');
   await expect(platformItem(page, '酷我：未检测')).toBeVisible();
   await expect(checkAll(page)).toHaveText('全部检测');
   await expect(source(page, '星海音乐源')).not.toContainText('上次检测');
@@ -518,10 +518,10 @@ test('其他平台：后端记着的结果一打开就显示；停用的音源�
   await openOnlineHarness(page, { ...HOSTED, lxsources: 'checked' });
   await expand(platforms(page));
   await expect(platformItem(page, '酷我：可用')).toBeVisible();
-  await expect(platformItem(page, '酷狗：地址打不开')).toBeVisible();
+  await expect(platformItem(page, '酷狗：无法访问该地址')).toBeVisible();
   await expect(platformItem(page, '咪咕：未检测')).toBeVisible();
   const ago = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' }).format(-10, 'minute');
-  await expectTip(page, '酷我：可用', `可用 · 215 毫秒 · ${ago}`);
+  await expectTip(page, '酷我：可用', `可用 215 毫秒 ${ago}`);
   await expect(source(page, '星海音乐源')).toContainText(`上次检测 ${ago}`);
 
   // 说明行最多两行，全文在悬停提示里；读屏播报的是另一处
@@ -561,7 +561,7 @@ test('模块卡：装了的卸载、没装的下载；网易云有收藏时才�
   await expect(licenses).not.toContainText('网易云音乐');
 
   const ncm = componentRow(page, '网易云音乐');
-  await expect(ncm).toContainText('已安装 · 4.41.1');
+  await expect(ncm).toContainText('已安装 4.41.1');
   await ncm.getByRole('button', { name: '卸载 网易云音乐' }).click();
   const dialog = page.getByRole('alertdialog', { name: '卸载网易云音乐' });
   // 正文里有复选框时，焦点也不落在它上面，落在取消键上
@@ -599,7 +599,7 @@ test('模块卡：每个来源包一行；卸载 QQ 音乐时收藏不在它的�
   await expect(components(page)).toContainText('已安装 4 个');
   await expect(components(page).locator('[data-settings-row]')).toHaveCount(5);
   for (const name of ['QQ 音乐', '酷狗音乐', '哔哩哔哩'])
-    await expect(componentRow(page, name)).toContainText('已安装 · 0.1.0');
+    await expect(componentRow(page, name)).toContainText('已安装 0.1.0');
 
   const qq = componentRow(page, 'QQ 音乐');
   await qq.getByRole('button', { name: '卸载 QQ 音乐' }).click();
@@ -754,7 +754,7 @@ test('Apple Music 原生登录、双重认证、设备管理与退出；没装�
   await twoFactorDialog.getByLabel('验证码').fill('123 456');
   await twoFactorDialog.getByRole('button', { name: '验证', exact: true }).click();
   await expect(twoFactorDialog).toHaveCount(0);
-  await expect(card).toContainText('已登录 · 已订阅');
+  await expect(card).toContainText('已登录，已订阅');
 
   // 打开设备管理：当前锁定设备不可移除，旧设备可确认移除
   await card.getByRole('button', { name: '设备管理', exact: true }).click();
@@ -789,7 +789,7 @@ test('Apple Music 原生登录、双重认证、设备管理与退出；没装�
   expect(errors).toEqual([]);
 });
 
-test('只装了 Apple Music 模块时设置里照样有「在线音乐」，里面只有它的账号；什么都没装时没有这一页', async ({
+test('什么都没装时设置的「在线音乐」里只有模块的下载；只装了 Apple Music 模块时另有它的账号', async ({
   page,
 }) => {
   const errors = collectPageErrors(page);
@@ -802,12 +802,13 @@ test('只装了 Apple Music 模块时设置里照样有「在线音乐」，里�
   const bare = { view: 'settings-page', ncm: 'missing', sources: 'none' };
   await openOnlineHarness(page, bare);
   const music = page.getByRole('button', { name: '在线音乐', exact: true });
-  await expect(page.getByRole('button', { name: '快捷键', exact: true })).toBeVisible();
-  await expect(music).toHaveCount(0);
+  await music.click();
+  await expect(components(page)).toBeVisible();
+  const cards = page.locator('[data-account]');
+  await expect(cards).toHaveCount(0);
 
   await page.goto(`/?${new URLSearchParams({ ...bare, apple: 'package' }).toString()}`);
   await music.click();
-  const cards = page.locator('[data-account]');
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Apple Music 账号');
   expect(errors).toEqual([]);
@@ -818,7 +819,7 @@ test('模块卡：有新版本时给「更新」，下载后写明重启生效',
   await expect(components(page)).toContainText('已安装 1 个，1 个可更新');
   await expand(components(page));
   const ncm = componentRow(page, '网易云音乐');
-  await expect(ncm).toContainText('已安装 · 4.41.1');
+  await expect(ncm).toContainText('已安装 4.41.1');
   await expect(ncm).toContainText('可更新至 4.42.0');
   await expect(ncm.getByRole('button', { name: '卸载 网易云音乐' })).toBeVisible();
   await ncm.getByRole('button', { name: '更新 网易云音乐' }).click();
@@ -831,7 +832,7 @@ test('模块卡：新版本加载不了时写明仍在用旧版本，可以重�
   await openOnlineHarness(page, { view: 'components', update: 'load' });
   await expand(components(page));
   const ncm = componentRow(page, '网易云音乐');
-  await expect(ncm).toContainText('已安装 · 4.41.1');
+  await expect(ncm).toContainText('已安装 4.41.1');
   await expect(ncm).toContainText('新版本无法加载，仍在使用旧版本');
   await ncm.getByRole('button', { name: '重试 网易云音乐' }).click();
   await expect(ncm).toContainText('4.42.0 已下载，重启 foobar2000 后生效');

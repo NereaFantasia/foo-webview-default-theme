@@ -190,11 +190,13 @@ Open **Lyrics** from the navigation area or select the right panel's lyrics tab.
 
 ### Online search
 
-**Online lyrics** is off by default. When enabled, automatic selection follows the lyrics preferences. With the default local-first order, online sources are searched when local lyrics are missing. Giving an online type higher priority can trigger a search even when local lyrics are available.
+**Online lyrics** is off by default. When enabled, automatic selection follows the lyrics preferences. With the default local-first order, online sources are searched when local lyrics are missing. Giving an online type higher priority can trigger a search even when local lyrics are available. Tracks whose titles mark them as instrumental are not searched automatically; lyrics can still be chosen manually.
+
+With the Chinese interface and translations shown, lyrics with a translation are preferred for songs in other languages. Word-synced lyrics without a translation use one from another source when the lines match.
 
 To choose a result manually, open **Search lyrics** from the lyrics page, enable online lyrics and enter keywords. Use a result directly or preview its text first. To keep the choice, select the option to save it as the track's default lyrics before using it. Use **Restore automatic selection** in the lyrics menu to return to automatic selection. Candidate cover art is shown when supplied by the source.
 
-Online sources include NetEase Music, Kugou Music, AMLL TTML DB, LRCLIB and lrcmux. With the Apple Music module installed, Apple Music can be added under **Sources** in **Settings > Lyrics**. Its official lyrics require a signed-in account with a subscription; otherwise it is used only to match AMLL TTML DB.
+Online sources include QQ Music, NetEase Cloud Music, Kugou Music, AMLL TTML DB, LRCLIB and lrcmux. With the Apple Music module installed, Apple Music can be added under **Sources** in **Settings > Lyrics**. Its official lyrics require a signed-in account with a subscription; otherwise it is used only to match AMLL TTML DB.
 
 Searches use information such as the track title, artist, album and duration, not local file paths. Third-party services can see the user's IP address.
 
@@ -233,10 +235,10 @@ The immersive view and the right panel share the current track's lyrics and the 
 
 In the Lyrics style, click the Coverflow key at the top to open Coverflow. Browse with the arrow keys, the mouse wheel or a click, and press Esc to return to the playing track. Click **Settings** for the following options:
 
-- **Style**: **Flat covers**, **CD cases · Staircase** or **CD cases · Shelf**.
+- **Style**: **Flat covers**, **Jewel cases (staircase)** or **Jewel cases (shelf)**.
 - **Coverflow content**: The queue or albums.
 
-With flat covers, press Enter or click the center cover to play the selected track. With CD cases, click the selected case or press Enter to open it; the case can be turned over, and the booklet can be taken out and read. Dragging an empty area horizontally moves through the cases.
+With flat covers, press Enter or click the center cover to play the selected track. With jewel cases, click the selected case or press Enter to open it; the case can be turned over, and the booklet can be taken out and read. Dragging an empty area horizontally moves through the cases.
 
 ## Mini Player
 

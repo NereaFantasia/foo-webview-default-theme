@@ -9,6 +9,9 @@
   border-radius: var(--radius-overlay);
   --result-row: 52px;
   box-shadow: var(--shadow16);
+  /* 下拉可能盖住标题栏。宿主按页面声明的 app-region 判定拖动、不看层叠，盖住的部分退出拖动区才能点击 */
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 .input {
   flex: none;
@@ -120,7 +123,6 @@
   height: 36px;
   border-radius: var(--borderRadiusMedium);
   background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
-  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 .history:hover {
   --hover-tint: var(--state-hover);

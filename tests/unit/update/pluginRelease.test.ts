@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { rootSigner, signRoot } from '../../fixtures/rootSigning.ts';
 import {
+  offersPlugin,
   pluginFits,
+  previousFits,
   selectPluginCandidate,
   themeFits,
   verifyPluginRelease,
@@ -25,6 +27,7 @@ const RELEASE = {
     sha256: FILE_HASH,
   })),
 };
+const NIGHTLY = '2.5.0-nightly.2026123101';
 const INSTALLED = { arch: 'x64', plugin: '2.0.0', theme: '0.2.0' } as const;
 
 describe('插件发行契约', () => {
@@ -54,8 +57,43 @@ describe('插件发行契约', () => {
     expect(themeFits(release, '0.5.3')).toBe(false);
   });
 
+  it('正式版与每日构建各认各的钥', async () => {
+    const stable = await rootSigner('stable');
+    const nightly = await rootSigner('nightly');
+    const signed = (version: string, signer: typeof stable) =>
+      signRoot(JSON.stringify({ ...RELEASE, version }), [signer]);
+    const verify = async (text: string) =>
+      (await verifyPluginRelease(text, [stable], [nightly])).version;
+    expect(await verify(await signed('2.5.0', stable))).toBe('2.5.0');
+    expect(await verify(await signed(NIGHTLY, nightly))).toBe(NIGHTLY);
+    await expect(verify(await signed('2.5.0', nightly))).rejects.toThrow('签名');
+    await expect(verify(await signed(NIGHTLY, stable))).rejects.toThrow('签名');
+  });
+
+  it('名单只列正式版，装着每日构建时按名单里更早的正式版判断', () => {
+    const release = { previous: ['2.3.0', '2.4.0'] };
+    expect(previousFits(release, '2.4.0')).toBe(true);
+    expect(previousFits(release, '2.4.1')).toBe(false);
+    expect(previousFits(release, NIGHTLY)).toBe(true);
+    expect(previousFits({ previous: ['2.9.0'] }, NIGHTLY)).toBe(false);
+  });
+
+  it('装着每日构建时：总能升到更新的；渠道是正式版才能换回较低的正式版', () => {
+    const offered = (version: string, stable: boolean) => offersPlugin(version, NIGHTLY, stable);
+    for (const stable of [true, false]) {
+      expect(offered('2.5.0', stable)).toBe(true);
+      expect(offered('2.5.0-nightly.2027010101', stable)).toBe(true);
+      expect(offered('2.5.0-nightly.2026123001', stable)).toBe(false);
+    }
+    expect(offered('2.4.0', true)).toBe(true);
+    expect(offered('2.4.0', false)).toBe(false);
+    expect(offersPlugin('2.3.0', '2.4.0', true)).toBe(false);
+  });
+
   it.each([
     { version: '2.0.0' },
+    { version: '2.5.0-rc.1' },
+    { version: '2.5.0', previous: [NIGHTLY] },
     { previous: ['2.2.0'] },
     { profileCompatible: false },
     { arch: 'arm64' },

@@ -14,7 +14,7 @@ import type { DownloadHalt, DownloadState } from '../track/download/downloads.ts
 import { downloadEnabledAtom } from '../track/download/prefs.ts';
 import { stopKey } from '../track/download/reasons.ts';
 import type { PluginUpdateStatus } from '../update/pluginUpdater.ts';
-import type { UpdateMode } from '../update/updater.ts';
+import type { UpdateMode } from '../update/updatePrefs.ts';
 
 const HALTS: Readonly<Record<DownloadHalt, MessageKey>> = {
   write: 'info.downloadsWrite',
@@ -24,13 +24,13 @@ const HALTS: Readonly<Record<DownloadHalt, MessageKey>> = {
   pattern: 'info.downloadsPattern',
 };
 
-/** 更新方式是「手动检查」时，查到新版不提醒；装过而没成的照样提醒 */
+/** 更新方式是「手动检查」时，查到新版不提醒，可以换回正式版时也不提醒；装过而没成的照样提醒 */
 function pluginNotice(status: PluginUpdateStatus, mode: UpdateMode): SourcedNotice | null {
   if (status.phase === 'available') {
     const params = { version: status.version };
     if (status.failure !== undefined)
       return { kind: 'pluginFailed', params, detail: 'info.pluginNotInstalled' };
-    return mode === 'off' ? null : { kind: 'pluginAvailable', params };
+    return mode === 'off' || status.rollback ? null : { kind: 'pluginAvailable', params };
   }
   if (status.phase !== 'transaction') return null;
   if (status.transaction.phase === 'needsRepair') return { kind: 'pluginUnrepaired' };

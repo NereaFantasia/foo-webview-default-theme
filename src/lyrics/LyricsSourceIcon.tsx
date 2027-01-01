@@ -12,6 +12,7 @@ import type { LyricsSourceName } from './lyricsArchive.ts';
 const PLATFORMS: Partial<Record<LyricsSourceName, MusicPlatform>> = {
   netease: 'wy',
   kugou: 'kg',
+  qq: 'tx',
   apple: 'am',
 };
 

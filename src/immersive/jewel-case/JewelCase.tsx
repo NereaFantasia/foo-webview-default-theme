@@ -71,6 +71,7 @@ import type { BeatFeed } from '../scene/beatFeed.ts';
 import { TrackPage, type PageRow } from './TrackPage.tsx';
 import { useCaseCovers } from './useCaseCovers.ts';
 import { useSectionKeys } from './useSectionKeys.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 /** 展开后显示在盒子上的曲目表 */
 export interface CasePage {
@@ -680,7 +681,7 @@ export function JewelCase({
     durationText(shown?.duration ?? 0),
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(FACT_GAP);
   const stageStyle: CSSProperties & Record<`--${string}`, string> = {
     perspective: `${DISTANCE}px`,
     '--q': `${PAGE_SCALE}px`,

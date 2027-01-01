@@ -22,6 +22,7 @@ import { TrackColumns } from './overview/TrackColumns.tsx';
 import { searchHitKey, type MediaHit, type SearchHit } from './searchQuery.ts';
 import { SearchResultRow } from './SearchResultRow.tsx';
 import type { SearchCategory } from './searchServices.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 type ArtistHit = Extract<SearchHit, { kind: 'artist' }>;
 type AlbumHit = Extract<SearchHit, { kind: 'album' }>;
@@ -70,7 +71,7 @@ function TrackBest({
       {...card}
       art={album ? <AlbumTileArt album={album} /> : <SongArt album={undefined} size={116} />}
       title={track.title || track.path || ''}
-      detail={[t('search.kindTrack'), track.artist, track.album].filter(Boolean).join(' · ')}
+      detail={[t('search.kindTrack'), track.artist, track.album].filter(Boolean).join(FACT_GAP)}
       keysTheme={(key) => <AlbumColorTheme album={album}>{key}</AlbumColorTheme>}
       onOpen={() => (song ? void opener.open(song) : onActivate(false))}
       onPlay={() => onActivate(true)}
@@ -200,7 +201,7 @@ export function LibraryOverview({
           title={album.name}
           detail={[t('search.kindAlbum'), albumArtistOf(album), albumYearOf(album)]
             .filter(Boolean)
-            .join(' · ')}
+            .join(FACT_GAP)}
           keysTheme={(key) => <AlbumColorTheme album={album}>{key}</AlbumColorTheme>}
           onOpen={() => onActivate(best)}
           onPlay={() => onActivate(best, true)}
@@ -221,7 +222,7 @@ export function LibraryOverview({
           t(plural(artist.trackCount, 'album.menuTracksOne', 'album.menuTracks'), {
             count: artist.trackCount,
           }),
-        ].join(' · ')}
+        ].join(FACT_GAP)}
         keysTheme={(key) => key}
         dataset={hitData(best)}
         onOpen={() => onActivate(best)}

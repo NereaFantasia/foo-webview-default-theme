@@ -38,10 +38,11 @@ function logoFor(source: LyricsSourceName, installed: readonly MusicPlatform[]) 
 }
 
 describe('歌词来源的标识', () => {
-  it('网易云、酷狗与 Apple Music 的歌词画各自平台的 LOGO，没装来源包时画图标', () => {
-    const installed = ['wy', 'kg', 'am'] as const;
+  it('网易云、酷狗、QQ 音乐与 Apple Music 的歌词画各自平台的 LOGO，没装来源包时画图标', () => {
+    const installed = ['wy', 'kg', 'tx', 'am'] as const;
     expect(logoFor('netease', installed)).toBe(logoOf('wy'));
     expect(logoFor('kugou', installed)).toBe(logoOf('kg'));
+    expect(logoFor('qq', installed)).toBe(logoOf('tx'));
     expect(logoFor('apple', installed)).toBe(logoOf('am'));
     expect(logoFor('apple', ['wy'])).toBeNull();
   });

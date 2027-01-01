@@ -78,12 +78,10 @@ describe('艺人比较', () => {
 });
 
 describe('时长比较', () => {
-  it('按 0、300、700、1500、3500 毫秒分档；任一边未知不计', () => {
+  it('平台只给整秒，相差 1 秒上下算很高；3.5 秒以内为中；任一边未知不计', () => {
     expect(compareDuration(200_000, 200_000)).toBe('perfect');
-    expect(compareDuration(200_000, 200_299)).toBe('veryHigh');
-    expect(compareDuration(200_000, 200_699)).toBe('high');
-    expect(compareDuration(200_000, 201_499)).toBe('medium');
-    expect(compareDuration(200_000, 203_499)).toBe('low');
+    expect(compareDuration(200_999, 200_000)).toBe('veryHigh');
+    expect(compareDuration(200_000, 203_499)).toBe('medium');
     expect(compareDuration(200_000, 203_500)).toBe('none');
     expect(compareDuration(0, 200_000)).toBeNull();
   });
@@ -117,13 +115,13 @@ describe('整首比较与边界场景', () => {
       '现场版：时长只差 1 秒时挡不住',
       original,
       candidate('晴天', ['周杰伦'], '演唱会 (Live)', 270_000),
-      'veryHigh',
+      'perfect',
     ],
     [
       '翻唱：同名不同艺人、时长差 2 秒',
       original,
       candidate('晴天', ['某翻唱'], '', 271_000),
-      'low',
+      'medium',
     ],
     [
       '翻唱：同名不同艺人、时长恰好相同',
@@ -153,13 +151,85 @@ describe('整首比较与边界场景', () => {
       '同艺人、两字曲名差一字、时长只差 0.5 秒时挡不住',
       original,
       candidate('雨天', ['周杰伦'], '', 269_500),
-      'veryHigh',
+      'perfect',
     ],
     [
-      '艺人是译名',
+      '艺人是译名，时长相同',
       query('晴天', ['Jay Chou'], 'Ye Hui Mei', 269_000),
       candidate('晴天', ['周杰伦'], '叶惠美', 269_000),
+      'high',
+    ],
+    [
+      '艺人是译名，本地没有时长',
+      query('晴天', ['Jay Chou'], 'Ye Hui Mei', 0),
+      candidate('晴天', ['周杰伦'], '叶惠美', 269_000),
+      'low',
+    ],
+    [
+      '艺人连写了外文名，专辑带「- Single」',
+      query('光年之外', ['邓紫棋'], '光年之外 - Single', 235_400),
+      candidate('光年之外', ['G.E.M.邓紫棋'], '光年之外', 235_000),
+      'perfect',
+    ],
+    [
+      '翻唱组合的名字里含原唱',
+      query('Bohemian Rhapsody', ['Queen'], 'A Night at the Opera', 354_000),
+      candidate('Bohemian Rhapsody', ['Killer Queen'], 'Tribute', 354_000),
       'medium',
+    ],
+    [
+      '一边署歌手、一边署社团，专辑与时长相同',
+      query('嘘のすゝめ', ['めらみぽっぷ'], '騙', 414_013),
+      candidate('嘘のすゝめ (谎言)', ['凋叶棕'], '騙', 414_000),
+      'high',
+    ],
+    [
+      '署名对不上，专辑名就是曲名时不能旁证',
+      query('Do U', ['Kiara'], 'Do U - Single', 198_600),
+      candidate('Do U', ['Vinz'], 'Do U', 199_000),
+      'prettyHigh',
+    ],
+    [
+      '声优写在括号里',
+      query('明日への扉', ['山田結衣(CV:高橋未奈美)&加瀬友香(CV:佐倉綾音)'], '', 286_700),
+      candidate('明日への扉', ['佐倉綾音', '高橋未奈美'], '', 286_000),
+      'perfect',
+    ],
+    [
+      '候选的别名对得上曲名',
+      query('偶像', ['YOASOBI'], '', 213_000),
+      { ...candidate('アイドル', ['YOASOBI'], '', 213_000), aliases: ['偶像', '片头曲'] },
+      'perfect',
+    ],
+    [
+      '候选写明是现场版，时长与专辑都不同',
+      original,
+      candidate('晴天 (Live)', ['周杰伦'], '演唱会', 267_000),
+      'medium',
+    ],
+    [
+      '候选写明是伴奏，时长与专辑相同',
+      original,
+      candidate('晴天 (伴奏)', ['周杰伦'], '叶惠美', 269_000),
+      'medium',
+    ],
+    [
+      '本地漏写版本，时长与专辑相同',
+      query('光、再考', ['amazarashi'], '千分の一夜物語', 350_500),
+      candidate('光、再考 (Unplugged)', ['amazarashi'], '千分の一夜物語', 350_000),
+      'perfect',
+    ],
+    [
+      '同一张专辑里另一首，时长相同',
+      query('Alpha Song', ['某艺人'], '专辑', 200_000),
+      candidate('Other Tune', ['某艺人'], '专辑', 200_000),
+      'medium',
+    ],
+    [
+      '专辑不同、时长差 3 秒的同一首',
+      query('star trail', ['GARNiDELiA'], '起死回生', 320_000),
+      candidate('star trail', ['GARNiDELiA'], 'star trail', 317_000),
+      'veryHigh',
     ],
     [
       '曲名是译名',
@@ -193,6 +263,13 @@ describe('整首比较与边界场景', () => {
       '繁体标签对简体候选',
       '现场版：时长只差 1 秒时挡不住',
       '同艺人、两字曲名差一字、时长只差 0.5 秒时挡不住',
+      '艺人是译名，时长相同',
+      '艺人连写了外文名，专辑带「- Single」',
+      '一边署歌手、一边署社团，专辑与时长相同',
+      '声优写在括号里',
+      '候选的别名对得上曲名',
+      '本地漏写版本，时长与专辑相同',
+      '专辑不同、时长差 3 秒的同一首',
     ]);
   });
 
@@ -205,7 +282,7 @@ describe('整首比较与边界场景', () => {
 });
 
 describe('候选排序', () => {
-  it('只留达到门槛的，按档从高到低；同档保留来源的顺序', () => {
+  it('只留达到门槛的，按总分从高到低；同分保留来源的顺序', () => {
     const wanted = query('晴天', ['周杰伦'], '叶惠美', 269_000);
     const ranked = rankCandidates(
       wanted,
@@ -217,6 +294,6 @@ describe('候选排序', () => {
       ],
       'high',
     );
-    expect(ranked.map((item) => item.candidate.ref)).toEqual(['compilation', 'first', 'second']);
+    expect(ranked.map((item) => item.candidate.ref)).toEqual(['first', 'second', 'compilation']);
   });
 });

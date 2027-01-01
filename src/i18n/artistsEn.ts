@@ -20,8 +20,6 @@ export const artistsEn = {
   'artists.tracks': 'Track count',
   'artists.descending': 'Descending',
   'artists.tidy': 'Needs attention {count}',
-  'artists.counts': '{albums} albums · {tracks} tracks',
-  'artists.summary': '{albums} albums · {guest} appearances · {tracks} tracks',
   'artists.unknown': 'Artist not tagged',
   'artists.compilation': 'Compilation',
   'artists.duplicate': 'Similar to {name}',

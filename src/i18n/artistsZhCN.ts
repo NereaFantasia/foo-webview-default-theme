@@ -22,8 +22,6 @@ export const artistsZhCN: Record<keyof typeof artistsEn, string> = {
   'artists.tracks': '曲目数',
   'artists.descending': '降序',
   'artists.tidy': '需要整理 {count}',
-  'artists.counts': '{albums} 张 · {tracks} 首',
-  'artists.summary': '{albums} 张专辑 · 参与 {guest} 张 · {tracks} 首',
   'artists.unknown': '未填写艺人',
   'artists.compilation': '合辑',
   'artists.duplicate': '疑似与 {name} 重复',

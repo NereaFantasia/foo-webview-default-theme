@@ -30,6 +30,8 @@ interface IndexEntry {
   readonly file: string;
   /** 网易云曲目 ID，没标时为空串 */
   readonly ncmId: string;
+  /** QQ 音乐曲目 ID（mid），没标时为空串 */
+  readonly qqId: string;
   /** Apple 曲目 ID；同一首在 Apple 有几次发行，就可能标几个 */
   readonly appleIds: readonly string[];
   /** 提交时间，毫秒 */
@@ -61,6 +63,7 @@ function entryOf(line: string): { entry: IndexEntry; song: string } | null {
       album: meta.get('album')?.[0] ?? '',
       file,
       ncmId: meta.get('ncmMusicId')?.[0] ?? '',
+      qqId: meta.get('qqMusicId')?.[0] ?? '',
       appleIds: meta.get('appleMusicId') ?? [],
       stamp: Number.parseInt(file, 10) || 0,
     },
@@ -157,9 +160,11 @@ export function createTtmlDbSource(
       // 索引由同时搜索的曲目共用；中止本次搜索不丢掉仍可供其他搜索使用的索引
       const entries = await loadIndex();
       if (!entries || signal?.aborted) return 'failed';
-      // 网易云在线曲目先按 ID 找；库里没标这个 ID 时照旧按名字匹配
-      const known = query.neteaseId && !query.keywords ? query.neteaseId : '';
-      const exact = known ? entries.find((entry) => entry.ncmId === known) : undefined;
+      // 网易云与 QQ 音乐的在线曲目先按 ID 找；库里没标这个 ID 时照旧按名字匹配
+      const { neteaseId, qqId } = query.keywords ? {} : query;
+      const exact = entries.find(
+        (entry) => (neteaseId && entry.ncmId === neteaseId) || (qqId && entry.qqId === qqId),
+      );
       if (exact) return [knownCandidate('ttmlDb', exact.file, query)];
       const ranked: Ranked[] = [];
       let until = performance.now() + SLICE_MS;

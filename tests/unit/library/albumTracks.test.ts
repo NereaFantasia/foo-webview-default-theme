@@ -140,10 +140,9 @@ describe('fetchAlbumTracks', () => {
     };
     const tracks = await fetchAlbumTracks(host.fb, album);
     expect(host.callsTo('library.getAlbumTracks')).toEqual([]);
-    expect(host.callsTo('library.getTracks').map((call) => call.handles)).toEqual([
-      rows.slice(0, 200).map((row) => row.handle),
-      rows.slice(200).map((row) => row.handle),
-    ]);
+    const asked = host.callsTo('library.getTracks').map((call) => call.handles);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.flat()).toEqual(rows.map((row) => row.handle));
     expect(tracks).toHaveLength(250);
     expect(tracks[0]?.title).toBe('T249');
   });

@@ -47,7 +47,7 @@ const LIST_SOURCES = {
   daily: 'onlinePlaylist',
 } as const satisfies Record<OnlineListSubject['kind'], RecordedSource['kind']>;
 
-/** 在线列表起播的来源：写「专辑 · 名字」这类，单击回到这张列表。只记是哪张列表，不记从哪里打开、定位哪一首 */
+/** 在线列表起播的来源：写「专辑：名字」这类，单击回到这张列表。只记是哪张列表，不记从哪里打开、定位哪一首 */
 export const onlineListSource = ({ kind, ref, title }: OnlineListSubject): RecordedSource => ({
   kind: LIST_SOURCES[kind],
   subject: onlineListSubject({ kind, ref, title }),

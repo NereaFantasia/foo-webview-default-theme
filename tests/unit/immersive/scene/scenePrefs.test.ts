@@ -8,7 +8,6 @@ import {
   presetOptionsPref,
   sidePairPref,
   startPagePref,
-  toolbarCollapsedPref,
 } from '../../../../src/immersive/scene/scenePrefs.ts';
 
 function fakeStorage(seed: Record<string, string> = {}) {
@@ -74,25 +73,6 @@ describe('新场景的偏好', () => {
 
     const notObject = fakeStorage({ [SCENE_PREF_KEYS.presetOptions]: '[1,2]' });
     expect(presetOptionsPref.read(notObject.storage)).toEqual({});
-  });
-
-  it('歌词工具条的收起状态：缺省展开，改了写回，下次启动读得到，认不出的按展开', () => {
-    const { storage, map } = fakeStorage();
-    const store = createStore();
-    loadScenePrefs(store, storage);
-    expect(store.get(toolbarCollapsedPref.atom)).toBe(false);
-
-    expect(toolbarCollapsedPref.set(store, true, storage)).toBe(true);
-    expect(map.get(SCENE_PREF_KEYS.toolbarCollapsed)).toBe('on');
-    const next = createStore();
-    loadScenePrefs(next, storage);
-    expect(next.get(toolbarCollapsedPref.atom)).toBe(true);
-
-    expect(toolbarCollapsedPref.set(next, false, storage)).toBe(true);
-    expect(map.get(SCENE_PREF_KEYS.toolbarCollapsed)).toBe('off');
-
-    const garbage = fakeStorage({ [SCENE_PREF_KEYS.toolbarCollapsed]: 'collapsed' });
-    expect(toolbarCollapsedPref.read(garbage.storage)).toBe(false);
   });
 
   it('存储被禁时只在内存里记', () => {

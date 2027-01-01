@@ -14,6 +14,7 @@ import {
   type InfoVideo,
   type TrackInfoState,
 } from './trackInfoModel.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 export interface InfoRow {
   readonly label: MessageKey;
@@ -126,7 +127,7 @@ function streamText(track: InfoContainer['tracks'][number], t: Translate, locale
     track.forced ? t('trackInfo.forcedTrack') : undefined,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(FACT_GAP);
 }
 
 /** 整个容器的几项；没有内容的项不列 */

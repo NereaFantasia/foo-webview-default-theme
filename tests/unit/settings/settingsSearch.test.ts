@@ -17,6 +17,7 @@ const SECTIONS = [
   { id: 'immersive', label: 'settings.groupImmersive' },
   { id: 'lyrics', label: 'lyrics.region' },
   { id: 'music', label: 'place.online' },
+  { id: 'update', label: 'settings.groupUpdate' },
   { id: 'about', label: 'settings.groupAbout' },
 ] as const;
 
@@ -77,7 +78,7 @@ describe('searchSettings', () => {
 
   it('各平台的账号、收藏保存位置与模块按平台名和拼音能找到', () => {
     expect(find('QQ 音乐')).toEqual(
-      expect.arrayContaining(['在线音乐 › QQ 音乐账号', '关于 › 在线音乐模块']),
+      expect.arrayContaining(['在线音乐 › QQ 音乐账号', '在线音乐 › 在线音乐模块']),
     );
     expect(find('哔哩哔哩')).toContain('在线音乐 › 哔哩哔哩账号');
     expect(find('kugou')).toContain('在线音乐 › 酷狗账号');
@@ -105,6 +106,11 @@ describe('searchSettings', () => {
     expect(find('均衡 Apple')).toContain('播放 › 响度均衡 › 均衡 Apple Music 歌曲');
   });
 
+  it('可用名称或拼音找到声谱图缓存', () => {
+    for (const name of ['声谱图缓存', 'shengputu'])
+      expect(find(name)).toContain('常规 › 声谱图缓存');
+  });
+
   it('没有列在目录里的分区不出现在结果里', () => {
     const without = SECTIONS.filter(({ id }) => id !== 'music');
     expect(searchSettings('默认音质', chinese, SECTIONS)).toHaveLength(1);
@@ -124,10 +130,8 @@ const NOT_LISTED = new Set([
   'settings.fontPreview',
   'libraryMirror.cached',
   'lyrics.cachedLyrics',
-  'online.serviceBackend',
-  'online.serviceComponent',
-  'online.serviceLx',
-  'online.serviceLastFailure',
+  // 只在引导里出现
+  'update.statusTitle',
 ]);
 
 describe('SETTINGS_INDEX', () => {

@@ -36,17 +36,18 @@ type audioInput struct {
 	Mix      string `json:"mix,omitempty"`
 	Token    string `json:"token"`
 	Download bool   `json:"download,omitempty"`
+	stream   bool
 }
 
-// 下载按分片写盘。在线播放和 MV 仍采用原有的单曲上限
+// 分片播放只需先读索引，单曲上限与下载相同。整首回退要等全部写完才能起播，采用较小的上限
 func (in audioInput) byteLimit() int64 {
-	if in.Download {
+	if in.Download || in.stream {
 		return downloadByteLimit
 	}
 	return audioByteLimit
 }
 
-// 清单可能只标出部分长度。仅凭已知字节数就超限时才提前换档，未知部分仍由读取时的上限约束
+// 清单可能只标出部分长度。已知字节数超限时立即返回，未知部分仍由读取时的上限约束
 func audioExceedsLimit(media *hls.MediaPlaylist, left int64) bool {
 	if media.MediaURI != "" && media.MapRange != nil && media.MapRange.Length > 0 {
 		if media.MapRange.Length > left {
@@ -171,7 +172,7 @@ func (c *catalog) resolveAudioAsset(ctx context.Context, who user, in audioInput
 	if err != nil {
 		return nil, nil, err
 	}
-	if in.Download && audioExceedsLimit(asset.media, in.byteLimit()) {
+	if audioExceedsLimit(asset.media, in.byteLimit()) {
 		return nil, nil, failure(codeAudioTooLarge)
 	}
 	key, err := c.fairPlayKey(ctx, who.token, in.ID, asset.keyURI)
@@ -225,6 +226,7 @@ func (c *catalog) audioStream(ctx context.Context, who user, in audioInput) (any
 	if in.Token == "" && c.hasNativeAccount() {
 		return c.nativeAudioStream(ctx, in)
 	}
+	in.stream = true
 	asset, key, err := c.resolveAudioAsset(ctx, who, in)
 	if err != nil {
 		return nil, err

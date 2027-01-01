@@ -20,6 +20,7 @@ export interface FontPickerProps {
   readonly disabled?: boolean;
   /** 卡窄时占满一行 */
   readonly fill?: boolean;
+  readonly size?: ComboboxProps['size'];
   readonly labelId?: string;
   readonly descriptionId?: string;
   /** 选中一项，或输完字体名回车、离开输入框时给出；不合格的字体名按默认给 */
@@ -63,6 +64,7 @@ export function FontPicker({
   defaultLabel,
   disabled = false,
   fill = false,
+  size,
   labelId,
   descriptionId,
   onChange,
@@ -124,6 +126,7 @@ export function FontPicker({
       aria-labelledby={labelId}
       aria-describedby={descriptionId}
       disabled={disabled}
+      size={size}
       freeform
       value={typed ?? value}
       placeholder={defaultLabel}

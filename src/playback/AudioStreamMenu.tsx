@@ -18,13 +18,14 @@ import {
   type AudioStream,
   type AudioStreamEntry,
 } from './audioStreams.ts';
+import { FACT_GAP } from '../kit/factGap.ts';
 
 const RADIO = 'audioStream';
 
 export interface AudioStreamText {
   /** 主行：语言名，没有可用的语言时是「音频流 n」 */
   readonly name: string;
-  /** 副行：编码 · 声道 · 采样率 · 码率，默认流末尾加「默认」；缺的项不写 */
+  /** 副行：编码、声道、采样率、码率，默认流末尾加「默认」；缺的项不写 */
   readonly detail: string;
 }
 
@@ -62,7 +63,7 @@ export function audioStreamText(
   return {
     name:
       languageName(stream.language, locale) ?? t('audioStream.numbered', { n: stream.index + 1 }),
-    detail: parts.filter(Boolean).join(' · '),
+    detail: parts.filter(Boolean).join(FACT_GAP),
   };
 }
 

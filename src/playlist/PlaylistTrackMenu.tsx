@@ -32,6 +32,7 @@ import { playlistRowsKey } from './playlistRows.ts';
 import { ratingsKey } from '../track/trackRatings.ts';
 import { keyHint } from '../nav/commandRegistry.ts';
 import { REMOVE_TRACKS_KEYS } from '../nav/trackTableKeys.ts';
+import { FACT_GAP } from '../kit/factGap.ts';
 
 export interface PlaylistMenuTarget {
   readonly at: TablePoint;
@@ -234,7 +235,7 @@ export function PlaylistTrackMenu({
         single?.artist ??
         [entry?.name, anchor && t('context.clickedTitle', { title: anchor.title || anchor.path })]
           .filter(Boolean)
-          .join(' · ')
+          .join(FACT_GAP)
       }
       isCurrent={valid}
       groups={groups}

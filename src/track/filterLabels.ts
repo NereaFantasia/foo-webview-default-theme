@@ -74,13 +74,13 @@ function boxText(filter: TrackFilter): string {
 }
 
 /**
- * 筛选的一句话说明，几样用「 · 」连起来：框里写的、各条件的名字。记进播放来源（播放栏写「歌曲 · 说明」），也是
+ * 筛选的一句话说明，几样用顿号连起来：框里写的、各条件的名字。记进播放来源（播放栏写「歌曲：说明」），也是
  * 发送到新列表、建自动列表时列表名的后半。什么都不筛时是空串
  */
 export function filterLabel(filter: TrackFilter, t: Translate): string {
   return [boxText(filter), ...filterConditions(filter, t).map((one) => one.label)]
     .filter((part) => part !== '')
-    .join(' · ');
+    .join(t('songs.quoteSeparator'));
 }
 
 /** 无匹配时的说明：「常听」「无损」与过滤词「live」一首都没命中 */

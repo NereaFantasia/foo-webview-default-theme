@@ -1,0 +1,214 @@
+/* 状态直接放在阅读面上，不另画底 */
+.head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--spacingHorizontalL);
+  row-gap: var(--spacingVerticalL);
+  padding: var(--spacingVerticalM) 0 var(--spacingVerticalXL);
+}
+
+.glyph {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--borderRadiusCircular);
+  color: var(--text-secondary);
+  background-color: color-mix(in srgb, currentcolor 16%, transparent);
+}
+
+.glyph[data-tone='current'] {
+  color: var(--colorBrandForeground1);
+}
+
+.glyph[data-tone='available'] {
+  color: var(--colorNeutralForegroundOnBrand);
+  background-color: var(--colorBrandBackground);
+}
+
+.glyph[data-tone='error'] {
+  color: var(--error);
+}
+
+.glyph > svg {
+  width: 28px;
+  height: 28px;
+}
+
+.status h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+
+.status p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.status p[data-error] {
+  color: var(--error);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--spacingHorizontalS);
+}
+
+.compact .actions {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+}
+
+.actions:empty {
+  display: none;
+}
+
+.progress {
+  grid-column: 1 / -1;
+}
+
+/* 与设置卡同一种底，图标列、内边距和卡对齐 */
+.parts {
+  margin: 0;
+  padding: 0;
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-settings-card);
+  list-style: none;
+}
+
+.part {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--spacingHorizontalXL);
+  min-height: 68px;
+  padding: var(--spacingVerticalM) var(--spacingHorizontalL) var(--spacingVerticalM)
+    calc(var(--spacingHorizontalL) + var(--spacingHorizontalXXS));
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.part + .part {
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.part > svg {
+  width: 24px;
+  height: 24px;
+  margin: calc(-1 * var(--spacingHorizontalXXS));
+  color: var(--text-primary);
+}
+
+.name {
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: normal;
+}
+
+.state {
+  font-variant-numeric: tabular-nums;
+}
+
+.hint[data-error] {
+  color: var(--error);
+}
+
+.detail {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacingVerticalXS);
+  margin-top: var(--spacingVerticalXS);
+  overflow-wrap: anywhere;
+}
+
+.news {
+  display: flex;
+  overflow: hidden;
+  border: var(--strokeWidthThin) solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-settings-card);
+}
+
+.notes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacingVerticalS);
+  min-width: 0;
+  padding: var(--spacingVerticalXL) var(--spacingHorizontalXL);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.notes small {
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.release {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+.notes h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase500);
+}
+
+.notes p {
+  margin: 0;
+}
+
+.open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  margin-top: auto;
+  padding-top: var(--spacingVerticalS);
+}
+
+/* 配图取不到时这一格是空的，正文占满整张卡 */
+.cover {
+  flex: 0 0 46%;
+  min-height: 208px;
+}
+
+.cover:empty {
+  display: none;
+}
+
+.news .cover > span {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+}
+
+.compact.news {
+  flex-direction: column-reverse;
+}
+
+.compact .cover {
+  flex-basis: 160px;
+  min-height: 0;
+}

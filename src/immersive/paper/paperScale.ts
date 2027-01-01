@@ -138,7 +138,7 @@ function wholeOf(value?: number | string): number | undefined {
 }
 
 /**
- * 舞台 By 行右侧的 Quality：`16-bit / ~955kbps / 44.1kHz · lossless`。位深与编码方式是 `evalFields` 返回的
+ * 舞台 By 行右侧的 Quality：`16-bit / ~955kbps / 44.1kHz / lossless`。位深与编码方式是 `evalFields` 返回的
  * 原文，有损格式没有位深。缺少的项省略，都缺时返回空串，该格不显示
  */
 export function stageQualityLine(parts: {
@@ -153,7 +153,7 @@ export function stageQualityLine(parts: {
     .join(' / ');
   const encoding = parts.encoding?.trim() ?? '';
   if (!encoding) return head;
-  return head ? `${head} · ${encoding}` : encoding;
+  return head ? `${head} / ${encoding}` : encoding;
 }
 
 /** 封面下三格中的 Date：`date` 标签原文，分隔符 `.` 与 `/` 替换为 `-`（`2010.12.29` 写作 `2010-12-29`） */

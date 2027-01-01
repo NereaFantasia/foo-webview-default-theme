@@ -25,7 +25,7 @@ export const videoZhCN: Record<keyof typeof videoEn, string> = {
   'video.chaptersFrom': '来自 {name} 的置顶评论',
   'video.osdChapter': '第 {n} 章：{title}',
   'video.osdFrame': '第 {n} 帧 / 共 {total} 帧',
-  'video.chapterMissing': '正在播放的列表里没有这一章',
+  'video.chapterMissing': '正在播放的列表中不含此章节',
   'video.previousChapter': '上一章',
   'video.nextChapter': '下一章',
   'video.copyFrame': '复制当前画面',

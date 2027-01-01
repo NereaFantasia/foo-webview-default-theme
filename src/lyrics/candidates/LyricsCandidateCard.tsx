@@ -11,7 +11,6 @@ import { useAtomValueRawSync } from 'jotai/react';
 import type { RefObject } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { AlbumIcon } from '../../kit/albumIcons.ts';
-import { ReadingSurface } from '../../theme/ReadingSurface.tsx';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { lyricsCandidateId } from '../lyricsSearchSession.ts';
 import { LyricsSourceIcon } from '../LyricsSourceIcon.tsx';
@@ -58,7 +57,6 @@ export function LyricsCandidateCard({
   const kind = candidateKind(candidate);
   return (
     <article className={styles.candidate} data-lyrics-candidate>
-      <ReadingSurface />
       <LyricsCandidateCover
         candidate={candidate}
         enabled={enabled}

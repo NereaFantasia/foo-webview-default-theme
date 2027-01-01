@@ -1,5 +1,5 @@
 import { createStore } from 'jotai/vanilla';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   backdropChoiceAtom,
   backdropOptionsAtom,
@@ -35,6 +35,10 @@ import {
 } from '../../../../src/immersive/page/immersivePrefs.ts';
 import { createSceneActions, presetIdAtoms } from '../../../../src/immersive/scene/sceneActions.ts';
 import { presetOptionsPref } from '../../../../src/immersive/scene/scenePrefs.ts';
+import { startLyricsDisplay } from '../../../../src/lyrics/lyricsDisplay.ts';
+import { startLyricsMotion } from '../../../../src/lyrics/lyricsMotion.ts';
+import { createMemoryConfigWriter } from '../../../fixtures/dataWriter.ts';
+import { installFakeHost } from '../../../fixtures/unitHost.ts';
 
 // 设置编辑的「完成」与「取消」：改动即时写存档，「取消」把进入时的值写回去
 
@@ -61,6 +65,25 @@ describe('设置编辑', () => {
     expect(store.get(backdropChoiceAtom)).toBe('mesh');
     expect(store.get(backdropOptionsAtom).flowSpeed).toBeUndefined();
     expect(store.get(immersiveSceneAtom)).toBe('presets');
+  });
+
+  it('取消：沉浸视图的歌词偏好与动效档位也回到进入时的值，自定义档的参数一并还原', async () => {
+    const { store } = setup();
+    const host = installFakeHost();
+    const writer = createMemoryConfigWriter(host.fb);
+    const display = startLyricsDisplay(store, host.fb, writer);
+    const motion = startLyricsMotion(store, host.fb, writer);
+    onTestFinished(display.dispose);
+    onTestFinished(motion.dispose);
+    await Promise.all([display.ready, motion.ready]);
+    await display.updateView('immersive', { restFade: 60 });
+    const before = store.get(motion.views.immersive.pref);
+    enterEdit(store, { display, motion });
+    await display.updateView('immersive', { restFade: 30, backdropDim: 0 });
+    motion.customize({ blur: false }, 'immersive');
+    cancelEdit(store);
+    expect(store.get(display.views.immersive)).toMatchObject({ restFade: 60, backdropDim: 25 });
+    expect(store.get(motion.views.immersive.pref)).toEqual(before);
   });
 
   it('完成：改动保留，编辑关上；之后再取消也不会写回', () => {

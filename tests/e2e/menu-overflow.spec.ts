@@ -175,7 +175,7 @@ test('条件字段下拉使用同一视口高度限制，可滚到末尾字段',
   await songs.view.locator('[data-filter-toggle]').click();
   await page.locator('[data-filter-pane] [data-condition-add]').click();
   await page.getByRole('combobox', { name: '字段', exact: true }).click();
-  const list = page.getByRole('listbox');
+  const list = page.getByRole('listbox', { name: '字段', exact: true });
   await bounded(list, 360);
   expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   await list.evaluate((element) => {

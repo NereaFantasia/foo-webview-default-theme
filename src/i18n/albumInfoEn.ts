@@ -117,6 +117,6 @@ export const albumInfoEn = {
   'albumBatch.offline': 'Unable to connect to {source}. It is no longer being used',
   'albumBatch.end': 'Status',
   'albumBatch.store': 'Album search records',
-  'albumBatch.storeUsageOne': '{count} album · {size} MiB, including ignored albums',
-  'albumBatch.storeUsage': '{count} albums · {size} MiB, including ignored albums',
+  'albumBatch.storeUsageOne': '{count} album ({size} MiB), including ignored albums',
+  'albumBatch.storeUsage': '{count} albums ({size} MiB), including ignored albums',
 } as const;

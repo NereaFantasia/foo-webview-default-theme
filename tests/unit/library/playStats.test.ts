@@ -7,8 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startLibraryMirror } from '../../../backend/library/libraryMirror.ts';
 import { trackPathOf } from '../../../src/host/libraryContract.ts';
 import {
-  BATCH_MIN,
-  FIRST_BATCH,
+  SAVE_EVERY,
   playStatsAtom,
   playcountMissingAtom,
   startPlayStats,
@@ -50,17 +49,10 @@ function evalAnswer(params: HostParams) {
   };
 }
 
-function setup(elapsed: number[] = [], backend?: PlayStatsBackend) {
+function setup(backend?: PlayStatsBackend) {
   const host = installFakeHost();
   const store = createStore();
-  let clock = 0;
-  const service = startPlayStats(store, host.fb, {
-    backend,
-    now: () => {
-      clock += elapsed.shift() ?? 0;
-      return clock;
-    },
-  });
+  const service = startPlayStats(store, host.fb, { backend });
   onTestFinished(() => service.dispose());
   return {
     host,
@@ -240,38 +232,35 @@ describe('取统计', () => {
   });
 
   it('后续批次异常时保留已读统计，整库拒绝时额外请求有上限', async () => {
-    const { host, service, state } = setup([0, 80]);
+    const { host, service, state } = setup();
     host.answer('titleformat.evalBatch', (params) => {
       if (pathsOf(params)[0] !== `${TRACKS[0]!.path}|subsong:2`)
         return hostFailure('OPERATION_FAILED');
       return evalAnswer(params);
     });
     await service.fetch(TRACKS, 1);
-    expect(state().byHandle?.size).toBe(FIRST_BATCH);
+    const kept = pathsOf(host.callsTo('titleformat.evalBatch')[0] ?? {}).length;
+    expect(kept).toBeLessThan(TRACKS.length);
+    expect(state().byHandle?.size).toBe(kept);
     expect(state().readFailed).toBe(true);
     host.answer('titleformat.evalBatch', hostFailure('PERMISSION_DENIED'));
     const before = host.callsTo('titleformat.evalBatch').length;
     await service.fetch(TRACKS, 2);
     expect(host.callsTo('titleformat.evalBatch').length - before).toBeLessThan(160);
     expect(state().generation).toBe(1);
-    expect(state().byHandle?.size).toBe(FIRST_BATCH);
+    expect(state().byHandle?.size).toBe(kept);
   });
 
-  it('头一批取定量，之后按耗时换算批量；取完才整份换上', async () => {
-    const { host, service, state } = setup([0, 80, 0, 10, 0, 10]);
-    const sizes: number[] = [];
+  it('分批取，每首只取一次，取完才整份换上', async () => {
+    const { host, service, state } = setup();
     host.answer('titleformat.evalBatch', (params) => {
-      sizes.push(pathsOf(params).length);
       expect(state().byHandle).toBeNull();
       return evalAnswer(params);
     });
     await service.fetch(TRACKS, 1);
-    expect(sizes[0]).toBe(FIRST_BATCH);
-    expect(sizes[1]).toBe(BATCH_MIN);
-    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(TRACKS.length);
-    expect(pathsOf(host.callsTo('titleformat.evalBatch')[0] ?? {})[0]).toBe(
-      `${TRACKS[0]?.path}|subsong:2`,
-    );
+    const asked = host.callsTo('titleformat.evalBatch').map(pathsOf);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.flat()).toEqual(TRACKS.map(trackPathOf));
     expect(state()).toMatchObject({ generation: 1, loading: false });
     expect(state().byHandle?.get(TRACKS[0]?.handle ?? '')).toEqual({
       handle: TRACKS[0]?.handle,
@@ -283,6 +272,28 @@ describe('取统计', () => {
       playCount: 0,
     });
     expect(state().byHandle?.get(TRACKS[5]?.handle ?? '')?.playCount).toBe(5);
+  });
+
+  it('曲库在网络盘上时，读整库统计不会一直占住宿主主线程', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { host, service, state } = setup();
+    const busy: number[] = [];
+    // 宿主逐条访问文件，每条 6 毫秒，期间不处理别的事
+    host.answer('titleformat.evalBatch', async (params) => {
+      const cost = pathsOf(params).length * 6;
+      await new Promise((resolve) => setTimeout(resolve, cost));
+      busy.push(cost);
+      return evalAnswer(params);
+    });
+    const began = performance.now();
+    const reading = service.fetch(TRACKS, 1);
+    await vi.runAllTimersAsync();
+    await reading;
+    expect(state().byHandle?.size).toBe(TRACKS.length);
+    expect(Math.max(...busy)).toBeLessThan(100);
+    const total = performance.now() - began;
+    expect(busy.reduce((sum, cost) => sum + cost, 0) / total).toBeLessThan(0.6);
   });
 
   it('同一代取过不再取；新的一代让还在取的旧一代作废；失败的一代下次重取', async () => {
@@ -504,7 +515,7 @@ describe('统计缓存', () => {
 
   it('hook 补读的统计存进缓存，重启读到新值', async () => {
     const backend = await cacheBackend();
-    const { host, service } = setup([], backend);
+    const { host, service } = setup(backend);
     const tracks = TRACKS.slice(0, 3);
     const library = withChanges(host, tracks);
     host.answer('titleformat.evalBatch', evalAnswer);
@@ -548,12 +559,13 @@ describe('统计缓存', () => {
 
   it('库变化打断初读时保留读完的批次，下一轮只补没读到的与变化的曲目', async () => {
     const { host, service, state } = setup();
-    const tracks = TRACKS.slice(0, FIRST_BATCH + 100);
+    const tracks = TRACKS.slice(0, 300);
     const library = withChanges(host, tracks);
     host.answer('titleformat.evalBatch', evalAnswer);
     const held = host.hold('titleformat.evalBatch');
     const first = service.fetch(tracks, 1);
     await vi.waitFor(() => expect(held.pending).toHaveLength(1));
+    const read = pathsOf(held.pending[0] ?? {}).length;
     held.respond(0);
     await vi.waitFor(() => expect(held.pending).toHaveLength(1));
     library.edit([tracks[0]!]);
@@ -561,10 +573,41 @@ describe('统计缓存', () => {
     held.release();
     await Promise.all([first, second]);
     const after = host.callsTo('titleformat.evalBatch').slice(2).flatMap(pathsOf);
-    expect(after).toHaveLength(101);
+    expect(after).toHaveLength(tracks.length - read + 1);
     expect(after).toContain(trackPathOf(tracks[0]!));
     expect(state()).toMatchObject({ generation: 2, readFailed: false });
     expect(state().byHandle?.size).toBe(tracks.length);
+  });
+
+  it('整库没读完就退出时，已存下的部分重启后不再读', async () => {
+    const backend = await cacheBackend();
+    const { host, service } = setup(backend);
+    const tracks = Array.from({ length: SAVE_EVERY * 2 + 50 }, (_, at) =>
+      trackRow('Album', `long${at}`),
+    );
+    const library = withChanges(host, tracks);
+    const last = trackPathOf(tracks.at(-1)!);
+    // 最后一段一直没有应答，这时退出
+    host.answer('titleformat.evalBatch', (params) =>
+      pathsOf(params).includes(last) ? new Promise(() => {}) : evalAnswer(params),
+    );
+    void service.fetch(tracks, 1);
+    await vi.waitFor(() =>
+      expect(
+        host.callsTo('titleformat.evalBatch').some((call) => pathsOf(call).includes(last)),
+      ).toBe(true),
+    );
+    service.dispose();
+    library.floor = library.revision;
+    host.answer('titleformat.evalBatch', evalAnswer);
+    const before = host.callsTo('titleformat.evalBatch').length;
+    const store = createStore();
+    const restarted = startPlayStats(store, host.fb, { backend });
+    onTestFinished(() => restarted.dispose());
+    await restarted.fetch(tracks, 1);
+    const reread = host.callsTo('titleformat.evalBatch').slice(before).flatMap(pathsOf);
+    expect(reread).toEqual(tracks.slice(SAVE_EVERY * 2).map(trackPathOf));
+    expect(store.get(playStatsAtom).byHandle?.size).toBe(tracks.length);
   });
 
   it('缓存开关读回之前不读缓存，关着时不写，开了以后下一轮写入', async () => {
@@ -574,7 +617,7 @@ describe('统计缓存', () => {
     const ready = new Promise<void>((resolve) => {
       loaded = resolve;
     });
-    const { host, service, state, store } = setup([], { ...backend, enabled, ready });
+    const { host, service, state, store } = setup({ ...backend, enabled, ready });
     const tracks = TRACKS.slice(0, 2);
     const library = withChanges(host, tracks);
     host.answer('titleformat.evalBatch', evalAnswer);

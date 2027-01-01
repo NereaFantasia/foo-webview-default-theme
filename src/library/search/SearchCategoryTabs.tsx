@@ -15,6 +15,7 @@ import { MenuSurface } from '../../theme/MenuSurface.tsx';
 import { Menu } from '../../motion/Surfaces.tsx';
 import { SegmentedTabs } from '../../kit/SegmentedTabs.tsx';
 import { MENU_SURFACE_MOTION } from '../../motion/MenuMotion.tsx';
+import { CURVE, durationVar } from '../../motion/timing.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import type { OnlineCategory } from './online/onlineSearch.ts';
 import { onlineCategoryLabel } from './online/onlineCategories.ts';
@@ -40,6 +41,10 @@ const useStyles = makeStyles({
     fontWeight: tokens.fontWeightRegular,
     fontSize: tokens.fontSizeBase200,
     fontVariantNumeric: 'tabular-nums',
+    // 个数读到才挂上，淡入
+    animationName: { from: { opacity: 0 } },
+    animationDuration: durationVar('faster'),
+    animationTimingFunction: CURVE.linear.css,
   },
 });
 

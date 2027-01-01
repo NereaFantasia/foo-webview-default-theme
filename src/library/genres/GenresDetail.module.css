@@ -1,6 +1,6 @@
 .root {
   --table-inset-start: var(--spacingHorizontalL);
-  --table-inset-end: var(--spacingHorizontalL);
+  --table-inset-end: var(--spacingHorizontalXXL);
   --table-bottom-inset: calc(var(--spacingVerticalXL) + var(--player-inset, 0px));
   min-width: 0;
   min-height: 0;
@@ -8,11 +8,16 @@
   overflow: auto;
   scrollbar-gutter: stable;
   position: relative;
-  padding: var(--spacingVerticalS) var(--spacingHorizontalL) var(--table-bottom-inset);
+  padding: var(--spacingVerticalS) var(--table-inset-end) var(--table-bottom-inset)
+    var(--table-inset-start);
 }
 /* 一级组头的跨行封面要覆盖后续碟号行，仍留在表格的粘性列头下面 */
 .root [role='row'][aria-level='1'][aria-expanded='true'] {
   z-index: 1;
+}
+/* 没有左边的流派列表时，左缘与页标题对齐 */
+.root:first-child {
+  --table-inset-start: var(--spacingHorizontalXXL);
 }
 .header {
   display: grid;
@@ -63,11 +68,6 @@
   margin-block: var(--spacingVerticalS);
 }
 @media (max-width: 640px) {
-  .root {
-    --table-inset-start: var(--spacingHorizontalM);
-    --table-inset-end: var(--spacingHorizontalM);
-    padding-inline: var(--spacingHorizontalM);
-  }
   .header {
     grid-template-columns: 64px minmax(0, 1fr);
     align-items: flex-start;

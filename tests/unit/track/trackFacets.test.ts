@@ -170,8 +170,8 @@ describe('专辑一栏', () => {
       onAlbum('Greatest Hits', 'E:\\Music\\ABBA', ['ABBA']),
     ]);
     expect(options.album.map(({ label, count }) => [label, count])).toEqual([
-      ['Greatest Hits · Queen', 2],
-      ['Greatest Hits · ABBA', 1],
+      ['Greatest Hits (Queen)', 2],
+      ['Greatest Hits (ABBA)', 1],
     ]);
   });
 
@@ -183,8 +183,8 @@ describe('专辑一栏', () => {
       onAlbum('Solo', 'E:\\Music\\4', ['C'], ['C']),
     ]);
     expect(options.album.map(({ label, count }) => [label, count])).toEqual([
-      ['Live · A', 2],
-      ['Live · B', 1],
+      ['Live (A)', 2],
+      ['Live (B)', 1],
       ['Solo', 1],
     ]);
   });

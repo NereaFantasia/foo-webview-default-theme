@@ -42,6 +42,7 @@ import { foldersTreeAtom } from './tree/foldersTree.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { PageNotice } from '../../kit/PageNotice.tsx';
 import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 const useStyles = makeStyles({
   title: { margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -110,7 +111,7 @@ export function FoldersHeader(props: FoldersHeaderProps) {
     ? t('folders.loading')
     : results.filtered
       ? t('folders.matches', { count: results.tracks.length, total: results.total })
-      : `${directoriesText} · ${totalText}`;
+      : `${directoriesText}${FACT_GAP}${totalText}`;
   const target: FoldersTarget = { nodes: preview.nodes, tracks: structure.tracks };
   function play(shuffle: boolean) {
     const tracks = [...structure.tracks];

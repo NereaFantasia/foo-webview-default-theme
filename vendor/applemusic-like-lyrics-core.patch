@@ -1,100 +1,5 @@
-diff --git a/packages/core/tsdown.config.ts b/packages/core/tsdown.config.ts
---- a/packages/core/tsdown.config.ts
-+++ b/packages/core/tsdown.config.ts
-@@ -1,4 +1,5 @@
- import { readFileSync } from "node:fs";
-+import { dirname, relative, resolve } from "node:path";
- import { defineConfig } from "tsdown";
- import { baseConfig } from "../../tsdown.base.ts";
- 
-@@ -7,12 +8,13 @@
- 	resolveId(id: string, importer: string | undefined) {
- 		if (id.endsWith("?raw")) {
- 			const rawPath = id.slice(0, -4);
--			const base = importer ? `file://${importer}` : `file://${process.cwd()}/`;
--			const resolved = new URL(rawPath, base).pathname.replace(
--				/^\/([A-Za-z]:)/,
--				"$1",
-+			const resolved = resolve(
-+				importer ? dirname(importer) : process.cwd(),
-+				rawPath,
- 			);
--			return `\0raw:${resolved}`;
-+			// 原始着色器的模块名会写入产物，只保留包内路径
-+			const path = relative(process.cwd(), resolved).replaceAll("\\", "/");
-+			return `\0raw:${path}`;
- 		}
- 	},
- 	load(id: string) {
-@@ -26,6 +28,8 @@
- 
- export default defineConfig({
- 	...baseConfig,
-+	// 沿用原版类名前缀，避免构建位置改变歌词样式表和脚本
-+	css: { modules: { generateScopedName: "Otdvya_[local]" } },
- 	entry: { "amll-core": "./src/index.ts" },
- 	plugins: [rawQueryPlugin],
- 	define: {
-diff --git a/packages/core/src/lyric-player/base/index.ts b/packages/core/src/lyric-player/base/index.ts
---- a/packages/core/src/lyric-player/base/index.ts
-+++ b/packages/core/src/lyric-player/base/index.ts
-@@ -6,6 +6,7 @@
- } from "#interfaces";
- import styles from "#styles/lyric-player.module.css";
- import { clampPositive } from "#utils/clamp.ts";
-+import { LineResizeBatch } from "#utils/line-balancer.ts";
- import { areOptimizeOptionsEqual } from "#utils/optimize-lyric.ts";
- import type { SpringParams } from "#utils/spring.ts";
- import { Duration, MediaTime } from "#utils/time.ts";
-@@ -218,6 +219,7 @@
- 	resizeObserver: ResizeObserver = new ResizeObserver(((entries) => {
- 		let shouldRelayout = false;
- 		let shouldRebuildPlayerStyle = false;
-+		const batch = new LineResizeBatch();
- 		let shouldUpdateFallback = false;
- 
- 		for (const entry of entries) {
-@@ -254,7 +256,7 @@
- 
- 						if (newSize[0] !== oldSize[0] || newSize[1] !== oldSize[1]) {
- 							this.lyricGroupSize.set(groupObj, newSize);
--							groupObj.onLineSizeChange(newSize);
-+							groupObj.onLineSizeChange(newSize, batch);
- 
- 							const index = this.lyricGroupIndexMap.get(groupObj) ?? -1;
- 							if (index !== -1) {
-@@ -268,6 +270,8 @@
- 				}
- 			}
- 		}
-+
-+		batch.flush();
- 
- 		if (shouldUpdateFallback) {
- 			this.layoutCalculator.updateUnmeasuredHeights(this.defaultLineHeight);
-diff --git a/packages/core/src/lyric-player/base/line.ts b/packages/core/src/lyric-player/base/line.ts
---- a/packages/core/src/lyric-player/base/line.ts
-+++ b/packages/core/src/lyric-player/base/line.ts
-@@ -1,5 +1,6 @@
- import type { Disposable, LyricLine, LyricWord } from "#interfaces";
- import { isCJK } from "#utils/is-cjk.ts";
-+import type { LineResizeBatch } from "#utils/line-balancer.ts";
- import { Spring } from "#utils/spring.ts";
- import { Duration } from "#utils/time.ts";
- import { LyricLineRenderMode } from "./consts.ts";
-@@ -47,7 +48,10 @@
- 	abstract disable(): void;
- 	abstract resume(): void;
- 	abstract pause(): void;
--	abstract onLineSizeChange(size: [number, number]): void;
-+	abstract onLineSizeChange(
-+		size: [number, number],
-+		batch?: LineResizeBatch,
-+	): void;
- 	abstract commitChanges(): void;
- 
- 	setTransform(
 diff --git a/packages/core/src/lyric-player/base/group.ts b/packages/core/src/lyric-player/base/group.ts
+index fe50262..c020cc5 100644
 --- a/packages/core/src/lyric-player/base/group.ts
 +++ b/packages/core/src/lyric-player/base/group.ts
 @@ -1,4 +1,5 @@
@@ -103,7 +8,7 @@ diff --git a/packages/core/src/lyric-player/base/group.ts b/packages/core/src/ly
  import { Spring } from "#utils/spring.ts";
  import { Duration, MediaTime } from "#utils/time.ts";
  import { LyricLineRenderMode } from "./consts.ts";
-@@ -52,9 +53,9 @@
+@@ -52,12 +53,12 @@ export abstract class LyricLineGroupBase<
  		return MediaTime.fromMillis(this.mainLine.getLine().endTime);
  	}
  
@@ -115,11 +20,84 @@ diff --git a/packages/core/src/lyric-player/base/group.ts b/packages/core/src/ly
 +		this.bgLine?.onLineSizeChange(size, batch);
  	}
  
- 	onBgSizeChange?(size: [number, number]): void;
+-	onBgSizeChange?(size: [number, number]): void;
++	onBgSizeChange?(size: [number, number], batch?: LineResizeBatch): void;
+ 
+ 	abstract getElement(): Element;
+ 
+diff --git a/packages/core/src/lyric-player/base/index.ts b/packages/core/src/lyric-player/base/index.ts
+index 74c0938..a167d03 100644
+--- a/packages/core/src/lyric-player/base/index.ts
++++ b/packages/core/src/lyric-player/base/index.ts
+@@ -6,6 +6,7 @@ import type {
+ } from "#interfaces";
+ import styles from "#styles/lyric-player.module.css";
+ import { clampPositive } from "#utils/clamp.ts";
++import { LineResizeBatch } from "#utils/line-balancer.ts";
+ import { areOptimizeOptionsEqual } from "#utils/optimize-lyric.ts";
+ import type { SpringParams } from "#utils/spring.ts";
+ import { Duration, MediaTime } from "#utils/time.ts";
+@@ -218,6 +219,7 @@ export abstract class LyricPlayerBase
+ 	resizeObserver: ResizeObserver = new ResizeObserver(((entries) => {
+ 		let shouldRelayout = false;
+ 		let shouldRebuildPlayerStyle = false;
++		const batch = new LineResizeBatch();
+ 		let shouldUpdateFallback = false;
+ 
+ 		for (const entry of entries) {
+@@ -254,7 +256,7 @@ export abstract class LyricPlayerBase
+ 
+ 						if (newSize[0] !== oldSize[0] || newSize[1] !== oldSize[1]) {
+ 							this.lyricGroupSize.set(groupObj, newSize);
+-							groupObj.onLineSizeChange(newSize);
++							groupObj.onLineSizeChange(newSize, batch);
+ 
+ 							const index = this.lyricGroupIndexMap.get(groupObj) ?? -1;
+ 							if (index !== -1) {
+@@ -263,12 +265,14 @@ export abstract class LyricPlayerBase
+ 							shouldRelayout = true;
+ 						}
+ 					} else {
+-						groupObj.onBgSizeChange?.(newSize);
++						groupObj.onBgSizeChange?.(newSize, batch);
+ 					}
+ 				}
+ 			}
+ 		}
+ 
++		batch.flush();
++
+ 		if (shouldUpdateFallback) {
+ 			this.layoutCalculator.updateUnmeasuredHeights(this.defaultLineHeight);
+ 			shouldRelayout = true;
+diff --git a/packages/core/src/lyric-player/base/line.ts b/packages/core/src/lyric-player/base/line.ts
+index aabc6f7..b057640 100644
+--- a/packages/core/src/lyric-player/base/line.ts
++++ b/packages/core/src/lyric-player/base/line.ts
+@@ -1,5 +1,6 @@
+ import type { Disposable, LyricLine, LyricWord } from "#interfaces";
+ import { isCJK } from "#utils/is-cjk.ts";
++import type { LineResizeBatch } from "#utils/line-balancer.ts";
+ import { Spring } from "#utils/spring.ts";
+ import { Duration } from "#utils/time.ts";
+ import { LyricLineRenderMode } from "./consts.ts";
+@@ -47,7 +48,10 @@ export abstract class LyricLineBase extends EventTarget implements Disposable {
+ 	abstract disable(): void;
+ 	abstract resume(): void;
+ 	abstract pause(): void;
+-	abstract onLineSizeChange(size: [number, number]): void;
++	abstract onLineSizeChange(
++		size: [number, number],
++		batch?: LineResizeBatch,
++	): void;
+ 	abstract commitChanges(): void;
+ 
+ 	setTransform(
 diff --git a/packages/core/src/lyric-player/dom/line-brightness.ts b/packages/core/src/lyric-player/dom/line-brightness.ts
+index fe4afdd..ab3cf30 100644
 --- a/packages/core/src/lyric-player/dom/line-brightness.ts
 +++ b/packages/core/src/lyric-player/dom/line-brightness.ts
-@@ -206,12 +206,19 @@
+@@ -200,12 +200,19 @@ export class LineBrightness implements Disposable {
  	 * 避免已有副本滞留在过期的旧坐标。
  	 * @param mainStyle 调用方预先计算的的原件计算样式。未提供时会自行读取
  	 */
@@ -143,10 +121,39 @@ diff --git a/packages/core/src/lyric-player/dom/line-brightness.ts b/packages/co
  	}
  
  	/**
+diff --git a/packages/core/src/lyric-player/dom/lyric-group.ts b/packages/core/src/lyric-player/dom/lyric-group.ts
+index a143003..ffd3c3f 100644
+--- a/packages/core/src/lyric-player/dom/lyric-group.ts
++++ b/packages/core/src/lyric-player/dom/lyric-group.ts
+@@ -1,6 +1,7 @@
+ import { LyricLineGroupBase } from "#lyric/base/group.ts";
+ import styles from "#styles/lyric-player.module.css";
+ import { clamp01 } from "#utils/clamp.ts";
++import type { LineResizeBatch } from "#utils/line-balancer.ts";
+ import { Duration } from "#utils/time.ts";
+ import type { DomLyricPlayer } from "./index.ts";
+ import type { LyricLineEl } from "./lyric-line.ts";
+@@ -110,10 +111,13 @@ export class LyricLineGroup extends LyricLineGroupBase<LyricLineEl> {
+ 		}
+ 	}
+ 
+-	override onBgSizeChange(size: [number, number]): void {
++	override onBgSizeChange(
++		size: [number, number],
++		batch?: LineResizeBatch,
++	): void {
+ 		if (!this.bgWrapper) return;
+ 
+-		this.bgLine?.onLineSizeChange(size);
++		this.bgLine?.onLineSizeChange(size, batch);
+ 
+ 		if (this.lastBgHeight !== size[1]) {
+ 			this.lastBgHeight = size[1];
 diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/src/lyric-player/dom/lyric-line.ts
+index 34d7605..56a8204 100644
 --- a/packages/core/src/lyric-player/dom/lyric-line.ts
 +++ b/packages/core/src/lyric-player/dom/lyric-line.ts
-@@ -4,7 +4,7 @@
+@@ -4,7 +4,7 @@ import { LyricLineBase } from "#lyric/base/line.ts";
  import styles from "#styles/lyric-player.module.css";
  import { clampPositive } from "#utils/clamp.ts";
  import { isCJK } from "#utils/is-cjk.ts";
@@ -155,7 +162,7 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  import { chunkAndSplitLyricWords } from "#utils/lyric-split-words.ts";
  import { Duration } from "#utils/time.ts";
  import type { DomLyricPlayer } from ".";
-@@ -46,6 +46,8 @@
+@@ -46,6 +46,8 @@ export class LyricLineEl extends LyricLineBase {
  	 * 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
  	 */
  	private maskSignature = "";
@@ -164,7 +171,7 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
  	private lastLineSize?: [number, number];
  
-@@ -450,7 +452,10 @@
+@@ -459,7 +461,10 @@ export class LyricLineEl extends LyricLineBase {
  		main.appendChild(wrapperWordEl);
  	}
  
@@ -176,17 +183,21 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  		if (
  			this.maskAnimator &&
  			this.lastLineSize &&
-@@ -468,7 +473,8 @@
+@@ -477,7 +482,12 @@ export class LyricLineEl extends LyricLineBase {
  			return;
  		}
  
 -		this.updateMaskImageSync();
-+		if (batch) this.measureMask(batch);
-+		else this.updateMaskImageSync();
++		if (!batch) {
++			this.updateMaskImageSync();
++		} else if (!batch.lines.has(this)) {
++			batch.lines.add(this);
++			this.measureMask(batch);
++		}
  	}
  	private measureWords(): void {
  		const words = this.splittedWords;
-@@ -494,16 +500,10 @@
+@@ -503,16 +513,10 @@ export class LyricLineEl extends LyricLineBase {
  	}
  	/**
  	 * 计算本次遮罩构建全部输入的特征签名
@@ -205,7 +216,7 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  		for (const word of this.splittedWords) {
  			signature += `|${word.width},${word.height},${word.padding}`;
  		}
-@@ -514,6 +514,13 @@
+@@ -523,6 +527,13 @@ export class LyricLineEl extends LyricLineBase {
  	 * @returns 本次调用是否实际触发了遮罩重建
  	 */
  	updateMaskImageSync(): boolean {
@@ -219,7 +230,7 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  		// 脱离文档的元素无法读取到有效的样式，计算出的的内边距与宽高为 NaN，会覆盖掉
  		// 已有的有效遮罩（例如调用 setWordFadeWidth 时）。因此让这些元素在重新进入渲染范围内时
  		// 由 show() 重建
-@@ -526,7 +533,7 @@
+@@ -535,7 +546,7 @@ export class LyricLineEl extends LyricLineBase {
  
  		this.measureWords();
  		// 此时样式与布局已完成解析，读取副本的定位几何数据不会再次引发强制同步布局
@@ -228,7 +239,7 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  
  		// 因为歌词行有可能比行内单词的结束时间早，有可能导致过渡动画提早停止出现瑕疵
  		// 所以要以单词的结束时间为准
-@@ -537,22 +544,34 @@
+@@ -546,22 +557,34 @@ export class LyricLineEl extends LyricLineBase {
  		);
  
  		const containerWidth = this.balancer?.getContainerWidth(mainStyle) ?? 0;
@@ -269,7 +280,7 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  		this.maskAnimator?.dispose();
  
  		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
-@@ -569,8 +588,6 @@
+@@ -578,8 +601,6 @@ export class LyricLineEl extends LyricLineBase {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
  			this.enable(this.lyricPlayer.getCurrentTime(), isPlayerRunning);
  		}
@@ -278,7 +289,7 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  	}
  
  	getElement(): HTMLElement {
-@@ -659,6 +676,7 @@
+@@ -668,6 +689,7 @@ export class LyricLineEl extends LyricLineBase {
  		this.maskAnimator?.dispose();
  		this.maskAnimator = undefined;
  		this.maskSignature = "";
@@ -287,16 +298,20 @@ diff --git a/packages/core/src/lyric-player/dom/lyric-line.ts b/packages/core/sr
  	}
  
 diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/line-balancer.ts
+index 4ba6ffb..1b05f1a 100644
 --- a/packages/core/src/utils/line-balancer.ts
 +++ b/packages/core/src/utils/line-balancer.ts
-@@ -18,6 +18,29 @@
+@@ -17,6 +17,31 @@ interface LineBalanceAdapter {
+ 	needsCalibration: boolean;
  }
  
- /**
++/**
 + * 一次尺寸通知内先测量所有原件，再统一排成单行、读取词宽、写回断行
 + * 恢复样式后才克隆暗层，避免把测量用的 nowrap 留在副本上
 + */
 +export class LineResizeBatch {
++	/** 已加入本批的歌词行。和声行会随所在行和自身外层各收到一次通知，只排一次 */
++	readonly lines: Set<object> = new Set();
 +	readonly prepare: Array<() => void> = [];
 +	readonly measure: Array<() => void> = [];
 +	readonly apply: Array<() => void> = [];
@@ -315,11 +330,10 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
 +	}
 +}
 +
-+/**
+ /**
   * 用于平衡歌词行在换行后的各行长度
   */
- export class LineBalancer {
-@@ -30,6 +53,7 @@
+@@ -30,6 +55,7 @@ export class LineBalancer {
  		isNonDynamic: boolean,
  		hasSplittedWords: boolean,
  		wordSegmenter: Intl.Segmenter,
@@ -327,7 +341,7 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
  		mainStyle?: CSSStyleDeclaration,
  	): void {
  		if (this.isBalancing || !this.mainElement) return;
-@@ -44,12 +68,13 @@
+@@ -44,12 +70,13 @@ export class LineBalancer {
  				containerWidth,
  				computedStyle,
  				wordSegmenter,
@@ -342,7 +356,7 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
  	}
  
  	/**
-@@ -81,6 +106,7 @@
+@@ -81,6 +108,7 @@ export class LineBalancer {
  		containerWidth: number,
  		adapter: LineBalanceAdapter,
  		wordSegmenter: Intl.Segmenter,
@@ -350,54 +364,55 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
  	): void {
  		const existingBrs = this.mainElement.querySelectorAll("br");
  		if (
-@@ -90,29 +116,25 @@
+@@ -90,27 +118,29 @@ export class LineBalancer {
  			return;
  		}
  
 -		adapter.resetDOM();
 -
 -		// 临时设置 white-space: nowrap 以便测量单个歌词行的宽度
-+		const parent = this.mainElement.parentElement;
-+		const prevTransform = parent?.style.transform;
++		// 歌词行与和声外层都带缩放，测量前去掉，才能与 clientWidth 比较
++		const line = this.mainElement.parentElement;
++		const transformed: Array<[HTMLElement, string]> = [];
++		for (const ancestor of [line, line?.parentElement]) {
++			const transform = ancestor?.style.transform;
++			if (ancestor && transform && transform !== "none") {
++				transformed.push([ancestor, transform]);
++			}
++		}
  		const prevWhiteSpace = this.mainElement.style.whiteSpace;
 -		this.mainElement.style.whiteSpace = "nowrap";
 -
--		// 临时移除父级的 transform 以便让 getBoundingClientRect 返回纯粹的布局尺寸
--		// 基类在 enableScale 时设置的 0.97 缩放倍率会影响到计算的宽度
+-		// DOM rects include scale on both the lyric line and its background wrapper.
+-		// Compare unscaled measurements with clientWidth, restoring animation styles after.
 -		const parentElement = this.mainElement.parentElement;
--		let prevTransform = "";
--		let transformChanged = false;
--
--		if (parentElement) {
--			prevTransform = parentElement.style.transform;
--			if (prevTransform && prevTransform !== "none") {
--				parentElement.style.transform = "none";
--				transformChanged = true;
-+		batch.prepare.push(() => {
-+			adapter.resetDOM();
-+			// 测量单行时去掉父级缩放，否则 getBoundingClientRect 会计入 0.97 倍的缩放
-+			this.mainElement.style.whiteSpace = "nowrap";
-+			if (parent && prevTransform && prevTransform !== "none") {
-+				parent.style.transform = "none";
- 			}
--		}
--
+-		const transformedAncestors: Array<[HTMLElement, string]> = [];
 -		let lockAcquired = false;
 -
 -		try {
+-			for (const ancestor of [parentElement, parentElement?.parentElement]) {
+-				const transform = ancestor?.style.transform;
+-				if (ancestor && transform && transform !== "none") {
+-					transformedAncestors.push([ancestor, transform]);
+-					ancestor.style.transform = "none";
++		batch.prepare.push(() => {
++			adapter.resetDOM();
++			this.mainElement.style.whiteSpace = "nowrap";
++			for (const [ancestor] of transformed) ancestor.style.transform = "none";
 +			batch.restore.push(() => {
 +				this.mainElement.style.whiteSpace = prevWhiteSpace;
-+				if (parent && prevTransform && prevTransform !== "none") {
-+					parent.style.transform = prevTransform;
-+				}
++				for (const [ancestor, transform] of transformed) {
++					ancestor.style.transform = transform;
+ 				}
+-			}
 +			});
 +		});
-+
+ 
 +		batch.measure.push(() => {
  			const { childInfos, fullText } = adapter.buildChildInfos();
  
  			let layoutWidth = childInfos.reduce((sum, c) => sum + c.width, 0);
-@@ -135,44 +157,32 @@
+@@ -133,44 +163,32 @@ export class LineBalancer {
  
  			const safeContainerWidth = Math.max(1, containerWidth);
  
@@ -426,8 +441,8 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
 -			this.isBalancing = false;
 -		} finally {
 -			this.mainElement.style.whiteSpace = prevWhiteSpace;
--			if (transformChanged && parentElement) {
--				parentElement.style.transform = prevTransform;
+-			for (const [ancestor, original] of transformedAncestors.reverse()) {
+-				ancestor.style.transform = original;
 -			}
 -
 -			if (lockAcquired) {
@@ -463,7 +478,7 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
  	): void {
  		const infoToNode: Node[] = [];
  
-@@ -229,13 +239,19 @@
+@@ -227,13 +245,19 @@ export class LineBalancer {
  			needsCalibration: false,
  		};
  
@@ -484,7 +499,7 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
  	): void {
  		const fullText = this.mainElement.textContent ?? "";
  		if (fullText.trim().length === 0) return;
-@@ -297,6 +313,11 @@
+@@ -295,6 +319,11 @@ export class LineBalancer {
  			needsCalibration: true,
  		};
  
@@ -497,3 +512,131 @@ diff --git a/packages/core/src/utils/line-balancer.ts b/packages/core/src/utils/
 +		);
  	}
  }
+diff --git a/packages/core/test/line-balancer-ancestor-transform.test.ts b/packages/core/test/line-balancer-ancestor-transform.test.ts
+index b189aef..3a05a7a 100644
+--- a/packages/core/test/line-balancer-ancestor-transform.test.ts
++++ b/packages/core/test/line-balancer-ancestor-transform.test.ts
+@@ -1,7 +1,7 @@
+ // @vitest-environment happy-dom
+ 
+ import { afterEach, describe, expect, it, vi } from "vitest";
+-import { LineBalancer } from "#utils/line-balancer.ts";
++import { LineBalancer, LineResizeBatch } from "#utils/line-balancer.ts";
+ 
+ type BalanceAdapter = {
+ 	resetDOM(): void;
+@@ -45,19 +45,25 @@ function fixture(needsCalibration = false) {
+ 			width: number,
+ 			adapter: BalanceAdapter,
+ 			seg: Intl.Segmenter,
++			batch: LineResizeBatch,
+ 		): void;
+ 	};
+-	return { bg, line, main, adapter, probe, applyBreaks, width };
++	const balance = () => {
++		const batch = new LineResizeBatch();
++		probe.executeLineBalance(1000, adapter, segmenter, batch);
++		batch.flush();
++	};
++	return { bg, line, main, adapter, balance, applyBreaks, width };
+ }
+ 
++const segmenter = new Intl.Segmenter("en", { granularity: "word" });
++
+ describe("LineBalancer with scaled background ancestors", () => {
+ 	afterEach(() => vi.restoreAllMocks());
+-	const segmenter = new Intl.Segmenter("en", { granularity: "word" });
+-
+ 	it.each([false, true])(
+ 		"breaks overlong text under scale(0.8), calibrated=%s",
+ 		(needsCalibration) => {
+-			const { bg, line, main, adapter, probe, applyBreaks, width } =
++			const { bg, line, main, balance, applyBreaks, width } =
+ 				fixture(needsCalibration);
+ 			if (needsCalibration) {
+ 				vi.spyOn(document, "createRange").mockImplementation(
+@@ -68,7 +74,7 @@ describe("LineBalancer with scaled background ancestors", () => {
+ 						}) as unknown as Range,
+ 				);
+ 			}
+-			probe.executeLineBalance(1000, adapter, segmenter);
++			balance();
+ 			expect(applyBreaks).toHaveBeenCalledOnce();
+ 			expect(applyBreaks.mock.calls[0]?.[0]).toEqual([1]);
+ 			expect(bg.style.transform).toBe("translateY(20px) scale(0.8)");
+@@ -78,13 +84,11 @@ describe("LineBalancer with scaled background ancestors", () => {
+ 	);
+ 
+ 	it("restores both animation transforms when measurement throws", () => {
+-		const { bg, line, main, adapter, probe } = fixture();
++		const { bg, line, main, adapter, balance } = fixture();
+ 		adapter.buildChildInfos = () => {
+ 			throw new Error("measurement failure");
+ 		};
+-		expect(() => probe.executeLineBalance(1000, adapter, segmenter)).toThrow(
+-			"measurement failure",
+-		);
++		expect(balance).toThrow("measurement failure");
+ 		expect(bg.style.transform).toBe("translateY(20px) scale(0.8)");
+ 		expect(line.style.transform).toBe("scale(0.97)");
+ 		expect(main.style.whiteSpace).toBe("normal");
+diff --git a/packages/core/test/lyric-group-bg-resize.test.ts b/packages/core/test/lyric-group-bg-resize.test.ts
+index bc65fd8..d862c8b 100644
+--- a/packages/core/test/lyric-group-bg-resize.test.ts
++++ b/packages/core/test/lyric-group-bg-resize.test.ts
+@@ -38,7 +38,7 @@ describe("LyricLineGroup background resize", () => {
+ 		group.onBgSizeChange([320, 40]);
+ 
+ 		expect(onLineSizeChange).toHaveBeenCalledOnce();
+-		expect(onLineSizeChange).toHaveBeenCalledWith([320, 40]);
++		expect(onLineSizeChange).toHaveBeenCalledWith([320, 40], undefined);
+ 		expect(state.lastBgHeight).toBe(40);
+ 		expect(state.lastBgSlideYNum).toBe(12);
+ 		expect(state.isUiDirty).toBe(false);
+@@ -50,7 +50,7 @@ describe("LyricLineGroup background resize", () => {
+ 		group.onBgSizeChange([320, 48]);
+ 
+ 		expect(onLineSizeChange).toHaveBeenCalledOnce();
+-		expect(onLineSizeChange).toHaveBeenCalledWith([320, 48]);
++		expect(onLineSizeChange).toHaveBeenCalledWith([320, 48], undefined);
+ 		expect(state.lastBgHeight).toBe(48);
+ 		expect(state.lastBgSlideYNum).toBe(-9999);
+ 		expect(state.isUiDirty).toBe(true);
+diff --git a/packages/core/tsdown.config.ts b/packages/core/tsdown.config.ts
+index 5a9769f..c4218d4 100644
+--- a/packages/core/tsdown.config.ts
++++ b/packages/core/tsdown.config.ts
+@@ -1,4 +1,5 @@
+ import { readFileSync } from "node:fs";
++import { dirname, relative, resolve } from "node:path";
+ import { defineConfig } from "tsdown";
+ import { baseConfig } from "../../tsdown.base.ts";
+ 
+@@ -7,12 +8,13 @@ const rawQueryPlugin = {
+ 	resolveId(id: string, importer: string | undefined) {
+ 		if (id.endsWith("?raw")) {
+ 			const rawPath = id.slice(0, -4);
+-			const base = importer ? `file://${importer}` : `file://${process.cwd()}/`;
+-			const resolved = new URL(rawPath, base).pathname.replace(
+-				/^\/([A-Za-z]:)/,
+-				"$1",
++			const resolved = resolve(
++				importer ? dirname(importer) : process.cwd(),
++				rawPath,
+ 			);
+-			return `\0raw:${resolved}`;
++			// 原始着色器的模块名会写入产物，只保留包内路径
++			const path = relative(process.cwd(), resolved).replaceAll("\\", "/");
++			return `\0raw:${path}`;
+ 		}
+ 	},
+ 	load(id: string) {
+@@ -26,6 +28,8 @@ const rawQueryPlugin = {
+ 
+ export default defineConfig({
+ 	...baseConfig,
++	// 固定为 npm 包的类名前缀，避免构建位置改变歌词样式表和脚本
++	css: { modules: { generateScopedName: "FmKaba_[local]" } },
+ 	entry: { "amll-core": "./src/index.ts" },
+ 	plugins: [rawQueryPlugin],
+ 	define: {

@@ -1,7 +1,5 @@
-import { tokens } from '@fluentui/react-components';
 import {
   CAPSULE_FILTER,
-  CAPSULE_GRAIN_LAYER,
   CAPSULE_SHADOW,
   CAPSULE_SOLID_FILL,
   capsuleTint,
@@ -14,12 +12,10 @@ import { useSceneFrame } from './sceneContext.ts';
 export const ACRYLIC_FILTER = CAPSULE_FILTER;
 export const ACRYLIC_SOLID_FILL = CAPSULE_SOLID_FILL;
 export const ACRYLIC_SHADOW = CAPSULE_SHADOW;
-export const ACRYLIC_GRAIN = CAPSULE_GRAIN_LAYER;
 const PANEL_PERCENT = 60;
 const SOLID_PERCENT = 94;
-export const ACRYLIC_PANEL_TINT = capsuleTint(tokens.colorNeutralBackground1, PANEL_PERCENT);
 
-/** 底色换成 `base` 后的面板着色与降级实底，浓度与上面两个相同 */
+/** 以 `base` 为底色的面板着色与降级实底 */
 export function tintedPanel(base: string) {
   return { tint: capsuleTint(base, PANEL_PERCENT), solid: capsuleTint(base, SOLID_PERCENT) };
 }

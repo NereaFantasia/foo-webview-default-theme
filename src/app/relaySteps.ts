@@ -31,7 +31,7 @@ export function relaySteps(
   const forComponent = stage === 'component' || stage === 'install';
   const status = forComponent ? component : theme;
   // 版本号查到之前不写
-  const version = 'version' in status ? status.version : '';
+  const version = ('version' in status && status.version) || '';
   const steps: [id: string, label: string][] = [
     ['check', t('update.stepCheck')],
     ...(forComponent

@@ -14,6 +14,7 @@ import {
 } from '../../src/update/contract.ts';
 import {
   INITIAL_TRUST,
+  acceptNightlyRoot,
   acceptRoot,
   readTrustState,
   type TrustState,
@@ -153,10 +154,8 @@ export async function startInstalledSources(deps: InstalledSourcesDeps) {
   async function readNightly(root: string): Promise<typeof nightly> {
     const trust = await readTrust();
     if (!trust) return null;
-    // 每日构建的钥在正式版的清单里吊销
-    const revokedKeys = [...new Set([...trust.nightly.revokedKeys, ...trust.stable.revokedKeys])];
     const keys = deps.bundled?.nightlyKeys ?? NIGHTLY_KEYS;
-    const decision = await acceptRoot({ ...trust.nightly, revokedKeys }, root, keys);
+    const decision = await acceptNightlyRoot(trust.nightly, trust.stable, root, keys);
     if (decision.kind !== 'accepted') {
       console.error(`每日构建的模块目录没有通过验签：${decision.kind}`);
       return null;

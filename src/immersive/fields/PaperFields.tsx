@@ -7,12 +7,12 @@ import styles from './PaperFields.module.css';
 import { PaperFileInfo } from './PaperFileInfo.tsx';
 import { PaperMetaRow } from './PaperMetaRow.tsx';
 import { useTitleScroll, type TitleScrollOptions } from './useTitleScroll.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 /** 长标题先从 48 降到 36，仍放不下再滚动；滚动速度与擦除软边按版心档的缺省 */
 const TITLE_SCROLL: TitleScrollOptions = { font: { max: 48, min: 36, step: 12 } };
 
-const FOOTNOTE =
-  'DR: TT DR Meter · LUFS: ITU-R BS.1770 (short-term 3 s; bar momentary; I whole track)';
+const FOOTNOTE = `DR: TT DR Meter${FACT_GAP}LUFS: ITU-R BS.1770 (short-term 3 s; bar momentary; I whole track)`;
 
 /** 右栏里由场景填的五块；场景没填的留出空位，格子照样占高 */
 export interface PaperFieldSlots {

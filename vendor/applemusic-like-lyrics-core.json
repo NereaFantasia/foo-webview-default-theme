@@ -1,12 +1,12 @@
 {
   "name": "@applemusic-like-lyrics/core",
-  "version": "0.6.0",
+  "version": "0.7.2",
   "repository": "https://github.com/amll-dev/applemusic-like-lyrics",
-  "commit": "5fee356362353dbb24ce9bea3a62536478040de7",
-  "sha256": "25eac286b0d73020f315d9c49f58a155f71b6b18b81b8b05b4c7d092d2bc0c3b",
-  "bytes": 576491,
+  "commit": "ccca63ceb057cb02afa13adb9fdb7b5b673080d8",
+  "sha256": "4cd05ea039cd0a750e0f526d09d5c330ffbfd45905e5aaacca4def3490b1eae2",
+  "bytes": 580941,
   "build": {
-    "environment": "Windows x64，Node.js 24.16.0，pnpm 11.21.0",
+    "environment": "Windows x64，Node.js 24.16.0，pnpm 12.21.0",
     "source": "在空目录按 commit 检出上游源码，检出前设 core.autocrlf=false。稀疏检出 packages/core 和 patches，保留仓库根文件。",
     "steps": [
       "git apply --check <补丁绝对路径>",
@@ -16,17 +16,17 @@
       "pnpm exec tsdown",
       "pnpm pack"
     ],
-    "output": "applemusic-like-lyrics-core-0.6.0.tgz"
+    "output": "applemusic-like-lyrics-core-0.7.2.tgz"
   },
   "original": {
     "file": "applemusic-like-lyrics-core.upstream.tgz",
-    "sha256": "1992e3da4a752e78646c70f7535f11a747e0a9255fc22f95ef277b673d14ad0c",
-    "bytes": 574278,
-    "build": "git config core.autocrlf false 后检出该提交；pnpm install --frozen-lockfile --ignore-scripts；在 packages/core 里 pnpm exec tsdown，再 pnpm pack"
+    "sha256": "78ed6fae86f4abe422c5e027edcd7dd6232c53166dd5df46ae24c83720ef63d2",
+    "bytes": 577488,
+    "source": "npm 上发布的 @applemusic-like-lyrics/core 0.7.2 原包，由同一提交构建"
   },
   "patch": {
     "file": "applemusic-like-lyrics-core.patch",
-    "sha256": "1cdfbf40e5e9d0e8e3167722187a932cdbcdb23c1ea2518885aa1883c8d96d12",
-    "description": "同一批歌词行先测量再换行。仅容器宽度变化时沿用逐字遮罩。构建时用包内路径标识着色器，沿用原版样式类名前缀。"
+    "sha256": "e74507f0b3604509cee4b5c81f33fda4d9e98a50cb86d7050292618b24d6ec54",
+    "description": "同一批歌词行（含和声行）先测量再换行，一批里每行只排一次。仅容器宽度变化时沿用逐字遮罩。构建时用包内路径标识着色器，样式类名前缀与 npm 原包相同。"
   }
 }

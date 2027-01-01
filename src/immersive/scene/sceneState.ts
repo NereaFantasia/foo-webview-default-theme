@@ -9,8 +9,11 @@
 export const SIDEBAR_PAGES = ['lyrics', 'queue', 'history'] as const;
 export type SidebarPage = (typeof SIDEBAR_PAGES)[number];
 
-/** 场景模式定义：coverflow 临时替代常规预设（原预设隐藏保留，退出时恢复）；平面封面与 CD 盒是它的样式 */
-export const SCENE_MODES = ['none', 'coverflow'] as const;
+/**
+ * 场景模式定义：coverflow 临时替代常规预设（原预设隐藏保留，退出时恢复），平面封面与 CD 盒是它的样式；
+ * focus 是聚焦歌词，同样临时替代
+ */
+export const SCENE_MODES = ['none', 'coverflow', 'focus'] as const;
 export type SceneMode = (typeof SCENE_MODES)[number];
 
 /** 当前曲目歌词可用性状态 */
@@ -37,7 +40,7 @@ export interface SceneEnv {
   readonly lyrics: LyricsAvailability;
   /** 侧栏空间充裕：由预设根据窗口尺寸评估，不足时退回居中排布 */
   readonly sidebarFits: boolean;
-  /** 歌词搜索展开态：展开时歌词页禁用自动居中以保留操作面板 */
+  /** 歌词搜索展开着：期间不因有没有歌词改变居中，免得打断输入 */
   readonly searching: boolean;
   /** 没有歌词时自动收起侧栏。不给时按开启处理（纯函数的缺省），由宿主按偏好给出，偏好缺省是关闭 */
   readonly autoCollapse?: boolean;
@@ -53,6 +56,8 @@ export interface SceneView {
   /** 右上角侧栏键与侧栏入口控件可见性 */
   readonly showTabs: boolean;
   readonly showSidebarEntry: boolean;
+  /** 有歌词工具的键。没有歌词而自动居中时也有，这时正需要搜索；手动收起侧栏或放不下侧栏时没有 */
+  readonly showLyricsKey: boolean;
   /** 侧栏强制展开标志 */
   readonly sidebarOpen: boolean;
 }
@@ -72,6 +77,7 @@ export function sameSceneView(a: SceneView, b: SceneView): boolean {
     a.autoCentered === b.autoCentered &&
     a.showTabs === b.showTabs &&
     a.showSidebarEntry === b.showSidebarEntry &&
+    a.showLyricsKey === b.showLyricsKey &&
     a.sidebarOpen === b.sidebarOpen
   );
 }
@@ -102,9 +108,9 @@ export function setMode(state: SceneState, mode: SceneMode): SceneState {
   return state.mode === mode ? state : { ...state, mode, browsed: null };
 }
 
-/** 更新当前浏览选中的条目；常规预设下保持原状 */
+/** 更新当前浏览选中的条目；不在 Coverflow 里时保持原状 */
 export function browse(state: SceneState, key: string | null): SceneState {
-  return state.mode === 'none' || state.browsed === key ? state : { ...state, browsed: key };
+  return state.mode !== 'coverflow' || state.browsed === key ? state : { ...state, browsed: key };
 }
 
 /**
@@ -134,7 +140,7 @@ export function settleView(
  * 依据场景交互状态与环境事实推导瞬时视图结构
  *
  * 歌词请求期间沿用前序自动居中状态以避免切歌闪烁。
- * 播放队列与历史页常驻展开侧栏。歌词搜索面板展开时不触发自动居中。`autoCollapse` 为假时，无歌词亦不执行自动居中收起
+ * 播放队列与历史页常驻展开侧栏。歌词搜索展开期间沿用展开前的居中状态。`autoCollapse` 为假时，无歌词亦不执行自动居中收起
  */
 export function deriveSceneView(
   state: SceneLayout,
@@ -142,13 +148,12 @@ export function deriveSceneView(
   previous: SceneView | null,
 ): SceneView {
   const onLyrics = state.page === 'lyrics';
+  // 搜索或请求中沿用原来的居中状态。强制展开着的侧栏刚被撤销时仍在画面上，也不先收起
+  const holding = env.searching || env.lyrics === 'pending';
   const autoCentered =
     env.autoCollapse !== false &&
     onLyrics &&
-    !env.searching &&
-    (env.lyrics === 'absent' ||
-      // 强制展开着的侧栏刚被撤销时仍在画面上，请求中不先收起
-      (env.lyrics === 'pending' && !!previous?.autoCentered && previous.centered));
+    (holding ? !!previous?.autoCentered && previous.centered : env.lyrics === 'absent');
   const showKeys = state.mode === 'none' && env.sidebarFits;
   return {
     mode: state.mode,
@@ -158,6 +163,7 @@ export function deriveSceneView(
     autoCentered,
     showTabs: showKeys,
     showSidebarEntry: showKeys,
+    showLyricsKey: showKeys && onLyrics && state.sidebar !== 'closed',
     sidebarOpen: state.sidebar === 'open',
   };
 }

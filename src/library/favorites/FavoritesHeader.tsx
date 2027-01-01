@@ -31,9 +31,10 @@ import {
   TextBulletListAdd20Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
-import type { ReactElement, ReactNode } from 'react';
+import { useRef, type ReactElement, type ReactNode } from 'react';
 import { localeAtom, translateAtom } from '../../i18n/locale.ts';
 import { AlbumIcon16 } from '../../kit/albumIcons.ts';
+import { useChangeFade } from '../../motion/useChangeFade.ts';
 import type { FavoriteTab } from '../../nav/places.ts';
 import { playNextBlockedAtom } from '../../playback/playSequence.ts';
 import { CommandBar, useCommandButtonStyles, type CommandBarTier } from '../../kit/CommandBar.tsx';
@@ -51,6 +52,7 @@ import { CategoryTabs } from '../search/SearchCategoryTabs.tsx';
 import { useTabsTier } from '../search/useTabsTier.ts';
 import styles from './FavoritesHeader.module.css';
 import { TAB_KINDS, TAB_LABELS, type FavoriteCategory } from './favoritesText.ts';
+import { SyncBar } from './SyncBar.tsx';
 import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
 
 /** 查找框、排序与视图的宽度，像素：排序与视图带文字、只留图标 */
@@ -99,6 +101,8 @@ export interface FavoritesHeaderProps {
   readonly counts: Readonly<Partial<Record<FavoriteKind, number>>>;
   /** 标题后面的来源菜单；不给时只有标题 */
   readonly source?: ReactNode;
+  /** 账号收藏正在后台同步：标题行下面出进度条 */
+  readonly syncing: boolean;
   readonly query: string;
   /** 查找框的提示文字 */
   readonly findLabel: string;
@@ -137,6 +141,8 @@ function CategoryTitle({
     const count = counts[TAB_KINDS[value]];
     return count === undefined ? undefined : new Intl.NumberFormat(locale).format(count);
   };
+  const figure = useRef<HTMLSpanElement>(null);
+  useChangeFade(figure, countOf(tab) ?? null);
   return (
     <span className={styles.crumbs}>
       <button type="button" className={styles.parent} onClick={() => onTab('overview')}>
@@ -154,7 +160,9 @@ function CategoryTitle({
         <MenuTrigger disableButtonEnhancement>
           <button type="button" className={styles.category} data-favorites-category={tab}>
             {t(TAB_LABELS[tab])}
-            <span className={styles.count}>{countOf(tab)}</span>
+            <span ref={figure} className={styles.count}>
+              {countOf(tab)}
+            </span>
             <ChevronDown16Regular aria-hidden />
           </button>
         </MenuTrigger>
@@ -364,6 +372,7 @@ export function FavoritesHeader(props: FavoritesHeaderProps) {
             </Menu>
           )}
         </div>
+        <SyncBar busy={props.syncing} />
       </div>
       {tab !== 'overview' && (
         <div ref={measured.row} className={styles.toolRow}>

@@ -83,10 +83,15 @@ export function createSpectrogramPainter(shades: readonly string[], byLightness 
   const shadeOf = new Uint32Array(Uint8ClampedArray.from(colors).buffer);
   /** 画到不同最高频率的图各存一幅 */
   const images = new Map<number, ReturnType<typeof canvasOf> & { painted: number }>();
+  let paintedLevels: Spectrogram['levels'] | undefined;
 
   /** 补画新算出的几列，画到 `limit` Hz。几行合成一行时取最响的，否则细线会被平均掉 */
   function fill(data: Spectrogram, limit = data.nyquist): HTMLCanvasElement {
     const { columns, rows, levels, filled } = data;
+    if (paintedLevels !== levels) {
+      images.clear();
+      paintedLevels = levels;
+    }
     const shown = Math.round((rows * limit) / data.nyquist);
     const group = Math.max(1, Math.floor(shown / IMAGE_ROWS));
     const height = Math.floor(shown / group);

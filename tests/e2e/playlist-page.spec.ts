@@ -99,23 +99,23 @@ test('单击列头排序后记号在；撤销、别处增删行之后记号收�
   await page.keyboard.press('Control+Z');
   await expect(title).not.toHaveAttribute('aria-sort', /ascending|descending/);
 
-  const fetched = host.callsTo('playlist.getTracks').length;
   await title.click();
   await expect(title).toHaveAttribute('aria-sort', 'ascending');
-  // 等排序带来的那次重排落地（行重取过）再从别处删行：两次变化挤在一个合并窗口里就只算一版
-  await expect.poll(() => host.callsTo('playlist.getTracks').length).toBeGreaterThan(fetched);
   lists.setTracks(
     guid,
     Array.from({ length: 11 }, (_, at) => makeRow('Mix', at + 1)),
   );
-  await host.emit('playlist:itemsRemoved', {
-    playlistGuid: guidOf(1),
-    playlist: 1,
-    oldCount: 12,
-    newCount: 11,
-    contentVersion: '1',
-  });
-  await expect(title).not.toHaveAttribute('aria-sort', /ascending|descending/);
+  // 删行紧跟着排序时，页面把两次变化并成一版，记号还算数；再来一次变化就必须收起
+  await expect(async () => {
+    await host.emit('playlist:itemsRemoved', {
+      playlistGuid: guidOf(1),
+      playlist: 1,
+      oldCount: 12,
+      newCount: 11,
+      contentVersion: lists.versionOf(guid),
+    });
+    await expect(title).not.toHaveAttribute('aria-sort', /ascending|descending/, { timeout: 1000 });
+  }).toPass();
   expect(host.callsTo('playlist.sort').map((call) => call['descending'])).toEqual([
     false,
     true,

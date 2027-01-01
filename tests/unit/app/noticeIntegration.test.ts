@@ -10,7 +10,7 @@ import type { DownloadState } from '../../../src/track/download/downloads.ts';
 import { DOWNLOAD_PREFS } from '../../../src/track/download/prefs.ts';
 import type { DownloadItem } from '../../../src/track/download/records.ts';
 import type { PluginUpdateStatus } from '../../../src/update/pluginUpdater.ts';
-import type { UpdateMode } from '../../../src/update/updater.ts';
+import type { UpdateMode } from '../../../src/update/updatePrefs.ts';
 
 const IDLE: DownloadState = { items: [], paused: false, halted: null, stopped: {}, active: null };
 
@@ -54,11 +54,14 @@ describe('sourcedNotices', () => {
     expect(setup().read()).toEqual([]);
   });
 
-  it('组件有新版本：更新方式是手动检查时不提醒；装过没成的照样说明', () => {
+  it('组件有新版本：可以换回正式版、更新方式是手动检查时不提醒；装过没成的照样说明', () => {
     const { store, status, mode, read } = setup();
     const available = { phase: 'available', version: '2.5.0', sha256: '' } as const;
     store.set(status, available);
     expect(read()).toEqual([{ kind: 'pluginAvailable', params: { version: '2.5.0' } }]);
+    store.set(status, { ...available, rollback: true });
+    expect(read()).toEqual([]);
+    store.set(status, available);
     store.set(mode, 'off');
     expect(read()).toEqual([]);
     store.set(status, { ...available, failure: 'boom' });

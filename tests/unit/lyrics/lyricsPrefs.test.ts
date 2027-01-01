@@ -26,7 +26,7 @@ describe('歌词联网偏好', () => {
   });
 
   it.each([
-    ['zh-CN', 'netease'],
+    ['zh-CN', 'qq'],
     ['en', 'lrclib'],
   ])('首次启用采用 %s 的来源顺序并保存，换语言重新开启不重排', async (locale, first) => {
     const env = setup();
@@ -40,7 +40,8 @@ describe('歌词联网偏好', () => {
     expect(env.host.config.get(LYRICS_PREFS_KEY)).toStrictEqual({
       version: 1,
       enabled: true,
-      sources: chosen,
+      sources: chosen?.filter((id) => id !== 'qq'),
+      qqAt: chosen?.indexOf('qq'),
     });
   });
 
@@ -75,6 +76,24 @@ describe('歌词联网偏好', () => {
       enabled: false,
       sources: ['lrclib'],
     });
+  });
+
+  it('QQ 音乐的位置单独存，`appleAt` 仍是不含它的列表里的位置', async () => {
+    const env = setup({ version: 1, enabled: true, sources: ['netease', 'kugou'] });
+    await env.service.ready;
+    expect(env.pref().sources).toStrictEqual(['netease', 'kugou']);
+    const chosen = ['qq', 'netease', 'apple', 'kugou'] as const;
+    await env.service.setSources(chosen);
+    expect(env.host.config.get(LYRICS_PREFS_KEY)).toStrictEqual({
+      version: 1,
+      enabled: true,
+      sources: ['netease', 'kugou'],
+      appleAt: 1,
+      qqAt: 0,
+    });
+    const again = setup(env.host.config.get(LYRICS_PREFS_KEY));
+    await again.service.ready;
+    expect(again.pref().sources).toStrictEqual(chosen);
   });
 
   it.each([

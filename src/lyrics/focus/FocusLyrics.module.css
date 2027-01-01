@@ -1,0 +1,163 @@
+/* 一次只显示一句的大号歌词。元素由 `focusLine.ts` 建立，长度都相对正文字号，字号由它按画面尺寸写入 */
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  color: var(--colorNeutralForeground1);
+  text-align: center;
+}
+
+.line {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  will-change: opacity;
+}
+
+/* 同一句的清晰与模糊几份各套一条竖向遮罩，叠加时亮度相加，遮罩之和为 1，交界处不会更亮或露出缝。
+   上下各伸出一个画面高，遮罩移动时不露出边缘；`.still` 收回来，并抵消这一层的移动 */
+.band {
+  position: absolute;
+  inset: -100% 0;
+  mix-blend-mode: plus-lighter;
+  mask-repeat: no-repeat;
+}
+
+.still {
+  position: absolute;
+  inset: calc(100% / 3) 0;
+}
+
+.move {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32em;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 8%;
+  will-change: transform;
+}
+
+.main {
+  position: relative;
+  max-width: 100%;
+  font-weight: var(--focus-weight, var(--fontWeightBold));
+  line-height: 1.28;
+  letter-spacing: -0.005em;
+  white-space: pre-line;
+  text-wrap: balance;
+}
+
+/* 未唱的字；没有逐字时间的整句直接点亮。`--focus-unsung` 与 `--focus-sub` 由舞台按设置写入 */
+.base {
+  opacity: var(--focus-unsung);
+}
+
+.base[data-lit] {
+  opacity: 1;
+}
+
+/* 与主唱同时唱的和声 */
+.backing {
+  font-size: 0.5em;
+  font-weight: var(--fontWeightSemibold);
+}
+
+.unit {
+  white-space: nowrap;
+}
+
+.word,
+.letter {
+  display: inline-block;
+}
+
+/* 词里带空格时，单独成块的空格不收起 */
+.letter {
+  white-space: pre;
+}
+
+.clip {
+  position: absolute;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to right,
+    var(--colorNeutralForeground1) calc(100% - var(--sweep-soft)),
+    transparent
+  );
+  mask-repeat: no-repeat;
+  will-change: transform;
+}
+
+.text {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.text .word {
+  position: absolute;
+  white-space: nowrap;
+}
+
+/* 唱亮的字留一点余量，过曝时才到最亮 */
+.lit {
+  color: color-mix(in srgb, currentcolor 88%, transparent);
+}
+
+/* 过曝的字：笔画本身补到最亮，光由笔画向外衰减，越远越淡，看不出边界；外圈带一点封面的颜色 */
+.bloom {
+  --bloom-tint: color-mix(
+    in oklab,
+    var(--colorNeutralForeground1) 45%,
+    var(--colorBrandForeground1)
+  );
+
+  text-shadow:
+    0 0 0.03em var(--colorNeutralForeground1),
+    0 0 0.07em color-mix(in srgb, var(--colorNeutralForeground1) 60%, transparent),
+    0 0 0.15em color-mix(in srgb, var(--bloom-tint) 40%, transparent),
+    0 0 0.3em color-mix(in srgb, var(--bloom-tint) 16%, transparent),
+    0 0 0.6em color-mix(in srgb, var(--bloom-tint) 8%, transparent);
+}
+
+.sub {
+  max-width: 80%;
+  font-size: max(15px, var(--focus-sub));
+  font-weight: var(--fontWeightMedium);
+  line-height: 1.35;
+  text-wrap: balance;
+  opacity: 0.72;
+}
+
+/* 排在画面底部的译文，离下沿 40。使用方经 `--focus-foot-raise` 把它抬高，让出底部的控件 */
+.foot {
+  position: absolute;
+  inset: auto 10% 40px;
+  font-weight: var(--fontWeightMedium);
+  line-height: 1.35;
+  text-wrap: balance;
+  opacity: 0.8;
+  transform: translateY(calc(-1 * var(--focus-foot-raise, 0px)));
+  transition: transform var(--motion-normal) var(--curveDecelerateMid);
+}
+
+/* 间奏：三个圆点依次点亮，跟着歌词字号走 */
+.dots {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 0.42em;
+  align-items: center;
+  justify-content: center;
+}
+
+.dot {
+  width: 0.5em;
+  height: 0.5em;
+  background-color: currentcolor;
+  border-radius: var(--borderRadiusCircular);
+  opacity: 0.25;
+}

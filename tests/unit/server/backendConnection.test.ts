@@ -62,6 +62,31 @@ const silent = () => new DOMException('等待超时', 'TimeoutError');
 const refused = () => new TypeError('Failed to fetch');
 
 describe('本地后端连接', () => {
+  it('后端写出连接信息后几十毫秒内连上', async () => {
+    vi.useFakeTimers();
+    const env = setup();
+    env.host.answer('shell.spawn', (params) => {
+      const args = params['args'];
+      if (!Array.isArray(args)) throw new Error('缺少启动参数');
+      const launchId = String(args[args.indexOf('--launch-id') + 1]);
+      const descriptor = { ...env.descriptor(), launchId };
+      env.fetcher.mockImplementation(async () =>
+        Response.json({
+          ...descriptor,
+          runtime: env.target.runtimeVersion,
+          arch: env.target.runtimeArch,
+        }),
+      );
+      const published = new TextEncoder().encode(JSON.stringify(descriptor));
+      setTimeout(() => env.files.set(`state/backend-run-${launchId}.json`, published), 160);
+      return { success: true, processId: 123 };
+    });
+    const pending = env.service.connect(env.target);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(env.store.get(env.service.port)).toBe(env.descriptor().port);
+    await pending;
+  });
+
   it('取消一条请求不影响同连接上的其他请求，已取消信号不发送请求', async () => {
     const env = setup();
     await env.service.connect(env.target);

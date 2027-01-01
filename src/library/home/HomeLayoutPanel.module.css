@@ -64,7 +64,6 @@
     var(--row-radius-end);
   padding-inline: var(--spacingHorizontalXS) var(--spacingHorizontalS);
   background-color: color-mix(in srgb, var(--text-primary) 6%, transparent);
-  transition: background-color var(--motion-faster) var(--curveLinear);
   will-change: transform;
   user-select: none;
 }

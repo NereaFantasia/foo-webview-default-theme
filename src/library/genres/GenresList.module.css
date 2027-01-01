@@ -12,6 +12,10 @@
   gap: var(--spacingVerticalXXS);
   padding: var(--spacingVerticalS) var(--library-content-inset, var(--spacingHorizontalM));
 }
+/* 页签的文字与筛选框、页标题左对齐：抵消页签自带的内边距 */
+.tools > [role='tablist'] {
+  margin-inline-start: calc(-1 * var(--spacingHorizontalS));
+}
 /* 筛选框占满余量，排序菜单写当前字段，方向在菜单里改 */
 .sort {
   display: flex;
@@ -39,7 +43,6 @@
   border-radius: var(--borderRadiusMedium);
   cursor: default;
   background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
-  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 .row:hover {
   --hover-tint: var(--state-hover);

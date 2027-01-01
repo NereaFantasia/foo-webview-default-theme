@@ -58,8 +58,8 @@ test('四键调到对应的命令；播放键的名字与图标跟着宿主报�
   state.state = 'playing';
   await host.emit('playback:paused', { paused: false });
   await expect(key(page, 'play')).toHaveAccessibleName('暂停');
-  await expect(key(page, 'shuffle')).toHaveAccessibleName('播放顺序：默认');
-  await expect(key(page, 'repeat')).toHaveAccessibleName('播放顺序：默认');
+  await expect(key(page, 'shuffle')).toHaveAccessibleName('乱序：关');
+  await expect(key(page, 'repeat')).toHaveAccessibleName('重复：关');
   expect(errors).toEqual([]);
 });
 
@@ -70,7 +70,7 @@ test('正在播放条写曲名、艺人与格式标记；停止时整条收掉�
   const lcd = page.locator('[data-now-playing]');
   await expect(lcd).toContainText(PLAYING_TRACK.title);
   await expect(lcd).toContainText(PLAYING_TRACK.artist);
-  await expect(lcd.locator('[data-format-badge]')).toHaveText('FLAC16/44.1');
+  await expect(lcd.locator('[data-format-badge]')).toHaveText('FLAC16 bit / 44.1 kHz');
   await expect(lcd.locator('img')).toHaveCount(1);
 
   state.state = 'stopped';
@@ -190,12 +190,12 @@ test('有损的曲目写比特率；位深取不到只写采样率', async ({ pa
   const mp3 = { ...PLAYING_TRACK, path: 'file://E:/Music/x.mp3', codec: 'MP3', bitrate: 320 };
   state.track = mp3;
   await host.emit('playback:trackChanged', mp3);
-  await expect(badge).toHaveText('MP3320k');
+  await expect(badge).toHaveText('MP3320 kbps');
   state.format = 'lossless|';
   const flac = { ...PLAYING_TRACK, path: 'file://E:/Music/y.flac', sampleRate: 48000 };
   state.track = flac;
   await host.emit('playback:trackChanged', flac);
-  await expect(badge).toHaveText('FLAC48');
+  await expect(badge).toHaveText('FLAC48 kHz');
   expect(errors).toEqual([]);
 });
 

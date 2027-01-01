@@ -199,7 +199,6 @@ export function ChangelogDialog({ links }: { readonly links: ThemeLinks }) {
               {log?.entries.map((item) => {
                 const known = catalog ? changelogVersionState(item.version, catalog) : null;
                 const listed = LISTED_STATES.find(([state]) => state === known);
-                const line = [item.date && dayText(item.date), listed && t(listed[1])];
                 return (
                   <Tab
                     key={item.version}
@@ -209,7 +208,10 @@ export function ChangelogDialog({ links }: { readonly links: ThemeLinks }) {
                   >
                     <span className={styles.version} data-state={listed?.[0]}>
                       {item.version}
-                      <small>{line.filter(Boolean).join(' · ')}</small>
+                      <small>
+                        {item.date && <span>{dayText(item.date)}</span>}
+                        {listed && <span>{t(listed[1])}</span>}
+                      </small>
                     </span>
                   </Tab>
                 );

@@ -33,14 +33,22 @@ export function kiloHertz(sampleRate: number): string {
   return String(Math.round(sampleRate / 100) / 10);
 }
 
-/** 格式标记：编码框里的字与后面那一串 */
+/** 规格里的采样率。DSD 以兆赫计，按惯例舍去第二位小数：2822400 → `2.8 MHz`，11289600 → `11.2 MHz` */
+function rateText(sampleRate: number): string {
+  if (!(sampleRate > 0)) return '';
+  return sampleRate >= 1_000_000
+    ? `${Math.floor(sampleRate / 100_000) / 10} MHz`
+    : `${kiloHertz(sampleRate)} kHz`;
+}
+
+/** 格式标记：编码名与后面的规格 */
 export interface FormatBadge {
   readonly codec: string;
   readonly detail: string;
 }
 
 /**
- * 格式标记的取值。编码一律大写；无损写「位深/采样率」（`16/44.1`），有损写比特率（`320k`）。位深或编码方式
+ * 格式标记的取值。编码一律大写；无损写位深与采样率（`16 bit / 44.1 kHz`），有损写比特率（`320 kbps`）。位深或编码方式
  * 取不到时只写采样率；还在取时只写编码，免得换曲后先闪一下采样率再换成比特率。编码也不知道时不出标记
  */
 export function formatBadge(
@@ -50,12 +58,13 @@ export function formatBadge(
   const codec = track.codec.trim().toUpperCase();
   if (!codec) return null;
   if (reading === 'pending') return { codec, detail: '' };
-  const rate = track.sampleRate > 0 ? kiloHertz(track.sampleRate) : '';
+  const rate = rateText(track.sampleRate);
   if (reading !== 'failed' && reading.lossless === false && track.bitrate > 0) {
-    return { codec, detail: `${track.bitrate}k` };
+    return { codec, detail: `${track.bitrate} kbps` };
   }
-  if (reading !== 'failed' && reading.lossless === true && reading.bits !== null && rate) {
-    return { codec, detail: `${reading.bits}/${rate}` };
+  // DSD 的位深恒为 1，不写
+  if (reading !== 'failed' && reading.lossless === true && (reading.bits ?? 0) > 1 && rate) {
+    return { codec, detail: `${reading.bits} bit / ${rate}` };
   }
   return { codec, detail: rate };
 }
@@ -68,12 +77,12 @@ export function isHiRes(track: Pick<Track, 'sampleRate'>, reading: FormatReading
 
 /**
  * 文件或在线流的实际档位：无损按 `isHiRes` 分两档，Apple Music 只以 48 kHz 为界，24 位、48 kHz 以内仍是 Lossless；
- * 有损 320k 或 AAC 240k 以上归入高音质档。还在取或取不到时为 null
+ * 有损 320k 或 AAC 240k 以上归入高音质档。还在取或取不到时为 null。本地文件不给 `platform`
  */
 export function measuredQuality(
   track: Pick<Track, 'bitrate' | 'sampleRate'> & Partial<Pick<Track, 'codec'>>,
   reading: FormatReading,
-  platform: MusicPlatform,
+  platform?: MusicPlatform,
 ): MusicQuality | null {
   if (reading === 'pending' || reading === 'failed') return null;
   if (reading.lossless === true) {

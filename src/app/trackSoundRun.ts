@@ -123,7 +123,7 @@ export function runTrackSound(
   const otherAnalysis = createAnalysisState();
   const otherDynamics = createDynamicsState();
   const runs = [
-    analysis.request(playingWanted),
+    analysis.request(playingWanted, 'whole'),
     analysis.requestDynamics(playingWanted),
     startTrackAnalysis(store, {
       source: createHostPcmSource(fb, saved),

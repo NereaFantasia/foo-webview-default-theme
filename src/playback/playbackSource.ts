@@ -109,7 +109,7 @@ const SOURCE_LABELS = {
   library: 'player.source.library',
 } as const;
 
-/** 来源写给人看的样子，如「专辑 · Modal Soul」；只用记下的名字，不参与主体标识的判断 */
+/** 来源写给人看的样子，如「专辑：Modal Soul」；只用记下的名字，不参与主体标识的判断 */
 export function sourceLabel(source: PlaybackSource, t: Translate): string {
   const label = t(SOURCE_LABELS[source.kind]);
   return source.kind !== 'library' && source.name

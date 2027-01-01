@@ -1,6 +1,7 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
+import { onlineRefOf } from './onlineTracks.ts';
 import { currentTrackAtom, playbackAtom } from './playback.ts';
 import { trackKeyOf } from './playbackContract.ts';
 import type { PositionClockService } from './positionClock.ts';
@@ -11,7 +12,7 @@ const LEAD_SECONDS = 0.04;
 const CHECK_MS = 250;
 /** 两次核对之间位置多走了这么多秒，算跳转，略过其间的拍点 */
 const JUMP_SECONDS = 0.5;
-/** 播稳这么久才分析这一首，毫秒：避开切歌那一刻，连着跳歌时也不白算 */
+/** 需要从头解码整首的曲目先等播放稳定，避免连续切歌时反复取数。单位为毫秒 */
 const SETTLE_MS = 2500;
 
 /** time 为曲目内的秒数。主光完整扩散，补光只按起音力度（0 到 1）提亮底边 */
@@ -46,7 +47,10 @@ export function startLitBeats(store: Store, deps: LitBeatsDeps): LitBeatsService
     return track ? trackKeyOf(track) : '';
   });
   const settled = atom('');
-  const wanted = atom((get) => get(running) && get(settled) === get(trackKey));
+  const immediate = atom(
+    (get) => onlineRefOf(get(currentTrackAtom)?.path ?? '')?.platform === 'am',
+  );
+  const wanted = atom((get) => get(running) && (get(immediate) || get(settled) === get(trackKey)));
   let request: { dispose(): void } | null = null;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let checking: ReturnType<typeof setTimeout> | undefined;
@@ -77,14 +81,21 @@ export function startLitBeats(store: Store, deps: LitBeatsDeps): LitBeatsService
     clearTimeout(checking);
     if (!watchers.size || !store.get(running)) return;
     const key = store.get(trackKey);
-    if (key && store.get(settled) !== key) {
+    if (key && !store.get(immediate) && store.get(settled) !== key) {
       settling = setTimeout(() => store.set(settled, key), SETTLE_MS);
     }
     last = Infinity;
     check();
   }
 
-  const stops = [running, trackKey, deps.times].map((source) => store.sub(source, sync));
+  const stops = [running, trackKey].map((source) => store.sub(source, sync));
+  // 补入新一段鼓点时沿用上次检查的位置，否则新时间线生效前的最后一拍会被跳过
+  stops.push(
+    store.sub(deps.times, () => {
+      clearTimeout(checking);
+      if (watchers.size && store.get(running)) check();
+    }),
+  );
 
   return {
     watch(beat) {

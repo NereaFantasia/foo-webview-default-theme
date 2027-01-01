@@ -7,6 +7,7 @@ import { accentRampAtom } from '../../theme/accentState.ts';
 import { rampFrom } from '../../theme/brandRamp.ts';
 import { coverAccentOf } from '../../theme/coverPalette.ts';
 import type { Spectrogram } from '../../track/info/spectrogram.ts';
+import type { SpectrogramCache } from '../../track/info/spectrogramCache.ts';
 import type { TrackSound } from '../../track/info/trackSound.ts';
 import type { SongDeps } from './songSession.ts';
 import {
@@ -28,41 +29,84 @@ export async function loadSpectrogram(
   track: Track,
   signal: AbortSignal,
   report: (data: Spectrogram) => void,
+  cache?: SpectrogramCache,
+  cachedOnly = false,
 ): Promise<boolean> {
-  const key = recentKey(track);
-  const known = RECENT.get(key);
+  if (signal.aborted) return false;
+  const generation = cache?.recent ?? RECENT;
+  const entry = await cache?.open(track, signal);
+  if (signal.aborted) return false;
+  // 无法核对文件时，同名同长度的替换文件仍可能对应另一张图
+  const recent = cache && !entry ? null : generation;
+  const key = entry?.key ?? recentKey(track);
+  const remember = (data: Spectrogram) => {
+    if (!recent) return;
+    recent.delete(key);
+    recent.set(key, data);
+    const [oldest] = recent.keys();
+    if (recent.size > RECENT_LIMIT && oldest !== undefined) recent.delete(oldest);
+  };
+  const known = recent?.get(key) ?? (await entry?.read());
+  if (signal.aborted) return false;
   if (known) {
+    remember(known);
     report(known);
     return true;
   }
-  return measure(track, signal, (data) => {
-    report(data);
-    if (!data.complete) return;
-    RECENT.set(key, data);
-    const [oldest] = RECENT.keys();
-    if (RECENT.size > RECENT_LIMIT && oldest !== undefined) RECENT.delete(oldest);
+  if (cachedOnly) return false;
+  let finished: Spectrogram | undefined;
+  const complete = await measure(track, signal, (data) => {
+    if (signal.aborted) return;
+    if (data.complete) finished = data;
+    else report(data);
   }).catch(() => false);
+  if (!complete || signal.aborted) return false;
+  if (finished) {
+    if (finished.filled !== finished.columns) return false;
+    remember(finished);
+    report(finished);
+    void entry?.save(finished).catch(() => {});
+  }
+  return true;
 }
 
 /** 整首的声谱图，页面看得见时才算，排在同一节的读数之后。算不出时 `failed` 为真 */
-export function useSpectrogram(track: Track, sound: Atom<TrackSound>, deps: SongDeps) {
+export function useSpectrogram(
+  track: Track,
+  sound: Atom<TrackSound>,
+  deps: SongDeps,
+  modified?: number,
+) {
   // 标签、统计的刷新会换掉 `track`，不为它重新解码
-  const [target] = useState(track);
-  const [data, setData] = useState<Spectrogram | null>(() => RECENT.get(recentKey(track)) ?? null);
+  const [target, setTarget] = useState({ track, modified });
+  const cache = deps.spectrogramCache;
+  const [data, setData] = useState<Spectrogram | null>(() =>
+    cache ? null : (RECENT.get(recentKey(track)) ?? null),
+  );
   const [failed, setFailed] = useState(false);
+  // 窗口恢复时文件属性会暂时为空，保留大图与选中的频率范围
+  if (modified !== undefined && modified !== target.modified) {
+    setTarget({ track, modified });
+    if (target.modified !== undefined) {
+      setData(null);
+      setFailed(false);
+    }
+  }
   const { pending } = useAtomValueRawSync(sound);
   const active = useAtomValueRawSync(deps.active);
-  const wanted = active && !pending && !failed && !data?.complete;
+  const wanted = active && !failed && !data?.complete;
   const measure = deps.spectrogram;
   useEffect(() => {
     if (!wanted) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void loadSpectrogram(measure, target, signal, setData).then((complete) => {
-      if (!complete && !signal.aborted) setFailed(true);
-    });
+    void loadSpectrogram(measure, target.track, signal, setData, cache, pending).then(
+      (complete) => {
+        if (!pending && !complete && !signal.aborted) setFailed(true);
+      },
+    );
     return () => controller.abort();
-  }, [wanted, measure, target]);
+  }, [wanted, measure, target, cache, pending]);
   return { data, failed };
 }
 

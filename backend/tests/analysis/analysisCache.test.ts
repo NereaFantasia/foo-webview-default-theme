@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   openAnalysisStore,
@@ -94,6 +95,50 @@ describe('整轨分析缓存库', () => {
 });
 
 describe('整轨分析缓存的请求', () => {
+  it('声谱图按压缩后的字节计费，重启保留，和整轨分析独立清理', async () => {
+    const root = await directory();
+    const cache = startAnalysisCache(root);
+    const item = { key: key('a'), data: gzipSync('分频').toString('base64') };
+    try {
+      cache.request('put', item, 'spectrogram');
+      cache.request('put', { key: item.key, data: '响度' });
+      expect(cache.request('stats', {}, 'spectrogram')).toEqual({
+        count: 1,
+        bytes: 64 + Buffer.from(item.data, 'base64').length,
+      });
+    } finally {
+      cache.dispose();
+    }
+    const again = startAnalysisCache(root);
+    OPEN.push({ close: () => again.dispose() });
+    expect(again.request('get', item, 'spectrogram')).toEqual({ data: item.data });
+    expect(again.request('get', item)).toEqual({ data: '响度' });
+    expect(() => again.request('put', { ...item, data: 'not-a-picture' }, 'spectrogram')).toThrow();
+    expect(() =>
+      again.request('put', { ...item, key: again.appleDynamics.key(key('a')) }, 'spectrogram'),
+    ).toThrow();
+    again.request('clear', {}, 'spectrogram');
+    expect(again.request('stats', {}, 'spectrogram')).toEqual({ count: 0, bytes: 0 });
+    expect(again.request('get', item)).toEqual({ data: '响度' });
+    again.request('put', item, 'spectrogram');
+    again.request('clear', {});
+    expect(again.request('get', item, 'spectrogram')).toEqual({ data: item.data });
+  });
+
+  it('声谱图超出独立空间时优先淘汰最久未用的一首', async () => {
+    const entry = gzipSync('同一首歌').toString('base64');
+    const limit = Math.ceil(2.5 * (64 + Buffer.from(entry, 'base64').length));
+    const db = openAnalysisStore(join(await directory(), 'spectra.sqlite'), limit, 'spectrogram');
+    OPEN.push(db);
+    db.put(key('a'), entry, 1);
+    db.put(key('b'), entry, 2);
+    db.get(key('a'), 3);
+    db.put(key('c'), entry, 4);
+    expect(db.get(key('b'))).toBeNull();
+    expect(db.get(key('a'))).toBe(entry);
+    expect(db.get(key('c'))).toBe(entry);
+  });
+
   it('存取、统计与清空；键或内容不合格时拒收', async () => {
     const cache = startAnalysisCache(await directory());
     OPEN.push({ close: () => cache.dispose() });

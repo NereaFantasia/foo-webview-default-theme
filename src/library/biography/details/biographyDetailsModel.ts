@@ -1,3 +1,4 @@
+import { FACT_GAP } from '../../../kit/factGap.ts';
 import { appleAnyArtistPageUrl, appleArtistPageUrl } from '../apple/appleCatalog.ts';
 import { appleAvatarUrl, appleImageBase, readApplePhoto } from '../apple/appleMedia.ts';
 import {
@@ -69,6 +70,11 @@ export function biographyField(value: unknown, limit: number): value is string {
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 一项资料给人看的写法。存下来的日期、地点与别名用间隔号连接，显示时换成空一个字宽 */
+export function factText({ value }: BiographyFact): string {
+  return value.replaceAll(' · ', FACT_GAP);
 }
 
 export function readBiographyFacts(value: unknown): readonly BiographyFact[] {

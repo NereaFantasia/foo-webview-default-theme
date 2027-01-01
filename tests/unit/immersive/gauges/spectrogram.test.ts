@@ -25,6 +25,34 @@ function tones() {
 }
 
 describe('整首的声谱图', () => {
+  test.each(['截断', '短读', '起点偏移'])('音频出现%s时不交付完整声谱图', async (problem) => {
+    const data: Spectrogram[] = [];
+    let released = false;
+    const source: PlanesSource = async (_track, range) => {
+      const frames = problem === '短读' ? RATE : Math.round((range.end - range.start) * RATE);
+      return {
+        sampleRate: RATE,
+        frames,
+        truncated: problem === '截断',
+        start: range.start + (problem === '起点偏移' ? 1 : 0),
+        planes: [new Float32Array(frames)],
+        release() {
+          released = true;
+        },
+      };
+    };
+    const ok = await measureSpectrogram(
+      TRACK,
+      source,
+      new AbortController().signal,
+      (part) => data.push(part),
+      now,
+    );
+    expect(ok).toBe(false);
+    expect(data.some((part) => part.complete)).toBe(false);
+    expect(released).toBe(true);
+  });
+
   test('时间、频率与电平都落在对的位置，过了两段的分界也接得上', async () => {
     const fake = tones();
     const reports: Spectrogram[] = [];

@@ -6,6 +6,7 @@ import { BiographyPhotoViewer } from '../../biography/BiographyPhotoViewer.tsx';
 import { useArtists } from '../artistsContext.ts';
 import { ArtistPhotoTools } from './ArtistPhotoTools.tsx';
 import styles from './ArtistPhotoGallery.module.css';
+import { FACT_GAP } from '../../../kit/factGap.ts';
 
 export function ArtistPhotoGallery() {
   const { biography, prefs } = useArtists();
@@ -20,7 +21,9 @@ export function ArtistPhotoGallery() {
   return (
     <section className={styles.root} aria-label={t('biography.photos')}>
       <div className={styles.label}>
-        {t('biography.photos')} · {state.photos.length}
+        {t('biography.photos')}
+        {FACT_GAP}
+        {state.photos.length}
       </div>
       <div className={styles.photos}>
         {state.photos.map((item, at) => (

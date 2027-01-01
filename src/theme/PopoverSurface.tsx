@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { roleVar } from './roles.ts';
 import {
+  MENU_ROW_FILL,
   MenuThemeOverrideContext,
   OVER_TITLEBAR_CLASS,
   useMenuSurface,
@@ -46,8 +47,19 @@ function PanelTheme({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** 浮层背景由主题根传入Portal；面板内的菜单与选项列表独立选择表面。局部主题里换回整窗的主题 */
-export function PopoverSurface(props: SurfaceProps) {
+/**
+ * 浮层背景由主题根传入Portal；面板内的菜单与选项列表独立选择表面。局部主题里换回整窗的主题
+ *
+ * `local` 用于贴在局部控件上的面板：沿用局部的主题，底色不取主题根的面板实底，由 `className` 写
+ * `--bg-panel-overlay`
+ */
+export function PopoverSurface({ local, ...props }: SurfaceProps & { readonly local?: boolean }) {
+  if (local)
+    return (
+      <PanelBackgroundContext value={undefined}>
+        <Surface {...props} />
+      </PanelBackgroundContext>
+    );
   return (
     <PanelTheme>
       <Surface {...props} />
@@ -154,7 +166,7 @@ function PanelLayers(props: SurfaceProps) {
   return <Layers {...props} plate={mergeClasses(styles.plate, classes.surface)} tint={tint} />;
 }
 
-/** 从键打开、内容排成菜单样子的面板：底与菜单是同一种材质 */
+/** 从键打开、内容排成菜单样子的面板：底与菜单是同一种材质，里面行与键的悬停、按下底色也取菜单项那一档 */
 export function MenuPopoverSurface(props: SurfaceProps) {
   return (
     <WindowTheme>
@@ -166,5 +178,11 @@ export function MenuPopoverSurface(props: SurfaceProps) {
 function MenuLayers(props: SurfaceProps) {
   const { fill, style } = useMenuSurface();
   const menu = useMenuStyles();
-  return <Layers {...props} plate={mergeClasses(menu.backplate, fill)} tint={style} />;
+  // 两个变量都要写：`--state-pressed` 在主题根上已按那里的 `--state-hover` 算好
+  const tint: CSSProperties & Record<'--state-hover' | '--state-pressed', string> = {
+    ...style,
+    '--state-hover': MENU_ROW_FILL,
+    '--state-pressed': MENU_ROW_FILL,
+  };
+  return <Layers {...props} plate={mergeClasses(menu.backplate, fill)} tint={tint} />;
 }

@@ -1,6 +1,7 @@
 import {
   AriaLiveAnnouncer,
   FluentProvider,
+  makeStaticStyles,
   makeStyles,
   mergeClasses,
   tokens,
@@ -21,7 +22,7 @@ import { localeAtom } from '../i18n/locale.ts';
 import { reducedMotionAtom } from '../motion/reducedMotion.ts';
 import { TextTips } from '../kit/TextTips.tsx';
 import { watchTooltipPress } from '../kit/Tooltip.tsx';
-import { watchPress } from '../motion/pressMotion.ts';
+import { PRESS_KEYS, watchPress } from '../motion/pressMotion.ts';
 import {
   MOTION_VARIABLES,
   REDUCED_FLUENT_CSS,
@@ -56,6 +57,16 @@ import { windowSurfaceAtom } from './windowSurface.ts';
 
 /** 迷你窗口外框的亚克力着色浓度：比条栏的 45%、面板的 60% 实得多，透出场景的色调但压得住前景文字 */
 const FRAME_ACRYLIC_PERCENT = 85;
+
+// 按下由整个键往里收表示，底色停在悬停那一档：会缩的键上，Fluent 按下态取的底色变量改指悬停值
+// 写成全局规则，菜单、对话框这些浮层与封面主题里的键才都覆盖得到
+const usePressedFills = makeStaticStyles({
+  [`:is(${PRESS_KEYS}):not([data-press="off"])`]: {
+    '--colorBrandBackgroundPressed': 'var(--colorBrandBackgroundHover)',
+    '--colorNeutralBackground1Pressed': 'var(--colorNeutralBackground1Hover)',
+    '--colorSubtleBackgroundPressed': 'var(--colorSubtleBackgroundHover)',
+  },
+});
 
 // 改 Fluent 组件自身的样式要用 makeStyles：它和组件内部的原子类合并时后者让位，
 // CSS Modules 的类与之同优先级，谁生效取决于样式表的插入顺序
@@ -169,6 +180,7 @@ export function ThemeRoot({ children }: ThemeRootProps) {
   const transparent = useAtomValueRawSync(windowTransparentAtom);
   const locale = useAtomValueRawSync(localeAtom).active;
   const styles = useStyles();
+  usePressedFills();
   const theme = useMemo(() => {
     const next = createTheme(scheme, ramp);
     next.fontFamilyBase = fontStack(font);

@@ -77,7 +77,7 @@ export const downloadEn = {
   'download.reason.tag': 'the tags could not be written',
   'download.reason.path': 'the file path is too long',
   'download.reason.replace': 'the original file could not be moved',
-  'download.reason.other': 'something went wrong',
+  'download.reason.other': 'unexpected error',
   'download.stop.authentication':
     '{platform} sign-in is required or has expired. Downloads from this platform are paused',
   'download.stop.rateLimited':

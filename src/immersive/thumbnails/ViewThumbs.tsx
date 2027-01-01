@@ -9,6 +9,8 @@ import bleed from './bleed.webp';
 import coverflowFlat from './coverflow-flat.webp';
 import coverflowShelf from './coverflow-shelf.webp';
 import coverflowStairs from './coverflow-stairs.webp';
+import focusDepth from './focus-depth.webp';
+import focusStage from './focus-stage.webp';
 import lyrics from './lyrics.webp';
 import paperDark from './paper-dark.webp';
 import paperLight from './paper-light.webp';
@@ -74,4 +76,17 @@ const COVERFLOW_SHOTS: Readonly<Record<CoverflowThumbStyle, string>> = {
 /** Coverflow 样式缩略图；同一串演示专辑在各样式里的样子 */
 export function CoverflowThumb({ style }: { readonly style: CoverflowThumbStyle }) {
   return <Shot src={COVERFLOW_SHOTS[style]} name={`coverflow-${style}`} />;
+}
+
+/** 聚焦歌词的换句动效，取值与偏好一致 */
+export type FocusThumbMotion = 'depth' | 'stage';
+
+const FOCUS_SHOTS: Readonly<Record<FocusThumbMotion, string>> = {
+  depth: focusDepth,
+  stage: focusStage,
+};
+
+/** 换句动效缩略图；各取最能看出区别的一刻 */
+export function FocusThumb({ motion }: { readonly motion: FocusThumbMotion }) {
+  return <Shot src={FOCUS_SHOTS[motion]} name={`focus-${motion}`} />;
 }

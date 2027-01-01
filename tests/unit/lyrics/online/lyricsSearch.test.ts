@@ -40,6 +40,19 @@ const LINE_TRANSLATED: LyricsContent = {
   lines: [line(['故事的小黄花'], 'little flower')],
 };
 const WORD_CENSORED: LyricsContent = { kind: 'synced', lines: [line(['f**k', 'it'])] };
+const FOREIGN_WORD: LyricsContent = { kind: 'synced', lines: [line(['Little ', 'flower'])] };
+const FOREIGN_WORD_TRANSLATED: LyricsContent = {
+  kind: 'synced',
+  lines: [line(['Little ', 'flower'], '小黄花')],
+};
+const FOREIGN_LINE_TRANSLATED: LyricsContent = {
+  kind: 'synced',
+  lines: [line(['Little flower'], '小黄花')],
+};
+const OTHER_LINE_TRANSLATED: LyricsContent = {
+  kind: 'synced',
+  lines: [line(['Another take'], '另一版')],
+};
 const PLAIN: LyricsContent = { kind: 'plain', lines: ['故事的小黄花'] };
 
 const candidate = (
@@ -122,6 +135,102 @@ describe('在一家里找', () => {
     expect(await searchSource(fakeSource('kugou', new Error('x')).source, query, 'high')).toBe(
       'failed',
     );
+  });
+});
+
+describe('按关键词搜的来源', () => {
+  function keywordSource(hits: (query: LyricsQuery) => readonly LyricsCandidate[] | 'failed') {
+    const asked: string[] = [];
+    const source: LyricsSource = {
+      id: 'qq',
+      byKeywords: true,
+      async search(wanted) {
+        asked.push([wanted.title, ...wanted.artists].join('/'));
+        return hits(wanted);
+      },
+      async fetch() {
+        return LINE;
+      },
+    };
+    return { source, asked };
+  }
+  const noted: LyricsQuery = { ...query, title: '晴天 (feat. 某人)' };
+
+  it('没有过门槛的候选时去掉曲名里的说明再搜，仍没有再去掉艺人；候选与原来的查询比', async () => {
+    const { source, asked } = keywordSource((wanted) =>
+      wanted.artists.length ? [] : [candidate('qq', 'a')],
+    );
+    expect(await searchSource(source, noted, 'high')).toMatchObject({ candidate: { ref: 'a' } });
+    expect(asked).toEqual(['晴天 (feat. 某人)/周杰伦', '晴天/周杰伦', '晴天']);
+    const cover = keywordSource(() => [
+      candidate('qq', 'cover', { artists: ['某翻唱'], album: '' }),
+    ]);
+    expect(await searchSource(cover.source, query, 'high')).toBe('missing');
+  });
+
+  it('第一次就有过门槛的候选，或请求失败时不再搜', async () => {
+    const hit = keywordSource(() => [candidate('qq', 'a')]);
+    await searchSource(hit.source, noted, 'high');
+    expect(hit.asked).toHaveLength(1);
+    const down = keywordSource(() => 'failed');
+    expect(await searchSource(down.source, noted, 'high')).toBe('failed');
+    expect(down.asked).toHaveLength(1);
+  });
+});
+
+describe('外文歌要译文', () => {
+  const options = { mode: 'sequential', minimum: 'high', translated: true } as const;
+  const having = (id: LyricsSourceId, content: LyricsContent, untranslated?: true) => {
+    const fake = fakeSource(id, [candidate(id, id, { content })]);
+    return { ...fake, source: { ...fake.source, ...(untranslated ? { untranslated } : {}) } };
+  };
+
+  it('没有译文的逐字词继续问后面的来源，把别家的译文配上来；跳过从不带译文的来源', async () => {
+    const kugou = having('kugou', FOREIGN_WORD);
+    const lrclib = having('lrclib', LINE, true);
+    const netease = having('netease', FOREIGN_LINE_TRANSLATED);
+    const qq = having('qq', FOREIGN_WORD_TRANSLATED);
+    const result = await searchOnline(
+      query,
+      [kugou.source, lrclib.source, netease.source, qq.source],
+      options,
+    );
+    expect(result).toMatchObject({ source: 'kugou', content: FOREIGN_WORD_TRANSLATED });
+    expect([lrclib.calls.search, netease.calls.search, qq.calls.search]).toEqual([0, 1, 0]);
+  });
+
+  it('译文配不上时带译文的逐行词优先，再问后面有没有带译文的逐字词；都没有译文时仍用逐字词', async () => {
+    const kugou = having('kugou', FOREIGN_WORD);
+    const netease = having('netease', OTHER_LINE_TRANSLATED);
+    expect(await searchOnline(query, [kugou.source, netease.source], options)).toMatchObject({
+      source: 'netease',
+    });
+    const qq = having('qq', FOREIGN_WORD_TRANSLATED);
+    expect(
+      await searchOnline(query, [kugou.source, netease.source, qq.source], options),
+    ).toMatchObject({ source: 'kugou', content: FOREIGN_WORD_TRANSLATED });
+    const plainLine = having('netease', { kind: 'synced', lines: [line(['Little flower'])] });
+    expect(await searchOnline(query, [plainLine.source, kugou.source], options)).toMatchObject({
+      source: 'kugou',
+    });
+  });
+
+  it('中文歌、不要译文与逐行排在逐字前面时照原来的规则', async () => {
+    const netease = having('netease', FOREIGN_LINE_TRANSLATED);
+    const chinese = having('kugou', WORD);
+    await searchOnline(query, [chinese.source, netease.source], options);
+    const foreign = having('kugou', FOREIGN_WORD);
+    await searchOnline(query, [foreign.source, netease.source], { ...options, translated: false });
+    expect(netease.calls.search).toBe(0);
+    const lineFirst = ['local', 'line', 'word', 'plain'] as const;
+    expect(
+      pickLyrics(
+        [found('kugou', FOREIGN_WORD_TRANSLATED), found('lrclib', LINE)],
+        ['kugou', 'lrclib'],
+        lineFirst,
+        true,
+      )?.source,
+    ).toBe('lrclib');
   });
 });
 
@@ -263,7 +372,7 @@ describe('在几家里找', () => {
     expect([lrclib.calls.search, kugou.calls.search, lrcmux.calls.search]).toEqual([1, 1, 0]);
   });
 
-  it('都没取到：全部失败答失败，有一家明确没有就答没有', async () => {
+  it('都没取到：全部失败答失败，都明确没有答没有，有的没问到答不完整', async () => {
     const down = fakeSource('lrclib', 'failed').source;
     const empty = fakeSource('netease', []).source;
     expect(
@@ -273,6 +382,9 @@ describe('在几家里找', () => {
       }),
     ).toBe('failed');
     expect(await searchOnline(query, [down, empty], { mode: 'parallel', minimum: 'high' })).toBe(
+      'incomplete',
+    );
+    expect(await searchOnline(query, [empty], { mode: 'parallel', minimum: 'high' })).toBe(
       'missing',
     );
   });
@@ -322,7 +434,7 @@ describe('在几家里找', () => {
         ...options,
         fallbacks: [fakeSource('lrcmux', []).source],
       }),
-    ).toBe('missing');
+    ).toBe('incomplete');
   });
 
   it('中止后不再问后面的来源，答 null', async () => {

@@ -126,7 +126,9 @@ export function placeName(
   if (place.id === 'category') return readCategorySubject(subject)?.title || label;
   if (place.id === 'search') {
     const { text, category } = readSearchSubject(subject);
-    return category === 'all' ? text : `${text} · ${t(SEARCH_CATEGORY_LABELS[category])}`;
+    return category === 'all'
+      ? text
+      : t('common.qualified', { name: text, note: t(SEARCH_CATEGORY_LABELS[category]) });
   }
   if (place.id === 'song') return readSongSubject(subject)?.title || label;
   if (place.id === 'onlineAlbums') {

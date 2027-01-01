@@ -26,8 +26,8 @@ const AUDIO_READ_CHUNK = 256 * 1024;
 /** 磁盘上同时保留的临时音频上限（容纳 5–10 首 ALAC Hi-Res），超出时按最久未用淘汰空闲文件 */
 const MAX_AUDIO_FILES = 16;
 const MAX_AUDIO_BYTES = 1024 * 1024 * 1024;
-/** 单首下载的输出上限，与播放缓存配额独立 */
-const DOWNLOAD_BYTES = 1024 ** 3;
+/** 分片播放和下载的单曲输出上限，与播放缓存配额独立 */
+const SONG_FILE_BYTES = 1024 ** 3;
 const WORKER_AUDIO_FILE = /^(?:audio|stream)-[0-9a-f-]+\.m4a$/i;
 
 interface AudioEntry {
@@ -339,7 +339,7 @@ export function createApplePlayback(options: ApplePlaybackOptions): ApplePlaybac
               await streamed.close();
               throw new MusicError('cancelled');
             }
-            if (purpose && streamed.size > DOWNLOAD_BYTES) {
+            if (!mvId && streamed.size > SONG_FILE_BYTES) {
               await streamed.close();
               throw new MusicError('audio-too-large');
             }
@@ -380,7 +380,7 @@ export function createApplePlayback(options: ApplePlaybackOptions): ApplePlaybac
       signal.aborted ||
       lifetime.signal.aborted ||
       !info.size ||
-      (purpose && info.size > DOWNLOAD_BYTES)
+      (purpose && info.size > SONG_FILE_BYTES)
     ) {
       await rm(path, { force: true }).catch(() => {});
       if (signal.aborted || lifetime.signal.aborted) throw new MusicError('cancelled');

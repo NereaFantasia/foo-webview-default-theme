@@ -1,7 +1,7 @@
 export const libraryMirrorEn = {
   'libraryMirror.title': 'Library cache',
-  'libraryMirror.usageOne': '{count} track · {size} MiB',
-  'libraryMirror.usage': '{count} tracks · {size} MiB',
+  'libraryMirror.usageOne': '{count} track, {size} MiB',
+  'libraryMirror.usage': '{count} tracks, {size} MiB',
   'libraryMirror.building': 'Building cache',
   'libraryMirror.loading': 'Reading cache',
   'libraryMirror.readFailed': 'Could not read the library cache',

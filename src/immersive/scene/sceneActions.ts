@@ -156,14 +156,19 @@ export function createSceneActions(
    * 更新放进过渡回调里才执行，所以按回调执行那一刻的状态算下一步，连点时各次叠加；
    * 按此刻的状态看是原地不动的不起过渡。
    * 停在 Coverflow 或 CD 盒模式里切页、开合时直接改：这两种模式的舞台自己播动效，整页快照会让 WebGL 画面定格。
-   * 进入模式时预设模板整块隐藏，旧画面整页淡出；退出时舞台自己退场，不叠旧画面
+   * 进入模式时预设模板整块隐藏，旧画面整页淡出；退出 Coverflow 时舞台自己退场，不叠旧画面；退出聚焦歌词时它整页淡出
    */
   function change(next: (state: SceneState) => SceneState): void {
     const current = store.get(stateAtom);
     const after = next(current);
     if (sameState(current, after)) return;
-    if (current.mode !== 'none' && after.mode === current.mode) store.set(stateAtom, next);
-    else transition(() => store.set(stateAtom, next), after.mode === 'none' ? undefined : 'layout');
+    if (current.mode !== 'none' && after.mode === current.mode) {
+      store.set(stateAtom, next);
+      return;
+    }
+    const focus = after.mode === 'focus' || (current.mode === 'focus' && after.mode === 'none');
+    const fade = focus ? 'focus' : after.mode === 'none' ? undefined : 'layout';
+    transition(() => store.set(stateAtom, next), fade);
   }
 
   return {

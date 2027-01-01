@@ -17,6 +17,7 @@ import { onlineTracksAtom, onlineTracksKey } from '../playback/onlineTracks.ts';
 import { onlinePlayKey } from '../library/search/online/onlinePlay.ts';
 import { playbackConnectedAtom } from '../playback/playerAtoms.ts';
 import { analysisCacheKey } from '../server/analysisCache.ts';
+import { spectrogramCacheKey } from '../track/info/spectrogramCache.ts';
 import { backendStateKey } from '../server/backendConnection.ts';
 import { downloadDetailsKey } from '../server/downloadDetails.ts';
 import {
@@ -66,6 +67,7 @@ export function SongRoot({ children }: { readonly children: ReactNode }) {
   const lyrics = useService(lyricsIntegrationKey);
   const analysis = useService(sharedAnalysisKey);
   const cache = useService(analysisCacheKey);
+  const spectrogramCache = useService(spectrogramCacheKey);
   const details = useService(downloadDetailsKey);
   const music = useService(musicClientKey);
   const listens = useService(listenHistoryKey);
@@ -84,6 +86,7 @@ export function SongRoot({ children }: { readonly children: ReactNode }) {
         const { readTrackSound } = await import('./trackSoundRun.ts');
         return readTrackSound(cache, track, signal);
       },
+      spectrogramCache,
       spectrogram: async (track, signal, report) => {
         const [{ createHostFullRatePcm }, { measureSpectrogram }] = await Promise.all([
           import('../immersive/analysis/hostPcmSource.ts'),
@@ -110,7 +113,19 @@ export function SongRoot({ children }: { readonly children: ReactNode }) {
           }),
       },
     }),
-    [store, lyrics, analysis, cache, details, music, listens, tracks, player, backend],
+    [
+      store,
+      lyrics,
+      analysis,
+      cache,
+      spectrogramCache,
+      details,
+      music,
+      listens,
+      tracks,
+      player,
+      backend,
+    ],
   );
   return <SongContext value={deps}>{children}</SongContext>;
 }

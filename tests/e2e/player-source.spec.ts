@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { LIBRARY_VIEW_PLAYLIST } from '../../src/playback/libraryView.ts';
+import { RIGHT_CARD_STORAGE_KEY } from '../../src/shell/right-card/rightCard.ts';
 import { guidOf } from '../fixtures/fakePlaylists.ts';
 import { choosePlayerBar, openPlayer, PLAYING_TRACK } from '../fixtures/playerPage.ts';
 import { openLargeQueue, QUEUE_LIST_GUID } from '../fixtures/rightCardPage.ts';
@@ -56,8 +57,13 @@ test('「接下来」节头写读回的艺人来源，与别的来源同一种�
     trackCount: 4,
     isActive: true,
   });
+  // 队列开着的状态写完盘再刷新，否则刷新后右侧卡是收起的
+  await page.waitForFunction(
+    (key) => localStorage.getItem(key)?.includes('"open":true'),
+    RIGHT_CARD_STORAGE_KEY,
+  );
   await page.reload();
-  const source = page.getByRole('button', { name: '来自 艺人 · Nujabes', exact: true });
+  const source = page.getByRole('button', { name: '来自 艺人：Nujabes', exact: true });
   await expect(source).toBeVisible();
   await expect(source).toContainText('Nujabes');
   expect(errors).toEqual([]);

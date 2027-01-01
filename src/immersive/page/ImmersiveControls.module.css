@@ -27,11 +27,19 @@
   view-transition-class: scene-key;
 }
 
+/* 取旧画面时多挂一个类，切换后还在的键取新画面时换回上面的类，只剩切换后没有了的键带着它 */
+:global(html[data-scene-transition][data-scene-capture])
+  .controls:not([data-hidden])
+  > :is(.leading, .corner)
+  [data-key-tray] {
+  view-transition-class: scene-key scene-key-gone;
+}
+
 .controls[data-hidden] > * {
   pointer-events: none;
 }
 
-/* 键高 36px，距顶 20px，距左右 32px。窗口高度不足 466px 时距顶改为 12px（见文件末）。
+/* 键高 40px，距顶 20px，距左右 32px。窗口高度不足 466px 时距顶改为 12px（见文件末）。
    键位于窗口拖动区内，`app-region` 不继承，每块底须各自设为 no-drag 才能点击 */
 .leading,
 .corner {
@@ -99,8 +107,8 @@
     visibility 0s linear var(--motion-faster);
 }
 
-/* 窗口高度不低于 466px 时，封面列上沿不小于 64px，键的底边在 56px，不与封面列重叠。
-   窗口更矮时封面列上沿最低为 56px，键距顶改为 12px，底边在 48px。
+/* 窗口高度不低于 466px 时，封面列上沿不小于 64px，键的底边在 60px，不与封面列重叠。
+   窗口更矮时封面列上沿最低为 56px，键距顶改为 12px，底边在 52px。
    界限与分栏预设压缩版式的 `COMPACT_HEIGHT` 相同 */
 @media (max-height: 465px) {
   .leading,

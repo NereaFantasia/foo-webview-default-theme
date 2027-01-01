@@ -84,7 +84,7 @@
   min-width: 0;
 }
 
-/* 曲名后面隔 6 跟着星；曲名放不下时先截它，星贴着截断处、不让位 */
+/* 曲名后面隔 6 是音质标记；放不下时先收标记的规格，再截曲名 */
 .titleRow {
   display: flex;
   align-items: center;
@@ -105,7 +105,28 @@
   color: var(--text-secondary);
 }
 
+/* 署名后面隔 12 是星级或收藏键；放不下时只截署名，标记不让位 */
+.subRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.marks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
+/* 间隔写在标记上：一枚都不出时，署名用满整行 */
+.marks > :first-child {
+  margin-inline-start: var(--spacingHorizontalM);
+}
+
 .byline {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   line-height: 16px;

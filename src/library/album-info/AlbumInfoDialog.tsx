@@ -58,6 +58,7 @@ import { ALBUM_SOURCES, type FoundAlbum } from './albumSources.ts';
 import { failureText } from './failureText.ts';
 import { FilesNotice } from './FilesNotice.tsx';
 import { MODULES, originName } from './originName.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 /** 顶边：按常见的内容高度居中 */
 const SURFACE_TOP = `max(${tokens.spacingVerticalXXXL}, calc((100dvh - 540px) / 2))`;
@@ -419,7 +420,7 @@ function Comparison({
                 {[
                   ...matched.map(({ id }) => originName(t, id)),
                   tracks(record.count ?? record.songs.length),
-                ].join(' · ')}
+                ].join(FACT_GAP)}
               </small>
             </div>
           ) : searching ? (

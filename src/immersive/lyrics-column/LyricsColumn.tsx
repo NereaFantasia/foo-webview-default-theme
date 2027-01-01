@@ -1,4 +1,4 @@
-import { useAtomValueRawSync } from 'jotai/react';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { miniOnlyAtom } from '../../host/miniWindow.ts';
 import { translateAtom } from '../../i18n/locale.ts';
@@ -12,9 +12,9 @@ import { LyricsPlayer } from '../../lyrics/LyricsPlayer.tsx';
 import { motionDuration, CURVE, DURATION_MS } from '../../motion/timing.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import { playbackCanSeekAtom } from '../../playback/playerAtoms.ts';
+import { markLyricsShown } from '../scene/lyricsShown.ts';
 import styles from './LyricsColumn.module.css';
 import { LyricsEmpty } from './LyricsEmpty.tsx';
-import { LyricsToolbar } from './LyricsToolbar.tsx';
 import {
   currentLinePlace,
   LYRICS_EDGE,
@@ -23,7 +23,6 @@ import {
   scaleDisplay,
   type LyricsSize,
 } from './lyricsLayout.ts';
-import { toolbarRoomOf } from './lyricsToolbar.ts';
 
 export interface LyricsColumnProps {
   /** 歌词字号档位，由预设按窗口高度选定 */
@@ -32,10 +31,6 @@ export interface LyricsColumnProps {
   readonly active?: boolean;
   /** 没有歌词时是否显示状态提示与操作入口。调用方只在侧栏显式展开时传入真 */
   readonly showStatus?: boolean;
-  /** 工具条与容器顶部的距离（CSS 像素） */
-  readonly toolbarTop: number;
-  /** 歌词栏放在倾斜的面板里，工具条弹出的小面板随它倾斜 */
-  readonly tilted?: boolean;
 }
 
 /** 歌词栏容器的尺寸（CSS 像素，取整），随容器大小变化更新 */
@@ -60,20 +55,14 @@ function useColumnBox() {
 }
 
 /**
- * 沉浸视图的歌词栏，顶部是歌词工具条
+ * 沉浸视图的歌词栏
  *
  * 有时间轴的歌词由歌词播放器显示，可以跳转播放位置时，点击歌词行即跳到该行。
  * 播放器对读屏软件隐藏，读屏软件读取另一份纯文本，其中按偏好附上译文与音译。
  * 没有时间轴的歌词按纯文本排版。两者都使用沉浸视图的显示偏好与动效，字号随栏宽缩放。
  * 没有歌词时，`showStatus` 为真才显示空状态
  */
-export function LyricsColumn({
-  size,
-  active = true,
-  showStatus = false,
-  toolbarTop,
-  tilted = false,
-}: LyricsColumnProps) {
+export function LyricsColumn({ size, active = true, showStatus = false }: LyricsColumnProps) {
   const t = useAtomValueRawSync(translateAtom);
   const miniOnly = useAtomValueRawSync(miniOnlyAtom);
   const lyrics = useService(lyricsKey);
@@ -89,17 +78,17 @@ export function LyricsColumn({
   const [box, ref] = useColumnBox();
   // 位置方式为版式时，当前行位置按栏高计算。自定义位置沿用动效参数中已合成的锚点与比例
   const motion = useMemo(
-    () =>
-      positionMode === 'layout'
-        ? { ...effects, ...currentLinePlace(box.height, toolbarTop) }
-        : effects,
-    [effects, positionMode, box.height, toolbarTop],
+    () => (positionMode === 'layout' ? { ...effects, ...currentLinePlace(box.height) } : effects),
+    [effects, positionMode, box.height],
   );
   const base = lyricsFontSize(size, box.width);
   // 字体与字重已按沉浸视图的字体来源解析，播放器与纯文本使用同一份
   const { fontFamily: family, fontWeight: weight } = display;
   const scaled = useMemo(() => scaleDisplay(display, base), [display, base]);
   const ready = state.status === 'ready' ? state : null;
+  const store = useStore();
+  const shown = ready !== null || state.status === 'loading' || state.status === 'waiting';
+  useLayoutEffect(() => (shown ? markLyricsShown(store) : undefined), [shown, store]);
   // 托盘快速折返时复用已排好的同步歌词。迷你窗口换曲或重取歌词后，等完整窗口还原再排版
   const synced = ready?.content.kind === 'synced' ? ready : null;
   const [held, setHeld] = useState(miniOnly ? null : synced);
@@ -127,8 +116,6 @@ export function LyricsColumn({
     '--lyrics-edge-start': `${LYRICS_EDGE.start}px`,
     '--lyrics-edge-end': `${LYRICS_EDGE.end}px`,
     '--lyrics-max-width': `${LYRICS_MAX_WIDTH}px`,
-    '--lyrics-toolbar-top': `${toolbarTop}px`,
-    '--lyrics-toolbar-room': `${toolbarRoomOf(box.height, toolbarTop)}px`,
     // 播放器在每行左右各留一个字宽
     '--lyrics-line-pad': ready?.content.kind === 'synced' ? `${scaled.fontSize}px` : '0px',
   };
@@ -189,7 +176,6 @@ export function LyricsColumn({
           <LyricsEmpty state={state} />
         ) : null}
       </div>
-      <LyricsToolbar active={active} tilted={tilted} />
     </div>
   );
 }

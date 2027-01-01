@@ -10,7 +10,7 @@ import {
 } from 'react';
 import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
-import type { PresetEntry } from '../presets/presets.ts';
+import type { SceneLayoutEntry } from '../presets/presets.ts';
 import {
   settleValue,
   type EditHandle,
@@ -29,6 +29,7 @@ import styles from './EditLayer.module.css';
 import { hitTarget, useTargets } from './editTargets.ts';
 import { withoutOptions, writePresetOptions } from './PresetSections.tsx';
 import { useBlankClick } from './useBlankClick.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 /** 画面上能点的元素的名字 */
 const TARGET_LABELS: Readonly<Record<string, MessageKey>> = {
@@ -213,7 +214,7 @@ export function EditLayer({
   quiet,
   preset,
   centered,
-}: EditLayerProps & { readonly preset: PresetEntry; readonly centered: boolean }) {
+}: EditLayerProps & { readonly preset: SceneLayoutEntry; readonly centered: boolean }) {
   const t = useAtomValueRawSync(translateAtom);
   const store = useStore();
   const frame = useSceneFrame();
@@ -250,7 +251,7 @@ export function EditLayer({
         return item ? `${t(item.label)} ${String(value)}${item.unit ?? ''}` : '';
       })
       .filter(Boolean)
-      .join(' · ');
+      .join(FACT_GAP);
 
   /** 按步长取整、夹到范围里再写存档，返回取整后的值 */
   const write = (raw: Readonly<Record<string, number>>): Record<string, number> => {

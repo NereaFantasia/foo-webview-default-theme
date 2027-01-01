@@ -5,7 +5,7 @@ import { useFlowFold } from '../../../motion/useFlowFold.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import type { BiographyProblem } from '../biographyModel.ts';
 import type { BiographySourcePrefsService } from '../biographySourcePrefs.ts';
-import type { BiographyTranslate } from '../BiographyPanel.tsx';
+import type { Translate } from '../../../i18n/translate.ts';
 import type { AppleIdentityService } from './appleIdentity.ts';
 import { AppleCandidateList, type MatchSource } from './AppleCandidateList.tsx';
 import { AppleIdentitySearch } from './AppleIdentitySearch.tsx';
@@ -13,18 +13,21 @@ import styles from './AppleIdentityChoice.module.css';
 
 type Reason = 'link' | 'missing' | 'save' | BiographyProblem;
 
-function reasonText(reason: Reason, t: BiographyTranslate): string {
+function reasonText(reason: Reason, t: Translate): string {
   if (reason === 'link') return t('biography.appleInvalidUrl');
   if (reason === 'missing') return t('biography.appleNone');
   if (reason === 'save') return t('biography.prefsFailed');
-  return `${t('biography.identityFailed')} · ${t(`biography.${reason}`)}`;
+  return t('common.labeled', {
+    label: t('biography.identityFailed'),
+    text: t(`biography.${reason}`),
+  });
 }
 
 interface LinkFormProps {
   readonly identity: Pick<AppleIdentityService, 'resolveLink'>;
   readonly prefs: Pick<BiographySourcePrefsService, 'confirm'>;
   readonly disabled: boolean;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
 }
 
 /** 粘贴 Apple 艺人链接：按链接里的 ID 查一次，成功就存成手选，失败在输入框下写原因 */
@@ -86,7 +89,7 @@ export interface AppleIdentityChoiceProps {
   readonly prefs: BiographySourcePrefsService;
   /** 候选里重合的专辑出自哪份名单，缺省是本地媒体库 */
   readonly matchSource?: MatchSource;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
 }
 
 /**

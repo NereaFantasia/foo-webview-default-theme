@@ -9,7 +9,6 @@ import { libraryTracksAtom, type LibraryTracksService } from './libraryTracks.ts
 
 /** 逗号也可以属于单个标签值；只对显示串含分隔符的曲目补读真正的多值 */
 export const GENRES_VALUES_PATTERN = '$if($meta_num(genre),$meta_sep(genre,$char(31)),)';
-const BATCH_SIZE = 128;
 
 export interface GenreValuesState {
   readonly status: 'idle' | 'loading' | 'ready' | 'failed';
@@ -68,23 +67,22 @@ export function startGenreValues(
       if (track.genre.includes(', ')) ambiguous.push(track);
       else next.set(track.handle, track.genre ? [track.genre] : []);
     }
-    for (let start = 0; start < ambiguous.length; start += BATCH_SIZE) {
-      if (!valid()) return;
-      const batch = ambiguous.slice(start, start + BATCH_SIZE);
-      const rows = await evalBatchRows(host, GENRES_VALUES_PATTERN, batch.map(trackPathOf));
-      if (!valid()) return;
-      if (!rows || rows.some((row) => row?.success === false || row?.infoAvailable === false)) {
-        update({ status: 'failed' });
-        return;
-      }
-      for (const [index, track] of batch.entries()) {
-        const row = rows[index];
-        // 路径被宿主拒收的曲目读不到多值，整串当作一个值
-        if (!row?.success) next.set(track.handle, [track.genre]);
-        else next.set(track.handle, row.result ? row.result.split('\u001f').filter(Boolean) : []);
-      }
-    }
+    // 没有要补读的曲目时不等待，换代后马上换上新的一份
+    const rows =
+      ambiguous.length === 0
+        ? []
+        : await evalBatchRows(host, GENRES_VALUES_PATTERN, ambiguous.map(trackPathOf), valid);
     if (!valid()) return;
+    if (!rows || rows.some((row) => row?.success === false || row?.infoAvailable === false)) {
+      update({ status: 'failed' });
+      return;
+    }
+    for (const [index, track] of ambiguous.entries()) {
+      const row = rows[index];
+      // 路径被宿主拒收的曲目读不到多值，整串当作一个值
+      if (!row?.success) next.set(track.handle, [track.genre]);
+      else next.set(track.handle, row.result ? row.result.split('\u001f').filter(Boolean) : []);
+    }
     update({ status: 'ready', values: next, generation: library.generation });
   }
 

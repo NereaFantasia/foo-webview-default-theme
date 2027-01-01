@@ -1,0 +1,34 @@
+/* 输入行：查找框占满，旁边是一颗键 */
+.search {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  gap: var(--spacingHorizontalXS);
+}
+
+/* 候选列表。底、位置与最大高度由使用方给 */
+.results {
+  box-sizing: border-box;
+  padding-block: var(--spacingVerticalXS);
+  overflow-y: auto;
+}
+
+.online {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacingVerticalXS);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
+}
+
+/* Fluent 的开关自带 8 的外边距，抵掉后与下面的说明左对齐 */
+.online > :first-child {
+  margin-inline-start: calc(-1 * var(--spacingHorizontalS));
+}
+
+.online p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}

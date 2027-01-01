@@ -26,6 +26,7 @@ import {
   type FoundAlbum,
 } from './albumSources.ts';
 import { originName } from './originName.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 const useStyles = makeStyles({ key: { marginLeft: 'auto', whiteSpace: 'nowrap' } });
 
@@ -200,7 +201,7 @@ function Finder({
                   <small>
                     {[item.album.artist, item.album.date?.slice(0, 4), originName(t, item.id)]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(FACT_GAP)}
                   </small>
                 </span>
                 <small className={styles.verdict}>{verdict(item)}</small>

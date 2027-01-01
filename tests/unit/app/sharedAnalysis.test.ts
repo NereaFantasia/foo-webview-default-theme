@@ -2,6 +2,7 @@ import { atom, createStore } from 'jotai/vanilla';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { startSharedAnalysis } from '../../../src/app/sharedAnalysis.ts';
 import type { TrackAnalysisRunOptions } from '../../../src/app/trackAnalysisRun.ts';
+import { trackAnalysisAtom } from '../../../src/immersive/analysis/trackAnalysis.ts';
 import type { LitBeat } from '../../../src/playback/litBeats.ts';
 import type { AnalysisCacheClient } from '../../../src/server/analysisCache.ts';
 import { readMusicAbout } from '../../../src/server/musicFacts.ts';
@@ -107,5 +108,44 @@ test('平台给了拍点时不等本机分析就有主光，重拍跟着小节�
   const platform = atom({ times: [0, 0.4, 0.8, 1.2, 1.6, 2], bars: [0.4], bpm: 150 });
   const run = runTrackAnalysis(store, { wanted: atom(false), beats, cache: CACHE, platform });
   expect(store.get(beats)?.map((beat) => beat.time)).toEqual([0.4, 1.2, 2]);
+  expect(Array.from(store.get(trackAnalysisAtom).beats?.beats ?? [])).toEqual(
+    store.get(platform).times,
+  );
   run.dispose();
+  expect(store.get(trackAnalysisAtom).beats).toBeNull();
+});
+
+test('切离又切回同一首时，第一次请求晚到不能替换本轮的拍点', async () => {
+  const player = await startPlayingTrack();
+  const track = makeTrack({ path: 'http://127.0.0.1:5198/music/stream/am/19.m4a?q=320k' });
+  const answer = (bpm: number) =>
+    readMusicAbout({ bpm, analysis: { beats: { times: [0, 60 / bpm, 120 / bpm], bars: [0] } } });
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let hold = true;
+  const service = startSharedAnalysis(player.store, CACHE, undefined, {
+    async about() {
+      if (!hold) return answer(120);
+      await pending;
+      return answer(150);
+    },
+  });
+  player.play(track);
+  service.request(atom(true));
+  await vi.waitFor(() => expect(runs.options).toHaveLength(1));
+  const { platform } = runs.options[0] as TrackAnalysisRunOptions;
+  await flush();
+  hold = false;
+  player.play(makeTrack());
+  await flush();
+  player.play(track);
+  await flush();
+  expect(player.store.get(platform)?.bpm).toBe(120);
+  release();
+  await flush();
+  expect(player.store.get(platform)?.bpm).toBe(120);
+  service.dispose();
+  player.playback.dispose();
 });

@@ -8,8 +8,8 @@
   margin: 0;
 }
 
-/* 标题离它下面的内容近，离上面的内容远 */
-.body > :is(h2, h3) + * {
+/* 标题离它下面的内容近，离上面的内容远。左边用类名：写标签名时，在页面任何地方插入元素都会整页重算样式 */
+.body > .heading + * {
   margin-top: calc(var(--spacingVerticalS) - var(--spacingVerticalXL));
 }
 

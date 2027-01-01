@@ -37,8 +37,20 @@ describe('selectRollback', () => {
     };
     const needsPlugin = candidate('0.5.5', { requires: { foo_ui_webview2: '>=9.0.0' } });
     const list = [candidate('0.5.1'), needsPlugin, failed, candidate('0.5.3'), candidate('0.5.2')];
-    expect(selectRollback(list, context)?.version).toBe('0.5.2');
+    const choice = selectRollback(list, context);
+    expect(choice).toMatchObject({ kind: 'install', candidate: { version: '0.5.2' } });
     expect(selectRollback([needsPlugin], context)).toBeNull();
+  });
+
+  it('组件也是每日构建时，主题要等组件先换回', () => {
+    const context = { ...CONTEXT, plugin: '2.5.0-nightly.2026123101', current: '0.5.2026123101' };
+    expect(selectRollback([candidate('0.5.2')], context)).toEqual({
+      kind: 'blocked',
+      latest: '0.5.2',
+      limit: 'plugin',
+      pluginRange: null,
+      rollback: true,
+    });
   });
 });
 

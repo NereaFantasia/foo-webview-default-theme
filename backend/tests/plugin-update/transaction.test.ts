@@ -240,6 +240,19 @@ describe('插件替换事务', () => {
       expect(await env.guard.newAlive()).toBe(true);
     },
   );
+  it('正在用的组件是每日构建时可以换回较低的正式版，名单外的正式版不行', async () => {
+    const env = await setup();
+    const planned = async (previousVersion: string) => {
+      await writeFile(
+        join(env.directory, 'plan.json'),
+        JSON.stringify({ ...env.plan, previousVersion }),
+      );
+      return loadPlan(env.directory, undefined, env.keys);
+    };
+    const loaded = await planned('2.1.0-nightly.2026123101');
+    expect(loaded.release.version).toBe('2.0.1');
+    await expect(planned('2.0.5')).rejects.toThrow('不在兼容组合内');
+  });
   it('独立目录仍不能把主题绑定到另一个 profile', async () => {
     const env = await setup(false, true);
     const otherProfile = join(env.root, '另一个用户');

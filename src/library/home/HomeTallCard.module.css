@@ -148,7 +148,7 @@
   mask-image: linear-gradient(to bottom, transparent, var(--colorNeutralForeground1) 30%);
 }
 
-/* 打开键铺满整张卡。悬停提亮、按下压暗画在封面与压暗之间，字下面的压暗不变浅 */
+/* 打开键铺满整张卡。悬停提亮画在封面与压暗之间，字下面的压暗不变浅 */
 .open {
   position: absolute;
   inset: 0;
@@ -170,10 +170,6 @@
 
 .open:hover + .face::before {
   background-color: color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 8%, transparent);
-}
-
-.open:hover:active + .face::before {
-  background-color: color-mix(in srgb, var(--colorNeutralBackgroundStatic) 12%, transparent);
 }
 
 .open:focus-visible {

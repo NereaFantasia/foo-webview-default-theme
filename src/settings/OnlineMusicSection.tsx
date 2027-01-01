@@ -47,6 +47,7 @@ import {
 import { AppleMusicCard } from './AppleMusicCard.tsx';
 import { DownloadCard } from './DownloadCard.tsx';
 import { ElsewhereCard } from './ElsewhereCard.tsx';
+import { MusicComponentsCard } from './MusicComponentsCard.tsx';
 import { NetworkProxyCard } from './NetworkProxyCard.tsx';
 import { OtherPlatformsCard } from './OtherPlatformsCard.tsx';
 import { SettingsCard } from './SettingsCard.tsx';
@@ -131,7 +132,7 @@ const PACKAGE_ACCOUNTS = new Map<MusicPlatform, AccountCopy>([
 
 /**
  * 「在线音乐」一组：网易云与来源包平台的账号、首选平台、默认音质、搜索时包含在线音乐、其他平台的内容、解灰，
- * 以及经 lxserver 的其他平台。
+ * 经 lxserver 的其他平台，以及各模块的下载与卸载。
  * 网易云账号卡常驻，组件没下载时在卡上下载
  */
 export function OnlineMusicSection() {
@@ -170,6 +171,7 @@ export function OnlineMusicSection() {
       <UnblockCard />
       <NetworkProxyCard />
       <OtherPlatformsCard />
+      <MusicComponentsCard />
     </>
   );
 }

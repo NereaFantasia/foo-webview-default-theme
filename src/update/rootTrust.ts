@@ -211,6 +211,17 @@ export async function acceptRoot(
   return { kind: 'accepted', state: next, payload };
 }
 
+/** 接受每日构建的清单。它的序号与信任状态另存一份，它的钥由正式版的清单吊销 */
+export function acceptNightlyRoot(
+  known: TrustState,
+  stable: TrustState,
+  text: string,
+  nightlyKeys: readonly PublishedKey[],
+): Promise<RootDecision> {
+  const revokedKeys = unique([...known.revokedKeys, ...stable.revokedKeys]);
+  return acceptRoot({ ...known, revokedKeys }, text, nightlyKeys);
+}
+
 function strings(value: unknown, valid: (item: unknown) => item is string): string[] | null {
   return Array.isArray(value) && value.every(valid) ? [...value] : null;
 }

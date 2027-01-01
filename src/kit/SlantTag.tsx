@@ -11,7 +11,7 @@ export interface SlantTagProps {
   readonly children: ReactNode;
 }
 
-/** 名称后面的文字徽章：左边斜切的浅底块，与 `FormatBadge` 的 Hi-Res 块同形，不描边；相邻的几枚沿斜边拼成一条 */
+/** 名称后面的文字徽章：左边斜切的浅底块，不描边；相邻的几枚沿斜边拼成一条 */
 export function SlantTag({ size, accent = false, title, children }: SlantTagProps) {
   return (
     <span

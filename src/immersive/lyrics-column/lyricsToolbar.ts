@@ -1,33 +1,19 @@
 import { LYRICS_SCALE_RANGE } from '../../lyrics/lyricsDisplay.ts';
 import type { LyricsContent } from '../../lyrics/lyricsText.ts';
 
-/** 工具条宽度达到该值（CSS 像素）时为宽档，控件显示为双行磁贴 */
-export const TOOLBAR_WIDE_MIN = 576;
-/** 工具条宽度达到该值（CSS 像素）时为中档，低于该值为窄档 */
-export const TOOLBAR_MEDIUM_MIN = 258;
-
-/** 宽档工具条的高度（CSS 像素）。中档、窄档与搜索时高度为 40 px */
-export const TOOLBAR_HEIGHT = 72;
-
-/** 搜索结果面板与工具条的间距，以及面板与歌词栏底边的留白（CSS 像素） */
-const RESULTS_GAP = 4;
-const RESULTS_BOTTOM = 16;
-
-/** 搜索结果面板可用的最大高度（CSS 像素），按宽档工具条的高度预留 */
-export function toolbarRoomOf(columnHeight: number, top: number): number {
-  return Math.max(0, columnHeight - top - TOOLBAR_HEIGHT - RESULTS_GAP - RESULTS_BOTTOM);
+/** 字号滑块的范围与步长，百分比 */
+export interface ScaleRange {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
 }
 
-export type ToolbarForm = 'wide' | 'medium' | 'narrow';
-
-export function toolbarFormOf(width: number): ToolbarForm {
-  if (width >= TOOLBAR_WIDE_MIN) return 'wide';
-  return width >= TOOLBAR_MEDIUM_MIN ? 'medium' : 'narrow';
-}
-
-/** 按缩放步长增减百分比，结果限制在 `LYRICS_SCALE_RANGE` 内 */
-export function stepScale(percent: number, steps: number): number {
-  const { min, max, step } = LYRICS_SCALE_RANGE;
+/** 按步长增减百分比，结果限制在 `range` 内，缺省是滚动歌词的缩放范围 */
+export function stepScale(
+  percent: number,
+  steps: number,
+  { min, max, step }: ScaleRange = LYRICS_SCALE_RANGE,
+): number {
   return Math.min(max, Math.max(min, percent + steps * step));
 }
 

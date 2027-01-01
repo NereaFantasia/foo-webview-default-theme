@@ -54,7 +54,7 @@ export interface CapsuleRectProps {
  * 封面占满左边的整个高度，84 见方，圆角是外圆角减内边距，即控件档
  *
  * 封面右边分两行。上面一行是进度条（`SeekBar`，已播与总长并在右端，样式见 `progressStyleAtom`），从文字左缘起
- * 到右缘。下面一行分三列，播放控制落在内容卡的中轴上：左边是三行文字（曲名与星级、署名、格式或音质标记），
+ * 到右缘。下面一行分三列，播放控制落在内容卡的中轴上：左边是三行文字（曲名、署名、格式或音质标记与星级或收藏键），
  * 中间是播放控制，右边是音量条、输出设备、桌面歌词与 ⋯。
  * 内容卡窄于矩形版式的下限时主窗改用药丸
  */
@@ -110,11 +110,7 @@ export function CapsuleRect({ visible, autoHidden, attach }: CapsuleRectProps) {
         />
       </div>
       <div ref={text} className={styles.text}>
-        <div className={styles.titleRow}>
-          <NowPlayingTitle className={styles.title} track={track} />
-          {display.rating && <NowPlayingRating size="compact" track={track} />}
-          <NowPlayingFavorite path={track?.path} />
-        </div>
+        <NowPlayingTitle className={styles.title} track={track} />
         <TrackByline className={styles.byline} track={track} />
         <div className={styles.badgeRow}>
           {track && trackOrigin(track.path) === 'online' ? (
@@ -122,6 +118,8 @@ export function CapsuleRect({ visible, autoHidden, attach }: CapsuleRectProps) {
           ) : (
             track && <FormatBadge track={track} reading={format} size="small" />
           )}
+          {display.rating && <NowPlayingRating size="compact" track={track} />}
+          <NowPlayingFavorite path={track?.path} />
         </div>
       </div>
       <div ref={setControls} className={styles.center}>

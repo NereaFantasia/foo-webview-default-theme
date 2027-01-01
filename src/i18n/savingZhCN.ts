@@ -25,7 +25,7 @@ export const savingZhCN = {
   'info.viewComponent': '查看组件',
   'info.atmosMissing': '未安装杜比全景声组件',
   'info.atmosDetail':
-    '本地全景声文件目前按普通多声道播放。安装 foo_input_joc 后可按全景声渲染。安装后先在首选项的「JOC 解码器」中选择扬声器布局或指定耳机模型，否则这些文件无法播放。',
+    '本地全景声文件当前按普通多声道播放。安装 foo_input_joc 后可按全景声渲染，安装后请在 foobar2000 首选项的「JOC 解码器」中选择扬声器布局或指定耳机模型，否则这些文件无法播放。',
   'info.atmosDownload': '打开下载页',
   'info.libraryNotConfigured': '媒体库尚未配置文件夹',
   'info.retry': '重新检查',
@@ -49,7 +49,7 @@ export const savingZhCN = {
   'info.downloadsFull': '下载位置所在的磁盘空间不足。',
   'info.downloadsTempFull': 'foobar2000 配置文件夹所在的磁盘空间不足。',
   'info.downloadsOffline': '无法连接网络。',
-  'info.downloadsPattern': '文件名或文件夹的写法有误。',
+  'info.downloadsPattern': '文件名或文件夹命名格式无效。',
   'info.downloadsPartlyPaused': '部分下载已暂停',
   'info.downloadsPlatforms': '{count} 个平台的曲目已暂停下载。',
   'info.updateDownloading': '正在下载主题 {version}…',

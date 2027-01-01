@@ -26,6 +26,7 @@ import { LIBRARY_SOURCE } from '../playback/playbackSource.ts';
 import { pathHandlers, trackActionsKey } from '../track/trackActions.ts';
 import { albumListKey } from './album-list/albumList.ts';
 import { ratingsKey } from '../track/trackRatings.ts';
+import { FACT_GAP } from '../kit/factGap.ts';
 
 export interface TrackMenuProps {
   readonly at: TablePoint | null;
@@ -143,7 +144,7 @@ export function TrackMenu({ at, onClose, isCurrent, extra, group }: TrackMenuPro
           : !single && anchor
             ? [meta, t('context.clickedTitle', { title: anchor.title || anchor.path })]
                 .filter(Boolean)
-                .join(' · ')
+                .join(FACT_GAP)
             : meta
       }
       groups={groups}

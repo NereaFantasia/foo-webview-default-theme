@@ -44,24 +44,27 @@ async function setup() {
   let generation = 0;
   let alive = true;
   const selfTest = vi.fn(async () => {});
+  const readLocal = vi.fn(async (path: string) => {
+    const bytes = env.files.get(path);
+    if (!bytes) throw new Error('文件不存在');
+    return new Uint8Array(env.corrupt.has(path) ? [...bytes, 0] : bytes);
+  });
   const options = {
     suffix: () => ['abc123', 'def456', 'ghi789'][generation++] ?? 'zzz999',
     pause: async () => {},
     current: () => {
       if (!alive) throw new Error('已取消');
     },
-    readLocal: async (path: string) => {
-      const bytes = env.files.get(path);
-      if (!bytes) throw new Error('文件不存在');
-      return new Uint8Array(env.corrupt.has(path) ? [...bytes, 0] : bytes);
-    },
+    readLocal,
     selfTest,
   };
-  const run = () => installNodeRuntime(files, env.host.fb, published.manifest, options);
+  const run = (extra: { readonly trustMarker?: boolean } = {}) =>
+    installNodeRuntime(files, env.host.fb, published.manifest, { ...options, ...extra });
   return {
     ...env,
     options,
     selfTest,
+    readLocal,
     run,
     node,
     routes,
@@ -87,6 +90,24 @@ describe('Node 运行时安装', () => {
     const count = env.host.callsTo('http.get').length;
     expect(await env.run()).toEqual(result);
     expect(env.host.callsTo('http.get')).toHaveLength(count);
+  });
+
+  it('只认标记时不读文件内容也不自检；没有标记或缺了 node.exe 时照常核对', async () => {
+    const env = await setup();
+    const result = await env.run();
+    const trust = () => env.run({ trustMarker: true });
+    env.selfTest.mockClear();
+    env.readLocal.mockClear();
+    expect(await trust()).toEqual(result);
+    expect(env.readLocal).not.toHaveBeenCalled();
+    expect(env.selfTest).not.toHaveBeenCalled();
+
+    env.write(`${result.directory}/installed.json`, '{}');
+    expect(await trust()).toEqual(result);
+    expect(env.selfTest).toHaveBeenCalledOnce();
+
+    env.files.delete(result.executable);
+    expect((await trust()).directory).toBe('rt/node-24.16.0-x64_def456');
   });
 
   it('中途写入失败不发布标记，重试复用已校验块并写入新目录', async () => {

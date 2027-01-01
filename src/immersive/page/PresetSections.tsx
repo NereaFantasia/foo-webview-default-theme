@@ -9,7 +9,7 @@ import type { MessageKey } from '../../i18n/en.ts';
 import { translateAtom } from '../../i18n/locale.ts';
 import type { Store } from '../../kit/store.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
-import type { PresetEntry } from '../presets/presets.ts';
+import type { SceneLayoutEntry } from '../presets/presets.ts';
 import {
   parseStoredOptions,
   withStoredOption,
@@ -35,7 +35,11 @@ function optionValue(spec: OptionSpec, stored: StoredOptions, key: string): unkn
 }
 
 /** 把某个预设的存档换成 `next`；空了就整个拿掉，不留一个空对象 */
-export function writePresetOptions(store: Store, entry: PresetEntry, next: StoredOptions): void {
+export function writePresetOptions(
+  store: Store,
+  entry: SceneLayoutEntry,
+  next: StoredOptions,
+): void {
   const all = store.get(presetOptionsPref.atom);
   const rest = Object.fromEntries(Object.entries(all).filter(([id]) => id !== entry.id));
   presetOptionsPref.set(store, Object.keys(next).length > 0 ? { ...rest, [entry.id]: next } : rest);
@@ -66,7 +70,7 @@ export function ResetButton({ changed, onReset }: { readonly changed: boolean; o
 }
 
 interface GroupProps {
-  readonly entry: PresetEntry;
+  readonly entry: SceneLayoutEntry;
   readonly group: PanelGroup;
 }
 
@@ -83,8 +87,14 @@ export function PresetGroupReset({ entry, group }: GroupProps) {
   );
 }
 
-/** 一项可调项的控件行：开关是开关，范围是滑块加读数；单选目前没有预设用到，不画。双击滑块回到缺省 */
-function OptionRow({ entry, item }: { readonly entry: PresetEntry; readonly item: PanelItem }) {
+/** 一项可调项的控件行：开关是开关，范围是滑块加读数；单选不在这里画。双击滑块回到缺省 */
+export function OptionRow({
+  entry,
+  item,
+}: {
+  readonly entry: SceneLayoutEntry;
+  readonly item: PanelItem;
+}) {
   const t = useAtomValueRawSync(translateAtom);
   const store = useStore();
   const stored = useAtomValueRawSync(presetOptionsPref.atom)[entry.id] ?? {};

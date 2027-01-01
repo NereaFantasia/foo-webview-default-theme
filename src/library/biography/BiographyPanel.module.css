@@ -28,7 +28,7 @@
 }
 
 .settingsLink {
-  margin: var(--spacingVerticalM) 0 0;
+  margin: var(--spacingVerticalS) 0 0;
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase300);
 }
@@ -48,9 +48,11 @@
   gap: var(--spacingVerticalS);
 }
 
+/* 首行与右栏资料的第一行同高 */
 .status {
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
+  padding-top: var(--spacingVerticalS);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
   color: var(--colorNeutralForeground2);
 }
 
@@ -65,6 +67,6 @@
   overflow-wrap: anywhere;
 }
 
-.root > .status:not(:empty) {
-  margin-top: var(--spacingVerticalM);
+.status:empty + * {
+  margin-top: var(--spacingVerticalS);
 }

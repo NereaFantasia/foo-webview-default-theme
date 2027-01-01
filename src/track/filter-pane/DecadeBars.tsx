@@ -1,4 +1,6 @@
 import { mergeClasses, useArrowNavigationGroup } from '@fluentui/react-components';
+import { useAtomValueRawSync } from 'jotai/react';
+import { translateAtom } from '../../i18n/locale.ts';
 import { Tooltip } from '../../kit/Tooltip.tsx';
 import type { FacetOption } from '../../kit/FacetPanel.tsx';
 import { UNKNOWN_DECADE } from '../trackFacets.ts';
@@ -36,6 +38,7 @@ export function DecadeBars({
   control,
   onSelect,
 }: DecadeBarsProps) {
+  const t = useAtomValueRawSync(translateAtom);
   const arrows = useArrowNavigationGroup({ axis: 'horizontal', memorizeCurrent: true });
   const known = all.filter((option) => option.value !== UNKNOWN_DECADE).reverse();
   const bars = [...known, ...all.filter((option) => option.value === UNKNOWN_DECADE)];
@@ -71,7 +74,7 @@ export function DecadeBars({
             return (
               <Tooltip
                 key={bar.value}
-                content={`${bar.label} · ${countText(count)}`}
+                content={t('common.labeled', { label: bar.label, text: countText(count) })}
                 relationship="label"
               >
                 <button

@@ -160,8 +160,8 @@ test('视频节补上显示比例、位深、色域与容器里的各条轨、�
     'trackInfo.bitDepth': ['10 bit'],
     'trackInfo.colorPrimaries': ['BT.2020'],
     'trackInfo.container': ['Matroska'],
-    'trackInfo.audioTracks': ['Japanese · AAC · Default', 'FLAC'],
-    'trackInfo.subtitleTracks': ['Chinese · ASS · Forced'],
+    'trackInfo.audioTracks': ['Japanese\u2003AAC\u2003Default', 'FLAC'],
+    'trackInfo.subtitleTracks': ['Chinese\u2003ASS\u2003Forced'],
     'trackInfo.chapters': ['2'],
     'trackInfo.fonts': ['SourceHanSans.otf'],
   });

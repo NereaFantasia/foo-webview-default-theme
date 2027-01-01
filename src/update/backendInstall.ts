@@ -9,6 +9,7 @@ import { isSha256, sha256, type ReleaseFile } from './contract.ts';
 import {
   componentDirectories,
   freshComponentDirectory,
+  verifiedLocal,
   type ComponentInstallOptions,
 } from './componentFiles.ts';
 import { json, record, versionRef, type VersionRef } from './loaderContract.ts';
@@ -28,6 +29,22 @@ export interface InstalledBackend {
   readonly directory: string;
   readonly entry: string;
   readonly runtime: InstalledRuntime;
+}
+
+/** 目录里的文件与安装标记记下的哈希逐个一致；读不出时抛错 */
+async function filesIntact(
+  files: TemplateFiles,
+  directory: string,
+  hashes: Readonly<Record<string, unknown>>,
+  options: Pick<ComponentInstallOptions, 'pause'>,
+): Promise<boolean> {
+  for (const [file, expected] of Object.entries(hashes)) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) || typeof expected !== 'string') return false;
+    const bytes = await files.readBytes(`${directory}/${file}`);
+    if (!bytes || (await sha256(bytes)) !== expected) return false;
+    await options.pause();
+  }
+  return true;
 }
 
 /** 后端包解压到独立目录；入口与每个文件读回一致后才发布安装标记。 */
@@ -60,20 +77,11 @@ export async function installBackend(
       typeof marker.files['server.cjs'] !== 'string'
     )
       continue;
-    let valid = true;
-    for (const [file, expected] of Object.entries(marker.files)) {
-      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) || typeof expected !== 'string') {
-        valid = false;
-        break;
-      }
-      const bytes = await files.readBytes(`${directory}/${file}`);
-      if (!bytes || (await sha256(bytes)) !== expected) {
-        valid = false;
-        break;
-      }
-      await options.pause();
-    }
-    if (valid) return location(directory);
+    const installed = location(directory);
+    const usable = options.trustMarker
+      ? await files.exists(installed.entry)
+      : await filesIntact(files, directory, marker.files, options);
+    if (usable) return installed;
   }
   const answer = await fetchVerified(host.http, bundle.url, { ...bundle, limit: bundle.size });
   options.current();
@@ -116,6 +124,31 @@ export async function installBackend(
     { atomic: true },
   );
   return location(directory);
+}
+
+/**
+ * 核对已装好的后端与运行时的文件内容，都完好时答 true。后端正在用这些文件，所以只作废安装标记，
+ * 由下次启动重装。运行时读不出也作废，下次启动会先完整核对一遍，完好的不重装
+ */
+export async function recheckBackend(
+  files: TemplateFiles,
+  { directory, runtime }: InstalledBackend,
+  options: ComponentInstallOptions,
+): Promise<boolean> {
+  const markerOf = async (path: string) => json(await files.readText(`${path}/installed.json`));
+  const discard = (path: string) =>
+    files.writeText(`${path}/installed.json`, '{}', { atomic: true });
+  const own = await markerOf(directory);
+  const intact =
+    record(own) && record(own.files) && (await filesIntact(files, directory, own.files, options));
+  if (!intact) await discard(directory);
+  const node = await markerOf(runtime.directory);
+  const runnable =
+    record(node) &&
+    typeof node.size === 'number' &&
+    (await verifiedLocal(options, runtime.executable, { size: node.size, sha256: runtime.sha256 }));
+  if (!runnable) await discard(runtime.directory);
+  return intact && runnable;
 }
 
 export type BackendInstallProgress =

@@ -45,6 +45,7 @@ const EXPORT_SIZE = { width: 1280, height: 640, scale: 2 };
 
 interface SpectrogramProps {
   readonly track: Track;
+  readonly modified?: number | undefined;
   readonly title: string;
   /** 正在播放的就是这一首：对话框的图上画出播放位置 */
   readonly playing: boolean;
@@ -63,7 +64,7 @@ export function SongSpectrogram(props: SpectrogramProps) {
 function SpectrogramPreview({ deps, ...props }: SpectrogramProps & { readonly deps: SongDeps }) {
   const { t, title } = props;
   const [open, setOpen] = useState(false);
-  const { data, failed } = useSpectrogram(props.track, props.sound, deps);
+  const { data, failed } = useSpectrogram(props.track, props.sound, deps, props.modified);
 
   const { palette, cover, shades } = useSpectrogramColors();
   const painter = useMemo(

@@ -10,6 +10,7 @@ export const favoritesEn = {
   'favorites.find': 'Search favorites',
   'favorites.empty': 'No favorites yet',
   'favorites.refresh': 'Refresh',
+  'favorites.syncing': 'Syncing',
   'favorites.failed': 'Could not load favorites',
   'favorites.stale': 'Could not update favorites. Showing the favorites from the last load.',
   'favorites.staleReason':

@@ -25,7 +25,7 @@ import {
   type CoverflowStyle,
 } from '../jewel-case/arrangement.ts';
 import { PAPERS, paperShowAtom, showPaper, type Paper } from '../jewel-case/papers.ts';
-import type { PresetEntry } from '../presets/presets.ts';
+import { FOCUS, type PresetEntry, type SceneLayoutEntry } from '../presets/presets.ts';
 import { sceneLayoutAtom } from '../scene/sceneActions.ts';
 import { useSceneActions } from '../scene/sceneContext.ts';
 import { CoverflowThumb } from '../thumbnails/ViewThumbs.tsx';
@@ -34,7 +34,9 @@ import { ChoiceCards } from './ChoiceCards.tsx';
 import { EditHost } from './EditHost.tsx';
 import { EditLayer } from './EditLayer.tsx';
 import type { EditPage } from './EditPanel.tsx';
-import { EDIT_BACKGROUND, EDIT_COVERFLOW_SHOW } from './editSession.ts';
+import { EDIT_BACKGROUND, EDIT_COVERFLOW_SHOW, EDIT_LYRICS } from './editSession.ts';
+import { FocusHome, FocusLyricsReset, FocusLyricsSection } from './FocusSection.tsx';
+import { LyricsLink, LyricsSection, LyricsSectionReset } from './LyricsSection.tsx';
 import { PresetGroupReset, PresetGroupSection, SidebarRows } from './PresetSections.tsx';
 import { LinkRow, SettingsSegment, SwitchRow } from './SettingsRows.tsx';
 import {
@@ -170,13 +172,26 @@ const BACKGROUND_PAGE: EditPage = {
   reset: <BackdropOptionsReset />,
 };
 
+const LYRICS_PAGE: EditPage = {
+  id: EDIT_LYRICS,
+  label: 'lyrics.region',
+  content: <LyricsSection />,
+  reset: <LyricsSectionReset />,
+};
+
+const FOCUS_LYRICS_PAGE: EditPage = {
+  ...LYRICS_PAGE,
+  content: <FocusLyricsSection />,
+  reset: <FocusLyricsReset />,
+};
+
 const SHOW_PAGE: EditPage = {
   id: EDIT_COVERFLOW_SHOW,
   label: 'immersive.jewelCase.show',
   content: <CoverflowShowSection />,
 };
 
-/** Coverflow 的首层：三种样式、它自己的几行，以及共用的背景、全屏与性能 */
+/** Coverflow 的首层：三种样式、它自己的几行，以及共用的背景、歌词、全屏与性能 */
 function CoverflowHome() {
   const t = useAtomValueRawSync(translateAtom);
   const store = useStore();
@@ -198,6 +213,7 @@ function CoverflowHome() {
       </SettingsSegment>
       <SettingsSegment title={t('immersive.group.general')}>
         <BackdropLink />
+        <LyricsLink />
       </SettingsSegment>
       <SettingsSegment>
         <FullscreenRow />
@@ -229,6 +245,7 @@ function PresetHome({ preset }: { readonly preset: PresetEntry }) {
       )}
       <SettingsSegment title={t('immersive.group.general')}>
         <BackdropLink />
+        <LyricsLink />
       </SettingsSegment>
       <SettingsSegment>
         <FullscreenRow />
@@ -241,8 +258,8 @@ function PresetHome({ preset }: { readonly preset: PresetEntry }) {
   );
 }
 
-/** 预设的内页：声明的各组（`PresetEntry.panel`）与背景；换预设后跟着变 */
-function presetPages(preset: PresetEntry): readonly EditPage[] {
+/** 一种版式的内页：声明的各组（`panel`）、背景与歌词；换版式后跟着变 */
+function panelPages(preset: SceneLayoutEntry): readonly EditPage[] {
   return [
     ...preset.panel.map((group): EditPage => ({
       id: group.title,
@@ -252,15 +269,17 @@ function presetPages(preset: PresetEntry): readonly EditPage[] {
       reset: <PresetGroupReset entry={preset} group={group} />,
     })),
     BACKGROUND_PAGE,
+    preset === FOCUS ? FOCUS_LYRICS_PAGE : LYRICS_PAGE,
   ];
 }
 
-const COVERFLOW_PAGES: readonly EditPage[] = [SHOW_PAGE, BACKGROUND_PAGE];
+const COMMON_PAGES: readonly EditPage[] = [BACKGROUND_PAGE, LYRICS_PAGE];
+const COVERFLOW_PAGES: readonly EditPage[] = [SHOW_PAGE, ...COMMON_PAGES];
 
 /**
- * 预设场景的设置编辑：歌词视图与 Coverflow 各有一套首层与内页，进编辑时在哪个就用哪套
+ * 预设场景的设置编辑：预设、聚焦歌词与 Coverflow 各有一套首层与内页，进编辑时在哪个就用哪套
  *
- * 放在预设场景里，因为布局单选、能拖的线要用场景上下文。画面上那一层（拦截、描框、线）在 `EditLayer`，只给歌词视图：
+ * 放在预设场景里，因为布局单选、能拖的线要用场景上下文。画面上那一层（拦截、描框、线）在 `EditLayer`，前两种用它：
  * Coverflow 没有可描的元素，编辑时舞台照常接指针，好翻面、展开盒子看「显示」的效果
  */
 export function PresetsEdit({
@@ -272,24 +291,26 @@ export function PresetsEdit({
   readonly centered: boolean;
 }) {
   const actions = useSceneActions();
-  const coverflow = useAtomValueRawSync(sceneLayoutAtom).mode === 'coverflow';
+  const { mode } = useAtomValueRawSync(sceneLayoutAtom);
+  const focus = mode === 'focus';
+  const layout = focus ? FOCUS : preset;
   const boxes = useAtomValueRawSync(styleAtom) !== 'flat';
-  const pages = useMemo(() => presetPages(preset), [preset]);
-  if (coverflow) {
+  const pages = useMemo(() => panelPages(layout), [layout]);
+  if (mode === 'coverflow') {
     return (
       <EditHost
         home={<CoverflowHome />}
-        pages={boxes ? COVERFLOW_PAGES : [BACKGROUND_PAGE]}
+        pages={boxes ? COVERFLOW_PAGES : COMMON_PAGES}
         switchPreset={actions.switchPreset}
       />
     );
   }
   return (
     <EditHost
-      home={<PresetHome preset={preset} />}
+      home={focus ? <FocusHome /> : <PresetHome preset={preset} />}
       pages={pages}
       switchPreset={actions.switchPreset}
-      layer={(props) => <EditLayer {...props} preset={preset} centered={centered} />}
+      layer={(props) => <EditLayer {...props} preset={layout} centered={centered} />}
     />
   );
 }

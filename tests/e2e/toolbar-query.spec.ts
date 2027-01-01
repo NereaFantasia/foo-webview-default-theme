@@ -328,11 +328,11 @@ test('数值条件加入和移除共用条件条，清输入不会清掉条件',
   await expect(songs.subtitle).toHaveText(/^4 首/);
   await songs.view.locator('[data-filter-toggle]').click();
   const chip = songs.view.locator('[data-query-condition^="condition:"]');
-  await expect(chip).toContainText('时长（秒） · 不少于 240');
+  await expect(chip).toContainText('时长（秒） 不少于 240');
   await songs.box.fill('x');
   await songs.view.locator('[data-query-clear]').click();
   await expect(chip).toBeVisible();
-  await chip.getByLabel('移除「时长（秒） · 不少于 240」', { exact: true }).click();
+  await chip.getByLabel('移除「时长（秒） 不少于 240」', { exact: true }).click();
   await expect(songs.subtitle).toHaveText(/^8 首/);
   expect(songs.errors).toEqual([]);
 });

@@ -11,6 +11,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactElement,
@@ -22,6 +23,7 @@ import { Bone } from '../../kit/Bone.tsx';
 import { EmptyState } from '../../kit/EmptyState.tsx';
 import { useElementWidth } from '../../kit/useElementWidth.ts';
 import { useService } from '../../kit/useService.ts';
+import { useChangeFade } from '../../motion/useChangeFade.ts';
 import { accountFavoritesKey } from '../../playback/accountFavorites.ts';
 import { onlineCoverUrl } from '../../playback/onlineTracks.ts';
 import {
@@ -37,7 +39,7 @@ import { HomeContext, type HomeServices } from '../home/homeContext.ts';
 import { HomePlaylistCard } from '../home/HomeForYou.tsx';
 import type { RailShape } from '../home/homeRail.ts';
 import { HomeRail } from '../home/HomeRail.tsx';
-import { SkeletonRail, TileSkeleton } from '../home/HomeSkeleton.tsx';
+import { TileSkeleton } from '../home/HomeSkeleton.tsx';
 import { OnlineAlbumTile, OnlinePlaylistTile, refKey } from '../search/online/OnlineTiles.tsx';
 import { recentlyAdded } from './favoritesRows.ts';
 import { KeptTile } from './FavoritesWall.tsx';
@@ -51,6 +53,8 @@ const CARD_SHAPE: RailShape = { min: 168, max: 208, per: 4 };
 const CARD_ARROWS = 'calc(var(--rail-item) * 2 / 3)';
 /** 载入时占几块封面 */
 const SKELETON_TILES = Array.from({ length: 12 }, (_, index) => index);
+/** 竖卡一排没读全时占到几张：比一屏多一张，宽度与读到后会翻页时一致 */
+const CARD_SLOTS = Array.from({ length: CARD_SHAPE.per + 1 }, (_, index) => index);
 
 type PlaylistCard = Extract<MusicForYouCard, { readonly kind: 'playlist' }>;
 /** 平台给这位用户编的歌单：每周更新的专属歌单与年度回忆，按 ID 前缀与其余推荐分开 */
@@ -92,13 +96,16 @@ function Entry({
   onOpen(): void;
 }) {
   const { active: locale } = useAtomValueRawSync(localeAtom);
+  const figure = useRef<HTMLSpanElement>(null);
+  const counted = count === undefined ? null : new Intl.NumberFormat(locale).format(count);
+  useChangeFade(figure, counted);
   return (
     <button type="button" className={styles.row} onClick={onOpen}>
       <span className={styles.icon}>{icon}</span>
       <span className={styles.label}>
         {name}
-        <span className={styles.count}>
-          {count === undefined ? '' : new Intl.NumberFormat(locale).format(count)}
+        <span ref={figure} className={styles.count}>
+          {counted}
         </span>
         <ChevronRight16Regular aria-hidden />
       </span>
@@ -131,60 +138,53 @@ function Cards({
     useService(accountFavoritesKey).keys(platform, 'track'),
   )?.size;
   const { phase, entries } = reads.playlist;
-  const cards = useMemo((): readonly PlaylistCard[] => {
-    const liked = likedPlaylist(entries);
-    return [
-      ...(liked
-        ? [
-            {
-              kind: 'playlist' as const,
-              playlist: { ...liked, trackCount: likedCount ?? liked.trackCount },
-              reason: '',
-            },
-          ]
-        : []),
-      ...(read.status === 'ready' ? read.items.filter(isMix) : []),
-    ];
-  }, [entries, likedCount, read]);
-  const loading =
-    cards.length === 0 && (phase === 'idle' || phase === 'loading' || read.status === 'loading');
-  if (!loading && cards.length === 0) return null;
-  const label = t('home.forYou');
+  const liked = likedPlaylist(entries);
+  const cards: readonly PlaylistCard[] = [
+    ...(liked
+      ? [
+          {
+            kind: 'playlist' as const,
+            playlist: { ...liked, trackCount: likedCount ?? liked.trackCount },
+            reason: '',
+          },
+        ]
+      : []),
+    ...(read.status === 'ready' ? read.items.filter(isMix) : []),
+  ];
+  // 两路分开读：「喜爱歌曲」排最前，它没读到时整排占位；专属歌单没读到时占位接在它后面
+  const unlisted = !liked && (phase === 'idle' || phase === 'loading');
+  const loading = unlisted || read.status === 'loading';
+  const shown = unlisted ? [] : cards;
+  const items = [...shown, ...(loading ? CARD_SLOTS.slice(shown.length) : [])];
+  if (items.length === 0) return null;
   return (
     <div ref={measure} className={styles.cards} aria-busy={loading || undefined}>
-      {width > 0 &&
-        (loading ? (
-          <SkeletonRail
-            id="library-cards"
-            label={label}
-            rowWidth={width}
-            shape={CARD_SHAPE}
-            items={CARD_SHAPE.per + 1}
-          >
-            <Bone
-              width="var(--rail-item)"
-              height="calc(var(--rail-item) * 4 / 3)"
-              radius="var(--radius-card)"
-            />
-          </SkeletonRail>
-        ) : (
-          <HomeRail
-            id="library-cards"
-            label={label}
-            rowWidth={width}
-            shape={CARD_SHAPE}
-            sideArrows={CARD_ARROWS}
-            items={cards}
-            keyOf={(card) => card.playlist.ref.id}
-            render={(card) => (
+      {width > 0 && (
+        <HomeRail
+          id="library-cards"
+          label={t('home.forYou')}
+          rowWidth={width}
+          shape={CARD_SHAPE}
+          sideArrows={CARD_ARROWS}
+          items={items}
+          keyOf={(card) => (typeof card === 'number' ? `skeleton:${card}` : card.playlist.ref.id)}
+          render={(card) =>
+            typeof card === 'number' ? (
+              <Bone
+                width="var(--rail-item)"
+                height="calc(var(--rail-item) * 4 / 3)"
+                radius="var(--radius-card)"
+              />
+            ) : (
               <HomePlaylistCard
                 item={card.playlist.ref.id}
                 card={card}
                 actions={tileActions(card.playlist)}
               />
-            )}
-          />
-        ))}
+            )
+          }
+        />
+      )}
     </div>
   );
 }
@@ -221,11 +221,14 @@ export function LibraryHome({
     () => recentlyAdded<MusicAlbum | MusicPlaylist>(album.entries, playlist.entries),
     [album.entries, playlist.entries],
   );
+  const loading = !recent.length && [album, playlist].some((read) => read.phase !== 'ready');
+  const added = useRef<HTMLDivElement>(null);
+  // 第一项换了，是后台同步带来了新收藏或添加的内容，整块淡一下。按第一项认，分页续读不重播
+  useChangeFade(added, loading ? null : recent[0] ? refKey(recent[0]) : '');
   if (FAVORITE_KINDS.every((kind) => counts[kind] === 0))
     return (
       <EmptyState data-online-empty icon={<Star48Regular />} title={t('favorites.libraryEmpty')} />
     );
-  const loading = !recent.length && [album, playlist].some((read) => read.phase !== 'ready');
   return (
     <div className={styles.root} data-library-home>
       <div className={styles.lead}>
@@ -253,40 +256,42 @@ export function LibraryHome({
       {(loading || recent.length > 0) && (
         <section aria-busy={loading || undefined}>
           <h2 className={styles.heading}>{t('home.added')}</h2>
-          {loading ? (
-            <CoverGrid
-              shape={shape}
-              items={SKELETON_TILES}
-              keyOf={String}
-              render={(_, size) => (
-                <div style={{ '--rail-item': `${size}px` } as CSSProperties}>
-                  <TileSkeleton />
-                </div>
-              )}
-            />
-          ) : (
-            <CoverGrid
-              shape={shape}
-              items={recent}
-              keyOf={refKey}
-              scroller={scroller}
-              label={t('home.added')}
-              render={(item, size) => (
-                <KeptTile item={item} library>
-                  {isAlbum(item) ? (
-                    <OnlineAlbumTile
-                      album={item}
-                      size={size}
-                      {...songsOf(item)}
-                      {...tileActions(item)}
-                    />
-                  ) : (
-                    <OnlinePlaylistTile playlist={item} size={size} {...tileActions(item)} />
-                  )}
-                </KeptTile>
-              )}
-            />
-          )}
+          <div ref={added}>
+            {loading ? (
+              <CoverGrid
+                shape={shape}
+                items={SKELETON_TILES}
+                keyOf={String}
+                render={(_, size) => (
+                  <div style={{ '--rail-item': `${size}px` } as CSSProperties}>
+                    <TileSkeleton />
+                  </div>
+                )}
+              />
+            ) : (
+              <CoverGrid
+                shape={shape}
+                items={recent}
+                keyOf={refKey}
+                scroller={scroller}
+                label={t('home.added')}
+                render={(item, size) => (
+                  <KeptTile item={item} library>
+                    {isAlbum(item) ? (
+                      <OnlineAlbumTile
+                        album={item}
+                        size={size}
+                        {...songsOf(item)}
+                        {...tileActions(item)}
+                      />
+                    ) : (
+                      <OnlinePlaylistTile playlist={item} size={size} {...tileActions(item)} />
+                    )}
+                  </KeptTile>
+                )}
+              />
+            )}
+          </div>
         </section>
       )}
     </div>

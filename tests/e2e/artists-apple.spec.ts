@@ -172,6 +172,10 @@ test('自动认定：来源是 Apple Music，「更多」菜单里有「不是�
   await notThis(env.about);
   await expect(env.about.locator('[data-apple-candidate="111"]')).toBeVisible();
   await expect(env.about.getByText(FIRST.bio)).toHaveCount(0);
+  // 位置就是被测行为：正文换成候选后，资料仍在它右边
+  const candidate = await env.about.locator('[data-apple-candidate="111"]').boundingBox();
+  const facts = await env.about.getByRole('region', { name: '资料', exact: true }).boundingBox();
+  expect(facts?.x).toBeGreaterThan((candidate?.x ?? 0) + (candidate?.width ?? Infinity));
   expect(env.errors).toEqual([]);
 });
 
@@ -597,7 +601,7 @@ test('Apple 没有简介时改用 Last.fm：开关关着照旧没有简介、不
   await env.artist('Nujabes').click();
   await expect(env.about.getByText(LASTFM_BIO)).toBeVisible({ timeout: CHAIN_TIMEOUT });
   const sources = env.about.locator('[data-biography-sources]');
-  await expect(sources).toContainText('Last.fm · 用户撰写');
+  await expect(sources).toContainText('Last.fm（用户撰写）');
   // 曲风行仍是 Apple 页面里的（Last.fm 的那一行叫「标签」）
   await expect(env.about).toContainText('曲风');
   await expect(env.about).not.toContainText('标签');

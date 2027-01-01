@@ -136,7 +136,7 @@ function BiographySetting({ integration }: { readonly integration: BiographyInte
       ? t('biography.cacheClearing')
       : cache.failed
         ? t('biography.cacheClearFailed')
-        : `${cache.count} ${t('biography.cacheEntries')} · ${size} KiB`;
+        : t('biography.cacheUsage', { count: cache.count, size });
   return (
     <>
       <SettingsExpander

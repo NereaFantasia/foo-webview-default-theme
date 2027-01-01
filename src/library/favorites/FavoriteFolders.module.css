@@ -9,12 +9,15 @@
 }
 
 .header {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--spacingVerticalXXS) var(--spacingHorizontalMNudge);
   min-width: 0;
   padding: var(--spacingVerticalL) var(--spacingHorizontalXXL) var(--spacingVerticalS);
+  --sync-top: calc(100% - var(--spacingVerticalXS));
+  --sync-inset: var(--spacingHorizontalXXL);
 }
 
 .title {
@@ -38,6 +41,14 @@
   min-width: 0;
   min-height: 0;
   padding-inline-start: var(--spacingHorizontalM);
+  /* 收藏夹列表读到时淡入 */
+  animation: arrive var(--motion-faster) var(--curveLinear) backwards;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
 }
 
 /* 整栏停在悬浮播放栏上方，行与滚动条不从栏的四周露出 */
@@ -114,7 +125,6 @@
   text-align: start;
   cursor: default;
   background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
-  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 
 .row:hover {

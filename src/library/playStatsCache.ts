@@ -174,6 +174,7 @@ export function createPlayStatsCache(
       checked = { tracks, alive, rows: next.rows, pending };
       return { rows: next.rows, pending };
     },
+    /** 存下已读到的行。一轮中途也可以调用，还没读到的曲目留到下一次存 */
     async save(read: PlayStatsRead, current: () => boolean): Promise<void> {
       const next = snapshot;
       if (!next || read.rows !== next.rows || !next.epoch || !current() || !connected()) return;
@@ -224,7 +225,7 @@ export function createPlayStatsCache(
         if (saved && snapshot === next && current()) {
           next.status = saved;
           next.reset = false;
-          next.changed.clear();
+          for (const row of rows) next.changed.delete(row.handle);
           next.removed.clear();
         }
       } catch {

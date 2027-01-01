@@ -31,7 +31,7 @@ import styles from './PaperSpectrum.module.css';
 const DB_TICKS = [0, -10, -20, -30, -40, -50, -60] as const;
 /** 纵轴刻度：`level` 是柱高（0…1） */
 const AMPLITUDE_TICKS = DB_TICKS.map((db) => ({ label: `${db}`, level: levelOfDb(db) }));
-const CAPTION = 'band power · dB';
+const CAPTION = 'band power (dB)';
 /** 轴说明排在 200 Hz 刻度之后，左缘与该刻度相距 `CAPTION_GAP`（CSS 像素），以免压住刻度文字 */
 const CAPTION_AFTER_HZ = 200;
 const CAPTION_GAP = 40;

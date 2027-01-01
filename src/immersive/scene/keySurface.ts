@@ -10,6 +10,7 @@ const PLAIN = {
 } as const;
 
 const useStyles = makeStyles({
+  size: { '--nav-key-size': '40px', '--nav-glyph-size': '22px' },
   acrylic: {
     '--capsule-filter': ACRYLIC_FILTER,
     '@media (prefers-reduced-transparency: reduce)': PLAIN,
@@ -18,11 +19,12 @@ const useStyles = makeStyles({
 });
 
 /**
- * 沉浸视图里浮起的键与编辑面板取的变量，挂在视图根上：托盘的配色随封面强调色，背景模糊由这里给出。
+ * 沉浸视图里浮起的键与编辑面板取的变量，挂在视图根上：键比主窗的导航行大一档，托盘的配色随封面强调色，
+ * 背景模糊由这里给出。
  * 背景降级（`degraded`）或减弱透明度时撤掉模糊，底换成近实底
  */
 export function useKeySurface(scheme: 'light' | 'dark', degraded: boolean): string {
   const vars = useKeyTrayVarStyles();
   const classes = useStyles();
-  return mergeClasses(vars[scheme], degraded ? classes.solid : classes.acrylic);
+  return mergeClasses(classes.size, vars[scheme], degraded ? classes.solid : classes.acrylic);
 }

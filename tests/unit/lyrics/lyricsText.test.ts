@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
   attachLineTexts,
@@ -89,6 +90,62 @@ describe('parseLyricsText', () => {
     expect(parseLyricsText(text)).toStrictEqual({
       kind: 'plain',
       lines: ['作曲: 甲/乙', '{轻声}第一行', '{"不是":"制作信息"}'],
+    });
+  });
+
+  describe('Apple 的 TTML 给出替换正文的简体写法', () => {
+    const ttml = (type: string, body: string, texts: string) =>
+      `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><translations><translation type="${type}" xml:lang="zh-Hans">${texts}</translation></translations><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1">yǒu shí wǒ</text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div>${body}</div></body></tt>`;
+    const body =
+      '<p begin="1.0" end="3.0" itunes:key="L1"><span begin="1.0" end="1.5">有時</span><span begin="1.5" end="2.0">我</span> <span begin="2.0" end="3.0">懷疑</span></p>';
+
+    it('正文换成简体，逐字时间与拼音不变，不再另列译文', () => {
+      const content = parseLyricsText(
+        ttml('replacement', body, '<text for="L1">有时我 怀疑</text>'),
+      );
+      expect(content).toMatchObject({
+        kind: 'synced',
+        lines: [
+          {
+            translatedLyric: '',
+            words: [
+              { word: '有时', startTime: 1000, endTime: 1500 },
+              { word: '我 ', startTime: 1500, endTime: 2000 },
+              { word: '怀疑', startTime: 2000, endTime: 3000 },
+            ],
+          },
+        ],
+      });
+      expect(rows(content)).toEqual([[1000, '有时我 怀疑', '', 'yǒu shí wǒ']]);
+    });
+
+    it('和声与主唱各自换字', () => {
+      const content = parseLyricsText(
+        ttml(
+          'replacement',
+          '<p begin="1.0" end="3.0" itunes:key="L1"><span begin="1.0" end="2.0">說愛</span><span ttm:role="x-bg"><span begin="2.0" end="3.0">(聽見)</span></span></p>',
+          '<text for="L1">说爱<span ttm:role="x-bg">(听见)</span></text>',
+        ),
+      );
+      const shown = rows(content);
+      expect(JSON.stringify(shown)).toContain('说爱');
+      expect(JSON.stringify(shown)).toContain('听见');
+      expect(JSON.stringify(shown)).not.toMatch(/[說愛聽見]/);
+    });
+
+    it('字数或行号与正文对不上的行保留原文', () => {
+      expect(
+        rows(parseLyricsText(ttml('replacement', body, '<text for="L1">有时怀疑</text>'))),
+      ).toEqual([[1000, '有時我 懷疑', '有时怀疑', 'yǒu shí wǒ']]);
+      expect(
+        rows(parseLyricsText(ttml('replacement', body, '<text for="L63493">有时我 怀疑</text>'))),
+      ).toEqual([[1000, '有時我 懷疑', '', 'yǒu shí wǒ']]);
+    });
+
+    it('真正的译文仍列在正文下面', () => {
+      expect(
+        rows(parseLyricsText(ttml('subtitle', body, '<text for="L1">有时我 怀疑</text>'))),
+      ).toEqual([[1000, '有時我 懷疑', '有时我 怀疑', 'yǒu shí wǒ']]);
     });
   });
 

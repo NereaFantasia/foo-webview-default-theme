@@ -25,7 +25,21 @@ export async function measureSpectrogram(
     { kind: 'spectrogram', duration, floor: SPECTROGRAM_FLOOR_DB },
     {
       track,
-      source,
+      source: async (target, range, stop) => {
+        const part = await source(target, range, stop);
+        if (!part) return null;
+        // 每一段的起止位置各允许一帧舍入误差，缺段不得作为静音保存
+        const start = part.start ?? range.start;
+        if (
+          part.truncated ||
+          Math.abs(start - range.start) * part.sampleRate > 2 ||
+          part.frames < (range.end - start) * part.sampleRate - 2
+        ) {
+          part.release();
+          return null;
+        }
+        return part;
+      },
       signal,
       pause,
       onPart(part) {
@@ -40,6 +54,7 @@ export async function measureSpectrogram(
       },
     },
   );
-  if (complete) show(true);
-  return complete;
+  if (!complete || filled !== COLUMNS || signal.aborted) return false;
+  show(true);
+  return true;
 }

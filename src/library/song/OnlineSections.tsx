@@ -14,7 +14,7 @@ import type { MusicPlaylist, MusicRef, MusicTrack } from '../../server/musicObje
 import { onlineAddress } from '../../server/onlineAddress.ts';
 import { durationText } from '../../table/cellText.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
-import { InfoAction, InfoSection, InfoTable } from '../../track/info/InfoParts.tsx';
+import { InfoAction, InfoBars, InfoSection, InfoTable } from '../../track/info/InfoParts.tsx';
 import { LinkedAlbum, LinkedArtists } from '../../track/TrackCredits.tsx';
 import { musicArtistLinks, musicTrackLinks } from '../../track/trackLinks.ts';
 import { useCreateStation } from '../../track/useCreateStation.ts';
@@ -127,6 +127,9 @@ export function SimilarSongs({
   );
 }
 
+/** 热门歌曲读取期间占位的各行宽度，百分比 */
+const WAITING = [58, 42, 66, 50];
+
 /** 第一位艺人的热门歌曲，平台没有相似歌曲时放在同一处。与页头的头像共用艺人页的数据 */
 export function ArtistTopSongs({
   track,
@@ -140,13 +143,22 @@ export function ArtistTopSongs({
     () => (artist?.ref ? { kind: 'artist' as const, ref: artist.ref, title: artist.name } : null),
     [artist],
   );
-  const items = useAtomValueRawSync(lists.lists).get(list ? onlineListKey(list) : '')?.items;
+  const state = useAtomValueRawSync(lists.lists).get(list ? onlineListKey(list) : '');
   useEffect(() => (list ? lists.want(list) : undefined), [lists, list]);
-  const tracks = items?.filter((item) => item.ref.id !== track.ref.id) ?? [];
-  if (!list || !tracks.length) return null;
+  const tracks = state?.items.filter((item) => item.ref.id !== track.ref.id) ?? [];
+  if (!list) return null;
+  const title = t('song.topSongs', { name: list.title });
+  if (!tracks.length)
+    return (
+      (!state || state.phase === 'loading') && (
+        <InfoSection title={title} name="similar">
+          <InfoBars widths={WAITING} label={t('album.loading')} />
+        </InfoSection>
+      )
+    );
   return (
     <InfoSection
-      title={t('song.topSongs', { name: list.title })}
+      title={title}
       name="similar"
       action={
         <InfoAction onClick={() => void opener.open({ kind: 'onlineList', list })}>

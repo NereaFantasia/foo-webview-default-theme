@@ -98,7 +98,11 @@ export function SongFrame({
         >
           {phase === 'ready' && (
             <div className={styles.frame}>
-              <InfoSections className={styles.body} data-song-body>
+              <InfoSections
+                className={styles.body}
+                data-song-body
+                data-settled={settled || undefined}
+              >
                 <div className={styles.main}>{main}</div>
                 <div className={styles.side}>{side}</div>
               </InfoSections>

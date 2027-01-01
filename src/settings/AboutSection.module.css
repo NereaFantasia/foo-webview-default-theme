@@ -1,14 +1,55 @@
-.versions {
+/* 名称与版本直接放在阅读面上，不另画底 */
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXL);
+  padding: var(--spacingVerticalM) 0 var(--spacingVerticalXL);
+}
+
+.logo {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  color: var(--colorNeutralForeground3);
+  flex: none;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-card);
+  color: var(--colorNeutralForegroundOnBrand);
+  background-color: var(--colorBrandBackground);
+}
+
+.logo > svg {
+  width: 40px;
+  height: 40px;
+}
+
+.names {
+  min-width: 0;
+  color: var(--text-secondary);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
 
-.versions > span {
-  align-items: flex-start;
-  white-space: normal;
-  overflow-wrap: anywhere;
+.names h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase600);
+  font-weight: var(--fontWeightSemibold);
+  line-height: var(--lineHeightBase600);
+}
+
+.names p {
+  margin: 0 0 var(--spacingVerticalXS);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.versions {
+  flex-wrap: wrap;
+}
+
+/* 卡列窄时逐张换行 */
+.links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--spacingHorizontalXS);
 }

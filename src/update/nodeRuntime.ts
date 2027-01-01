@@ -73,7 +73,7 @@ export function runtimeRunsOn(arch: RuntimeManifest['arch'], hints: PlatformHint
   return arch === 'arm64' || Number.isNaN(major) || major >= 13;
 }
 
-/** 运行时完整校验前只保留 partial 文件；已验证的块可以跨安装尝试复用。 */
+/** 新装的完整校验前只保留 partial 文件，自检通过才写安装标记；已验证的块可以跨安装尝试复用 */
 export async function installNodeRuntime(
   files: TemplateFiles,
   host: RuntimeInstallHost,
@@ -112,19 +112,20 @@ export async function installNodeRuntime(
   }
   for (const directory of candidates) {
     const marker = json(await files.readText(`${directory}/installed.json`));
+    const marked =
+      record(marker) &&
+      marker.schema === 1 &&
+      marker.sha256 === manifest.sha256 &&
+      marker.version === manifest.version &&
+      marker.arch === manifest.arch;
+    const runtime = installed(directory);
+    if (marked && options.trustMarker && (await files.exists(runtime.executable))) return runtime;
     if (
-      (await verifiedLocal(options, `${directory}/node.exe`, manifest)) &&
+      (await verifiedLocal(options, runtime.executable, manifest)) &&
       (await verifiedLocal(options, `${directory}/LICENSE`, manifest.license))
     ) {
-      const runtime = installed(directory);
       await options.selfTest(runtime);
-      return record(marker) &&
-        marker.schema === 1 &&
-        marker.sha256 === manifest.sha256 &&
-        marker.version === manifest.version &&
-        marker.arch === manifest.arch
-        ? runtime
-        : publish(directory);
+      return marked ? runtime : publish(directory);
     }
     await options.pause();
   }

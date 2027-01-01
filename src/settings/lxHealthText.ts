@@ -2,6 +2,7 @@ import type { MessageKey } from '../i18n/en.ts';
 import type { Translate } from '../i18n/translate.ts';
 import type { MusicLxHealth, MusicLxSource } from '../server/musicLxSources.ts';
 import type { MusicPlatform } from '../server/musicObjects.ts';
+import { FACT_GAP } from '../kit/factGap.ts';
 
 /** 判定音源是否可检测；仅对已启用且脚本加载成功的音源执行连通性检测 */
 export const checkable = (source: MusicLxSource) => source.enabled && !source.failed;
@@ -72,10 +73,12 @@ export function healthTip(
   if (!health) return null;
   const when = relativeTime(t, locale, health.at, now);
   if (health.status === 'ok')
-    return [t('online.lxStateOk'), t('online.lxMilliseconds', { ms: health.ms }), when].join(' · ');
+    return [t('online.lxStateOk'), t('online.lxMilliseconds', { ms: health.ms }), when].join(
+      FACT_GAP,
+    );
   if (health.status === 'unknown') return t('online.lxNoSample');
-  if (health.reason === 'timeout') return [t('online.lxTimeoutDetail'), when].join(' · ');
+  if (health.reason === 'timeout') return [t('online.lxTimeoutDetail'), when].join(FACT_GAP);
   return [t(resultKey(health)), health.message, when]
     .filter((part): part is string => part !== null)
-    .join(' · ');
+    .join(FACT_GAP);
 }

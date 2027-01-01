@@ -53,6 +53,7 @@ function contentOf(level: string, rows: readonly unknown[]): LyricsContent | nul
 export function createLrcmuxSource(host: LyricsHttpHost): LyricsSource {
   return {
     id: 'lrcmux',
+    untranslated: true,
     async search(query: LyricsQuery, signal?: AbortSignal) {
       if (query.keywords || !query.title.trim() || !query.artists[0]?.trim()) return [];
       const params = new URLSearchParams({ title: query.title, artist: query.artists[0] });

@@ -98,17 +98,21 @@ func TestDownloadRechecksCachedMissingManifest(t *testing.T) {
 	}
 }
 
-func TestDownloadSelectsWithinSizeLimit(t *testing.T) {
+func TestAudioSelectionChecksKnownSize(t *testing.T) {
 	const master = "#EXTM3U\n" + `#EXT-X-STREAM-INF:BANDWIDTH=267800,CODECS="mp4a.40.2",AUDIO="audio-stereo-256"` + "\na.m3u8\n"
 	for _, tc := range []struct {
-		name string
-		size int64
-		want string
+		name     string
+		download bool
+		size     int64
+		want     string
 	}{
-		{"长度未知", 0, ""},
-		{"超过 512 MiB 仍保留下载音质", (512 << 20) + 1, ""},
-		{"含文件头正好达到 1 GiB", (1 << 30) - 100, ""},
-		{"含文件头超过 1 GiB 一字节", (1 << 30) - 99, codeAudioTooLarge},
+		{"下载长度未知", true, 0, ""},
+		{"超过 512 MiB 仍保留下载音质", true, (512 << 20) + 1, ""},
+		{"下载含文件头正好达到 1 GiB", true, (1 << 30) - 100, ""},
+		{"下载含文件头超过 1 GiB 一字节", true, (1 << 30) - 99, codeAudioTooLarge},
+		{"整首播放长度未知", false, 0, ""},
+		{"整首播放含文件头正好达到 512 MiB", false, (512 << 20) - 100, ""},
+		{"整首播放含文件头超过 512 MiB 一字节", false, (512 << 20) - 99, codeAudioTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			playlist := strings.Replace(fairPlayPlaylist("skd://one"), `URI="init.mp4"`, `URI="a.mp4",BYTERANGE="100@0"`, 1)
@@ -120,7 +124,7 @@ func TestDownloadSelectsWithinSizeLimit(t *testing.T) {
 				"/a.m3u8":      reply(200, playlist),
 			})
 			c := newCatalog(upstream, "")
-			in := audioInput{ID: "1", Quality: "320k", Download: true}
+			in := audioInput{ID: "1", Quality: "320k", Download: tc.download}
 			sel, _, _, err := c.selectNativeStream(t.Context(), catalogManifests{}, in)
 			if tc.want == "" {
 				if err != nil || sel == nil {
@@ -133,20 +137,22 @@ func TestDownloadSelectsWithinSizeLimit(t *testing.T) {
 	}
 }
 
-func TestAudioLimitsSeparatePlaybackAndDownload(t *testing.T) {
+func TestSongStreamAndDownloadLimits(t *testing.T) {
 	const address = "https://aod-ssl.itunes.apple.com/long.m4a"
 	media := &hls.MediaPlaylist{MediaURI: address, MapRange: &hls.ByteRange{Length: 100}}
 	asset := &audioAsset{media: media, keyURI: "one"}
 	for _, tc := range []struct {
-		total    int64
-		download bool
-		allowed  bool
+		total   int64
+		input   audioInput
+		allowed bool
 	}{
-		{512 << 20, false, true},
-		{(512 << 20) + 101, false, false},
-		{(512 << 20) + 101, true, true},
-		{1 << 30, true, true},
-		{(1 << 30) + 1, true, false},
+		{512 << 20, audioInput{stream: true}, true},
+		{576_154_508, audioInput{stream: true, Quality: "flac24bit"}, true},
+		{1 << 30, audioInput{stream: true}, true},
+		{(1 << 30) + 1, audioInput{stream: true}, false},
+		{(512 << 20) + 101, audioInput{Download: true}, true},
+		{1 << 30, audioInput{Download: true}, true},
+		{(1 << 30) + 1, audioInput{Download: true}, false},
 	} {
 		media.Segments = nil
 		for offset := int64(100); offset < tc.total; {
@@ -157,17 +163,17 @@ func TestAudioLimitsSeparatePlaybackAndDownload(t *testing.T) {
 			})
 			offset += length
 		}
-		limit := (audioInput{Download: tc.download}).byteLimit()
+		limit := tc.input.byteLimit()
 		_, web := streamSegments(asset, limit)
 		_, _, native := nativeStreamSegments(media, []string{"one"}, limit)
-		if tc.download && audioExceedsLimit(media, limit) {
+		if audioExceedsLimit(media, limit) {
 			if tc.allowed {
-				t.Fatalf("%d 字节的下载被误拒绝", tc.total)
+				t.Fatalf("%d 字节的音轨被误拒绝", tc.total)
 			}
 			continue
 		}
 		if web != tc.allowed || native != tc.allowed {
-			t.Fatalf("下载=%t，大小=%d，网页=%t，原生=%t", tc.download, tc.total, web, native)
+			t.Fatalf("下载=%t，大小=%d，网页=%t，原生=%t", tc.input.Download, tc.total, web, native)
 		}
 	}
 }

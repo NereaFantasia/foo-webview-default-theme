@@ -17,6 +17,8 @@ import { playbackKey } from '../../playback/playbackContract.ts';
 import { queueKey } from '../../playback/queue/queueServices.ts';
 import { upEarlierAtom, upNextAtom } from '../../playback/queue/upNext.ts';
 import { CoverflowBar } from '../coverflow/CoverflowBar.tsx';
+import { LyricsMenu } from '../lyrics-column/LyricsMenu.tsx';
+import { LyricsToolsKey } from '../lyrics-column/LyricsToolsKey.tsx';
 import { playPlanOf } from '../coverflow/playPlan.ts';
 import { useSettledItems } from '../coverflow/useSettledItems.ts';
 import { BAR_HEIGHT, coverflowLayout } from '../scene/coverflowSlots.ts';
@@ -122,7 +124,8 @@ function useStandIn(flat: boolean, leaving: boolean, below: number) {
  * 下面接着是队列状态的曲目命令或专辑状态的专辑命令。专辑状态右键曲目表的一行是曲目菜单，见 `StageMenu`。
  * 样式、镜像、律动与纸件的显示在设置编辑里改
  *
- * 专辑状态下播放栏上方另有时间轴（`ShelfAxis`），平面封面为它在下方多让出一截；时间轴可在设置编辑里关掉
+ * 专辑状态下播放栏上方另有时间轴（`ShelfAxis`），平面封面为它在下方多让出一截；时间轴可在设置编辑里关掉。
+ * 播放栏里有歌词工具键，点开是歌词面板，侧栏没显示歌词时一起换到歌词；放不下侧栏时看不到歌词，这颗键换成桌面歌词键
  */
 export function JewelCaseStage({ leaving }: { readonly leaving: boolean }) {
   const t = useAtomValueRawSync(translateAtom);
@@ -201,6 +204,7 @@ export function JewelCaseStage({ leaving }: { readonly leaving: boolean }) {
     info.current?.style.setProperty('translate', `${x}px 0`);
   };
   const standIn = useStandIn(style === 'flat', leaving, below);
+  const [lyricsMenu, setLyricsMenu] = useState(false);
   // 入场前侧栏已经开着时，中间那张一开始就在让位后的位置
   const sideOpen = side.fits && side.open && !leaving;
   const frameStyle: CSSProperties & Record<`--${string}`, string> = {
@@ -284,7 +288,23 @@ export function JewelCaseStage({ leaving }: { readonly leaving: boolean }) {
             onSelect={selectAt}
           />
         )}
-        <CoverflowBar leaving={leaving} />
+        <CoverflowBar
+          leaving={leaving}
+          toolKey={
+            side.fits ? (
+              <LyricsMenu
+                active={frame.visible}
+                open={lyricsMenu}
+                onOpenChange={(open) => {
+                  setLyricsMenu(open);
+                  if (open && !side.lyricsShown) side.showLyrics();
+                }}
+              >
+                <LyricsToolsKey open={lyricsMenu} />
+              </LyricsMenu>
+            ) : undefined
+          }
+        />
       </div>
       <StageMenu
         request={menu.request}

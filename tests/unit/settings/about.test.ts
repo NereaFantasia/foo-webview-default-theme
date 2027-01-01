@@ -142,7 +142,7 @@ describe('about', () => {
       port: 52817,
       health: { version: '0.3.0', runtime: '24.21.0' },
       music,
-      ncmVersion: '4.41.1',
+      versions: { ncm: '4.41.1' },
       lastFailure: {
         seq: 1,
         ref: { platform: 'wy', id: '64317' },
@@ -169,7 +169,7 @@ describe('about', () => {
         lx: 'unconfigured',
         lxServer: null,
       },
-      ncmVersion: null,
+      versions: {},
       lastFailure: null,
     });
     expect(packaged.split('\n').slice(1)).toEqual([
@@ -182,7 +182,7 @@ describe('about', () => {
         port: null,
         health: null,
         music: null,
-        ncmVersion: null,
+        versions: {},
         lastFailure: null,
       }),
     ).toBe('backend: not connected');
@@ -197,7 +197,7 @@ describe('about', () => {
           sources: musicStatusSources(['wy']),
           ncm: 'missing',
         },
-        ncmVersion: null,
+        versions: {},
         lastFailure: null,
       }).split('\n'),
     ).toEqual(['backend: connected 127.0.0.1:52817', 'netease: missing, signed out, unblock off']);
@@ -217,7 +217,7 @@ describe('about', () => {
       port: null,
       health: null,
       music: null,
-      ncmVersion: null,
+      versions: {},
       lastFailure: null,
       failures: [
         failure('wy', 'unplayable', 1),

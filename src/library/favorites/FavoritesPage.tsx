@@ -10,6 +10,7 @@ import { pluralAtom } from '../../i18n/plural.ts';
 import { COMMAND_BAR_TIERS, type CommandBarTier } from '../../kit/CommandBar.tsx';
 import { useService } from '../../kit/useService.ts';
 import { useWidthTier } from '../../kit/useWidthTier.ts';
+import { useChangeFade } from '../../motion/useChangeFade.ts';
 import { useViewSwitch } from '../../motion/useViewSwitch.ts';
 import { createSnapshotSlot, historyKey } from '../../nav/navHistory.ts';
 import {
@@ -133,7 +134,8 @@ interface FavoritesSnapshot {
 }
 const SLOT = createSnapshotSlot<FavoritesSnapshot>();
 
-const NO_WRITES = atom(false);
+/** 本地收藏没有账号可写、可同步时订阅的占位 */
+const NEVER = atom(false);
 
 /** 字段换了：收藏时间缺省新到旧，其余缺省升序 */
 const firstDirection = (field: string) => field === 'added';
@@ -257,11 +259,12 @@ export function FavoritesPage({ place }: PageProps) {
   const pinned = (writable: boolean): FavoritePlace | undefined =>
     platform === null ? 'local' : writable ? 'account' : undefined;
   const trackPlace = pinned(
-    useAtomValueRawSync(platform ? accountFavorites.writable(platform, 'track') : NO_WRITES),
+    useAtomValueRawSync(platform ? accountFavorites.writable(platform, 'track') : NEVER),
   );
   const tilePlace = pinned(
-    useAtomValueRawSync(platform ? accountFavorites.writable(platform, kind) : NO_WRITES),
+    useAtomValueRawSync(platform ? accountFavorites.writable(platform, kind) : NEVER),
   );
+  const syncing = useAtomValueRawSync(platform ? accountFavorites.syncing(platform) : NEVER);
   const reads = account?.reads;
   const liveTracks: readonly AccountFavoriteEntry<'track'>[] = reads?.track.entries ?? localTracks;
   const trackEntries: readonly AccountFavoriteEntry<'track'>[] =
@@ -511,13 +514,14 @@ export function FavoritesPage({ place }: PageProps) {
   const EmptyIcon = shelved ? Star48Regular : Heart48Regular;
   // 专辑与歌单的封面大小跟专辑页同一个偏好
   const coverShape = { ...STANDARD_GRID_SHAPE, size: tileSize };
+  const spinner = (
+    <div className={styles.status}>
+      <Spinner aria-label={t('album.loading')} />
+    </div>
+  );
   let content: ReactNode;
   if (phase === 'loading') {
-    content = (
-      <div className={styles.status}>
-        <Spinner aria-label={t('album.loading')} />
-      </div>
-    );
+    content = spinner;
   } else if (phase === 'unavailable') {
     content = (
       <OnlineFailureView
@@ -549,11 +553,7 @@ export function FavoritesPage({ place }: PageProps) {
   } else if (snapshotPhase === 'failed' && shownCount === 0) {
     content = <OnlineFailureView failure={null} retry={retry} title={t(text.failed)} />;
   } else if (snapshotPhase !== 'ready' && shownCount === 0) {
-    content = (
-      <div className={styles.status}>
-        <Spinner aria-label={t('album.loading')} />
-      </div>
-    );
+    content = spinner;
   } else if (shownCount === 0) {
     content = <EmptyState data-online-empty icon={<EmptyIcon />} title={t(text.noMatches)} />;
   } else if (tab === 'tracks') {
@@ -619,6 +619,10 @@ export function FavoritesPage({ place }: PageProps) {
       />
     );
   }
+  // 账号的条目要读网络：读到时换掉旋转图标，后台同步到新内容时第一项换了，两种都整块淡入。
+  // 首页的几块各自淡入
+  const head = overview ? '' : (read?.entries[0]?.item.ref.id ?? '');
+  useChangeFade({ current: scroller }, content === spinner ? null : `content:${head}`);
 
   const sourceMenu =
     sources.length > 0 ? (
@@ -651,6 +655,7 @@ export function FavoritesPage({ place }: PageProps) {
         source={sourceMenu}
         entries={reads?.playlist.entries ?? []}
         loading={snapshotPhase !== 'ready'}
+        syncing={syncing}
         failed={phase === 'unavailable'}
         failure={failure}
         retry={retry}
@@ -677,6 +682,8 @@ export function FavoritesPage({ place }: PageProps) {
           onTab={(next) => go(source, next)}
           counts={tabCounts}
           source={sourceMenu}
+          // 内容还没出来时有骨架屏或旋转图标，不另出进度条
+          syncing={syncing && keptCount > 0}
           query={query}
           findLabel={t(text.find)}
           onQuery={setQuery}

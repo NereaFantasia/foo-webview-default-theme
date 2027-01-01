@@ -5,17 +5,20 @@ import { ArrowClockwise16Regular, Globe20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { localeAtom, translateAtom } from '../../../i18n/locale.ts';
+import { KeySpinner } from '../../../kit/KeySpinner.tsx';
 import { useService } from '../../../kit/useService.ts';
 import { useSuppressibleTip } from '../../../kit/useSuppressibleTip.ts';
 import { LyricsPlayer } from '../../../lyrics/LyricsPlayer.tsx';
 import { LyricsPrivacy } from '../../../lyrics/LyricsPrivacy.tsx';
 import type { LyricsClockFace } from '../../../lyrics/lyricsDriver.ts';
+import { InstrumentalNote } from '../../../lyrics/InstrumentalNote.tsx';
 import { lyricsEmpty } from '../../../lyrics/lyricsEmpty.ts';
 import { lyricsKey } from '../../../lyrics/lyricsService.ts';
 import { lyricsPrefsKey } from '../../../lyrics/lyricsPrefs.ts';
 import { lyricsMotionKey } from '../../../lyrics/lyricsMotion.ts';
 import { lyricsDisplayKey } from '../../../lyrics/lyricsDisplay.ts';
 import { lyricsCandidateId } from '../../../lyrics/lyricsSearchSession.ts';
+import { lyricsSignalAtom } from '../../../lyrics/lyricsSignal.ts';
 import { reducedMotionAtom } from '../../../motion/reducedMotion.ts';
 import { CURVE, DURATION_MS, motionDuration } from '../../../motion/timing.ts';
 import { colorSchemeAtom } from '../../../theme/colorScheme.ts';
@@ -116,6 +119,7 @@ export function LyricsPage(props: LyricsPageProps) {
     return () => animations.forEach((animation) => animation?.cancel());
   }, [ready?.content, reduced]);
   const { loading } = empty;
+  const signal = useAtomValueRawSync(lyricsSignalAtom);
   const retry = empty.retry === 'playback' ? props.onRetryPlayback : service.refresh;
   const navigate = (id: 'lyricsSearch' | 'lyricsDetails' | 'lyricsTiming') =>
     card.history.navigate({ id, subject });
@@ -235,6 +239,8 @@ export function LyricsPage(props: LyricsPageProps) {
           <div className={styles.empty}>
             {loading ? (
               <Spinner size="small" label={t(empty.message)} />
+            ) : empty.message === 'song.instrumental' ? (
+              <InstrumentalNote size={32} />
             ) : (
               <p role="status">{t(empty.message)}</p>
             )}
@@ -280,7 +286,16 @@ export function LyricsPage(props: LyricsPageProps) {
         aria-hidden={!controlsVisible || undefined}
       >
         <NavKeyTray>
-          {ready && <LyricsSourceMark source={ready.source} />}
+          {ready ? (
+            <LyricsSourceMark source={ready.source} />
+          ) : (
+            loading && (
+              // 取歌词期间先占住标识的位置，旁边的开关不随它左右移动
+              <span className={mergeClasses(styles.source, styles.waiting)} aria-hidden>
+                {signal.kind === 'searching' && <KeySpinner />}
+              </span>
+            )
+          )}
           {onlineSwitch}
         </NavKeyTray>
         {props.saveNotice}

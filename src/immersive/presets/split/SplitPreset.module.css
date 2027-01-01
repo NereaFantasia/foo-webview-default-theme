@@ -1,7 +1,7 @@
 /* 预设 1「分栏」的框：封面列 0.45、侧栏 0.55，侧栏收起时封面列占满整宽。尺寸与间隔由模板写进来的变量给
    （`splitLayout.ts`），这里不写字面像素。
 
-   表面：背景每帧在变，行与键静止时透明；歌词工具条及其弹出的面板、队列与历史页的列头药丸用毛玻璃（Acrylic，帧率守门
+   表面：背景每帧在变，行与键静止时透明；歌词工具及其弹出的面板、队列与历史页的列头药丸用毛玻璃（Acrylic，帧率守门
    跳闸后降成近实底）；队列与历史页的列只在半透明的底后面做模糊，不着色，跳闸后去掉模糊。外框给元素的那一组
    表面变量由根上的 `SurfaceFrame` 给；播放与评分取强调色（`--accent`）。 */
 .split {
@@ -23,7 +23,7 @@
 }
 
 /* 封面列：整组的上沿由 `stackOf` 算好写进 `--split-stack-top`（垂直居中，至少让开控制层），不靠 flex 居中，
-   歌词工具条与队列、历史页的列用的是同一个数 */
+   队列、历史页的列用的是同一个数 */
 .column {
   display: flex;
   align-items: flex-start;
@@ -182,7 +182,7 @@
 }
 
 /* 进场只填充到开始前（backwards）：播完就不再有动画作用在这一层上。填充到结束后（both）的不透明度与缩放动画
-   会一直留着，里面的 `backdrop-filter`（歌词工具条的 Acrylic）因此取不到背后的背景，模糊就丢了 */
+   会一直留着，里面的 `backdrop-filter`（歌词工具的 Acrylic）因此取不到背后的背景，模糊就丢了 */
 .side[data-phase='enter'] {
   animation:
     side-grow calc(var(--motion-normal) / var(--split-speed)) var(--motion-curve-point-to-point)

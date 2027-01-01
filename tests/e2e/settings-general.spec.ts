@@ -147,9 +147,9 @@ test('正在用的外部语言文件被移走：再进设置页，下拉框仍�
     },
   });
   await settings.choose('界面语言', '日本語');
-  // 语言包里只有「复制」一个键，分区名回落到中文；带这个键的按钮在「关于」的版本卡上
+  // 语言包里只有「复制」一个键，分区名回落到中文；带这个键的按钮在「关于」的诊断信息上
   await settings.show('关于');
-  await expect(page.getByRole('button', { name: 'コピー 版本' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'コピー 诊断信息' })).toBeVisible();
 
   settings.host.answer('file.list', listed([]));
   await clickSideButton(page, 'back');
@@ -319,8 +319,7 @@ test('没有宿主：靠宿主生效的几项禁用并写明原因，语言与�
 
   // 「版本」与「致谢」在「关于」
   await settings.show('关于');
-  await expect(settings.card('版本')).toContainText(NEEDS_HOST);
-  await expect(page.getByRole('button', { name: '复制 版本' })).toBeDisabled();
+  await expect(page.locator('[data-settings-item="版本"]')).toContainText(NEEDS_HOST);
   await settings.expand('致谢');
   await expect(page.locator('[data-settings-credit]').first()).toBeDisabled();
   await expect(page.locator('[data-settings-expander]').filter({ hasText: '致谢' })).toContainText(

@@ -71,6 +71,25 @@ export function LinkRow({
   );
 }
 
+/** 控件由使用方给的一行：标签在左，控件在右 */
+export function FieldRow({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: (labelId: string) => ReactNode;
+}) {
+  const labelId = useId();
+  return (
+    <div className={styles.row} data-setting-row>
+      <span id={labelId} className={styles.label}>
+        {label}
+      </span>
+      {children(labelId)}
+    </div>
+  );
+}
+
 /** 开关行：标签在左，开关在右；`marker` 写成 `data-setting`，给要定位这一行的人用 */
 export function SwitchRow({
   label,

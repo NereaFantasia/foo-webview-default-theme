@@ -1,7 +1,7 @@
 export const libraryMirrorZhCN = {
   'libraryMirror.title': '媒体库缓存',
-  'libraryMirror.usageOne': '{count} 首 · {size} MiB',
-  'libraryMirror.usage': '{count} 首 · {size} MiB',
+  'libraryMirror.usageOne': '{count} 首，共 {size} MiB',
+  'libraryMirror.usage': '{count} 首，共 {size} MiB',
   'libraryMirror.building': '正在建立缓存',
   'libraryMirror.loading': '正在读取缓存',
   'libraryMirror.readFailed': '媒体库缓存读取失败',

@@ -4,6 +4,7 @@ import { bindService } from '../../../../src/kit/serviceKey.ts';
 import { browserPanelKey } from '../../../../src/nav/browserPanel.ts';
 import { stubBrowserPanel } from '../../../fixtures/browserPanelStub.ts';
 import { startSceneEnv } from '../../../fixtures/sceneEnv.ts';
+import { startSceneLyrics } from '../../../fixtures/sceneLyrics.ts';
 
 const KEY = /<button[^>]*data-settings-key[^>]*>/;
 const EXIT = /<button[^>]*aria-keyshortcuts="Escape"[^>]*>/;
@@ -13,9 +14,16 @@ const AWAY = /<div[^>]*data-away[^>]*inert[^>]*>|<div[^>]*inert[^>]*data-away[^>
 /** 设置键所在的圆 */
 const SETTINGS_TRAY = /<div[^>]*data-key-shell[^>]*>(?=<button[^>]*data-settings-key)/;
 
+/** 设置键进入编辑时要记下歌词偏好，环境里另装歌词服务 */
+async function startControlsEnv() {
+  const env = await startSceneEnv();
+  await startSceneLyrics(env, null);
+  return env;
+}
+
 describe('ImmersiveControls', () => {
   it('设置键在退出键左边；退出键的名字不带快捷键', async () => {
-    const env = await startSceneEnv();
+    const env = await startControlsEnv();
     const html = env.render(<ImmersiveControls shell={null} shown onFocusWithin={() => {}} />);
     const settings = html.indexOf('data-settings-key');
     expect(settings).toBeGreaterThanOrEqual(0);
@@ -24,7 +32,7 @@ describe('ImmersiveControls', () => {
   });
 
   it('设置键有名字，是普通的键：没有菜单，也没有按下态', async () => {
-    const env = await startSceneEnv();
+    const env = await startControlsEnv();
     const html = env.render(<ImmersiveControls shell={null} shown onFocusWithin={() => {}} />);
     const key = html.match(KEY)?.[0] ?? '';
     expect(key).toMatch(/aria-label="(Settings|设置)"/);
@@ -33,7 +41,7 @@ describe('ImmersiveControls', () => {
   });
 
   it('浏览键排在最前；面板开着是按下态，面板用不了时不出', async () => {
-    const env = await startSceneEnv();
+    const env = await startControlsEnv();
     const closed = env.render(<ImmersiveControls shell={null} shown onFocusWithin={() => {}} />);
     expect(closed.indexOf('data-settings-key')).toBeGreaterThan(closed.indexOf('data-browse-key'));
     expect(closed.match(BROWSE)?.[0]).toMatch(/aria-label="(Browse library|浏览媒体库)"/);
@@ -49,7 +57,7 @@ describe('ImmersiveControls', () => {
   });
 
   it('编辑时别的键让位，设置键留着给面板展开与缩回，但不接指针与焦点；不在编辑时都在', async () => {
-    const env = await startSceneEnv();
+    const env = await startControlsEnv();
     const editing = env.render(
       <ImmersiveControls shell={null} shown editing onFocusWithin={() => {}} />,
     );
@@ -62,7 +70,7 @@ describe('ImmersiveControls', () => {
   });
 
   it('藏起时整层带 data-hidden，显示时没有', async () => {
-    const env = await startSceneEnv();
+    const env = await startControlsEnv();
     const hidden = env.render(
       <ImmersiveControls shell={null} shown={false} onFocusWithin={() => {}} />,
     );

@@ -10,7 +10,6 @@ export const foldersEn = {
   'folders.pins': 'Pinned folders',
   'folders.pin': 'Pin folder',
   'folders.unpin': 'Unpin folder',
-  'folders.current': 'Current folder · {name}',
   'folders.path': 'Folder path',
   'folders.enter': 'Open folder {name}',
   'folders.listView': 'List',

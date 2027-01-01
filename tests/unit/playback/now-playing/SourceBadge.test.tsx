@@ -172,7 +172,7 @@ it('放的是已下载的文件时写文件自己的格式，不画平台的徽�
   expect(badge(false).platform).toBe(true);
   expect(badge(true).platform).toBe(false);
   expect(badge(true).text).toContain('ALAC');
-  expect(badge(true).text).toContain('24/48');
+  expect(badge(true).text).toContain('24 bit / 48 kHz');
 });
 
 describe('音质菜单顶部的版本标识', () => {

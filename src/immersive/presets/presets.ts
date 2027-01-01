@@ -11,14 +11,27 @@ import { bleedHandles } from './bleed/bleedHandles.ts';
 import { BLEED_MIN_SIZE } from './bleed/bleedLayout.ts';
 import { BLEED_SCHEMA } from './bleed/bleedOptions.ts';
 import { BLEED_PANEL } from './bleed/bleedPanel.ts';
+import { FocusPreset } from './focus/FocusPreset.tsx';
+import { FOCUS_SCHEMA } from './focus/focusOptions.ts';
 import { SplitPreset } from './split/SplitPreset.tsx';
 import { SPLIT_MIN_SIZE, sidebarFits } from './split/splitLayout.ts';
 
 type Size = Pick<SceneFrame, 'width' | 'height'>;
 
-/** 预设注册条目；封装模板组件、朝向约束、最小尺寸要求及侧栏容纳判据 */
-export interface PresetEntry {
+/** 一种版式的模板与它的可调项；`id` 是可调项的存档键 */
+export interface SceneLayoutEntry {
   readonly id: string;
+  readonly Template: ComponentType<PresetTemplateProps>;
+  /** 可调项声明；没有可调项的给空表。存档按它校验，面板按它画控件 */
+  readonly schema: OptionSchema;
+  /** 几组可调项；编辑面板里一组是一个内页 */
+  readonly panel: readonly PanelGroup[];
+  /** 设置编辑里在画面上直接拖的拖柄与手势；没有就只在面板里调 */
+  readonly handles?: (input: HandleInput) => EditHandles;
+}
+
+/** 预设注册条目；封装模板组件、朝向约束、最小尺寸要求及侧栏容纳判据 */
+export interface PresetEntry extends SceneLayoutEntry {
   /** 编辑面板里布局单选显示的名字 */
   readonly name: MessageKey;
   /** 适用屏幕朝向 */
@@ -27,13 +40,6 @@ export interface PresetEntry {
   readonly minSize: { readonly width: number; readonly height: number };
   /** 判定当前窗口规格是否容纳侧栏展示，超出则版式回退至居中模式 */
   sidebarFits(frame: Size): boolean;
-  readonly Template: ComponentType<PresetTemplateProps>;
-  /** 可调项声明；没有可调项的预设给空表。存档按它校验，面板按它画控件 */
-  readonly schema: OptionSchema;
-  /** 这个预设的几组可调项；编辑面板里一组是一个内页 */
-  readonly panel: readonly PanelGroup[];
-  /** 设置编辑里在画面上直接拖的拖柄与手势；没有就只在面板里调 */
-  readonly handles?: (input: HandleInput) => EditHandles;
   /** 编辑面板里布局单选的缩略图，铺满所在的方框 */
   readonly Preview: ComponentType;
 }
@@ -62,6 +68,15 @@ const BLEED: PresetEntry = {
   panel: BLEED_PANEL,
   handles: bleedHandles,
   Preview: BleedThumb,
+};
+
+/** 聚焦歌词：由顶栏的键进出，临时替代选中的预设，不列在布局单选里 */
+export const FOCUS: SceneLayoutEntry = {
+  id: 'focus',
+  Template: FocusPreset,
+  schema: FOCUS_SCHEMA,
+  // 编辑面板另有专门的首层与内页，见 `FocusSection.tsx`
+  panel: [],
 };
 
 /** 预设注册列表；首项为通用兜底默认预设 */

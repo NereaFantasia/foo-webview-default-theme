@@ -1,4 +1,4 @@
-import { AUDIBLE_HERTZ } from '../../track/info/spectrogram.ts';
+import { AUDIBLE_HERTZ, SPECTROGRAM_COLUMNS } from '../../track/info/spectrogram.ts';
 import { createDrMeter } from './drMeter.ts';
 import { createBlockMeter, integratedLoudness, loudnessRange } from './loudnessMeter.ts';
 import { createPeakMeter, type Peaks } from './peakMeter.ts';
@@ -106,7 +106,7 @@ function dynamicsMeasure(): PcmMeasure {
   };
 }
 
-export const SPECTROGRAM_COLUMNS = 1280;
+export { SPECTROGRAM_COLUMNS };
 /** 听得见的范围里至少有这么多行，频点不够时除外 */
 const AUDIBLE_ROWS = 512;
 

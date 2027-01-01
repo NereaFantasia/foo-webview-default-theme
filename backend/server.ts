@@ -42,6 +42,8 @@ import {
 import {
   ANALYSIS_CACHE_ACTIONS,
   ANALYSIS_CACHE_BODY_LIMIT,
+  SPECTROGRAM_BODY_LIMIT,
+  type AnalysisCacheKind,
   type AnalysisCacheAction,
 } from '../src/server/analysisCacheProtocol.ts';
 import {
@@ -227,18 +229,23 @@ export async function startBackend(options: BackendOptions): Promise<BackendServ
     request: IncomingMessage,
     response: ServerResponse,
     action: AnalysisCacheAction,
+    kind: AnalysisCacheKind,
   ): Promise<void> {
     try {
+      const limit =
+        kind === 'spectrogram' && action === 'put'
+          ? SPECTROGRAM_BODY_LIMIT
+          : ANALYSIS_CACHE_BODY_LIMIT;
       let size = 0;
       const chunks: Buffer[] = [];
       for await (const chunk of request) {
         const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
         size += bytes.length;
-        if (size > ANALYSIS_CACHE_BODY_LIMIT) return respond(response, 413);
+        if (size > limit) return respond(response, 413);
         chunks.push(bytes);
       }
       const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-      respond(response, 200, analysisCache.request(action, body));
+      respond(response, 200, analysisCache.request(action, body, kind));
     } catch (error) {
       respond(response, 400, {
         error: error instanceof Error ? error.message : '整轨分析缓存请求失败',
@@ -499,11 +506,12 @@ export async function startBackend(options: BackendOptions): Promise<BackendServ
       void coverRequest(request, response, coverAction);
       return;
     }
+    const kind = request.url?.startsWith('/spectrogram/') ? 'spectrogram' : 'analysis';
     const analysisAction = ANALYSIS_CACHE_ACTIONS.find(
-      (item) => request.url === `/analysis/${item}`,
+      (item) => request.url === `/${kind}/${item}`,
     );
     if (request.method === 'POST' && analysisAction) {
-      void analysisRequest(request, response, analysisAction);
+      void analysisRequest(request, response, analysisAction, kind);
       return;
     }
     const detailsAction = DOWNLOAD_DETAILS_ACTIONS.find(

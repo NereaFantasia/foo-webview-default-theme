@@ -13,7 +13,11 @@ interface TimedLine extends LyricsCue {
   readonly background: boolean;
 }
 
-function wordText(word: LyricWord, display: LyricsDisplay): string {
+/** 一个词显示出来的文字：按设置屏蔽不雅词 */
+export function lyricWordText(
+  word: LyricWord,
+  display: Pick<LyricsDisplay, 'maskMode' | 'maskChar'>,
+): string {
   if (!word.obscene || !display.maskMode) return word.word;
   const letters = Array.from(word.word);
   const ink = letters.flatMap((letter, index) => (/\S/u.test(letter) ? [index] : []));
@@ -38,7 +42,7 @@ export function createLyricsTimeline(
     .sort((a, b) => a.line.startTime - b.line.startTime);
   const rows: TimedLine[] = sorted.map(({ line, index }, at) => {
     const next = sorted.slice(at + 1).find((item) => item.line.startTime > line.startTime);
-    const raw = line.words.map((word) => wordText(word, display)).join('');
+    const raw = line.words.map((word) => lyricWordText(word, display)).join('');
     return {
       id: String(index),
       start: line.startTime,

@@ -58,6 +58,7 @@ import { BackgroundThumb } from './thumbnails/BackgroundThumb.tsx';
 import { useHostAbsent } from './useHostAbsent.ts';
 import { useSettingsLayout } from './useSettingsLayout.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
+import { FACT_GAP } from '../kit/factGap.ts';
 
 const EFFECT_LABELS: Readonly<Record<BackdropEffect, MessageKey>> = {
   none: 'settings.backdropNone',
@@ -147,7 +148,7 @@ function ImageRow() {
         absent
           ? t('settings.needsHost')
           : (failure ??
-            `${prefs.imageName || t('settings.backgroundImageEmpty')} · ${t('settings.backgroundImageLimits')}`)
+            `${prefs.imageName || t('settings.backgroundImageEmpty')}${FACT_GAP}${t('settings.backgroundImageLimits')}`)
       }
       error={failure !== undefined}
     >

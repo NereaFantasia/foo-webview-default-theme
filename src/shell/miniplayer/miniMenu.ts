@@ -22,6 +22,7 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../../host/hostCall.ts';
 import type { MiniPage } from '../../host/miniPlayerPrefs.ts';
 import { translateAtom } from '../../i18n/locale.ts';
+import type { Translate } from '../../i18n/translate.ts';
 import type { ContextMenuEntry } from '../../kit/context-menu/contextMenuItems.ts';
 import type { Store } from '../../kit/store.ts';
 import type { LyricsDisplay } from '../../lyrics/lyricsDisplay.ts';
@@ -98,21 +99,21 @@ type Item = (id: string, run: () => unknown, look: MenuItem) => MenuItem;
  * 把页面菜单的各项换成宿主菜单的。宿主的菜单没有悬停提示，置灰的原因接在名称后面；一行也只能有一个动作，
  * 命令右侧展开的子菜单另起一行
  */
-function hostItems(item: Item, entries: readonly ContextMenuEntry[]): MenuItem[] {
+function hostItems(t: Translate, item: Item, entries: readonly ContextMenuEntry[]): MenuItem[] {
   return entries.flatMap((entry): MenuItem[] => {
     if (entry.kind === 'separator') return [SEPARATOR];
     if (entry.kind === 'status') return [{ label: entry.label, enabled: false }];
     const note = entry.disabled ? (entry.detail ?? entry.reason) : undefined;
     const look: MenuItem = {
-      label: note ? `${entry.label} · ${note}` : entry.label,
+      label: note ? t('common.qualified', { name: entry.label, note }) : entry.label,
       iconSvg: entry.icon && menuIconOf(entry.icon.type),
       enabled: !entry.disabled,
     };
     if (entry.kind === 'submenu')
-      return [{ id: entry.id, ...look, submenu: hostItems(item, entry.items) }];
+      return [{ id: entry.id, ...look, submenu: hostItems(t, item, entry.items) }];
     return [
       item(entry.id, entry.onSelect, { ...look, checked: entry.checked }),
-      ...(entry.branch ? hostItems(item, [entry.branch]) : []),
+      ...(entry.branch ? hostItems(t, item, [entry.branch]) : []),
     ];
   });
 }
@@ -284,7 +285,7 @@ export async function openMiniMenu(
         enabled: track !== null,
       }),
     ],
-    hostItems(item, [...send, ...album, ...artist, ...station]),
+    hostItems(t, item, [...send, ...album, ...artist, ...station]),
     [
       ...(glow
         ? [toggle('glow', t('settings.playerSpectrum'), Lightbulb16Regular, glow.on, glow.toggle)]
@@ -344,9 +345,9 @@ export async function openMiniQueueMenu(
             }),
           ]),
     ],
-    hostItems(item, [...send, ...favorite]),
+    hostItems(t, item, [...send, ...favorite]),
     // 「恢复原队列」作用于整个队列，不放在一行的菜单里
-    hostItems(item, [...album, ...artist, ...station.filter(({ id }) => id !== 'radio-return')]),
+    hostItems(t, item, [...album, ...artist, ...station.filter(({ id }) => id !== 'radio-return')]),
     remove
       ? [
           item('remove', () => run(remove), {

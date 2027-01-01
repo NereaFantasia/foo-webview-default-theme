@@ -20,6 +20,9 @@
 .stats:empty {
   display: none;
 }
+.fact + .fact {
+  margin-inline-start: var(--spacingHorizontalS);
+}
 .count {
   display: inline-flex;
   align-items: center;

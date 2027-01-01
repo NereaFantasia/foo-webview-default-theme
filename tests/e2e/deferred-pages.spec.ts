@@ -129,9 +129,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(reload).toBeVisible();
     await page.unroute(IMMERSIVE_MODULE);
     await reload.click();
-    await expect(page.locator(ENTRY)).toBeVisible();
+    // 重新加载后回到刷新前的沉浸视图，退出后再从入口打开一次
+    const view = page.getByRole('region', { name: '正在播放' });
+    await expect(view).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(view).toHaveCount(0);
     await page.locator(ENTRY).click();
-    await expect(page.getByRole('region', { name: '正在播放' })).toBeVisible();
+    await expect(view).toBeVisible();
     // 故意中断的模块请求会写一条网络错误；不能另有未处理的导入或渲染异常。
     expect(errors).toEqual(['Failed to load resource: net::ERR_FAILED']);
   });

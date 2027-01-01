@@ -29,6 +29,12 @@
   color: var(--text-secondary);
 }
 
+/* 与标识同宽 */
+.waiting {
+  box-sizing: content-box;
+  width: 16px;
+}
+
 .body,
 .animation {
   min-height: 0;

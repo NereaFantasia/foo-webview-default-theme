@@ -109,6 +109,7 @@
   min-height: 32px;
 }
 
-:global(body:has([data-update-relay])) :global([data-caption-keys]) {
+/* 标记写在根元素上。改用 `body:has()` 判断时，页面插入任何元素都可能触发整页样式重算 */
+:global([data-update-relay]) :global([data-caption-keys]) {
   visibility: hidden;
 }

@@ -49,7 +49,7 @@ describe('places', () => {
     expect(placeName({ id: 'artists', subject: 'Nujabes' }, t)).toBe('Nujabes');
     expect(placeName({ id: 'search', subject: 'feather' }, t)).toBe('feather');
     const albums = searchSubject({ text: 'feather', category: 'albums', scope: 'online' });
-    expect(placeName({ id: 'search', subject: albums }, t)).toBe('feather · 专辑');
+    expect(placeName({ id: 'search', subject: albums }, t)).toBe('feather（专辑）');
     expect(placeName({ id: 'playlist', subject: '0:Rock' }, t)).toBe('播放列表');
   });
 

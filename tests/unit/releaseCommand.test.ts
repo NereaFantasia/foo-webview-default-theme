@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   write: vi.fn(),
   copy: vi.fn(),
   verify: vi.fn(),
+  verifyPlugin: vi.fn(),
+}));
+vi.mock('../../scripts/release/plugin-artifacts.mjs', () => ({
+  verifyPluginArtifacts: mocks.verifyPlugin,
 }));
 vi.mock('node:child_process', () => ({ spawnSync: mocks.git }));
 vi.mock('node:fs', async (original) => ({
@@ -446,6 +450,22 @@ describe('CNB 发布命令', () => {
       ['push', 'origin', 'nightly'],
     ]);
     expect(gitArgs().flat()).not.toContain('main');
+  });
+
+  it('组件的每日构建按自己的渠道核对，也只写每日构建的分支', async () => {
+    mocks.args.push('--nightly', '--plugin');
+    const tag = 'plugin-2.5.0-nightly.2026123101-win-x64';
+    mocks.verifyPlugin.mockResolvedValue({ ...(await mocks.verify()), tag });
+    const { calls } = network();
+    await expect(command()).resolves.toBeUndefined();
+    expect(mocks.verifyPlugin).toHaveBeenCalledWith(
+      'artifacts',
+      expect.objectContaining({ nightly: true }),
+    );
+    expect(
+      calls.find((call) => call.url.endsWith('/-/releases') && call.method === 'POST')?.body,
+    ).toMatchObject({ tag_name: tag, prerelease: true });
+    expect(gitArgs().filter((args) => args[0] === 'push')).toEqual([['push', 'origin', 'nightly']]);
   });
 
   it('线上已有每日构建的分支时接着它提交', async () => {

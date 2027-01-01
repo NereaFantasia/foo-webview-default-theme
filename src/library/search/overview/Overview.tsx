@@ -8,7 +8,11 @@ import {
   type ReactNode,
 } from 'react';
 import { useElementWidth } from '../../../kit/useElementWidth.ts';
-import { STANDARD_TILE_METRICS, STANDARD_TILE_SIZE } from '../../cover-tile/tileGeometry.ts';
+import {
+  STANDARD_TILE_METRICS,
+  STANDARD_TILE_SIZE,
+  tilesPerRow,
+} from '../../cover-tile/tileGeometry.ts';
 import { ARTIST_GRID_SHAPE } from '../../cover-tile/ObjectTile.tsx';
 import { HomeRail, RailPagerContext, TILE_VARS } from '../../home/HomeRail.tsx';
 import { peekShape, RAIL_GAP, railLayout } from '../../home/homeRail.ts';
@@ -119,6 +123,7 @@ export function TileRail<T>({
   title,
   items,
   size = STANDARD_TILE_SIZE,
+  aligned = false,
   loading = false,
   onOpen,
   keyOf,
@@ -130,6 +135,8 @@ export function TileRail<T>({
   readonly items: readonly T[];
   /** 图块的目标边长，CSS 像素 */
   readonly size?: number;
+  /** 图块与目标边长相同、铺满整行的封面网格同宽，一屏正好整数张；放在这样的网格上方时各列对齐 */
+  readonly aligned?: boolean;
   /** 里面是占位：标题不可点，也不出翻页键 */
   readonly loading?: boolean;
   onOpen?(): void;
@@ -140,13 +147,15 @@ export function TileRail<T>({
   const [width, setWidth] = useState(INITIAL_WIDTH);
   const measure = useElementWidth<HTMLDivElement>(setWidth);
   const faces = useContext(FacesHeightContext)?.height ?? 0;
-  const matched = faces - STANDARD_TILE_METRICS.textHeight;
+  const matched = aligned
+    ? (width + RAIL_GAP) / tilesPerRow(width, size, RAIL_GAP) - RAIL_GAP
+    : faces - STANDARD_TILE_METRICS.textHeight;
   const shape = useMemo(
     () =>
-      matched > size
+      aligned || matched > size
         ? { min: matched, max: matched, per: 1 }
         : peekShape(width, items.length, size),
-    [width, items.length, size, matched],
+    [width, items.length, size, aligned, matched],
   );
   if (!items.length) return null;
   const side = railLayout(width, items.length, shape, RAIL_GAP).width;

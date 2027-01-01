@@ -1,7 +1,7 @@
 import type { Track } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
-import { evalBatchRows } from '../host/evalBatchRows.ts';
+import { eachEvalBatch } from '../host/evalBatchRows.ts';
 import { onLibraryChanged, trackPathOf, type LibraryEventsFace } from '../host/libraryContract.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
@@ -30,8 +30,6 @@ export function isTrackFieldId(value: string): value is TrackFieldId {
   return FIELD_IDS.some((id) => id === value);
 }
 
-/** 一次请求带的曲目数；一页行不过百，几屏滚动的量一次取完 */
-const BATCH = 200;
 /** 字段间的分隔：不会出现在标签值里的控制字符，注释这类多行文本里竖线与换行都可能有 */
 const SEPARATOR = '\u001f';
 
@@ -78,31 +76,30 @@ export function startTrackFields(store: Store, host: TrackFieldsFace = fb): Trac
     try {
       for (let next = queue.shift(); next && !disposed; next = queue.shift()) {
         const mine = generation;
-        for (let at = 0; at < next.paths.length && !disposed && mine === generation; at += BATCH) {
-          const paths = next.paths.slice(at, at + BATCH);
-          const pattern = next.fields.map((field) => TRACK_FIELD_PATTERNS[field]).join(`$char(31)`);
-          const rows = await evalBatchRows(host, pattern, paths);
-          if (disposed || mine !== generation) break;
-          if (!rows) {
-            // 整批没答上：让这批能被下次画面变化再问，不留成「已问过」
-            for (const path of paths)
-              for (const field of next.fields) asked.get(path)?.delete(field);
-            continue;
-          }
+        const { paths, fields } = next;
+        const current = () => !disposed && mine === generation;
+        const pattern = fields.map((field) => TRACK_FIELD_PATTERNS[field]).join(`$char(31)`);
+        let read = 0;
+        const done = await eachEvalBatch(host, pattern, paths, current, (rows, from) => {
           rows.forEach((row, index) => {
-            const path = paths[index];
+            const path = paths[from + index];
             if (path === undefined || !row?.success || row.infoAvailable === false) return;
             const parts = (row.result ?? '').split(SEPARATOR);
             // 每次换一个新对象：表格的行按属性比较，原地改了它看不出值到了
             const found: Partial<Record<TrackFieldId, string>> = { ...values.get(path) };
-            next.fields.forEach((field, position) => {
+            fields.forEach((field, position) => {
               const text = parts[position];
               if (text) found[field] = text;
             });
             values.set(path, found);
           });
+          read = from + rows.length;
           bump();
-        }
+        });
+        // 没答上的：让它们能被下次画面变化再问，不留成「已问过」
+        if (!done && current())
+          for (const path of paths.slice(read))
+            for (const field of fields) asked.get(path)?.delete(field);
       }
     } finally {
       running = false;

@@ -2,6 +2,8 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { atom } from 'jotai/vanilla';
 import { log } from '../diagnostics/eventLog.ts';
 import { hostCommand, settle } from '../host/hostCall.ts';
+import { REQUIRED_HOST_VERSION, versionAtLeast } from '../host/hostInfo.ts';
+import { isNightlyPlugin } from '../kit/nightlyVersion.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
 import type { BackendConnection } from '../server/backendConnection.ts';
@@ -9,6 +11,8 @@ import { readPluginStatus, type PluginTransactionStatus } from '../server/plugin
 import type { BackendBootstrap, BackendStatus } from './backendBootstrap.ts';
 import {
   BUILT_IN_KEYS,
+  NIGHTLY_KEYS,
+  compareVersions,
   isSha256,
   sha256,
   type PluginCandidate,
@@ -26,12 +30,8 @@ import {
 } from './pluginRelease.ts';
 import { fetchVerified, type ReleaseHttp, type StepProgress } from './releaseFetch.ts';
 import { templateFiles, type TemplateFileHost, type TemplateFiles } from './templateFiles.ts';
-import {
-  EFFECTIVE_UPDATE_MODE,
-  type UpdaterOptions,
-  type UpdaterService,
-  type UpdatePublication,
-} from './updater.ts';
+import { EFFECTIVE_UPDATE_MODE } from './updatePrefs.ts';
+import { type UpdaterOptions, type UpdaterService, type UpdatePublication } from './updater.ts';
 import { startUpdateRelay } from './updateRelay.ts';
 import { loadPointer } from './updateState.ts';
 
@@ -39,6 +39,8 @@ interface PluginOffer {
   readonly candidate: PluginCandidate;
   readonly release: PluginRelease;
   readonly text: string;
+  /** 正在用每日构建，这是可以换回的正式版，版本号更低 */
+  readonly rollback: boolean;
 }
 export type PluginUpdateStatus =
   | { readonly phase: 'off' | 'checking' | 'current' }
@@ -50,10 +52,14 @@ export type PluginUpdateStatus =
       readonly staged?: true;
       /** 上一次安装没有完成的原因，直到下一次安装开始才清除 */
       readonly failure?: string;
+      /** 正在用每日构建，这是可以换回的正式版，版本号更低 */
+      readonly rollback?: true;
     }
   | { readonly phase: 'downloading'; readonly version: string; readonly progress?: StepProgress }
   | { readonly phase: 'preparing' | 'restarting'; readonly version: string }
-  | { readonly phase: 'blocked'; readonly reason: 'backend' | 'pending' | 'compatibility' }
+  | { readonly phase: 'blocked'; readonly reason: 'backend' | 'compatibility' }
+  /** 等已下载的主题重启生效；`version` 是之后可以更新到的组件，没有更新时省略 */
+  | { readonly phase: 'blocked'; readonly reason: 'pending'; readonly version?: string }
   | { readonly phase: 'transaction'; readonly transaction: PluginTransactionStatus }
   | { readonly phase: 'failed'; readonly detail: string; readonly directory?: string };
 
@@ -70,6 +76,7 @@ export interface PluginUpdateHost {
 interface PluginUpdaterOptions {
   readonly host?: PluginUpdateHost;
   readonly keys?: readonly PublishedKey[];
+  readonly nightlyKeys?: readonly PublishedKey[];
   readonly pause?: () => Promise<void>;
   /** 同 `UpdaterOptions` 的 `leaving`，用于退出 foobar2000 安装组件 */
   readonly leaving?: UpdaterOptions['leaving'];
@@ -114,6 +121,7 @@ export function startPluginUpdater(
 ) {
   const host = options.host ?? fb;
   const keys = options.keys ?? BUILT_IN_KEYS;
+  const nightlyKeys = options.nightlyKeys ?? NIGHTLY_KEYS;
   const pause = options.pause ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
   const leaving = options.leaving ?? ((quit) => quit());
   const status = atom<PluginUpdateStatus>({ phase: 'off' });
@@ -139,7 +147,13 @@ export function startPluginUpdater(
     sha256: selected.candidate.sha256,
     ...(ready ? { staged: true as const } : {}),
     ...(failure === null ? {} : { failure }),
+    ...(selected.rollback ? { rollback: true as const } : {}),
   });
+  function verify(text: string, revokedKeys: readonly string[]): Promise<PluginRelease> {
+    const valid = (list: readonly PublishedKey[]) =>
+      list.filter((key) => !revokedKeys.includes(key.keyId));
+    return verifyPluginRelease(text, valid(keys), valid(nightlyKeys));
+  }
   /** 事务失败或取消时记一条日志，并留下原因，让之后的「可更新」状态带上它 */
   function noteTransaction(value: PluginTransactionStatus): void {
     if (value.phase === 'committed') failure = null;
@@ -266,15 +280,33 @@ export function startPluginUpdater(
       staging = null;
     });
   }
+  /** 换回时不提供低于主题要求的组件，换上之后主题起不来 */
+  function select(
+    publication: UpdatePublication,
+    candidates: readonly PluginCandidate[],
+    local: PluginInstalled,
+    failed: readonly string[],
+  ): PluginCandidate | null {
+    return selectPluginCandidate(
+      candidates.filter(
+        (item) =>
+          compareVersions(item.version, local.plugin) === 1 ||
+          versionAtLeast(item.version, REQUIRED_HOST_VERSION),
+      ),
+      local,
+      failed,
+      publication.nightly === null,
+    );
+  }
   async function findOffer(
     publication: UpdatePublication,
     local: PluginInstalled,
     failed: readonly string[],
     check: () => void,
   ): Promise<PluginOffer | null> {
-    const candidates = [...publication.payload.plugins];
+    const candidates = [...publication.plugins];
     while (candidates.length) {
-      const candidate = selectPluginCandidate(candidates, local, failed);
+      const candidate = select(publication, candidates, local, failed);
       if (!candidate) return null;
       candidates.splice(candidates.indexOf(candidate), 1);
       const fetched = await fetchVerified(host.http, candidate.url, {
@@ -284,14 +316,17 @@ export function startPluginUpdater(
       check();
       if (!fetched.ok) throw new Error(`插件发行清单下载失败：${fetched.problem}`);
       const text = new TextDecoder('utf-8', { fatal: true }).decode(fetched.value);
-      const release = await verifyPluginRelease(
-        text,
-        keys.filter((key) => !publication.revokedKeys.includes(key.keyId)),
-      );
+      const release = await verify(text, publication.revokedKeys);
       check();
       if (release.version !== candidate.version || release.arch !== candidate.arch)
         throw new Error('插件发行清单与候选不一致');
-      if (pluginFits(release, local)) return { candidate, release, text };
+      if (pluginFits(release, local))
+        return {
+          candidate,
+          release,
+          text,
+          rollback: compareVersions(release.version, local.plugin) === -1,
+        };
     }
     return null;
   }
@@ -309,7 +344,7 @@ export function startPluginUpdater(
       const service = store.get(backend.status).phase;
       if (service !== 'ready')
         return show(
-          service !== 'unsupported' && store.get(updater.publication)?.payload.plugins.length
+          service !== 'unsupported' && store.get(updater.publication)?.plugins.length
             ? { phase: 'blocked', reason: 'backend' }
             : { phase: 'off' },
         );
@@ -326,18 +361,25 @@ export function startPluginUpdater(
         }
       }
       const publication = store.get(updater.publication);
-      if (!publication?.payload.plugins.length)
+      if (!publication?.plugins.length)
         return show(transaction ? { phase: 'transaction', transaction } : { phase: 'off' });
       const pointer = await loadPointer(files);
-      if (
+      const pending =
         pointer.frontend.pending !== undefined ||
-        !sameVersion(versionRef(pointer.frontend.version), startup.session.version)
-      )
-        return show({ phase: 'blocked', reason: 'pending' });
-      show({ phase: 'checking' });
+        !sameVersion(versionRef(pointer.frontend.version), startup.session.version);
+      if (!pending) show({ phase: 'checking' });
       const local = await installed(startup);
       check();
       const failed = await failedReleases(files);
+      if (pending) {
+        const next = select(publication, publication.plugins, local, failed);
+        const newer = next && compareVersions(next.version, local.plugin) === 1;
+        return show({
+          phase: 'blocked',
+          reason: 'pending',
+          ...(newer && { version: next.version }),
+        });
+      }
       offer = await findOffer(publication, local, failed, check);
       check();
       if (publication !== store.get(updater.publication)) return;
@@ -349,7 +391,7 @@ export function startPluginUpdater(
       show(
         transaction && ['rolledBack', 'cancelled'].includes(transaction.phase)
           ? { phase: 'transaction', transaction }
-          : selectPluginCandidate(publication.payload.plugins, local, failed)
+          : select(publication, publication.plugins, local, failed)
             ? { phase: 'blocked', reason: 'compatibility' }
             : { phase: 'current' },
       );
@@ -387,7 +429,7 @@ export function startPluginUpdater(
       await updater.check();
       check();
       const publication = store.get(updater.publication);
-      if (!publication || !publication.payload.plugins.some((item) => item.sha256 === expected))
+      if (!publication || !publication.plugins.some((item) => item.sha256 === expected))
         throw new Error('插件候选已变化，请重新检查');
       await updater.maintain(async () => {
         check();
@@ -402,10 +444,7 @@ export function startPluginUpdater(
         const local = await installed(startup);
         check();
         if (!pluginFits(selected.release, local)) throw new Error('当前插件和主题不在兼容组合内');
-        await verifyPluginRelease(
-          selected.text,
-          keys.filter((key) => !publication.revokedKeys.includes(key.keyId)),
-        );
+        await verify(selected.text, publication.revokedKeys);
         check();
         const installedMarker = marker(
           json(await files.readText(`fe/${startup.session.version.dir}/installed.json`)),
@@ -431,7 +470,7 @@ export function startPluginUpdater(
         const payload = await ensurePayload(selected, files, check);
         show({ phase: 'preparing', version: selected.release.version });
         const raw = await connection.request('/plugin/prepare', {
-          root: publication.text,
+          root: isNightlyPlugin(selected.release.version) ? publication.nightly : publication.text,
           request: {
             componentDirectory: component.path,
             profileDirectory: profile.path,
@@ -489,8 +528,8 @@ export function startPluginUpdater(
     }
   }
 
-  /** 找到合适的组件并下载好，答它的发行清单哈希；没有合适的或没下成时答 null */
-  async function prepare(): Promise<string | null> {
+  /** 找到更新的组件并下载好，答它的发行清单哈希；没有可更新的答 `none`，没查到或没下成答 `failed` */
+  async function prepare(): Promise<string> {
     // 刚启动时本地后端还在连接
     await new Promise<void>((resolve) => {
       const look = () => {
@@ -505,12 +544,19 @@ export function startPluginUpdater(
     await refreshing;
     await refresh();
     const startup = store.get(confirmedStartupAtom);
-    if (!offer || !startup) return null;
+    if (!offer || offer.rollback || !startup) {
+      const now = store.get(status);
+      const settled =
+        now.phase === 'transaction'
+          ? now.transaction.phase === 'committed'
+          : ['off', 'current', 'available'].includes(now.phase);
+      return settled ? 'none' : 'failed';
+    }
     const sha = offer.candidate.sha256;
     stageFailed = null;
     stage(offer, startup);
     await staging;
-    return staged === sha ? sha : null;
+    return staged === sha ? sha : 'failed';
   }
 
   const sync = () => {

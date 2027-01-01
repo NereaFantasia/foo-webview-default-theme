@@ -1,14 +1,14 @@
+/* 半透明底不带描边：右侧卡直接透出窗口背景，沉浸视图里压在面板上，两处同一种样子 */
 .candidate {
-  position: relative;
-  isolation: isolate;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--spacingVerticalXS);
   column-gap: var(--spacingHorizontalM);
   padding: var(--spacingVerticalM) var(--spacingHorizontalM);
   margin: var(--spacingVerticalS) var(--spacingHorizontalM);
-  border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
-  border-radius: var(--radius-card);
+  border: var(--strokeWidthThin) solid transparent;
+  border-radius: var(--borderRadiusXLarge);
+  background: color-mix(in srgb, var(--colorNeutralForeground1) 6%, transparent);
   overflow-wrap: anywhere;
 }
 @media (forced-colors: active) {

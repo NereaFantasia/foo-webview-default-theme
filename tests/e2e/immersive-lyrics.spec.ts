@@ -103,7 +103,7 @@ for (const scheme of ['light', 'dark'] as const) {
     });
     await expect(view(page).locator('[data-field="lyric-main"]')).toHaveText('所选句');
     await expect(view(page).locator('[data-field="lyric-sub"]')).toHaveText('所选译文');
-    await expect(view(page).locator('[data-field="lyrics-source"]')).toHaveText('lrclib · synced');
+    await expect(view(page).locator('[data-field="lyrics-source"]')).toHaveText('lrclib (synced)');
     for (const [width, height, tier] of [
       [1200, 720, 'compact'],
       [390, 700, 'narrow'],

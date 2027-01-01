@@ -6,7 +6,7 @@ const openAtom = atom(false);
 /**
  * 歌词搜索栏展开状态原子
  *
- * 作为版式外部驱动事实；搜索栏处于打开状态时阻止侧栏因无歌词而自动折叠居中，避免打断用户检索输入
+ * 作为版式外部驱动事实；搜索打开期间侧栏保持原来的开合，不因有没有歌词改变，避免打断输入
  */
 export const lyricsSearchOpenAtom: Atom<boolean> = atom((get) => get(openAtom));
 

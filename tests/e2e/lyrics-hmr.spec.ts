@@ -37,7 +37,12 @@ test('歌词服务热更新后整页重建，沉浸仍显示当前歌词', async
     });
     await server.reloadModule(module);
     await reloaded;
-    await expect(entry).toBeVisible();
+    // 整页重建后回到沉浸视图，退出后再从入口打开一次
+    const view = page.getByRole('region', { name: '正在播放', exact: true });
+    await expect(view).toBeVisible();
+    await expect(page.locator('[data-field="lyric-main"]')).toHaveText('当前歌词');
+    await page.keyboard.press('Escape');
+    await expect(view).toHaveCount(0);
     await entry.click();
     await expect(page.locator('[data-field="lyric-main"]')).toHaveText('当前歌词');
     expect(env.errors).toEqual([]);

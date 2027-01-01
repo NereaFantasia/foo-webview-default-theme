@@ -39,9 +39,9 @@ describe('音源检测结果的文字', () => {
       healthLabel(t, '酷我', value, checking);
     expect(label(undefined)).toBe('酷我：未检测');
     expect(label(health({}))).toBe('酷我：可用');
-    expect(label(health({ status: 'failed', reason: 'script' }))).toBe('酷我：没有给出播放地址');
-    expect(label(FAILED)).toBe('酷我：地址打不开');
-    expect(label(health({ status: 'failed', reason: 'timeout' }))).toBe('酷我：没有回应');
+    expect(label(health({ status: 'failed', reason: 'script' }))).toBe('酷我：未返回播放地址');
+    expect(label(FAILED)).toBe('酷我：无法访问该地址');
+    expect(label(health({ status: 'failed', reason: 'timeout' }))).toBe('酷我：无响应');
     expect(label(health({ status: 'unknown', reason: 'no-sample' }))).toBe('酷我：无法检测');
     expect(label(FAILED, true)).toBe('酷我：检测中');
   });
@@ -64,15 +64,15 @@ describe('音源检测结果的文字', () => {
   it('悬浮提示：结果、第三方的说明、多久以前，没有说明就省掉那一段；没检测过没有提示', () => {
     const tip = (value: MusicLxHealth | undefined) => healthTip(t, locale, value, NOW);
     expect(tip(undefined)).toBeNull();
-    expect(tip(health({}))).toBe('可用 · 215 毫秒 · 刚刚');
-    expect(tip(FAILED)).toBe('地址打不开 · HTTP 404 · 刚刚');
+    expect(tip(health({}))).toBe('可用\u2003215 毫秒\u2003刚刚');
+    expect(tip(FAILED)).toBe('无法访问该地址\u2003HTTP 404\u2003刚刚');
     expect(tip(health({ status: 'failed', reason: 'script', message: null }))).toBe(
-      '没有给出播放地址 · 刚刚',
+      '未返回播放地址\u2003刚刚',
     );
     expect(tip(health({ status: 'failed', reason: 'script', message: '咪咕找不到' }))).toBe(
-      '没有给出播放地址 · 咪咕找不到 · 刚刚',
+      '未返回播放地址\u2003咪咕找不到\u2003刚刚',
     );
-    expect(tip(health({ status: 'failed', reason: 'timeout' }))).toBe('15 秒内没有回应 · 刚刚');
+    expect(tip(health({ status: 'failed', reason: 'timeout' }))).toBe('15 秒内无响应\u2003刚刚');
     expect(tip(health({ status: 'unknown', reason: 'no-sample' }))).toBe('没有可检测的曲目');
   });
 

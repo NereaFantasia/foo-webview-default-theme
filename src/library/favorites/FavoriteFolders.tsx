@@ -21,6 +21,7 @@ import { useLibrarySplit } from '../../nav/split-view/useLibrarySplit.ts';
 import styles from './FavoriteFolders.module.css';
 import type { FavoriteSort, VideoSortField } from './favoritesRows.ts';
 import { FolderVideos } from './FolderVideos.tsx';
+import { SyncBar } from './SyncBar.tsx';
 
 interface FoldersSnapshot {
   readonly folder: string | null;
@@ -44,6 +45,7 @@ export function FavoriteFolders({
   source,
   entries,
   loading,
+  syncing,
   failed,
   failure,
   retry,
@@ -57,6 +59,8 @@ export function FavoriteFolders({
   readonly entries: readonly FolderEntry[];
   /** 收藏夹列表还在分页读 */
   readonly loading: boolean;
+  /** 这个平台有条目正在读，含后台重读 */
+  readonly syncing: boolean;
   /** 收藏夹列表没读到；`failure` 是原因 */
   readonly failed: boolean;
   readonly failure: MusicClientFailureCode | null;
@@ -180,6 +184,7 @@ export function FavoriteFolders({
           {t('place.favorites')}
         </Title2>
         {source}
+        <SyncBar busy={syncing && entries.length > 0} />
       </header>
       {staleNotice && <div className={styles.notice}>{staleNotice}</div>}
       {notice && (

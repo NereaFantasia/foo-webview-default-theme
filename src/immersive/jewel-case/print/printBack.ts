@@ -6,6 +6,7 @@ import {
   redFromArgb,
 } from '@material/material-color-utilities';
 import { NEUTRAL_PRINT, type PrintColors } from './printColors.ts';
+import { FACT_GAP } from '../../../kit/factGap.ts';
 
 export interface PrintTrack {
   readonly title: string;
@@ -88,7 +89,7 @@ export function printBack(
   context.fillText(clip(context, album.title, RIGHT - LEFT), LEFT, 150);
   ink(0.6);
   context.font = `400 28px ${TEXT}`;
-  const byline = album.year ? `${album.artist} · ${album.year}` : album.artist;
+  const byline = album.year ? `${album.artist}${FACT_GAP}${album.year}` : album.artist;
   context.fillText(clip(context, byline, RIGHT - LEFT), LEFT, 196);
   context.globalAlpha = 1;
   context.fillStyle = hexFromArgb(colors.accent);

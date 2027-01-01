@@ -1,13 +1,16 @@
 import {
   BUILT_IN_KEYS,
+  NIGHTLY_KEYS,
   compareVersions,
+  isPluginVersion,
   isSha256,
   isStableVersion,
   type PluginArch,
   type PluginCandidate,
   type PublishedKey,
+  type RootPayload,
 } from './contract.ts';
-import { isNightlyVersion } from '../kit/nightlyVersion.ts';
+import { isNightlyPlugin, isNightlyVersion } from '../kit/nightlyVersion.ts';
 import { json, record } from './loaderContract.ts';
 import { verifySignature } from './rootTrust.ts';
 
@@ -31,10 +34,14 @@ export interface PluginRelease {
   readonly files: readonly PluginFile[];
 }
 
-/** 组件发行单独签名；宿主与旧组件的兼容版本逐个列出，主题按 `themeFits` 判断 */
+/**
+ * 组件发行单独签名：正式版只认 `keys`，每日构建只认 `nightlyKeys`。宿主版本逐个列出，旧组件与主题按
+ * `previousFits`、`themeFits` 判断
+ */
 export async function verifyPluginRelease(
   text: string,
   keys: readonly PublishedKey[] = BUILT_IN_KEYS,
+  nightlyKeys: readonly PublishedKey[] = NIGHTLY_KEYS,
 ): Promise<PluginRelease> {
   const envelope = json(text);
   if (
@@ -45,19 +52,22 @@ export async function verifyPluginRelease(
     envelope.signatures.length > 16
   )
     throw new Error('插件发行信封无效');
+  const value = json(envelope.payload);
+  const nightly =
+    record(value) && typeof value.version === 'string' && isNightlyPlugin(value.version);
+  const accepted = nightly ? nightlyKeys : keys;
   let trusted = false;
   for (const signature of envelope.signatures) {
     if (!record(signature) || typeof signature.sig !== 'string') continue;
-    const key = keys.find((key) => key.keyId === signature.keyId);
+    const key = accepted.find((key) => key.keyId === signature.keyId);
     if (key && (await verifySignature(key.spki, envelope.payload, signature.sig))) trusted = true;
   }
   if (!trusted) throw new Error('插件发行签名未通过');
-  const value = json(envelope.payload);
   if (
     !record(value) ||
     value.format !== 1 ||
     value.component !== 'foo_ui_webview2' ||
-    !isStableVersion(value.version) ||
+    !isPluginVersion(value.version) ||
     (value.arch !== 'x64' && value.arch !== 'x86') ||
     value.updater !== 1 ||
     value.profileCompatible !== true ||
@@ -124,19 +134,42 @@ export interface PluginInstalled {
   readonly theme: string;
 }
 
+/** 两份清单里的组件候选：正式版的清单只取正式版，每日构建的只取每日构建 */
+export function pluginCandidates(
+  stable: Pick<RootPayload, 'plugins'>,
+  nightly: Pick<RootPayload, 'plugins'> | null,
+): PluginCandidate[] {
+  return [
+    ...stable.plugins.filter((item) => !isNightlyPlugin(item.version)),
+    ...(nightly?.plugins ?? []).filter((item) => isNightlyPlugin(item.version)),
+  ];
+}
+
 /**
- * 根清单候选只带版本与架构，这里只按它们和失败记录初筛；兼容组合要下载发行清单验签后用
+ * 这一版组件是否该提供给用户：比已装的新，或者渠道是正式版（`stable`）而装着每日构建，这时任何正式版
+ * 都可以换回
+ */
+export function offersPlugin(version: string, installed: string, stable: boolean): boolean {
+  return (
+    compareVersions(version, installed) === 1 ||
+    (stable && isNightlyPlugin(installed) && !isNightlyPlugin(version))
+  );
+}
+
+/**
+ * 根清单候选只带版本与架构，这里只按它们、渠道和失败记录初筛；兼容组合要下载发行清单验签后用
  * `pluginFits` 核对。
  */
 export function selectPluginCandidate(
   candidates: readonly PluginCandidate[],
   installed: PluginInstalled,
   failed: readonly string[] = [],
+  stable = false,
 ): PluginCandidate | null {
   let best: PluginCandidate | null = null;
   for (const candidate of candidates) {
     if (candidate.arch !== installed.arch || failed.includes(candidate.sha256)) continue;
-    if (compareVersions(candidate.version, installed.plugin) !== 1) continue;
+    if (!offersPlugin(candidate.version, installed.plugin, stable)) continue;
     if (!best || compareVersions(candidate.version, best.version) === 1) best = candidate;
   }
   return best;
@@ -159,11 +192,23 @@ export function themeFits(release: Pick<PluginRelease, 'themes'>, theme: string)
   );
 }
 
+/**
+ * 能否从这一版组件换过来：在名单里，或者是每日构建而名单里有比它更早的正式版。每日构建从不写进名单；
+ * 由此既能升到更新的版本，也能换回较低的正式版
+ */
+export function previousFits(release: Pick<PluginRelease, 'previous'>, installed: string): boolean {
+  return (
+    release.previous.includes(installed) ||
+    (isNightlyPlugin(installed) &&
+      release.previous.some((listed) => compareVersions(installed, listed) === 1))
+  );
+}
+
 /** 宿主 exe 的四段文件版本由后端准备时核对，页面初筛通过不等于可以安装。 */
 export function pluginFits(release: PluginRelease, installed: PluginInstalled): boolean {
   return (
     release.arch === installed.arch &&
-    release.previous.includes(installed.plugin) &&
+    previousFits(release, installed.plugin) &&
     themeFits(release, installed.theme)
   );
 }

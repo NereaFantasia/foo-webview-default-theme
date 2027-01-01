@@ -142,15 +142,7 @@ export function JewelCaseSideBody({ page, sung, height }: JewelCaseSideBodyProps
         wait={way === 0 ? LYRICS_WAIT.pair : LYRICS_WAIT.turn}
         {...moves(-RISE)}
       >
-        {() => (
-          <LyricsColumn
-            size={heightTierOf(frame.height)}
-            active={frame.visible}
-            showStatus
-            toolbarTop={0}
-            tilted
-          />
-        )}
+        {() => <LyricsColumn size={heightTierOf(frame.height)} active={frame.visible} showStatus />}
       </Slot>
       <Slot open={shape !== 'lyrics'} top={queueTop} height={height - queueTop} {...moves(RISE)}>
         {(room) => <QueuePage top={0} height={room} />}

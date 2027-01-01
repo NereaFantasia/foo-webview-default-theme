@@ -23,6 +23,7 @@ import { SLEEP_MINUTES, sleepEndTextAtom, sleepTimerAtom, sleepTimerKey } from '
 import { useService } from '../../kit/useService.ts';
 import { trackActionsKey } from '../../track/trackActions.ts';
 import { useOnlineTrackEntries } from '../../track/useOnlineTrackEntries.ts';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 export interface NowPlayingMenuProps {
   readonly at: ContextMenuPoint | null;
@@ -63,7 +64,7 @@ export function NowPlayingMenu({
     id: 'stop-menu',
     label: t('context.stopMenu'),
     icon: <Stop16Regular />,
-    detail: [stopAfter && t('context.stopAfterOn'), sleepEnd].filter(Boolean).join(' · '),
+    detail: [stopAfter && t('context.stopAfterOn'), sleepEnd].filter(Boolean).join(FACT_GAP),
     items: [
       {
         kind: 'command',
@@ -105,7 +106,7 @@ export function NowPlayingMenu({
       isCurrent={() => menu.isCurrent(track)}
       objects={{ paths: [track.path], titles: [displayTitle(track)] }}
       title={displayTitle(track)}
-      subtitle={[t('player.nowPlaying'), track.artist].filter(Boolean).join(' · ')}
+      subtitle={[t('player.nowPlaying'), track.artist].filter(Boolean).join(FACT_GAP)}
       surfaceAttributes={{ 'data-now-playing-menu': true, ...surfaceAttributes }}
       groups={{
         lead: extraItems,

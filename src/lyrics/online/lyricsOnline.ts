@@ -6,6 +6,7 @@ import { createKugouSource } from './kugou.ts';
 import { createLrclibSource } from './lrclib.ts';
 import { createLrcmuxSource } from './lrcmux.ts';
 import { createNeteaseSource } from './netease.ts';
+import { createQqSource } from './qq.ts';
 import { createTtmlDbSource } from './ttmlDb.ts';
 import { searchOnline } from './lyricsSearch.ts';
 import type { LyricsQuery, LyricsSource } from './lyricsSource.ts';
@@ -21,6 +22,7 @@ export function createLyricsSources(
       apple.allowed() ? findAppleTrackIds(apple.songs, query, signal) : []);
   return [
     createLrclibSource(host),
+    createQqSource(host),
     createNeteaseSource(host),
     createKugouSource(host),
     createTtmlDbSource(host, identify),
@@ -38,6 +40,7 @@ export function createLyricsOnline(host: LyricsHttpHost, sources = createLyricsS
     return searchOnline(query, selected, {
       mode: 'sequential',
       priority: prefs.order,
+      translated: prefs.translated,
       minimum: 'high',
       signal,
     });

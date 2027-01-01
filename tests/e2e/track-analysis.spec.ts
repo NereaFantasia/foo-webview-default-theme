@@ -1,4 +1,189 @@
 import { expect, test, type Page } from '@playwright/test';
+import { installPageHost } from '../fixtures/pageHost.ts';
+import { makeTrack } from '../fixtures/tracks.ts';
+
+async function playApple(page: Page, source: 'beats' | 'absent' | 'error') {
+  const track = makeTrack({
+    path: 'http://127.0.0.1:5198/music/stream/am/42.m4a?q=flac24bit',
+    duration: 45,
+    sampleRate: 192000,
+  });
+  const host = await installPageHost(page);
+  host.answer('playback.getState', {
+    success: true,
+    state: 'playing',
+    canSeek: true,
+    canPause: true,
+  });
+  host.answer('playback.getCurrentTrack', { success: true, found: true, track });
+  host.answer('playback.getPosition', {
+    success: true,
+    position: 0,
+    duration: track.duration,
+    path: track.path,
+    subsong: 0,
+    hostTime: Date.now(),
+  });
+  await page.route('**/src/main.tsx', (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: '' }),
+  );
+  await page.goto('/');
+  return page.evaluate(async (source) => {
+    const jotai = '/node_modules/jotai/dist/vanilla.js';
+    const playback = '/src/playback/playback.ts';
+    const shared = '/src/app/sharedAnalysis.ts';
+    const analysis = '/src/immersive/analysis/trackAnalysis.ts';
+    const prefs = '/src/immersive/page/immersivePrefs.ts';
+    const init = '/src/app/immersivePrefs.ts';
+    const facts = '/src/server/musicFacts.ts';
+    const { atom, createStore }: typeof import('jotai/vanilla') = await import(jotai);
+    const { startPlayback }: typeof import('../../src/playback/playback.ts') = await import(
+      playback
+    );
+    const { startSharedAnalysis }: typeof import('../../src/app/sharedAnalysis.ts') = await import(
+      shared
+    );
+    const { trackAnalysisAtom }: typeof import('../../src/immersive/analysis/trackAnalysis.ts') =
+      await import(analysis);
+    const { chooseOnlineAnalysis }: typeof import('../../src/immersive/page/immersivePrefs.ts') =
+      await import(prefs);
+    const { initializeImmersivePrefs }: typeof import('../../src/app/immersivePrefs.ts') =
+      await import(init);
+    const { readMusicAbout }: typeof import('../../src/server/musicFacts.ts') = await import(facts);
+    const store = createStore();
+    const player = startPlayback(store);
+    await player.ready;
+    initializeImmersivePrefs(store);
+    chooseOnlineAnalysis(store, 'segments', null);
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reply = () => {};
+    const lookup = new Promise<void>((resolve) => {
+      reply = resolve;
+    });
+    const saved = new Map<string, string>();
+    const service = startSharedAnalysis(
+      store,
+      {
+        get: async (key) => saved.get(key) ?? null,
+        put: async (key, value) => void saved.set(key, value),
+        usage: async () => ({ count: saved.size, bytes: 0 }),
+        clear: async () => saved.clear(),
+      },
+      {
+        audio: {
+          async decodePcm(_path, options) {
+            await pending;
+            const rate = 22050;
+            const first = Math.round((options?.start ?? 0) * rate);
+            const frames = Math.round((options?.end ?? 0) * rate) - first;
+            const audio = new AudioBuffer({
+              sampleRate: rate,
+              length: frames,
+              numberOfChannels: 1,
+            });
+            const samples = audio.getChannelData(0);
+            for (let i = 0; i < frames; i++) {
+              if ((first + i) % rate === Math.round(0.75 * rate)) samples[i] = 0.95;
+            }
+            return {
+              start: first / rate,
+              sampleRate: rate,
+              channels: 1,
+              frames,
+              getChannelView: () => samples,
+              toAudioBuffer: () => audio,
+              release() {},
+            };
+          },
+        },
+      },
+      {
+        about: async () => {
+          await lookup;
+          if (source === 'error') throw new Error('平台暂时不可用');
+          if (source === 'absent') return null;
+          return readMusicAbout({
+            bpm: 120,
+            analysis: {
+              beats: { times: Array.from({ length: 90 }, (_, i) => 0.25 + i / 2), bars: [0.25] },
+            },
+          });
+        },
+      },
+    );
+    const read = () => store.get(trackAnalysisAtom);
+    function until(ready: () => boolean) {
+      if (ready()) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        const done = () => {
+          if (ready()) {
+            off();
+            resolve();
+          } else if (read().status === 'failed') {
+            off();
+            reject(new Error('未能分析当前曲目'));
+          }
+        };
+        const off = store.sub(trackAnalysisAtom, done);
+      });
+    }
+    const light = service.request(atom(true));
+    try {
+      if (source === 'beats') {
+        reply();
+        await until(() => read().beats !== null);
+      }
+      const first = { bpm: read().beats?.bpm, beat: store.get(service.beats)?.[0] };
+      release();
+      await until(() => !!read().drums?.details?.times.length);
+      const early = {
+        status: read().status,
+        last: read().drums?.details?.times.at(-1),
+        fill: store.get(service.beats)?.find((beat) => beat.kind === 'fill')?.time,
+        cached: saved.size,
+        wave: !!read().bands,
+      };
+      const whole = source === 'beats' ? service.request(atom(true), 'whole') : null;
+      reply();
+      await until(() => read().status === 'ready');
+      const final = {
+        beats: read().beats?.beats.length,
+        drums: read().drums?.details?.times.length,
+        cached: saved.size,
+        wave: read().bands?.weighted.length,
+      };
+      whole?.dispose();
+      return { first, early, final };
+    } finally {
+      reply();
+      release();
+      light.dispose();
+      service.dispose();
+      player.dispose();
+    }
+  }, source);
+}
+
+test('按需读取时，Apple 拍点和首段鼓点先供画面使用，整轨读完才保存', async ({ page }) => {
+  const result = await playApple(page, 'beats');
+  expect(result.first).toEqual({ bpm: 120, beat: { time: 0.25, kind: 'main' } });
+  expect(result.early).toMatchObject({ status: 'loading', fill: 0.75, cached: 0, wave: false });
+  expect(result.early.last).toBeLessThan(8);
+  expect(result.final).toEqual({ beats: 90, drums: 45, cached: 1, wave: 1024 });
+});
+
+for (const reason of ['absent', 'error'] as const) {
+  test(`首段鼓点就绪后平台未能提供拍点，继续整曲找拍：${reason}`, async ({ page }) => {
+    const result = await playApple(page, reason);
+    expect(result.early).toMatchObject({ status: 'loading', cached: 0, wave: false });
+    expect(result.early.last).toBeLessThan(8);
+    expect(result.final).toMatchObject({ drums: 45, wave: 1024, cached: 1 });
+    expect(result.final.beats).toBeGreaterThan(20);
+  });
+}
 
 async function trackInWorker(page: Page, mode: 'pulse' | 'silent' | 'cancel') {
   await page.goto('/');

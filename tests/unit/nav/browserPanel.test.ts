@@ -160,13 +160,13 @@ describe('浏览面板：沉浸里发起的跳转与后退', () => {
     expect(env.isOpen()).toBe(true);
   });
 
-  it('面板关着时后退就是离开沉浸，面板逛走了落在它停的那页', () => {
+  it('面板关着时后退就是离开沉浸，面板逛走过也退回进沉浸前的页', () => {
     const env = setup();
     env.browser.show();
     env.browser.history.navigate(album('y'));
     env.browser.hide();
     expect(env.browser.history.back()).toBe(true);
-    expect(env.mainPlace()).toEqual(album('y'));
+    expect(env.mainPlace()).toEqual(album('x'));
   });
 });
 

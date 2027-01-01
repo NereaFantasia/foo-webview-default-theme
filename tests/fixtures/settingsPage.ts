@@ -14,7 +14,16 @@ const SETTINGS_ANSWERS: AnswerTable = {
 
 /** 设置页的分区名，与目录中的文字一致。页面一次只显示一个分区，操作某分区的控件前须先切换到该分区 */
 export type SettingsSectionName =
-  '常规' | '外观' | '播放' | '沉浸视图' | '歌词' | '在线音乐' | '在线内容' | '快捷键' | '关于';
+  | '常规'
+  | '外观'
+  | '播放'
+  | '沉浸视图'
+  | '歌词'
+  | '在线音乐'
+  | '在线内容'
+  | '快捷键'
+  | '更新'
+  | '关于';
 
 const settingsNav = (page: Page): Locator => page.getByRole('navigation', { name: '设置分类' });
 

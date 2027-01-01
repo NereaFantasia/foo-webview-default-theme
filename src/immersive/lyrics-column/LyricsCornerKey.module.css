@@ -1,0 +1,24 @@
+/* 窗口右下角的圆键：右缘与控制层的退出键对齐，离下边一样远 */
+.corner {
+  position: absolute;
+  z-index: 1;
+  right: 32px;
+  bottom: 32px;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+/* 随控制层静止一起淡出，淡出慢、回来快；面板开着、键盘焦点在键上时不淡 */
+:global([data-idle]) .corner:not(:has(:focus-visible)):not([data-open]) {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--motion-normal);
+}
+
+:global([data-idle]) .corner:not(:has(:focus-visible)):not([data-open]) :global([data-key-tray]) {
+  pointer-events: none;
+}
+
+/* 设置的编辑开着时让位，与控制层的键一样快淡出 */
+:global([data-editing]) .corner {
+  opacity: 0;
+}

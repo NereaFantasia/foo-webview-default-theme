@@ -27,8 +27,8 @@
   --light-z: -1;
 }
 
-/* 随顶栏一起闲置隐藏；栏里有键盘焦点时不藏 */
-:global([data-idle]) .bar:not(:has(:focus-visible)) {
+/* 随顶栏一起闲置隐藏；栏里有键盘焦点，或有一颗键的浮层开着时不藏 */
+:global([data-idle]) .bar:not(:has(:focus-visible, [aria-expanded='true'])) {
   opacity: 0;
   pointer-events: none;
 }

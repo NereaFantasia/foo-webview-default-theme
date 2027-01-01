@@ -52,6 +52,9 @@ export const MenuThemeOverrideContext = createContext<WindowMenuTheme | null>(nu
 const veil = (percent: number) =>
   `color-mix(in srgb, ${tokens.colorNeutralForeground1} ${percent}%, transparent)`;
 
+/** 菜单项悬停与按下的底。按下由整行往里收表示，底色不变 */
+export const MENU_ROW_FILL = veil(7);
+
 const useStyles = makeStyles({
   surface: {
     ...SCROLLBAR_STYLES,
@@ -61,8 +64,8 @@ const useStyles = makeStyles({
     '@media (forced-colors: none)': {
       ...shorthands.borderColor(tokens.colorNeutralStrokeAlpha),
       '--colorNeutralBackground1': 'transparent',
-      '--colorNeutralBackground1Hover': veil(7),
-      '--colorNeutralBackground1Pressed': veil(5),
+      '--colorNeutralBackground1Hover': MENU_ROW_FILL,
+      '--colorNeutralBackground1Pressed': MENU_ROW_FILL,
       '--colorNeutralBackground1Selected': veil(7),
     },
   },

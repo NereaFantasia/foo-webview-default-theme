@@ -18,9 +18,10 @@ const LARGE_SIDE = 96;
 const LARGE_GAIN = 1.8;
 
 /** Fluent 的 Link 不带网址时也是 `button`，它是文字链接，不算按键 */
-const KEY = 'button:not(.fui-Link), [role="button"], [role^="menuitem"], [data-press="art"]';
+export const PRESS_KEYS =
+  'button:not(.fui-Link), [role="button"], [role^="menuitem"], [data-press="art"]';
 const INERT = ':disabled, [aria-disabled="true"], [data-press="off"]';
-/** 开菜单或浮层的键。浮层按键此刻的矩形定位，回弹中键的大小来回变，浮层会跟着抖 */
+/** 开菜单或浮层的键。浮层按键的矩形定位，下拉框的列表还按它定宽：弹回途中量它要得到停稳后的矩形 */
 const OPENS = '[aria-haspopup], [aria-expanded]';
 /** 右键按住时也往里收的块：列表行、卡片与封面，松开就弹出它的菜单 */
 const OWNS_MENU = '[data-press-menu]';
@@ -71,6 +72,41 @@ function centre(surface: HTMLElement): void {
   if (transform === 'none' || transform === '') return;
   const { e, f } = new DOMMatrixReadOnly(transform);
   surface.style.transformOrigin = `${surface.offsetWidth / 2 + e}px ${surface.offsetHeight / 2 + f}px`;
+}
+
+/** 量尺寸时去掉了缩放的元素，值是解除它的函数 */
+const resting = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * 在 `ms` 毫秒内，量 `element` 得到缩放之前的矩形。`scaled` 是带缩放的那一块，即 `element` 自己或它的外层
+ *
+ * 浮层照画面上的矩形定位的话，键弹回途中大小来回变，浮层会跟着抖
+ */
+function measureAtRest(element: HTMLElement, scaled: HTMLElement, ms: number): void {
+  resting.get(element)?.();
+  const own = Object.getOwnPropertyDescriptor(element, 'getBoundingClientRect');
+  const live = element.getBoundingClientRect.bind(element);
+  element.getBoundingClientRect = () => {
+    const rect = live();
+    const scale = Number.parseFloat(getComputedStyle(scaled).scale) || 1;
+    // 缩放中心是带缩放那一块的正中
+    const about = scaled === element ? rect : scaled.getBoundingClientRect();
+    const x = about.left + about.width / 2;
+    const y = about.top + about.height / 2;
+    return new DOMRect(
+      x + (rect.left - x) / scale,
+      y + (rect.top - y) / scale,
+      rect.width / scale,
+      rect.height / scale,
+    );
+  };
+  const restore = () => {
+    clearTimeout(timer);
+    if (own) Object.defineProperty(element, 'getBoundingClientRect', own);
+    else Reflect.deleteProperty(element, 'getBoundingClientRect');
+  };
+  const timer = setTimeout(restore, ms);
+  resting.set(element, restore);
 }
 
 interface Path extends SpringPath {
@@ -175,25 +211,22 @@ export function watchPress(root: Document, reduced: () => boolean): () => void {
     held = null;
     if (!pressed) return;
     const { path, motion, ms } = pressed;
-    // 下拉框与开浮层的键松手即弹出内容，内容按此刻的矩形定宽定位：当场复原，不弹回
-    if (lead.matches('.fui-Dropdown') || key.matches(OPENS)) {
-      for (const surface of surfaces) {
-        latest.get(surface)?.motion.cancel();
-        latest.delete(surface);
-        // 逐帧写的缩放停在取消时的值上
-        if (surface.matches(PER_FRAME)) surface.style.scale = '';
-      }
-      return;
-    }
     const back = turnBack(path, reached(path, motion, ms));
     for (const surface of surfaces) play(surface, back, false);
+    if (!key.matches(OPENS)) return;
+    for (const element of new Set([key, lead])) {
+      // `data-press="art"` 的键自己不缩，缩的是它里面的封面
+      if (lead.contains(element)) {
+        measureAtRest(element, lead, motionDuration(back.seconds * 1000, reduced()));
+      }
+    }
   };
 
   const press = (event: PointerEvent) => {
     release();
     const { button, target } = event;
     if ((button !== 0 && button !== 2) || !event.isPrimary || !(target instanceof Element)) return;
-    const key = target.closest<HTMLElement>(button === 0 ? KEY : OWNS_MENU);
+    const key = target.closest<HTMLElement>(button === 0 ? PRESS_KEYS : OWNS_MENU);
     if (!key || (button === 0 && key.matches(INERT))) return;
     const surface = surfaceOf(key);
     const surfaces = [surface, ...followersOf(key, surface)] as const;

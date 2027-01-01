@@ -1,0 +1,23 @@
+/* 浮在标题行下面，不占版面。所在元素要是定位元素，并给出 --sync-top 与 --sync-inset */
+.root {
+  position: absolute;
+  z-index: 3;
+  top: var(--sync-top);
+  inset-inline: var(--sync-inset);
+  height: 0;
+}
+
+.root > * {
+  animation: arrive var(--motion-faster) var(--curveLinear) backwards;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+.root[data-leaving] > * {
+  opacity: 0;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}

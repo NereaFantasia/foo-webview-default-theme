@@ -9,7 +9,7 @@ import { playbackConnectedAtom } from '../../playback/playerAtoms.ts';
 import { createSnapshotSlot, readSnapshot } from '../../nav/navHistory.ts';
 import { PageEntryContext, usePageSnapshot } from '../../nav/usePageSnapshot.ts';
 import { backdropDegradedAtom } from '../backdrop/backdropState.ts';
-import { presetFor } from '../presets/presets.ts';
+import { FOCUS, presetFor } from '../presets/presets.ts';
 import { useEntryReached } from '../scene/entryStage.ts';
 import { lyricsAvailability } from '../scene/lyricsAvailability.ts';
 import { lyricsSearchOpenAtom } from '../scene/lyricsSearch.ts';
@@ -105,6 +105,7 @@ export function PresetsScene({ frontRef }: { readonly frontRef: Ref<HTMLDivEleme
   const orientation = box.width >= box.height ? 'landscape' : 'portrait';
   const preset = presetFor(orientation, useAtomValueRawSync(presetIdAtoms[orientation]), box);
   const state = useAtomValueRawSync(sceneLayoutAtom);
+  const layout = state.mode === 'focus' ? FOCUS : preset;
   const lyrics = useAtomValueRawSync(useService(lyricsKey).state);
   const backdropReleased = useEntryReached('backdrop');
   const hasTrack = useAtomValueRawSync(currentTrackAtom) !== null;
@@ -133,7 +134,7 @@ export function PresetsScene({ frontRef }: { readonly frontRef: Ref<HTMLDivEleme
     true,
   );
   return (
-    <div ref={root} className={styles.scene} data-scene="presets" data-preset={preset.id}>
+    <div ref={root} className={styles.scene} data-scene="presets" data-preset={layout.id}>
       <SceneBackdrop
         visible={shown}
         released={backdropReleased}
@@ -149,6 +150,7 @@ export function PresetsScene({ frontRef }: { readonly frontRef: Ref<HTMLDivEleme
                   Template={preset.Template}
                   view={view}
                   stored={allStored[preset.id]}
+                  focusStored={allStored[FOCUS.id]}
                 />
               </div>
             </SceneCenteredContext>

@@ -69,14 +69,33 @@ describe('取标签字段', () => {
     expect(service.valuesOf(row)).not.toBe(before);
   });
 
-  it('超过一批的曲目分批请求', async () => {
+  it('曲目多时分批请求，每首只问一次', async () => {
     const { host, service } = setup();
     const rows = Array.from({ length: 450 }, (_, at) => track(`t${at}`));
     service.ensure(rows, ['composer']);
     await vi.waitFor(() => expect(service.valuesOf(rows[449] ?? track('x'))).toBeDefined());
-    expect(host.callsTo('titleformat.evalBatch').map((call) => pathsOf(call).length)).toEqual([
-      200, 200, 50,
-    ]);
+    const asked = host.callsTo('titleformat.evalBatch').map(pathsOf);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.flat()).toEqual(rows.map((row) => row.path));
+  });
+
+  it('读到一半失败时，已读到的留着，没读到的下次还能再问', async () => {
+    const { host, service } = setup();
+    const rows = Array.from({ length: 60 }, (_, at) => track(`t${at}`));
+    host.answer('titleformat.evalBatch', (params) =>
+      pathsOf(params).includes(rows[0]!.path)
+        ? evalAnswer(params)
+        : hostFailure('OPERATION_FAILED'),
+    );
+    service.ensure(rows, ['composer']);
+    await vi.waitFor(() => expect(host.callsTo('titleformat.evalBatch')).toHaveLength(2));
+    host.answer('titleformat.evalBatch', evalAnswer);
+    await vi.waitFor(() => {
+      service.ensure(rows, ['composer']);
+      expect(service.valuesOf(rows[59]!)).toBeDefined();
+    });
+    const asked = host.callsTo('titleformat.evalBatch').map(pathsOf);
+    expect(asked.flat().filter((path) => path === rows[0]!.path)).toHaveLength(1);
   });
 
   it('宿主读不出这一行时字段留空、不重问；整批失败则下次还能再问', async () => {

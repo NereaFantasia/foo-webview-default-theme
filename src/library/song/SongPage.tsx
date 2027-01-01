@@ -249,6 +249,13 @@ function LocalSong({
               duration={track.duration}
             >
               <SongSpectrogram
+                key={JSON.stringify([
+                  track.handle,
+                  track.fileSize,
+                  track.duration,
+                  track.sampleRate,
+                ])}
+                modified={state.file.status === 'ready' ? state.file.value.modified : undefined}
                 track={track}
                 title={title}
                 playing={playing}

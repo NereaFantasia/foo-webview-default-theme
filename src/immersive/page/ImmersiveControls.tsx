@@ -33,7 +33,14 @@ export interface ImmersiveControlsProps {
   };
 }
 
-function ExitKey({ label, onClick }: { readonly label: string; readonly onClick: () => void }) {
+interface ExitKeyProps {
+  readonly label: string;
+  /** 按下就离开沉浸视图；为假时这次按下只收掉场景里的一层 */
+  readonly exits: boolean;
+  readonly onClick: () => void;
+}
+
+function ExitKey({ label, exits, onClick }: ExitKeyProps) {
   const controls = useViewControlStyles();
   const classes = useNavKeyStyles();
   return (
@@ -44,6 +51,7 @@ function ExitKey({ label, onClick }: { readonly label: string; readonly onClick:
         className={mergeClasses(controls.icon, classes.round)}
         icon={<ArrowMinimize20Regular />}
         aria-keyshortcuts="Escape"
+        data-immersive-exit={exits || undefined}
         onClick={onClick}
       />
     </Tooltip>
@@ -97,6 +105,7 @@ export function ImmersiveControls({
         <NavKeyTray round data-away={editing || undefined} inert={editing}>
           <ExitKey
             label={escape?.label ?? t('immersive.exit')}
+            exits={!escape}
             onClick={() => (escape ? escape.run() : shell?.leave())}
           />
         </NavKeyTray>

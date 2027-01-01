@@ -156,7 +156,7 @@ export interface StackLayout {
  *
  * 整组在预设容器内垂直居中，上沿至少避让控制层的 `COLUMN_EDGE`。
  * 曲目信息行高度取双行文本加行距与更多操作键高度的最大值。
- * 歌词工具栏上沿、播放队列与播放历史视图列的上下边界都对齐这一组，所以由这里统一计算：
+ * 播放队列与播放历史视图列的上下边界都对齐这一组，所以由这里统一计算：
  * 样式层把 `top` 与各行高度写成样式，两边使用同一组数值
  */
 export function stackOf(box: { readonly width: number; readonly height: number }): StackLayout {

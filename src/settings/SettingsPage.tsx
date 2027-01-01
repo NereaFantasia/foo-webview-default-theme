@@ -1,5 +1,6 @@
 import { makeStyles } from '@fluentui/react-components';
 import {
+  ArrowSync20Regular,
   Globe20Regular,
   Headphones20Regular,
   Info20Regular,
@@ -45,6 +46,7 @@ import { GeneralSection } from './GeneralSection.tsx';
 import { MiniPlayerSection } from './MiniPlayerSection.tsx';
 import { PlaybackSection } from './PlaybackSection.tsx';
 import { AppleMusicCard } from './AppleMusicCard.tsx';
+import { MusicComponentsCard } from './MusicComponentsCard.tsx';
 import { OnlineMusicSection } from './OnlineMusicSection.tsx';
 import { SettingsGroup, groupTitleId } from './SettingsGroup.tsx';
 import { SettingsNav } from './SettingsNav.tsx';
@@ -70,6 +72,7 @@ import {
 import { OnlineSettingsContext } from './onlineSettingsContext.ts';
 import { LyricsSettingsContext } from './lyricsSettingsContext.ts';
 import { ImmersiveSettingsContext } from './immersiveSettingsContext.ts';
+import { UpdateSettingsContext } from './updateSettingsContext.ts';
 import { VideoSettingsContext } from './videoSettingsContext.ts';
 
 function ImmersiveSection() {
@@ -86,6 +89,10 @@ function LyricsSection() {
 
 function VideoSection() {
   return useContext(VideoSettingsContext);
+}
+
+function UpdateSection() {
+  return useContext(UpdateSettingsContext);
 }
 
 /** 查找框与目录项、侧边栏的搜索框同高 */
@@ -160,6 +167,12 @@ const GROUPS: readonly GroupSpec[] = [
     icon: <Keyboard20Regular />,
     content: <ShortcutsSection />,
   },
+  {
+    id: 'update',
+    label: 'settings.groupUpdate',
+    icon: <ArrowSync20Regular />,
+    content: <UpdateSection />,
+  },
   { id: 'about', label: 'settings.groupAbout', icon: <Info20Regular />, content: <AboutSection /> },
 ];
 
@@ -228,20 +241,25 @@ export function SettingsPage() {
   const subpage = useAtomValueRawSync(nav.subpage);
   const sources = useAtomValueRawSync(musicSourcesAtom);
   const appleInstalled = useAtomValueRawSync(useService(appleMusicKey).installed);
-  // 没有在线音乐的来源时不列「在线音乐」，上次停在那里的显示第一个分区，记下的分区不改
-  const sourced = useMemo(
-    () => (sources ? GROUPS : GROUPS.filter((group) => group.id !== 'music')),
-    [sources],
-  );
-  // Apple Music 不算来源：只装了它时照样列出这个分区，里面只有它的账号
+  // 没有在线音乐的来源时，「在线音乐」里只有模块的下载。Apple Music 不算来源，只装了它时另有它的账号
   const groups = useMemo(
     () =>
-      sources || !appleInstalled
-        ? sourced
+      sources
+        ? GROUPS
         : GROUPS.map((group) =>
-            group.id === 'music' ? { ...group, content: <AppleMusicCard /> } : group,
+            group.id === 'music'
+              ? {
+                  ...group,
+                  content: (
+                    <>
+                      {appleInstalled && <AppleMusicCard />}
+                      <MusicComponentsCard waiting />
+                    </>
+                  ),
+                }
+              : group,
           ),
-    [sources, appleInstalled, sourced],
+    [sources, appleInstalled],
   );
   const active = groups.find((group) => group.id === chosen) ?? groups[0];
   const section = active?.id ?? chosen;
@@ -270,7 +288,17 @@ export function SettingsPage() {
   const [search, setSearch] = useState({ text: '', at: here });
   const query = landing || search.at !== here ? '' : search.text;
   const searching = query.trim() !== '';
-  const hits = useMemo(() => searchSettings(query, t, sourced), [query, t, sourced]);
+  const hits = useMemo(
+    () =>
+      searchSettings(query, t, GROUPS).filter(
+        ({ entry }) =>
+          sources ||
+          entry.page !== 'music' ||
+          entry.title === 'place.online' ||
+          entry.title === 'online.components',
+      ),
+    [query, t, sources],
+  );
   const beforeSearch = useRef(0);
   const reveal = useRevealSetting(motion, scroller);
 

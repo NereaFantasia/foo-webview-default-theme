@@ -27,7 +27,6 @@
   z-index: -1;
   border-radius: var(--borderRadiusMedium);
   pointer-events: none;
-  transition: background-color var(--motion-faster) var(--curveLinear);
 }
 .item:hover::before {
   background-color: var(--state-hover);

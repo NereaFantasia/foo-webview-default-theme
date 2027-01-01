@@ -90,12 +90,12 @@ test('下完的曲目按媒体库里的文件显示：标题去单曲页，专�
 test('下完的文件不见了：页内提示写明首数，可以重新下载或移除记录', async ({ page }) => {
   const { view, errors } = await open(page, { gone: true });
   await view.getByRole('tab', { name: /已完成/ }).click();
-  const notice = view.getByText('1 首已下载的曲目找不到文件');
+  const notice = view.getByText('1 首已下载曲目的文件不存在');
   await expect(notice).toBeVisible();
   const row = view.getByRole('option');
-  await expect(row.getByText('找不到文件')).toBeVisible();
+  await expect(row.getByText('文件不存在')).toBeVisible();
   await expect(row.getByRole('button', { name: '重新下载' })).toBeVisible();
-  const bar = view.getByRole('group').filter({ hasText: '1 首已下载的曲目找不到文件' });
+  const bar = view.getByRole('group').filter({ hasText: '1 首已下载曲目的文件不存在' });
   await expect(bar.getByRole('button', { name: '重新下载' })).toBeVisible();
   await bar.getByRole('button', { name: '移除记录' }).click();
   await expect(notice).toHaveCount(0);

@@ -30,6 +30,7 @@ import { songsKey } from './songsServices.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
 import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
 import { PrimaryPlayButton } from '../../theme/PrimaryPlayButton.tsx';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 const useStyles = makeStyles({
   title: { margin: 0, whiteSpace: 'nowrap' },
@@ -110,7 +111,7 @@ export function SongsHeader({
           </Title2>
           <Metadata
             className={styles.subtitle}
-            data-tip={parts.map((part) => part.text).join(' · ')}
+            data-tip={parts.map((part) => part.text).join(FACT_GAP)}
             data-songs-subtitle
           >
             {(narrow ? parts.slice(0, 1) : parts).map((part) =>

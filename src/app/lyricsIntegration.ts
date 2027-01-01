@@ -15,11 +15,14 @@ import { startLyricsCache, type LyricsCacheService } from '../lyrics/lyricsCache
 import { startLyricsDisplay } from '../lyrics/lyricsDisplay.ts';
 import { startLyricsPrefs } from '../lyrics/lyricsPrefs.ts';
 import { startLyrics, type LyricsTarget } from '../lyrics/lyricsService.ts';
+import { startLyricsSignal } from '../lyrics/lyricsSignal.ts';
 import { desktopLyricsPrefAtom } from '../lyrics/desktop/desktopLyricsPrefs.ts';
 import { currentTrackAtom } from '../playback/playback.ts';
 import { onlineInfoOf, onlineSourceOf, onlineTracksAtom } from '../playback/onlineTracks.ts';
 import { trackKeyOf } from '../playback/playbackContract.ts';
 import { isMvTrack, type MusicTrack } from '../server/musicObjects.ts';
+import { isInstrumentalTitle } from '../track/sameRecording.ts';
+import { localeAtom } from '../i18n/locale.ts';
 import type { AppleMusicService } from '../playback/appleMusic.ts';
 import { appleLyricsAccess } from './appleLyricsAccess.ts';
 import { playbackCanSeekAtom, playbackConnectedAtom } from '../playback/playerAtoms.ts';
@@ -42,19 +45,24 @@ export function lyricsTargetOf(
   if (!track) return null;
   // 只需要平台与 ID，与曲目信息是否已补全无关
   const online = onlineSourceOf(track.path, NO_UNBLOCKED)?.ref;
+  // MV 的 ID 不是曲目 ID，按曲名与艺人搜
+  const song = online && !isMvTrack(online) ? online : null;
   return {
     key: trackKeyOf(track),
     handle: track.handle,
     local: trackAbilities(track.path).opensLocally,
-    ...(onlineInfoOf(track.path, tracks)?.instrumental ? { instrumental: true } : {}),
+    // 平台常给伴奏挂上人声版的词
+    ...(onlineInfoOf(track.path, tracks)?.instrumental || isInstrumentalTitle(track.title)
+      ? { instrumental: true }
+      : {}),
     query: {
       title: track.title,
       artists: artistNames(track.artists, track.artist),
       album: track.album,
       albumArtists: artistNames(track.albumArtists, track.albumArtist),
       durationMs: Math.max(0, track.duration * 1000),
-      // MV 的 ID 不是网易云的曲目 ID，按曲名与艺人搜
-      ...(online?.platform === 'wy' && !isMvTrack(online) ? { neteaseId: online.id } : {}),
+      ...(song?.platform === 'wy' ? { neteaseId: song.id } : {}),
+      ...(song?.platform === 'tx' ? { qqId: song.id } : {}),
     },
   };
 }
@@ -125,6 +133,13 @@ export function startLyricsIntegration(
   const display = startLyricsDisplay(store, host, configWriter);
   const motion = startLyricsMotion(store, host, configWriter, display.views);
   const apple = appleMusic && appleLyricsAccess(store, appleMusic, prefs);
+  // 各来源的译文都是中文
+  const pref = atom((get) => ({
+    ...get((apple ?? prefs).pref),
+    translated:
+      get(localeAtom).active.toLowerCase().startsWith('zh') &&
+      Object.values(display.views).some((view) => get(view).showTranslation),
+  }));
   const local = startLocalLyrics(store, { host, track, connected: playbackConnectedAtom });
   const archive = startLyricsArchive(store, track, host, configWriter);
   const cache = startLyricsCache(store, backend, host, configWriter);
@@ -135,12 +150,13 @@ export function startLyricsIntegration(
     active: wanted,
     visible,
     connected: playbackConnectedAtom,
-    prefs: apple ? { pref: apple.pref } : prefs,
+    prefs: { pref },
     local,
     archive,
     cache,
     ...(apple ? { apple: apple.access } : {}),
   });
+  const signal = startLyricsSignal(store, service);
   const immersive = startLyricLog(store, {
     lyrics: service,
     active: immersiveActive,
@@ -200,6 +216,7 @@ export function startLyricsIntegration(
       stopSubject();
       stopSubjects.forEach((stop) => stop());
       immersive.dispose();
+      signal.dispose();
       service.dispose();
       archive.dispose();
       offAccount?.();

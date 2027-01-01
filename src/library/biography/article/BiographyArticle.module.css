@@ -4,7 +4,7 @@
   container-type: inline-size;
 }
 
-/* 没有正文时资料独占左栏 */
+/* 左栏是正文、读取状态与候选，右栏是资料。没有正文时资料也不换位置 */
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
@@ -13,8 +13,19 @@
   margin-top: var(--spacingVerticalS);
 }
 
+.main {
+  min-width: 0;
+}
+
+/* 左栏没有内容：资料铺满整行，按宽度分栏 */
 .facts:first-child {
-  max-width: 420px;
+  grid-column: 1 / -1;
+}
+
+.facts:first-child dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  column-gap: var(--spacingHorizontalXXXL);
 }
 
 .facts dl {
@@ -31,7 +42,7 @@
   border-top: var(--strokeWidthThin) solid var(--line-subtle);
 }
 
-.facts dl:first-child > div:first-child {
+.main + .facts dl:first-child > div:first-child {
   border-top: none;
 }
 
@@ -56,9 +67,5 @@
 @container (max-width: 720px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .facts:first-child {
-    max-width: none;
   }
 }

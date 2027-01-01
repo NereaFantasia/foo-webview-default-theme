@@ -44,6 +44,7 @@ export function SettingsGroup({
         id={titleId}
         className={titleHidden ? `${styles.title} ${styles.hidden}` : styles.title}
         tabIndex={-1}
+        data-settings-title
       >
         {parent && (
           <>

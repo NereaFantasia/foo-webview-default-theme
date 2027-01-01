@@ -15,6 +15,7 @@ import { FIELD_LABELS } from './albumFields.ts';
 import { BATCH_FIELDS, type BatchField } from './albumGaps.ts';
 import type { BatchItem } from './batchItems.ts';
 import styles from './BatchRow.module.css';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 const COVER = 40;
 const stop = (event: SyntheticEvent) => event.stopPropagation();
@@ -129,7 +130,7 @@ export function BatchRow({ item, fields, looking, tickable, onToggle, ...row }: 
         <span className={styles.title} data-tip={album.name}>
           {album.name}
         </span>
-        <span className={styles.artist}>{[artist, tracks].filter(Boolean).join(' · ')}</span>
+        <span className={styles.artist}>{[artist, tracks].filter(Boolean).join(FACT_GAP)}</span>
       </div>
       {BATCH_FIELDS.map((field) => {
         const fill = next.find((proposal) => proposal.field === field)?.text;
@@ -146,7 +147,7 @@ export function BatchRow({ item, fields, looking, tickable, onToggle, ...row }: 
         );
       })}
       <span className={styles.summary}>
-        {next.map(({ field }) => t(FIELD_LABELS[field])).join(' · ')}
+        {next.map(({ field }) => t(FIELD_LABELS[field])).join(t('songs.quoteSeparator'))}
       </span>
       <span
         ref={state}

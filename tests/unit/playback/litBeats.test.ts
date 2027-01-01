@@ -147,3 +147,30 @@ test('有使用方、并且播稳之后才分析，换曲重新等', async () =>
   stop();
   expect(requested()).toBe(false);
 });
+
+test('播放 Apple Music 时立即请求拍点，换回普通曲目仍等待播放稳定', async () => {
+  const { watch, play, analysing, advance } = await setup();
+  watch();
+  play(makeTrack({ path: 'http://127.0.0.1:5198/music/stream/am/45.m4a?q=flac24bit' }));
+  await flush();
+  expect(analysing()).toBe(true);
+  play(OTHER);
+  await flush();
+  expect(analysing()).toBe(false);
+  advance(3);
+  expect(analysing()).toBe(true);
+});
+
+test('新一段鼓点到达时不漏掉刚经过的主光，也不重放旧拍', async () => {
+  const { service, store, times, advance, jump } = await setup();
+  const seen: LitBeat[] = [];
+  const stop = service.watch((beat) => seen.push(beat));
+  advance(0.28);
+  jump(0.22);
+  store.set(times, [...BEATS, { time: 201, kind: 'fill', strength: 0.7 }]);
+  expect(seen).toEqual(BEATS.slice(0, 1));
+  store.set(times, [...BEATS]);
+  advance(0.2);
+  expect(seen).toEqual(BEATS.slice(0, 1));
+  stop();
+});

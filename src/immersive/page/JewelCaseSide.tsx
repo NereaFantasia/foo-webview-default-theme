@@ -39,7 +39,7 @@ const MIN_STAGE_WIDTH = 1200;
 const WIDTH_SHARE = 0.34;
 const MIN_WIDTH = 440;
 const MAX_WIDTH = 640;
-/** 顶部让开控制层那一行（键离顶 20、高 36）；底边离播放栏 64 */
+/** 顶部让开控制层那一行（键离顶 20、高 40）；底边离播放栏 64 */
 const TOP = 80;
 const BOTTOM_GAP = 64;
 /** 顶部页签那一行的高 */
@@ -55,6 +55,9 @@ const PAGE_LABELS = {
 const pageAtom = selectAtom(sceneStateAtom, (state) => state.page);
 const sidebarAtom = selectAtom(sceneStateAtom, (state) => state.sidebar);
 
+/** 页签下面内容区的高 */
+const bodyHeight = (stageHeight: number) => stageHeight - TOP - BAR_HEIGHT - BOTTOM_GAP - HEAD;
+
 export interface JewelCaseSideState {
   /** 舞台够宽、能出侧栏 */
   readonly fits: boolean;
@@ -63,6 +66,10 @@ export interface JewelCaseSideState {
   /** 让出的宽度：栏宽加边距，交给场景让位 */
   readonly reserve: number;
   readonly page: SidePage;
+  /** 侧栏正显示歌词。停在歌词页、因没有歌词而自动收起时也算，这时不强制展开 */
+  readonly lyricsShown: boolean;
+  /** 展开侧栏并显示歌词。同时显示歌词与队列也放得下歌词时，不改页签 */
+  showLyrics(): void;
   /** 当前曲目有歌词。换曲读取期间沿用上一首的结果，两段的布局不会先合并再分开 */
   readonly sung: boolean;
   readonly pose: SidePose;
@@ -78,6 +85,8 @@ export interface JewelCaseSideState {
  * 面板靠哪边、滑出几成由场景逐帧交出的进度直接写，不重渲染。`tilted` 为假时面板正对屏幕
  */
 export function useJewelCaseSide(tilted: boolean): JewelCaseSideState {
+  const store = useStore();
+  const actions = useSceneActions();
   const frame = useSceneFrame();
   const page = useAtomValueRawSync(pageAtom);
   const pair = useAtomValueRawSync(sidePairPref.atom);
@@ -109,6 +118,15 @@ export function useJewelCaseSide(tilted: boolean): JewelCaseSideState {
     previous.current = view;
   });
   const open = !view.centered;
+  const pairLyrics = pair && sung && fitsPair(bodyHeight(frame.height));
+  const showLyrics = () => {
+    if (pairLyrics) {
+      actions.setSidebar('open');
+      return;
+    }
+    sidePairPref.set(store, false);
+    actions.openPage('lyrics');
+  };
   const width = Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, frame.width * WIDTH_SHARE)));
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
@@ -129,6 +147,8 @@ export function useJewelCaseSide(tilted: boolean): JewelCaseSideState {
     width,
     reserve: width + SIDE_EDGE_INSET,
     page: pair ? 'pair' : page === 'lyrics' ? 'lyrics' : 'queue',
+    lyricsShown: pair ? open && pairLyrics : page === 'lyrics' && sidebar !== 'closed',
+    showLyrics,
     sung,
     pose,
     onSide,
@@ -235,7 +255,7 @@ function SidePanel({ side }: JewelCaseSideProps) {
     return stage ? pose.watch(stage) : undefined;
   }, [pose]);
   const height = frame.height - TOP - BAR_HEIGHT - BOTTOM_GAP;
-  const body = height - HEAD;
+  const body = bodyHeight(frame.height);
   const pages = PAGES.filter((page) => page !== 'pair' || fitsPair(body));
   const select = (page: SidePage) => {
     sidePairPref.set(store, page === 'pair');

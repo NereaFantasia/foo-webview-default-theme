@@ -8,9 +8,6 @@
   border-bottom: var(--strokeWidthThin) solid var(--line-subtle);
   border-radius: var(--borderRadiusMedium);
   padding: 0 var(--spacingHorizontalXS) 0 var(--spacingHorizontalS);
-  transition:
-    background-color var(--motion-faster) var(--curveLinear),
-    border-bottom-color var(--motion-faster) var(--curveLinear);
 }
 
 /* 悬停的底带圆角，行间细线会从圆角外露出来，这时收掉 */
@@ -51,7 +48,6 @@
   background: var(--colorBackgroundOverlay);
   color: var(--colorNeutralForegroundStaticInverted);
   opacity: 0;
-  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
 .root:hover .play,
@@ -135,7 +131,6 @@
 .more {
   flex: none;
   opacity: 0;
-  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
 .root:hover .more,
@@ -148,7 +143,6 @@
   --press-layer: auto;
 }
 
-.artists + .when::before {
-  margin: 0 var(--spacingHorizontalXS);
-  content: '·';
+.artists + .when {
+  margin-inline-start: var(--spacingHorizontalM);
 }

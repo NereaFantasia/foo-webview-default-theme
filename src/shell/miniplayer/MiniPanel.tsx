@@ -9,6 +9,7 @@ import { useService } from '../../kit/useService.ts';
 import { markMiniLyricsShown } from '../../lyrics/currentLyricsShown.ts';
 import { lyricsClockKey } from '../../lyrics/lyricsClock.ts';
 import { lyricsDisplayKey } from '../../lyrics/lyricsDisplay.ts';
+import { InstrumentalNote } from '../../lyrics/InstrumentalNote.tsx';
 import { lyricsEmpty } from '../../lyrics/lyricsEmpty.ts';
 import { lyricsMotionKey } from '../../lyrics/lyricsMotion.ts';
 import { lyricsKey, type LyricsState } from '../../lyrics/lyricsService.ts';
@@ -55,6 +56,8 @@ function NoLyrics({ state }: { readonly state: LyricsState }) {
     <div className={styles.empty}>
       {loading ? (
         <Spinner size="tiny" label={t(message)} />
+      ) : message === 'song.instrumental' ? (
+        <InstrumentalNote size={24} />
       ) : (
         <span role="status">{t(message)}</span>
       )}

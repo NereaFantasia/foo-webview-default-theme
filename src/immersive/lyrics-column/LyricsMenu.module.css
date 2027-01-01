@@ -1,0 +1,177 @@
+/* 各项与搜索叠在同一格，高取两者中高的一个 */
+.cell {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.cell > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+/* 左右的留白在滚动区里面：分隔线伸进留白、画到面板边上，不会撑出横向滚动 */
+.items {
+  display: flex;
+  flex-direction: column;
+  align-self: end;
+  box-sizing: border-box;
+  min-height: 0;
+  max-height: 100%;
+  padding-inline: var(--spacingHorizontalXS);
+  overflow-y: auto;
+}
+
+/* 展开搜索时当场藏起，不与淡入的候选叠在一起；仍占着位置，面板不会比各项矮 */
+.items[data-away] {
+  visibility: hidden;
+}
+
+/* 各项一行：图标、名称、右边的控件。行高 36，底色只画里面的 32，两行之间指针不落空 */
+.row {
+  display: grid;
+  flex: none;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  column-gap: var(--spacingHorizontalM);
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--spacingHorizontalM);
+  border: 0 solid transparent;
+  border-block-width: var(--strokeWidthThick);
+  border-radius: var(--borderRadiusLarge);
+  background: transparent padding-box;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.row > svg:first-child {
+  width: 20px;
+  height: 20px;
+  color: var(--text-secondary);
+}
+
+/* 名称过长时截断，不把右边的控件挤出面板 */
+.row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 三项带控件的行，控件一样宽，左右两边都对齐。宽取对齐那组分段选项的宽 */
+.control {
+  display: flex;
+  align-items: center;
+  width: 156px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.command,
+.toggle {
+  cursor: pointer;
+}
+
+.row[data-off] {
+  cursor: default;
+}
+
+.row[data-off],
+.row[data-off] > svg:first-child {
+  color: var(--colorNeutralForegroundDisabled);
+}
+
+.chevron {
+  color: var(--text-secondary);
+}
+
+.command:focus-visible {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: calc(-1 * var(--strokeWidthThick));
+}
+
+@media (forced-colors: none) {
+  .command:not([data-off]):hover,
+  .toggle:not([data-off]):hover {
+    background-color: var(--state-hover);
+  }
+}
+
+/* 强制颜色下透明边框会显出颜色，改取背景色 */
+@media (forced-colors: active) {
+  .row {
+    border-color: Canvas;
+  }
+}
+
+/* Fluent 的开关四周自带 8 的外边距，抵掉后不撑高行，右缘与其他控件对齐 */
+.switch {
+  margin: calc(-1 * var(--spacingHorizontalS));
+}
+
+.slider {
+  flex: 1 1 0;
+}
+
+.percent {
+  flex: none;
+  min-width: 5ch;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* 行内的图标按文字基线排会偏上 */
+.glyph {
+  display: block;
+}
+
+/* 凹下的槽与下面的分段选项同样高、同样圆 */
+.stepper {
+  justify-content: space-between;
+  box-sizing: border-box;
+  height: 32px;
+  padding: calc(var(--spacingHorizontalXXS) + var(--strokeWidthThin));
+  border-radius: var(--borderRadiusCircular);
+  background: color-mix(in srgb, var(--colorNeutralForeground1) 7%, transparent);
+}
+
+.divider {
+  flex: none;
+  height: var(--strokeWidthThin);
+  margin: var(--spacingVerticalXS) calc(-1 * var(--spacingHorizontalXS));
+  background: var(--line);
+}
+
+/* 搜索：上面一行是返回与查找框，候选在下面滚动。联网时高度固定，候选陆续到达时面板不变高 */
+.search {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.search[data-online] {
+  height: 560px;
+  max-height: 100%;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+}
+
+.resultsHost {
+  display: contents;
+}
+
+.results {
+  flex: 0 1 auto;
+  min-height: 0;
+}

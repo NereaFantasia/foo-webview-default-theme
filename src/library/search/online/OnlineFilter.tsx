@@ -24,7 +24,7 @@ import {
 import type { OnlineFilter } from './useOnlineFilter.ts';
 import styles from './OnlineFilter.module.css';
 
-/** 「显示几首 · 已取到几首」；平台报了总数、又还没取完时写出总数，看得出分面只按取到的算 */
+/** 「显示几首，已加载几首」；平台报了总数、又还没取完时写出总数，看得出分面只按取到的算 */
 function resultText(
   t: (key: MessageKey, values: Readonly<Record<string, string>>) => string,
   count: number,

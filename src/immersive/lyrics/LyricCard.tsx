@@ -44,7 +44,7 @@ function cardWidth(main: HTMLElement | null, sub: HTMLElement | null): number {
 
 /**
  * full 档舞台底部的歌词卡。主行是当前行，使用热色。副行有译文时显示译文，没有译文时显示下一句，颜色更弱。
- * 第一行开始之前与没有歌词时不显示。没有时间轴时只显示一行「纯文本 · n 行」，其他状态显示对应的状态文字
+ * 第一行开始之前与没有歌词时不显示。没有时间轴时只显示一行「纯文本，n 行」，其他状态显示对应的状态文字
  *
  * 卡宽随文字变化：两行中较宽的一行加内边距，限制在 420 到 1520 之间。
  * 字宽超过 1394 时按比例缩小字号（主行最低 20，副行最低 16），仍然超出时截断并显示省略号
@@ -138,7 +138,7 @@ export function LyricCard() {
             </div>
           ) : null}
           <span className={`${styles.text} ${styles.source}`} data-field="lyrics-source">
-            {`${source} · synced`}
+            {`${source} (synced)`}
           </span>
         </>
       ) : (

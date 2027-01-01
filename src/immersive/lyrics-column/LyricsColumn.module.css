@@ -1,4 +1,4 @@
-/* 栏占满外面给的高度；左右边距取组件写进来的两个变量（48、64），行宽的上限由 `--amll-lp-width` 给 AMLL，多出的空白留在右边。
+/* 栏占满外面给的高度；左右边距取组件写进来的两个变量，行宽的上限由 `--amll-lp-width` 给 AMLL，多出的空白留在右边。
    上下边缘渐隐：遮罩只取透明度，不向背景叠色，渐隐高度同右侧卡的歌词页。 */
 .column {
   position: relative;
@@ -9,7 +9,7 @@
   padding-inline: var(--lyrics-edge-start) var(--lyrics-edge-end);
 }
 
-/* `--lyrics-hang` 由使用方给，正文向左伸出这么多，歌词行的文字与工具条左缘对齐；缺省不伸出 */
+/* `--lyrics-hang` 由使用方给，正文向左伸出这么多，歌词行的文字与使用方的左缘对齐；缺省不伸出 */
 .body {
   position: relative;
   height: 100%;

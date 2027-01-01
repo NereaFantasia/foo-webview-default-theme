@@ -26,6 +26,7 @@ import { HomeRow } from './HomeRow.tsx';
 import { HomeTrackMenu, type HomeTrackMenuState } from './HomeTrackMenu.tsx';
 import type { OnlineRead } from './onlineRead.ts';
 import styles from './HomeBanners.module.css';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 const BANNER_SHAPE: RailShape = { min: 300, max: 480, per: 2 };
 /** 图上方两行字加图与字的间距，像素；翻页键对着图的中线 */
@@ -59,7 +60,7 @@ function BannerArt({ src }: { readonly src: string }) {
 }
 
 /**
- * 平台的编辑横幅：图上已排好作品名与艺人，图上方只写小标题与「作品 · 艺人」。点图或字进专辑页（歌曲横幅进
+ * 平台的编辑横幅：图上已排好作品名与艺人，图上方只写小标题、作品与艺人。点图或字进专辑页（歌曲横幅进
  * 它所属的专辑），歌单横幅进歌单，悬停出播放键：歌曲从这一首起播它的专辑，专辑与歌单起播整张。读取中先占三张，
  * 取不到或没有横幅时整行不出
  */
@@ -176,9 +177,12 @@ export function HomeBanners({
                 onClick={open}
               >
                 <span className={styles.label}>{banner.label}</span>
-                <span className={styles.title} data-tip={artists ? `${title} · ${artists}` : title}>
+                <span
+                  className={styles.title}
+                  data-tip={artists ? `${title}${FACT_GAP}${artists}` : title}
+                >
                   {title}
-                  {artists && <span className={styles.by}>{` · ${artists}`}</span>}
+                  {artists && <span className={styles.by}>{`${FACT_GAP}${artists}`}</span>}
                 </span>
                 <BannerArt src={banner.image} />
               </button>

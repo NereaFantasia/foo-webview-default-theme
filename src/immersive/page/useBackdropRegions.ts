@@ -23,6 +23,7 @@ const ROLES: Readonly<Record<string, BackdropRole>> = {
   queue: 'list',
   history: 'list',
   lyrics: 'lyrics',
+  'focus-lyrics': 'line',
 };
 
 /** 整栏歌词换掉后，新歌词滑入到位所需的时间，毫秒 */
@@ -228,6 +229,17 @@ function worded(scene: HTMLElement, column: HTMLElement): BackdropBox | null {
   return message && resized(column, 'empty', message);
 }
 
+/** 一次只显示一句的歌词：这一句的宽高写在 `data-focus-box` 上，位于正中；没有显示时为 `null` */
+function focused(scene: HTMLElement, element: HTMLElement): BackdropBox | null {
+  const whole = outline(scene, [element]);
+  const text = element.querySelector<HTMLElement>('[data-focus-box]')?.dataset['focusBox'];
+  if (!whole || !text) return null;
+  const [width = 0, height = 0] = text.split(' ').map(Number);
+  const x = whole.x + (whole.width - width) / 2;
+  const y = whole.y + (whole.height - height) / 2;
+  return resized(element, text, { x, y, width, height });
+}
+
 /** 歌词栏中可以排文字的宽度范围 */
 const textColumn = ({ x, y, width, height }: BackdropBox): BackdropBox => ({
   x: x + LYRICS_EDGE.start,
@@ -279,6 +291,10 @@ export function readBackdropRegions(scene: HTMLElement): readonly BackdropRegion
       const { veil, feather } = element.dataset;
       const veiled = veil !== undefined && veil !== 'leave';
       add(role, live, image && { image, veiled, both: feather === 'both' });
+      continue;
+    }
+    if (role === 'line') {
+      add(role, () => focused(scene, element));
       continue;
     }
     // 侧栏不进入视图过渡的快照，读到的就是画面上的位置

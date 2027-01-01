@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, stat, statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isBackendId } from '../../src/server/backendProtocol.ts';
-import { isSha256, isStableVersion, type PublishedKey } from '../../src/update/contract.ts';
+import { isPluginVersion, isSha256, type PublishedKey } from '../../src/update/contract.ts';
 import { record, versionRef, type VersionRef } from '../../src/update/loaderContract.ts';
 import { atomic, canonical, checkedCopy, digest, readBytes } from './files.ts';
 import { inUse } from './guard.ts';
@@ -15,7 +15,7 @@ import {
   type PluginPlan,
 } from './plan.ts';
 import { checkPe, fileVersion } from './pe.ts';
-import { themeFits, verifyPluginRelease } from '../../src/update/pluginRelease.ts';
+import { previousFits, themeFits, verifyPluginRelease } from '../../src/update/pluginRelease.ts';
 
 export interface PrepareRequest {
   readonly componentDirectory: string;
@@ -40,7 +40,7 @@ export function readPrepareRequest(value: unknown): PrepareRequest {
     !record(value) ||
     !isBackendId(value.installId) ||
     !isSha256(value.themeRelease) ||
-    !isStableVersion(value.previousVersion) ||
+    !isPluginVersion(value.previousVersion) ||
     typeof value.hostPid !== 'number' ||
     !Number.isSafeInteger(value.hostPid) ||
     value.hostPid < 1 ||
@@ -84,7 +84,7 @@ export async function preparePluginUpdate(
   const toolDirectory = await canonical(tools.directory);
   const node = await canonical(tools.node);
   assertInstallation(profileDirectory, templateDirectory, executable);
-  if (!release.previous.includes(request.previousVersion) || !themeFits(release, request.theme.v))
+  if (!previousFits(release, request.previousVersion) || !themeFits(release, request.theme.v))
     throw new Error('插件或主题不在兼容组合内');
   const host = await readBytes(executable);
   if (!host) throw new Error('宿主可执行文件不可读');

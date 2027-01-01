@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TOOLBAR_HEIGHT,
   formatOffset,
   stepOffset,
   stepScale,
-  toolbarFormOf,
-  toolbarRoomOf,
   toolbarSubjectsOf,
 } from '../../../../src/immersive/lyrics-column/lyricsToolbar.ts';
 import type { LyricsContent } from '../../../../src/lyrics/lyricsText.ts';
@@ -20,24 +17,6 @@ const line = (translatedLyric = '', romanLyric = '') => ({
   isDuet: false,
 });
 
-describe('工具条的排法档位', () => {
-  it('条宽 576 以上排成两格高的块，258 到 576 收成一行图标，不到 258 收进更多', () => {
-    expect(toolbarFormOf(592)).toBe('wide');
-    expect(toolbarFormOf(576)).toBe('wide');
-    expect(toolbarFormOf(575)).toBe('medium');
-    expect(toolbarFormOf(258)).toBe('medium');
-    expect(toolbarFormOf(257)).toBe('narrow');
-  });
-
-  it('分栏预设里窗宽 1280 是宽档，1251 是宽档的下限，700 是窄窗里仍有侧栏的下限（栏占后 0.55，扣左右边距 112）', () => {
-    const barWidth = (windowWidth: number) => Math.min(0.55 * windowWidth - 112, 760);
-    expect(toolbarFormOf(barWidth(1280))).toBe('wide');
-    expect(toolbarFormOf(barWidth(1251))).toBe('wide');
-    expect(toolbarFormOf(barWidth(1250))).toBe('medium');
-    expect(toolbarFormOf(barWidth(700))).toBe('medium');
-  });
-});
-
 describe('缩放步进', () => {
   it('每次 5 个百分点，夹在 50% 到 225% 之间', () => {
     expect(stepScale(100, 1)).toBe(105);
@@ -45,6 +24,12 @@ describe('缩放步进', () => {
     expect(stepScale(50, -1)).toBe(50);
     expect(stepScale(225, 1)).toBe(225);
     expect(stepScale(222, 1)).toBe(225);
+  });
+
+  it('给了范围就按它的步长走、夹在它的上下限里', () => {
+    const range = { min: 60, max: 140, step: 5 };
+    expect(stepScale(138, 1, range)).toBe(140);
+    expect(stepScale(60, -1, range)).toBe(60);
   });
 
   it('一次几格（滚轮）按格数算，夹在范围内', () => {
@@ -113,12 +98,5 @@ describe('控件的对象', () => {
     });
     const both: LyricsContent = { kind: 'synced', lines: [line(), line('译', 'yi')] };
     expect(toolbarSubjectsOf(both)).toMatchObject({ translation: true, romanization: true });
-  });
-});
-
-describe('搜索结果面板的高度', () => {
-  it('栏高扣掉条的上沿、条高、间隔与底部留白，不为负', () => {
-    expect(toolbarRoomOf(800, 64)).toBe(800 - 64 - TOOLBAR_HEIGHT - 4 - 16);
-    expect(toolbarRoomOf(100, 64)).toBe(0);
   });
 });

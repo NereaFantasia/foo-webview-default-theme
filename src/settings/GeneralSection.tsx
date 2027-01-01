@@ -45,6 +45,7 @@ import {
   AnalysisCacheCard,
   CoverCacheCard,
   MusicCacheCard,
+  SpectrogramCacheCard,
 } from './CacheUsageCards.tsx';
 import { LyricsCacheCard } from './LyricsCacheCards.tsx';
 import { RemindersCard } from './RemindersCard.tsx';
@@ -283,6 +284,7 @@ export function GeneralSection() {
       <MusicCacheCard />
       <CoverCacheCard />
       <AnalysisCacheCard />
+      <SpectrogramCacheCard />
       <AlbumLookupsCard />
       <SettingsSubheading>{t('settings.personalData')}</SettingsSubheading>
       <ListenHistoryCards />

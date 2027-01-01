@@ -28,6 +28,9 @@
 }
 
 .version small {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--spacingHorizontalS);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
   font-weight: var(--fontWeightRegular);

@@ -10,7 +10,6 @@ export const genresZhCN: Record<keyof typeof genresEn, string> = {
   'genres.filter': '筛选流派',
   'genres.all': '全部',
   'genres.tidy': '需要整理',
-  'genres.counts': '{albums} 张专辑 · {tracks} 首',
   'genres.total': '{count} 个流派',
   'genres.unknown': '未填写流派',
   'genres.pick': '选择流派',

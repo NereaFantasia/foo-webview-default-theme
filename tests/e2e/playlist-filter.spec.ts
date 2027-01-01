@@ -83,7 +83,7 @@ test('多选后从行菜单筛选，只保留命中的选中行；Delete 不删�
   await expect.poll(() => lists.content.selection(guid)).toEqual([0, 2, 3]);
   await page.keyboard.press('Delete');
   await expect(view.locator('[data-playlist-subtitle]')).toContainText('匹配 1 首');
-  await view.getByRole('button', { name: '移除「专辑 · 等于 Album 1」' }).click();
+  await view.getByRole('button', { name: '移除「专辑 等于 Album 1」' }).click();
   await expect(row('Mix 2')).toBeVisible();
   await expect(view.locator('[data-playlist-subtitle]')).toContainText('9 首');
   expect(errors).toEqual([]);
@@ -100,7 +100,7 @@ test('行菜单「筛选」加条件：条件行出现、只列命中；清空�
   await page.locator('[data-playlist-track-menu] [data-action="filter"]').click();
   await expect(page.locator('[data-filter="album"]')).toContainText('Album 2');
   await page.locator('[data-filter="album"]').click();
-  await expect(conditions.getByText('专辑 · 等于 Album 2')).toBeVisible();
+  await expect(conditions.getByText('专辑 等于 Album 2')).toBeVisible();
   await expect(subtitle).toContainText('匹配 4 首');
   await expect(row('Mix 1')).toHaveCount(0);
 
@@ -114,14 +114,14 @@ test('行菜单「筛选」加条件：条件行出现、只列命中；清空�
   await expect(filter).toBeFocused();
   await expect(subtitle).toContainText('匹配 4 首');
 
-  await view.getByRole('button', { name: '移除「专辑 · 等于 Album 2」' }).click();
+  await view.getByRole('button', { name: '移除「专辑 等于 Album 2」' }).click();
   await expect(conditions).toHaveCount(0);
   await expect(subtitle).not.toContainText('匹配');
   await expect(row('Mix 1')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('⋯ 对命中：只保留命中先让宿主选中命中的行再裁剪；发送到新列表按「列表名 · 词」起名', async ({
+test('⋯ 对命中：只保留命中先让宿主选中命中的行再裁剪；发送到新列表按「列表名（词）」起名', async ({
   page,
 }) => {
   const { host, lists, guid, view, errors } = await openPlaylist(page, 'Mix');
@@ -144,7 +144,9 @@ test('⋯ 对命中：只保留命中先让宿主选中命中的行再裁剪；�
 
   await more.click();
   await page.locator('[data-action="send-hits"]').click();
-  await expect.poll(() => host.callsTo('playlist.create')).toMatchObject([{ name: 'Mix · Mix 1' }]);
+  await expect
+    .poll(() => host.callsTo('playlist.create'))
+    .toMatchObject([{ name: 'Mix（Mix 1）' }]);
   await expect
     .poll(() =>
       host.callsTo('playlist.insertTracks').map((call) => listParam(call, 'handles').length),
@@ -168,7 +170,7 @@ test('离开这一页再后退回来：过滤词、条件与过滤后的行都�
   await expect(back.getByRole('heading', { level: 1, name: 'Mix', exact: true })).toBeVisible();
   await expect(back.getByRole('searchbox', { name: '在此播放列表中搜索' })).toHaveValue('Mix 1');
   await expect(
-    back.locator('[data-query-conditions]').getByText('艺人 · 等于 Artist 3'),
+    back.locator('[data-query-conditions]').getByText('艺人 等于 Artist 3'),
   ).toBeVisible();
   await expect(back.locator('[data-playlist-subtitle]')).toContainText('匹配 3 首');
   await expect(row('Mix 12')).toBeVisible();

@@ -19,6 +19,8 @@
   font-size: var(--fontSizeBase300);
   line-height: var(--lineHeightBase300);
   white-space: pre;
+  /* 与输入元素一致，不加中西文间隙（`styles/global.css`） */
+  text-autospace: no-autospace;
   pointer-events: none;
 }
 .text {

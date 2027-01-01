@@ -19,6 +19,8 @@ import {
   styleAtom,
 } from '../jewel-case/arrangement.ts';
 import { PAPERS, paperShowAtom, showPaper, type PaperShow } from '../jewel-case/papers.ts';
+import type { LyricsDisplayService } from '../../lyrics/lyricsDisplay.ts';
+import type { LyricsMotionService } from '../../lyrics/lyricsMotion.ts';
 import { choosePerfOverlay, perfOverlayEnabledAtom } from '../perf/perfOverlay.ts';
 import { choosePresetId, presetIdAtoms, type PresetOrientation } from '../scene/sceneActions.ts';
 import {
@@ -52,6 +54,7 @@ import {
 
 /** 各场景自己定义的内页；预设的各组用组的标题键作标识 */
 export const EDIT_BACKGROUND = 'background';
+export const EDIT_LYRICS = 'lyrics';
 export const EDIT_WAVEFORM = 'waveform';
 export const EDIT_COVERFLOW_SHOW = 'coverflow-show';
 
@@ -89,8 +92,25 @@ function restorePapers(store: Store, kept: PaperShow) {
   }
 }
 
-/** 编辑能改到的全部偏好：视图样式、预设与它的可调项、共用两项、背景与它的可调项、性能、图纸的几项、Coverflow 的几项 */
-function snapshot(store: Store): Plan {
+/** 「歌词」内页改动的两项服务。歌词偏好存在宿主 config，只能经服务写回 */
+export interface LyricsEditServices {
+  readonly display: Pick<LyricsDisplayService, 'views' | 'updateView'>;
+  readonly motion: Pick<LyricsMotionService, 'views' | 'customize' | 'choosePreset'>;
+}
+
+function keepLyrics(store: Store, { display, motion }: LyricsEditServices) {
+  return [
+    keep(store, display.views.immersive, (_, value) => display.updateView('immersive', value)),
+    // `customize` 会切换到自定义档，参数写回后再选回原来的档
+    keep(store, motion.views.immersive.pref, (_, { preset, custom }) => {
+      motion.customize(custom, 'immersive');
+      motion.choosePreset(preset, 'immersive');
+    }),
+  ];
+}
+
+/** 编辑能改到的全部偏好：视图样式、预设与它的可调项、共用两项、背景与它的可调项、性能、图纸的几项、Coverflow 的几项、歌词 */
+function snapshot(store: Store, lyrics?: LyricsEditServices): Plan {
   const prefs = [
     keep(store, immersiveSceneAtom, chooseImmersiveScene),
     keep(store, presetOptionsPref.atom, presetOptionsPref.set),
@@ -111,6 +131,7 @@ function snapshot(store: Store): Plan {
     keep(store, spinAtom, setSpin),
     keep(store, axisAtom, setAxis),
     keep(store, paperShowAtom, restorePapers),
+    ...(lyrics ? keepLyrics(store, lyrics) : []),
   ];
   const presets = ORIENTATIONS.map((orientation) => ({
     orientation,
@@ -129,9 +150,9 @@ function snapshot(store: Store): Plan {
 }
 
 /** 进入编辑：记下此刻的值；已经在编辑里时什么也不做 */
-export function enterEdit(store: Store): void {
+export function enterEdit(store: Store, lyrics?: LyricsEditServices): void {
   if (store.get(openAtom)) return;
-  store.set(planAtom, snapshot(store));
+  store.set(planAtom, snapshot(store, lyrics));
   openEditPage(store, null);
   store.set(openAtom, true);
 }

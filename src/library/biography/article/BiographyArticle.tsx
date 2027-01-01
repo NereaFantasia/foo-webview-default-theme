@@ -5,10 +5,15 @@ import { ReadableText } from '../../../kit/external-link/ReadableText.tsx';
 import { InfoAction } from '../../../track/info/InfoParts.tsx';
 import { DetailIntro } from '../../detail/DetailIntro.tsx';
 import type { BiographyDocument } from '../biographyModel.ts';
-import type { BiographyTranslate } from '../BiographyPanel.tsx';
-import type { BiographyDetails, BiographyFact } from '../details/biographyDetailsModel.ts';
+import type { Translate } from '../../../i18n/translate.ts';
+import {
+  factText,
+  type BiographyDetails,
+  type BiographyFact,
+} from '../details/biographyDetailsModel.ts';
 import styles from './BiographyArticle.module.css';
 import { SimilarArtists } from './SimilarArtists.tsx';
+import { FACT_GAP } from '../../../kit/factGap.ts';
 
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 /** 艺人页「关于」露出的正文行数 */
@@ -41,7 +46,7 @@ export function BiographySource({
       <InfoAction onClick={() => onOpen(document.url)}>{name}</InfoAction>
       {license && (
         <>
-          {' · '}
+          {FACT_GAP}
           <InfoAction onClick={() => onOpen(license.url)}>{license.name}</InfoAction>
         </>
       )}
@@ -92,6 +97,8 @@ export function BiographyText({
 }
 
 export interface BiographyArticleProps {
+  /** 正文上面的内容，如读取状态与同名候选。给了它，没有正文时资料仍留在右栏 */
+  readonly lead?: ReactNode;
   readonly name: string;
   readonly avatar?: string | undefined;
   readonly document: BiographyDocument | null;
@@ -102,17 +109,17 @@ export interface BiographyArticleProps {
   readonly rows?: readonly AboutRow[] | undefined;
   readonly artistImages?: ReadonlyMap<string, string> | undefined;
   readonly artistLinks?: ReadonlyMap<string, () => void> | undefined;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
   onOpen(url: string): void;
 }
 
-/** 艺人页「关于」的内容：左边是正文，右边是资料与出处，下面一排相似艺人 */
+/** 艺人页「关于」的内容：左边是正文，右边是资料与出处，下面一排相似艺人。左边没有内容时资料铺满整行 */
 export function BiographyArticle(props: BiographyArticleProps) {
-  const { document, details, t, onOpen } = props;
+  const { document, details, lead, t, onOpen } = props;
   const locale = useAtomValueRawSync(localeAtom).active;
   const exact = new Intl.NumberFormat(locale);
   const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
-  const tags = details?.tags.join(' · ') ?? '';
+  const tags = details?.tags.join(t('album.nameSeparator')) ?? '';
   const similar = details?.similar ?? [];
   const lastfm = details?.source === 'lastfm' ? details : null;
   const rows: AboutRow[] = [
@@ -126,7 +133,7 @@ export function BiographyArticle(props: BiographyArticleProps) {
       : []),
     ...props.facts.map((fact) => ({
       label: fact.kind ? t(`biography.${fact.kind}`) : fact.label,
-      value: fact.value,
+      value: factText(fact),
     })),
     ...(props.rows ?? []),
     ...(details?.counters ?? []).map(({ kind, label, value }) => ({
@@ -135,7 +142,7 @@ export function BiographyArticle(props: BiographyArticleProps) {
       tip: exact.format(value),
     })),
   ];
-  if (!document && !rows.length && !similar.length) return null;
+  if (!lead && !document && !rows.length && !similar.length) return null;
   const source = document && (
     <BiographySource
       document={document}
@@ -146,15 +153,20 @@ export function BiographyArticle(props: BiographyArticleProps) {
   return (
     <div className={styles.root} data-biography-article>
       <div className={styles.columns}>
-        {document && (
-          <BiographyText
-            document={document}
-            name={props.name}
-            credit={tags}
-            avatar={props.avatar ?? ''}
-            source={source}
-            onOpen={onOpen}
-          />
+        {(lead || document) && (
+          <div className={styles.main}>
+            {lead}
+            {document && (
+              <BiographyText
+                document={document}
+                name={props.name}
+                credit={tags}
+                avatar={props.avatar ?? ''}
+                source={source}
+                onOpen={onOpen}
+              />
+            )}
+          </div>
         )}
         <section className={styles.facts} aria-label={t('biography.facts')}>
           {rows.length > 0 && (
@@ -184,11 +196,11 @@ export function BiographyArticle(props: BiographyArticleProps) {
                         <InfoAction onClick={() => onOpen(props.factsUrl ?? '')}>
                           MusicBrainz
                         </InfoAction>
-                        {' · '}
+                        {FACT_GAP}
                         <InfoAction onClick={() => onOpen(CC0)}>CC0</InfoAction>
                       </>
                     )}
-                    {props.factsUrl && lastfm && ' · '}
+                    {props.factsUrl && lastfm && FACT_GAP}
                     {lastfm && (
                       <span
                         data-tip={`${t('biography.cachedAt')} ${new Date(lastfm.fetchedAt).toLocaleDateString()}`}

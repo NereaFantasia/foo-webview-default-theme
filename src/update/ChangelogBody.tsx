@@ -162,7 +162,7 @@ function Block({ block }: { readonly block: LogBlock }) {
     case 'heading': {
       const Heading = block.level === 2 ? 'h2' : 'h3';
       return (
-        <Heading>
+        <Heading className={styles.heading}>
           <Inline nodes={block.children} />
         </Heading>
       );

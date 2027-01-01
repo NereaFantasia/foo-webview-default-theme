@@ -15,7 +15,7 @@ export const usePhotoKeyStyles = makeStyles({
     '@media (forced-colors: none)': {
       ...state(12),
       ':hover': state(18),
-      ':hover:active,:active:focus-visible': state(24),
+      ':hover:active,:active:focus-visible': state(18),
       ':disabled': {
         color: white(36),
         backgroundColor: white(4),

@@ -74,7 +74,7 @@ describe('TextTips', () => {
   };
 
   it('画面上已经写全的不出；分隔符不同不算没写全', () => {
-    mount(span('row', '8 首 · 30 分钟', '8 首', createElement('i', { key: 'i' }), '30 分钟'));
+    mount(span('row', '8 首\u200330 分钟', '8 首', createElement('i', { key: 'i' }), '30 分钟'));
     fire('row', 'pointerover');
     wait();
     expect(tips()).toEqual([]);

@@ -31,7 +31,7 @@ export type SongsActionsFace = Pick<HostReadyFace, 'isAvailable'> & QueryFillFac
 /** 页面此刻的那份：交给宿主的查询、排序与方向，以及记进播放来源的名字 */
 export interface SongsRun {
   readonly fill: QueryFill;
-  /** 条件的说明，播放栏写成「歌曲 · 说明」；没有条件时是空串，只写「歌曲」 */
+  /** 条件的说明，播放栏写成「歌曲：说明」；没有条件时是空串，只写「歌曲」 */
   readonly label: string;
 }
 

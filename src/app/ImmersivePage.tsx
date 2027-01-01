@@ -83,7 +83,7 @@ function startPaperResources(store: Store, active: Atom<boolean>, analysis: Shar
     startFullWaveform(store, { active, ...online }),
     analysis.requestDynamics(active),
     startLiveLoudness(store, { active }),
-    analysis.request(wanted),
+    analysis.request(wanted, 'whole'),
   ];
   return {
     view: { spectrum, terrain, stereo },

@@ -166,18 +166,20 @@ test('套新规则失败：用旧规则转回去，对话框留着并写明规�
   ]);
 });
 
-test('旧规则也转不回去：写明这张列表现在是普通播放列表', async ({ page }) => {
+test('旧规则也转不回去：写明此播放列表已转为普通播放列表', async ({ page }) => {
   const env = await openSmart(page);
   env.host.answer('playlist.convertToAutoplaylist', hostFailure('OPERATION_FAILED'));
   await env.view.locator('[data-playlist-edit-auto]').click();
   await queryBox(page).fill('genre IS Rock');
   await save(page).click();
   await expect(dialog(page).locator('[data-autoplaylist-failure="lost"]')).toHaveText(
-    '未能保存，这张列表现在是普通播放列表',
+    '未能保存，此播放列表已转为普通播放列表',
   );
 });
 
-test('对话框里的「打开原生智能列表属性」关掉自绘对话框并请宿主打开原生编辑器', async ({ page }) => {
+test('对话框里的「打开原生自动播放列表属性」关掉自绘对话框并请宿主打开原生编辑器', async ({
+  page,
+}) => {
   const env = await openSmart(page);
   await env.view.locator('[data-playlist-edit-auto]').click();
   await dialog(page).locator('[data-autoplaylist-native]').click();
@@ -191,7 +193,7 @@ test('读不到规则的列表（第三方提供者等）：不开编辑，只�
   const env = await openSmart(page, { query: null, sort: null });
   await env.view.locator('[data-playlist-edit-auto]').click();
   const unreadable = page.locator('[data-autoplaylist-unreadable]');
-  await expect(unreadable).toContainText('无法读取这张列表的规则');
+  await expect(unreadable).toContainText('无法读取此自动播放列表的规则');
   await expect(dialog(page)).toHaveCount(0);
   await unreadable.locator('[data-autoplaylist-native]').click();
   await expect

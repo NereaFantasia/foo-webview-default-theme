@@ -1,0 +1,8 @@
+/* 压在背景与内容之间的一层，浓度由组件写入；只变透明度，过渡交给合成线程 */
+.dim {
+  position: absolute;
+  inset: 0;
+  background-color: color(from var(--colorBackgroundOverlay) srgb r g b / 100%);
+  pointer-events: none;
+  transition: opacity var(--motion-slow) var(--curveLinear);
+}

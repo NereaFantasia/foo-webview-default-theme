@@ -21,7 +21,7 @@ export const tagEditEn = {
   'tagEdit.saving': 'Writing to file',
   'tagEdit.saved': 'Tags written to the file',
   'tagEdit.undo': 'Undo',
-  'tagEdit.undone': 'The previous tags are back in the file',
+  'tagEdit.undone': 'Previous tags restored',
   'tagEdit.unread': 'Can’t read the tags in the file',
   'tagEdit.changed':
     'The file’s tags changed while you were editing, so nothing was written. Unedited fields are up to date. Review your changes again.',

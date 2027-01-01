@@ -1,4 +1,4 @@
-/* 与候选卡同一套网格与外距：封面一块，右边标题、艺人与专辑、来源三行；骨架撑出的高度就是结果该有的高度，
+/* 与候选卡同一套网格、外距与底：封面一块，右边标题、艺人与专辑、来源三行；骨架撑出的高度就是结果该有的高度，
    结果到了不跳 */
 .list {
   display: block;
@@ -12,6 +12,7 @@
   row-gap: var(--spacingVerticalS);
   padding: var(--spacingVerticalM) var(--spacingHorizontalM);
   margin: var(--spacingVerticalS) var(--spacingHorizontalM);
-  border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
-  border-radius: var(--radius-card);
+  border: var(--strokeWidthThin) solid transparent;
+  border-radius: var(--borderRadiusXLarge);
+  background: color-mix(in srgb, var(--colorNeutralForeground1) 6%, transparent);
 }

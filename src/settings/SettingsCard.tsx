@@ -71,7 +71,12 @@ export function SettingsCard({
   const stacked = block || (field && compact);
   return (
     <div
-      className={[styles.root, stacked && styles.stacked, block && styles.block]
+      className={[
+        styles.root,
+        stacked && styles.stacked,
+        block && styles.block,
+        onClick && styles.clickable,
+      ]
         .filter(Boolean)
         .join(' ')}
       data-settings-card

@@ -24,26 +24,25 @@ const white = (percent: number) =>
 /** 下沿的描边：自己的底色压暗一档，浅色底上不出灰线。`base` 是当前状态的底色 */
 const shade = (base: string) => `color-mix(in oklab, ${base}, var(--play-button-shade) 20%)`;
 
+const HOVERED = {
+  backgroundColor: 'var(--play-button-hover-bg)',
+  color: 'var(--play-button-hover-fg)',
+  '& .fui-Button__icon': { color: 'var(--play-button-hover-icon)' },
+};
+
 const useStyles = makeStyles({
   colored: {
     '@media (forced-colors: none)': {
       backgroundColor: 'var(--play-button-bg)',
       color: 'var(--play-button-fg)',
       '& .fui-Button__icon': { color: 'var(--play-button-icon)' },
-      ':hover': {
-        backgroundColor: 'var(--play-button-hover-bg)',
-        color: 'var(--play-button-hover-fg)',
-        '& .fui-Button__icon': { color: 'var(--play-button-hover-icon)' },
-      },
-      ':active,:hover:active,:active:focus-visible': {
-        backgroundColor: 'var(--play-button-pressed-bg)',
-        color: 'var(--play-button-pressed-fg)',
-        '& .fui-Button__icon': { color: 'var(--play-button-pressed-icon)' },
-      },
+      ':hover': HOVERED,
+      // 按下由整个键往里收表示，颜色停在悬停那一档
+      ':active,:hover:active,:active:focus-visible': HOVERED,
     },
   },
   /**
-   * 描边与上沿的高光压在底色上，按下时撤掉。不留 Fluent 的边框（原因见 `ELEVATION_RING`），键盘焦点改用 2px 的内描边。
+   * 描边与上沿的高光压在底色上。不留 Fluent 的边框（原因见 `ELEVATION_RING`），键盘焦点改用 2px 的内描边。
    * 投影取祖先挂的 `--key-lift`，没有挂的页头不投影：同排的键是平的
    */
   raised: {
@@ -65,10 +64,6 @@ const useStyles = makeStyles({
         ':hover': { '--ring-bottom': shade('var(--play-button-hover-bg)') },
         '&[data-fui-focus-visible]': {
           boxShadow: `inset 0 0 0 ${tokens.strokeWidthThick} ${tokens.colorStrokeFocus2}`,
-        },
-        ':active,:hover:active,:active:focus-visible': {
-          '--key-highlight': 'transparent',
-          boxShadow: 'none',
         },
       },
     },
@@ -123,9 +118,6 @@ export function PrimaryPlayButton({
     '--play-button-hover-bg': colors.hover.background,
     '--play-button-hover-fg': colors.hover.foreground,
     '--play-button-hover-icon': colors.hover.icon,
-    '--play-button-pressed-bg': colors.pressed.background,
-    '--play-button-pressed-fg': colors.pressed.foreground,
-    '--play-button-pressed-icon': colors.pressed.icon,
   };
   return (
     <Button

@@ -1,0 +1,38 @@
+.icon {
+  position: relative;
+  display: grid;
+}
+
+.rest {
+  display: grid;
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+.icon:not([data-lyrics-signal='rest']) > .rest {
+  opacity: 0;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation: layer-in var(--motion-fast) var(--curveLinear) backwards;
+  transition: opacity var(--motion-fast) var(--curveLinear);
+}
+
+.layer[data-leaving] {
+  opacity: 0;
+}
+
+/* 来源标识原本是 16 见方，放大到与图标同大 */
+.layer[data-lyrics-found] :is(img, svg) {
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes layer-in {
+  from {
+    opacity: 0;
+  }
+}

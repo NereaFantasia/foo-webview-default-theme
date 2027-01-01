@@ -17,30 +17,29 @@ function render(
 }
 
 describe('FormatBadge', () => {
-  it('高解析度无损：编码、Hi-Res 块与规格都在，并带 data-hires', () => {
+  it('高解析度无损：编码与规格都在，并标出档位', () => {
     const html = render(lossless(24));
     expect(html).toContain('FLAC');
-    expect(html).toContain('Hi-Res');
-    expect(html).toContain('24/96');
-    expect(html).toContain('data-hires');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('24 bit / 96 kHz');
+    expect(html).toContain('data-grade="flac24bit"');
   });
 
-  it('收起规格的窄档：只留编码框，仍用 data-hires 标出高解析度', () => {
+  it('收起规格的窄档：只留字标，仍标出高解析度', () => {
     const html = render(lossless(24), flac, false);
     expect(html).toContain('FLAC');
-    expect(html).toContain('data-hires');
-    expect(html).not.toContain('Hi-Res');
-    expect(html).not.toContain('24/96');
+    expect(html).toContain('data-grade="flac24bit"');
+    expect(html).not.toContain('96 kHz');
   });
 
-  it('CD 规格的无损与有损曲目不带 Hi-Res', () => {
+  it('CD 规格的无损、320k 与更低的有损各归一档；格式还在取时不分档', () => {
     const cd = { codec: 'flac', sampleRate: 44100, bitrate: 900 };
-    expect(render(lossless(16), cd)).not.toContain('Hi-Res');
-    expect(render(lossless(16), cd)).not.toContain('data-hires');
-    const mp3 = { codec: 'mp3', sampleRate: 48000, bitrate: 320 };
-    const lossy = render({ lossless: false, bits: 16 }, mp3);
-    expect(lossy).toContain('320k');
-    expect(lossy).not.toContain('data-hires');
+    expect(render(lossless(16), cd)).toContain('data-grade="flac"');
+    const mp3 = (bitrate: number) =>
+      render({ lossless: false, bits: 16 }, { codec: 'mp3', sampleRate: 48000, bitrate });
+    expect(mp3(320)).toContain('320 kbps');
+    expect(mp3(320)).toContain('data-grade="320k"');
+    expect(mp3(128)).toContain('data-grade="128k"');
+    expect(render('pending', cd)).not.toContain('data-grade');
   });
 
   it('给了文字时只写这段文字，不写格式也不标高解析度', () => {
@@ -49,8 +48,8 @@ describe('FormatBadge', () => {
     );
     expect(html).toContain('补全');
     expect(html).not.toContain('FLAC');
-    expect(html).not.toContain('24/96');
-    expect(html).not.toContain('data-hires');
+    expect(html).not.toContain('96 kHz');
+    expect(html).not.toContain('data-grade');
   });
 
   it('不知道编码时不渲染', () => {

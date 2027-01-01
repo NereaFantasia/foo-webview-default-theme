@@ -9,6 +9,7 @@ import { useExactQueueCover } from '../../../playback/queue/useQueueCover.ts';
 import { BleedCover } from '../../bleed-cover/BleedCover.tsx';
 import { HistoryPage } from '../../history-page/HistoryPage.tsx';
 import { LyricsColumn } from '../../lyrics-column/LyricsColumn.tsx';
+import { LyricsCornerKey } from '../../lyrics-column/LyricsCornerKey.tsx';
 import { FavoriteKey } from '../../playback-keys/FavoriteKey.tsx';
 import { MoreKey } from '../../playback-keys/MoreKey.tsx';
 import { OrderRepeatKey, OrderShuffleKey } from '../../playback-keys/OrderKey.tsx';
@@ -131,12 +132,7 @@ export function BleedPreset({ scene, stored }: PresetTemplateProps) {
           {sideReleased && (
             <PageSwap id={sideScene.page}>
               {sideScene.page === 'lyrics' && (
-                <LyricsColumn
-                  size={tier}
-                  active={frame.visible}
-                  showStatus={sideScene.open}
-                  toolbarTop={layout.columnTop}
-                />
+                <LyricsColumn size={tier} active={frame.visible} showStatus={sideScene.open} />
               )}
               {sideScene.page === 'queue' && (
                 <QueuePage top={layout.columnTop} height={layout.columnHeight} />
@@ -148,6 +144,7 @@ export function BleedPreset({ scene, stored }: PresetTemplateProps) {
           )}
         </div>
       )}
+      {sideReleased && scene.showLyricsKey && <LyricsCornerKey active={frame.visible} />}
       {scene.showTabs && <Tabs />}
     </SurfaceFrame>
   );

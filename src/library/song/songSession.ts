@@ -16,6 +16,7 @@ import {
   type TrackInfoService,
 } from '../../track/info/trackInfo.ts';
 import type { Spectrogram } from '../../track/info/spectrogram.ts';
+import type { SpectrogramCache } from '../../track/info/spectrogramCache.ts';
 import type { TrackReadings, TrackSound } from '../../track/info/trackSound.ts';
 import { findSongVersions } from './songVersions.ts';
 
@@ -33,6 +34,7 @@ export interface SongDeps {
   ): { readonly sound: Atom<TrackSound>; dispose(): void };
   /** 一首的读数，存过的直接用；取不到时为 null，也可能拒绝 */
   readings(track: Track, signal: AbortSignal): Promise<TrackReadings | null>;
+  readonly spectrogramCache?: SpectrogramCache;
   /** 解码整首并算声谱图，边算边交给 `report`；取不到音频或中止时答 false，也可能拒绝 */
   spectrogram(
     track: Track,

@@ -26,6 +26,7 @@ import { MusicClientError } from '../playback/musicClient.ts';
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { DialogSurface } from '../theme/DialogSurface.tsx';
 import styles from './AppleMusicDialogs.module.css';
+import { FACT_GAP } from '../kit/factGap.ts';
 
 function signInErrorKey(error: unknown): MessageKey {
   if (error instanceof MusicClientError) {
@@ -407,7 +408,7 @@ export function AppleDeviceSlotsDialog({
                     {data.slots.map((slot) => {
                       const meta = [slot.productName, slot.registerDate]
                         .filter(Boolean)
-                        .join(' · ');
+                        .join(FACT_GAP);
                       const confirming = confirmGuid === slot.guid;
                       const removing = removingGuid === slot.guid;
                       const lockDays = /^\d+/.exec(slot.daysRemaining.trim())?.[0];

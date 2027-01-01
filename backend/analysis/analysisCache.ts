@@ -4,12 +4,15 @@ import {
   ANALYSIS_CACHE_ENTRY_LIMIT,
   ANALYSIS_CACHE_KEY,
   APPLE_DYNAMICS_KEY,
+  SPECTROGRAM_ENTRY_LIMIT,
   type AnalysisCacheAction,
+  type AnalysisCacheKind,
 } from '../../src/server/analysisCacheProtocol.ts';
 import { openStoreDatabase, sizedTable } from '../storeDatabase.ts';
 
 /** 总量上限，字节 */
 const STORE_BYTES = 64 * 1024 * 1024;
+const SPECTROGRAM_BYTES = 256 * 1024 * 1024;
 
 /**
  * 整轨分析结果的持久化存储（SQLite）
@@ -17,11 +20,16 @@ const STORE_BYTES = 64 * 1024 * 1024;
  * 键是页面算好的摘要，值是页面编码的结果。按最近使用淘汰到总量上限以内；文件打不开或不是数据库时改用内存库，
  * 原文件不动。查询出错时抛出，页面据此当作读不出，而不是没存过
  */
-export function openAnalysisStore(path: string, limitBytes = STORE_BYTES) {
+export function openAnalysisStore(
+  path: string,
+  limitBytes = STORE_BYTES,
+  kind: AnalysisCacheKind = 'analysis',
+) {
+  const binary = kind === 'spectrogram';
   const db = openStoreDatabase(
     path,
     `CREATE TABLE IF NOT EXISTS results (
-    key TEXT PRIMARY KEY, data TEXT NOT NULL, used INTEGER NOT NULL);
+    key TEXT PRIMARY KEY, data ${binary ? 'BLOB' : 'TEXT'} NOT NULL, used INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS results_used ON results (used)`,
   );
   const select = db.prepare('SELECT data FROM results WHERE key = ?');
@@ -48,12 +56,14 @@ export function openAnalysisStore(path: string, limitBytes = STORE_BYTES) {
       } catch {
         // 刷新不了只影响淘汰的先后
       }
-      return String(row.data);
+      return row.data instanceof Uint8Array
+        ? Buffer.from(row.data).toString('base64')
+        : String(row.data);
     },
     put(key: string, data: string, now = Date.now()): void {
       db.exec('BEGIN');
       try {
-        upsert.run(key, data, now);
+        upsert.run(key, binary ? Buffer.from(data, 'base64') : data, now);
         table.trim([key]);
         db.exec('COMMIT');
       } catch (error) {
@@ -62,7 +72,10 @@ export function openAnalysisStore(path: string, limitBytes = STORE_BYTES) {
       }
     },
     stats: () => table.stats(),
-    clear: () => table.clear(),
+    clear() {
+      table.clear();
+      if (binary) db.exec('VACUUM');
+    },
     clearApple() {
       db.exec("DELETE FROM results WHERE key GLOB 'am-d1.*'");
     },
@@ -87,9 +100,14 @@ function cacheKey(key: unknown, session: string): string {
   throw new Error('缓存键无效');
 }
 
-/** 整轨分析缓存的请求处理：状态目录里一个 SQLite 文件，请求体已由调用方限长并解析成 JSON。存储出错时抛出 */
+/** 声谱图单独限额，避免大图淘汰拍点与响度。磁盘只存压缩字节，Base64 仅用于传输 */
 export function startAnalysisCache(state: string) {
   const store = openAnalysisStore(join(state, 'track-analysis.v1.sqlite'));
+  const spectra = openAnalysisStore(
+    join(state, 'spectrograms.v1.sqlite'),
+    SPECTROGRAM_BYTES,
+    'spectrogram',
+  );
   // 登录代号只用于校验请求。重启时仍可复用原存档，换账号后拒绝旧写入
   let session = randomBytes(8).toString('hex');
   let pendingClear = false;
@@ -116,25 +134,43 @@ export function startAnalysisCache(state: string) {
         }
       },
     },
-    request(action: AnalysisCacheAction, body: unknown): unknown {
+    request(
+      action: AnalysisCacheAction,
+      body: unknown,
+      kind: AnalysisCacheKind = 'analysis',
+    ): unknown {
+      const binary = kind === 'spectrogram';
+      const target = binary ? spectra : store;
+      const key = () => {
+        const value = field(body, 'key');
+        if (!binary) return keyOf(value);
+        if (typeof value === 'string' && ANALYSIS_CACHE_KEY.test(value)) return value;
+        throw new Error('缓存键无效');
+      };
       switch (action) {
         case 'get':
-          return { data: store.get(keyOf(field(body, 'key'))) };
+          return { data: target.get(key()) };
         case 'put': {
           const data = field(body, 'data');
-          if (typeof data !== 'string' || !data || data.length > ANALYSIS_CACHE_ENTRY_LIMIT)
-            throw new Error('结果无效');
-          store.put(keyOf(field(body, 'key')), data);
+          const limit = binary ? SPECTROGRAM_ENTRY_LIMIT : ANALYSIS_CACHE_ENTRY_LIMIT;
+          if (typeof data !== 'string' || !data || data.length > limit) throw new Error('结果无效');
+          if (
+            binary &&
+            (!data.startsWith('H4sI') || Buffer.from(data, 'base64').toString('base64') !== data)
+          )
+            throw new Error('声谱图数据无效');
+          target.put(key(), data);
           return { success: true };
         }
         case 'stats':
-          return store.stats();
+          return target.stats();
         case 'clear':
-          store.clear();
+          target.clear();
           return { success: true };
       }
     },
     dispose(): void {
+      spectra.close();
       store.close();
     },
   };

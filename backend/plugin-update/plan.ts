@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { stat } from 'node:fs/promises';
-import { isSha256, isStableVersion, type PublishedKey } from '../../src/update/contract.ts';
+import { isPluginVersion, isSha256, type PublishedKey } from '../../src/update/contract.ts';
 import {
   record,
   readPointer,
@@ -10,6 +10,7 @@ import {
 import { isBackendId } from '../../src/server/backendProtocol.ts';
 import { canonical, digest, hashFile, readBytes, readJson, samePath } from './files.ts';
 import {
+  previousFits,
   themeFits,
   verifyPluginRelease,
   type PluginRelease,
@@ -115,7 +116,7 @@ export async function loadPlan(
     !isSha256(value.executableHash) ||
     typeof value.hostVersion !== 'string' ||
     typeof value.volume !== 'string' ||
-    !isStableVersion(value.previousVersion) ||
+    !isPluginVersion(value.previousVersion) ||
     !record(value.previous) ||
     !record(value.recovery) ||
     !isPid(value.hostPid)
@@ -144,7 +145,7 @@ export async function loadPlan(
   assertInstallation(profileDirectory, templateDirectory, executable);
   if (!samePath(directory, join(dirname(componentDirectory), '.wvupd', value.id)))
     throw new Error('事务目录身份不符');
-  if (!release.previous.includes(value.previousVersion) || !themeFits(release, theme.v))
+  if (!previousFits(release, value.previousVersion) || !themeFits(release, theme.v))
     throw new Error('过渡主题或旧插件不在兼容组合内');
   const previous: Record<string, string | null> = {};
   for (const file of release.files) {

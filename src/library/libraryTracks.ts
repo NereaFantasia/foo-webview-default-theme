@@ -3,6 +3,7 @@ import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../host/hostCall.ts';
 import { readListPages, withLibraryList, type LibraryListsFace } from '../host/libraryLists.ts';
+import { pacedBatches } from '../host/pacedBatches.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
 import type { Store } from '../kit/store.ts';
 import { collator } from './albumSections.ts';
@@ -34,8 +35,6 @@ const ALL_QUERY = 'ALL';
  * 整份重读多半读镜像，不占宿主主线程
  */
 const INCREMENTAL_MAX = 500;
-/** 按句柄取行时每批的句柄数 */
-const TRACK_BATCH = 200;
 
 /** idle：还没要过；failed：最近一次读取失败，手上的旧曲目照旧留着 */
 export type LibraryTracksStatus = 'idle' | 'loading' | 'ready' | 'failed';
@@ -243,13 +242,14 @@ export function startLibraryTracks(
     const gone = new Set(answer.removed ?? []);
     if (changed.length + gone.size > INCREMENTAL_MAX) return false;
     const rows: LibraryTrack[] = [];
-    for (let at = 0; at < changed.length; at += TRACK_BATCH) {
-      const batch = changed.slice(at, at + TRACK_BATCH);
-      const page = await settle(() => host.library.getTracks(batch));
+    const read = await pacedBatches(changed, async (batch) => {
+      const page = await settle(() => host.library.getTracks([...batch]));
       if (stale() || !page || page.success === false) return false;
       rows.push(...(page.tracks as LibraryTrack[]));
       for (const handle of page.missing) gone.add(handle);
-    }
+      return true;
+    });
+    if (!read) return false;
     baseline = { epoch: answer.epoch, revision: answer.revision };
     if (rows.length === 0 && gone.size === 0) return true;
     const current = store.get(stateAtom);

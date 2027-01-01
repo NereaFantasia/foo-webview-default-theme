@@ -6,14 +6,14 @@ import { useFlowFold } from '../../../motion/useFlowFold.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import { AppleIdentityChoice } from '../apple/AppleIdentityChoice.tsx';
 import { lastfmBiographyUrl } from '../biographyModel.ts';
-import type { BiographyTranslate } from '../BiographyPanel.tsx';
+import type { Translate } from '../../../i18n/translate.ts';
 import type { BiographyView, BiographyViewProps } from '../useBiographyView.ts';
 import { BiographyIdentityChoice } from './BiographyIdentityChoice.tsx';
 import styles from './IdentitySection.module.css';
 
 export interface IdentitySectionProps extends BiographyViewProps {
   readonly view: BiographyView;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
   /** 粘贴 Last.fm 链接的表单默认收起，用于窄的右侧卡 */
   readonly folded?: boolean;
 }

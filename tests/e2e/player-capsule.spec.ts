@@ -41,7 +41,7 @@ test('胶囊的键调到与宽窗相同的命令；进度线跟着宿主的进�
   state.state = 'paused';
   await capsuleKey(page, 'play').click();
   await expect(capsuleKey(page, 'play')).toHaveAccessibleName('播放');
-  await expect(capsuleKey(page, 'shuffle')).toHaveAccessibleName('播放顺序：默认');
+  await expect(capsuleKey(page, 'shuffle')).toHaveAccessibleName('乱序：关');
 
   const seek = capsule(page).getByRole('slider', { name: '播放进度' });
   const fraction = () =>

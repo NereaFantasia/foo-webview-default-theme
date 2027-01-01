@@ -22,7 +22,11 @@ const idol = { musicName: ['アイドル', 'Idol'], artists: ['YOASOBI'], album:
 const INDEX_TEXT = [
   line('1689089845000-1-old.ttml', { ...idol, ncmMusicId: ['2048982668'] }),
   line('1689318244000-1-new.ttml', { ...idol, ncmMusicId: ['2048982668'] }),
-  line('1700000000000-2-a.ttml', { musicName: ['夜に駆ける'], artists: ['YOASOBI'] }),
+  line('1700000000000-2-a.ttml', {
+    musicName: ['夜に駆ける'],
+    artists: ['YOASOBI'],
+    qqMusicId: ['003yoru'],
+  }),
   line('1700000000000-3-b.ttml', { artists: ['缺曲名'] }),
   '不是 JSON 的行',
 ].join('\n');
@@ -48,7 +52,7 @@ describe('AMLL TTML DB 来源', () => {
     expect(found).toHaveLength(1);
     expect(await source.search({ ...query, keywords: '不存在的词' })).toEqual([]);
   });
-  it('网易云在线曲目先按 ID 找，候选写查询的曲名；库里没标这个 ID 时照旧按名字匹配', async () => {
+  it('网易云与 QQ 音乐在线曲目先按 ID 找，候选写查询的曲名；库里没标这个 ID 时照旧按名字匹配', async () => {
     const { source } = setup();
     const byId = await source.search({ ...query, title: 'Idol (Live)', neteaseId: '2048982668' });
     expect(byId).toEqual([
@@ -61,6 +65,8 @@ describe('AMLL TTML DB 来源', () => {
         durationMs: 213_000,
       },
     ]);
+    const byQqId = await source.search({ ...query, title: '向夜晚奔去', qqId: '003yoru' });
+    expect(byQqId).toMatchObject([{ ref: '1700000000000-2-a.ttml', title: '向夜晚奔去' }]);
     const unknown = await source.search({ ...query, neteaseId: '1' });
     expect(unknown === 'failed' ? unknown : unknown[0]?.ref).toBe('1689318244000-1-new.ttml');
   });

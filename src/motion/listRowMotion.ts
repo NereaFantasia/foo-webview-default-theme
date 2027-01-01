@@ -2,17 +2,9 @@ import { tokens, type GriffelStyle } from '@fluentui/react-components';
 import { CURVE, durationVar } from './timing.ts';
 
 /**
- * 列表行状态变化的样式，照 WinUI 列表项。行底色（悬停、按下、选中）83 ms 线性过渡，同 WinUI 列表项与按钮底色的
- * BrushTransition。文字色不过渡：深浅色切换时别处的字都当场换色，行里的字不该慢一拍
- */
-export const LIST_ROW_FILL_MOTION: GriffelStyle = {
-  transitionProperty: 'background-color',
-  transitionDuration: durationVar('faster'),
-  transitionTimingFunction: CURVE.linear.css,
-};
-
-/**
- * 带选中指示条的行。指示条画在行的 `::before` 上，3 × 16 px，贴在行首、竖向居中（`ListViewBaseItemChrome` 的
+ * 带选中指示条的行。行的底色、文字色与悬停才出现的按键都不过渡：淡入会让换行慢一拍，淡出会在划过的几行上留下残影
+ *
+ * 指示条画在行的 `::before` 上，3 × 16 px，贴在行首、竖向居中（`ListViewBaseItemChrome` 的
  * `s_selectionIndicatorSize`）。选中时 83 ms 淡入，同时竖向从 0 放大到全高，167 ms、`(0.167,0.167,0,1)`、
  * 以中心为原点；取消选中只淡出，淡完再缩回去（`ListViewBaseItemPresenter` 的选中指示条动画）
  *
@@ -20,7 +12,6 @@ export const LIST_ROW_FILL_MOTION: GriffelStyle = {
  * 选中的样子，不在滚动时一行行地播。减弱动效时时长变量是 1 ms。行要自己是定位元素，指示条按它摆
  */
 export const LIST_ROW_MOTION: GriffelStyle = {
-  ...LIST_ROW_FILL_MOTION,
   '::before': {
     content: '""',
     position: 'absolute',

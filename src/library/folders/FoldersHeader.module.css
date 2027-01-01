@@ -22,6 +22,8 @@
   min-width: 0;
 }
 .crumbs {
+  /* 抵消第一个按钮的内边距，路径的文字与目录名左对齐 */
+  margin-inline-start: calc(-1 * var(--spacingHorizontalXS));
   /* 根目录同样保留路径行，进入子目录时不移动下方目录树的双击目标 */
   min-height: calc(var(--lineHeightBase300) + 2 * var(--spacingVerticalXXS));
   overflow: hidden;

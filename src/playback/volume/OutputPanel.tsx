@@ -78,7 +78,7 @@ function Source() {
       {trackOrigin(track.path) === 'online' ? (
         <OnlineBadge track={track} />
       ) : (
-        <FormatBadge track={track} reading={reading} size="small" showSpec={false} />
+        <FormatBadge track={track} reading={reading} size="small" showDetail={false} />
       )}
       <span className={styles.facts}>
         <Facts facts={sourceFacts(track, reading, t('online.mix.channels'))} />

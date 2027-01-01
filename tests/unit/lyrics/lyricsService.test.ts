@@ -87,6 +87,7 @@ function setup(
     order: (order: NonNullable<LyricsPrefs['order']>) =>
       store.set(pref, { ...store.get(pref), order }),
     online: (value: boolean) => store.set(pref, { ...store.get(pref), enabled: value }),
+    ask: (sources: LyricsPrefs['sources']) => store.set(pref, { ...store.get(pref), sources }),
   };
 }
 
@@ -551,6 +552,23 @@ describe('自动取词的缓存', () => {
     other.play(target('b'));
     await expect.poll(other.state).toMatchObject({ status: 'failed', stage: 'online' });
     expect(failing.store).not.toHaveBeenCalled();
+  });
+
+  it('都明确没有时记下没有；有来源没问到时照样显示没有找到，但不记', async () => {
+    const reply = (url: unknown) =>
+      String(url).startsWith('https://lrclib.net')
+        ? { ...httpLyrics('a'), body: '[]' }
+        : hostFailure('OPERATION_FAILED');
+    const cache = fakeCache();
+    const env = setup(true, false, cache);
+    env.host.answer('http.get', ({ url }) => reply(url));
+    env.play(target());
+    await expect.poll(env.state).toMatchObject({ status: 'missing', reason: 'online' });
+    expect(cache.store.mock.calls.map(([, , result]) => result)).toEqual(['missing']);
+    env.ask(['lrclib', 'kugou']);
+    env.play(target('b'));
+    await expect.poll(env.state).toMatchObject({ status: 'missing', key: 'b', reason: 'online' });
+    expect(cache.store).toHaveBeenCalledOnce();
   });
 
   it('重新读取绕过缓存并覆盖写；只绕过这一次', async () => {

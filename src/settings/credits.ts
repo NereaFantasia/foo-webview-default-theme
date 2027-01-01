@@ -14,6 +14,7 @@ export type CreditId =
   | 'amll'
   | 'foobox'
   | 'lyricify'
+  | 'braccato'
   | 'opencc';
 
 export interface Credit {
@@ -164,6 +165,15 @@ export const CREDIT_SECTIONS: readonly CreditSection[] = [
         role: 'settings.creditRoleLyricsMatch',
         license: 'Apache-2.0',
         url: 'https://github.com/WXRIW/Lyricify-Lyrics-Helper',
+        packages: [],
+      },
+      {
+        id: 'braccato',
+        name: 'braccato',
+        author: 'Boidushya Bhattacharya',
+        role: 'settings.creditRoleLyricsStage',
+        license: 'MIT',
+        url: 'https://github.com/better-lyrics/braccato',
         packages: [],
       },
       {

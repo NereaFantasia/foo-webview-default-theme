@@ -5,7 +5,7 @@ import { collectPageErrors } from '../fixtures/pageHost.ts';
 // 在线音乐单曲分类的检索范围与客户端二次筛选验证环境说明。
 // 测试场景共 45 首曲目、分页步进 20 首，查询词与艺人均为 Nujabes，专辑为 Modal Soul；
 // 第 1、4、7 等索引项（每隔 2 首）最高音质档位为无损。虚拟化列表的 DOM 行数不代表实际加载量，
-// 结果数量以筛选浮层底栏的「显示几首 · 已取到几首」统计文案为准
+// 结果数量以筛选浮层底栏的「显示几首，已加载几首」统计文案为准
 
 test.use({ screenshot: 'off' });
 
@@ -14,7 +14,7 @@ const scope = (page: Page) => page.locator('[data-search-scope]');
 const filterToggle = (page: Page) => page.locator('[data-filter-toggle]');
 const conditions = (page: Page) => page.locator('[data-facet-conditions]');
 const result = (page: Page, shown: string, loaded: string) =>
-  page.getByText(new RegExp(`^显示 ${shown} 首 · 已取到 ${loaded} 首`));
+  page.getByText(new RegExp(`^显示 ${shown} 首，已加载 ${loaded} 首`));
 
 const trackSearches = async (page: Page) =>
   (await onlineLog(page)).filter(
@@ -49,7 +49,7 @@ test('勾「无损」只剩无损曲目，预取到 100 首就停，不再一页
   await filterToggle(page).click();
   await page.locator('[data-preset="lossless"]').click();
   // 一页只剩六七首无损，撑不满一屏；往下预取到 100 首为止，不把 300 首取光
-  await expect(page.getByText('显示 34 首 · 已取到 100 首，共 300 首')).toBeVisible();
+  await expect(page.getByText('显示 34 首，已加载 100 首，共 300 首')).toBeVisible();
   await expect(rows(page).nth(1)).toContainText('Track 004');
   await expect(filterToggle(page)).toHaveAccessibleName('筛选，1 项生效');
   // 等一会儿，取曲目的请求仍是 5 次（每页 20 首）；筛选时没有「更多」键
@@ -74,7 +74,7 @@ test('勾艺人分面：条件行写艺人名；清除条件后条件行收走',
   await page.getByRole('checkbox', { name: /Nujabes/ }).check();
   await expect(conditions(page)).toContainText('Nujabes');
   // 结果集全部命中目标艺人，激活分面后匹配总数保持不变
-  await expect(page.getByText(/^显示 (\d+) 首 · 已取到 \1 首/)).toBeVisible();
+  await expect(page.getByText(/^显示 (\d+) 首，已加载 \1 首/)).toBeVisible();
   await page.getByRole('button', { name: '清除条件' }).click();
   await expect(conditions(page)).toHaveCount(0);
 });
@@ -92,14 +92,14 @@ test('字段选「标题」：一首都不留时预取到 100 首就停，没有
   await expect(scope(page)).toHaveAttribute('aria-label', '搜索范围: 标题');
   const empty = page.locator('[data-online-empty="filtered"]');
   await expect(empty).toContainText('没有符合筛选的曲目');
-  await expect(empty).toContainText('已取到 100 首，共 300 首');
+  await expect(empty).toContainText('已加载 100 首，共 300 首');
   // 到了上限不再自动取：等一会儿，取曲目的请求仍是 5 次（每页 20 首）
   await page.waitForTimeout(600);
   expect(await trackSearches(page)).toHaveLength(5);
   await expect(page.locator('[data-online-more] button')).toHaveCount(0);
   await page.locator('[data-online-results]').hover();
   await page.mouse.wheel(0, 300);
-  await expect(empty).toContainText('已取到 120 首，共 300 首');
+  await expect(empty).toContainText('已加载 120 首，共 300 首');
   await page.getByRole('button', { name: '清除全部筛选' }).click();
   await expect(empty).toHaveCount(0);
   await expect(scope(page)).toHaveAttribute('aria-label', '搜索范围: 任意字段');
@@ -116,7 +116,7 @@ test('字段选「艺人」：查询词在艺人里，全部留着', async ({ pa
   await expect(scope(page)).toHaveAttribute('aria-label', '搜索范围: 艺人');
   await expect(rows(page).first()).toContainText('Track 01');
   await filterToggle(page).click();
-  await expect(page.getByText(/^显示 (\d+) 首 · 已取到 \1 首/)).toBeVisible();
+  await expect(page.getByText(/^显示 (\d+) 首，已加载 \1 首/)).toBeVisible();
 });
 
 test('筛选可嵌入页面：嵌入后面板留在分类行下，收起只剩键，刷新后仍是嵌入；改为浮层再弹出', async ({

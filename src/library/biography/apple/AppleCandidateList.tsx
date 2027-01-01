@@ -1,5 +1,5 @@
 import { Spinner } from '@fluentui/react-components';
-import type { BiographyTranslate } from '../BiographyPanel.tsx';
+import type { Translate } from '../../../i18n/translate.ts';
 import type { AppleCandidate } from './appleMatch.ts';
 import styles from './AppleCandidateList.module.css';
 
@@ -8,7 +8,7 @@ function yearsOf(years: AppleCandidate['years']): string {
   return years[0] === years[1] ? String(years[0]) : `${years[0]}–${years[1]}`;
 }
 
-function albumsOf(candidate: AppleCandidate, t: BiographyTranslate): string {
+function albumsOf(candidate: AppleCandidate, t: Translate): string {
   if (!candidate.albumCount) return '';
   return t(candidate.albumCount === 1 ? 'biography.appleAlbumOne' : 'biography.appleAlbumCount', {
     count: candidate.albumCount,
@@ -19,7 +19,7 @@ function albumsOf(candidate: AppleCandidate, t: BiographyTranslate): string {
 export type MatchSource = 'library' | 'platform';
 
 /** 与名单重合的专辑：写第一张，多张时加「等 N 张」 */
-function overlapOf(candidate: AppleCandidate, source: MatchSource, t: BiographyTranslate): string {
+function overlapOf(candidate: AppleCandidate, source: MatchSource, t: Translate): string {
   const [first] = candidate.matched;
   if (!first) return '';
   if (source === 'platform')
@@ -41,7 +41,7 @@ export interface AppleCandidateListProps {
   readonly onPick: (id: string) => void;
   /** 重合的专辑出自哪份名单，缺省是本地媒体库 */
   readonly matchSource?: MatchSource;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
 }
 
 /**

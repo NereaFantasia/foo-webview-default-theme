@@ -147,8 +147,8 @@ export function GenresDetail(props: GenresDetailProps) {
               {String(Math.floor(entry.duration) % 60).padStart(2, '0')}
             </MetadataItem>
           </Metadata>
-          <div className={styles.artists} data-tip={entry.artists.join(' · ')}>
-            {entry.artists.join(' · ')}
+          <div className={styles.artists} data-tip={entry.artists.join(t('album.nameSeparator'))}>
+            {entry.artists.join(t('album.nameSeparator'))}
           </div>
         </div>
         <div className={styles.actions}>

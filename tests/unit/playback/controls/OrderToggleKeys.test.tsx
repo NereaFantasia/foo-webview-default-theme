@@ -52,6 +52,10 @@ async function start() {
       });
       return env.host.callsTo('playback.setPlaybackOrder').at(-1)?.['name'];
     },
+    names: () => [
+      keyOf('shuffle').getAttribute('aria-label'),
+      keyOf('repeat').getAttribute('aria-label'),
+    ],
     pressed: () => [
       keyOf('shuffle').getAttribute('aria-pressed'),
       keyOf('repeat').getAttribute('aria-pressed'),
@@ -88,6 +92,16 @@ describe('乱序键与循环键', () => {
       await keys.report(now);
       expect(await keys.click('repeat'), `从 ${now} 起`).toBe(next);
     }
+  });
+
+  it('两个键的名字各写各的状态，没开的一边写关', async () => {
+    const keys = await start();
+    await keys.report('default');
+    expect(keys.names()).toEqual(['Shuffle: off', 'Repeat: off']);
+    await keys.report('repeat-playlist');
+    expect(keys.names()).toEqual(['Shuffle: off', 'Repeat (playlist)']);
+    await keys.report('shuffle-albums');
+    expect(keys.names()).toEqual(['Shuffle (albums)', 'Repeat: off']);
   });
 
   it('两个键至多亮一个，跟着宿主报的顺序；默认顺序时都不亮', async () => {

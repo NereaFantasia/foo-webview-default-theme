@@ -1,5 +1,5 @@
 import { makeStyles, mergeClasses, Spinner, ToggleButton } from '@fluentui/react-components';
-import { Edit20Regular } from '@fluentui/react-icons';
+import { Edit20Regular, Library32Regular } from '@fluentui/react-icons';
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { atom, type PrimitiveAtom } from 'jotai/vanilla';
@@ -15,6 +15,7 @@ import {
 import type { Album } from '../../host/libraryContract.ts';
 import { windowReturnsAtom } from '../../host/windowActivity.ts';
 import { translateAtom } from '../../i18n/locale.ts';
+import { EmptyState } from '../../kit/EmptyState.tsx';
 import { focusLost } from '../../kit/focusLost.ts';
 import { useService } from '../../kit/useService.ts';
 import type { TablePoint } from '../../table/tableItems.ts';
@@ -266,11 +267,15 @@ function HomeContent() {
           {t('album.readFailed')}
         </PageNotice>
       )}
-      {catalog.status === 'ready' && !catalog.enabled && <p>{t('album.disabledTitle')}</p>}
-      {catalog.status === 'ready' && catalog.enabled && !catalog.albums.length && (
-        <p>{t('album.empty')}</p>
+      {catalog.status === 'ready' && (!catalog.enabled || !catalog.albums.length) && (
+        <EmptyState
+          icon={<Library32Regular />}
+          title={t(catalog.enabled ? 'album.empty' : 'album.disabledTitle')}
+          detail={catalog.enabled ? undefined : t('album.disabledDetail')}
+        >
+          <AddFoldersAction />
+        </EmptyState>
       )}
-      <AddFoldersAction />
       {catalog.truncated && <p>{t('album.truncated', { count: catalog.albums.length })}</p>}
       {catalog.status === 'loading' && <Spinner size="tiny" label={t('album.loading')} />}
       {anyHomeSectionShown(hidden, HOME_ONLINE_SECTIONS) && <HomeNcmSetup />}

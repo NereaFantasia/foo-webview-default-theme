@@ -3,7 +3,7 @@ import { useAtomValueRawSync } from 'jotai/react';
 import { useState } from 'react';
 import { lastfmArtistUrl } from '../biographyModel.ts';
 import type { BiographyPrefsService } from '../biographyPrefs.ts';
-import type { BiographyTranslate } from '../BiographyPanel.tsx';
+import type { Translate } from '../../../i18n/translate.ts';
 import type { BiographyIdentityService } from './biographyIdentity.ts';
 import type { MusicbrainzCandidate } from './musicbrainzArtist.ts';
 import styles from './BiographyIdentityChoice.module.css';
@@ -24,7 +24,7 @@ export interface BiographyIdentityChoiceProps {
   readonly artist: string;
   readonly identity: BiographyIdentityService;
   readonly prefs: BiographyPrefsService;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
 }
 
 /**
@@ -58,7 +58,10 @@ export function BiographyIdentityChoice({
     return (
       <div className={styles.note}>
         <span>
-          {t('biography.identityFailed')} · {t(`biography.${state.problem}`)}
+          {t('common.labeled', {
+            label: t('biography.identityFailed'),
+            text: t(`biography.${state.problem}`),
+          })}
         </span>
         <Button className={viewControls.field} size="small" onClick={() => identity.refresh()}>
           {t('biography.retry')}

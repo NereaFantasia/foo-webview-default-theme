@@ -67,6 +67,13 @@ export class BackendRequestError extends Error {
   }
 }
 
+/**
+ * 拉起后端后隔多久查一次它写出的连接信息，毫秒。后端通常不到 200 毫秒就绪，
+ * 所以头 `FAST_POLL_FOR_MS` 毫秒查得密，之后放慢
+ */
+const FAST_POLL_MS = 25;
+const FAST_POLL_FOR_MS = 1000;
+const POLL_MS = 150;
 /** 巡检间隔，毫秒；连续 `HEALTH_MISSES` 次没答才判定后端已停，约 30 秒 */
 const HEALTH_INTERVAL_MS = 10000;
 const HEALTH_MISSES = 3;
@@ -224,7 +231,8 @@ export function startBackendConnection(
       current();
     }
     if (!started || started.success === false) throw new Error('无法启动本地后端');
-    const deadline = Date.now() + 15000;
+    const spawnedAt = Date.now();
+    const deadline = spawnedAt + 15000;
     // 后端写出连接信息后仍连不上的原因；为 null 时按启动标记判断
     let stalled: string | null = null;
     while (Date.now() < deadline) {
@@ -245,7 +253,8 @@ export function startBackendConnection(
       );
       current();
       if (error && error.success !== false) throw new Error('本地后端启动失败');
-      await new Promise<void>((resolve) => setTimeout(resolve, 150));
+      const pause = Date.now() - spawnedAt < FAST_POLL_FOR_MS ? FAST_POLL_MS : POLL_MS;
+      await new Promise<void>((resolve) => setTimeout(resolve, pause));
       current();
     }
     const marker = await settle(() =>

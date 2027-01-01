@@ -58,7 +58,7 @@ export const playlistEn = {
   'playlistPage.changeList': 'Change the list (undoable)',
   'playlistPage.selectHits': 'Select all filtered tracks',
   'playlistPage.sendHits': 'Send filtered tracks to a new playlist',
-  'playlistPage.hitsListName': '{name} · {filter}',
+  'playlistPage.hitsListName': '{name} ({filter})',
   'playlistPage.keepHits': 'Keep only filtered tracks',
   'playlistPage.keepHitsNote': 'Removes the other {count}',
   'playlistPage.keepHitsNoteOne': 'Removes the other one',

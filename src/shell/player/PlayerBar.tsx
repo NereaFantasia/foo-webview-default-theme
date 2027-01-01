@@ -51,18 +51,19 @@ export interface PlayerBarProps {
  * 底部通栏（经典样式）：位于窗口最下方、侧边栏与内容卡之下，与标题栏一样直接放在窗口材质上。
  * 大档高 88，宽窗里 96：上一行是已播时间、进度线与总长，下一行左边是封面、曲名与艺人、专辑（`TrackByline`）。
  * 宽窗里封面占满两行，进度条从曲名左缘起；窗口窄于 1008 时封面只占下一行，进度条横贯全宽。
- * 曲名后面跟着星级，没评分也常驻，再是音质标记：本地曲目是格式标记（`FormatBadge`），在线曲目是音质键。
- * 在线曲目没有星级，那里放收藏键（`NowPlayingFavorite`）。播放控制在正中，播放键在窗口居中。
+ * 曲名后面是音质标记：本地曲目是格式标记（`FormatBadge`），在线曲目是音质键。署名后面是星级，没评分也常驻；
+ * 在线曲目没有星级，那里放收藏键（`NowPlayingFavorite`）。文字这一列过窄时收起星级，从右键菜单评分。
+ * 播放控制在正中，播放键在窗口居中。
  * 右边是输出设备、音量，以及桌面歌词、迷你、沉浸键（`PlayerBarTail`）。
  * 输出设备键点开设备列表，封面与沉浸键进入沉浸视图，迷你键把主窗口缩成迷你播放器。
  * 右侧卡的入口（歌词、队列）在标题栏，不在这一条上
  *
- * 中档高 72、小档高 56，都是一行，进度线（可点可拖）贴在顶沿。小档封面 40，曲名后不放星级与音质标记，
+ * 中档高 72、小档高 56，都是一行，进度线（可点可拖）贴在顶沿。小档封面 40，不放星级与音质标记，
  * 右边只留音量、⋯ 与沉浸键。
  *
  * 按窗口宽度收键，各档共用。窗宽 641–1007 去掉桌面歌词、迷你与沉浸键、输出设备键，音量滑条收进音量键，点开
- * 是朝上的音量浮层。窗宽 ≤ 640 再去掉星级、音质标记与收藏键，控制组挪到右边，曲名后也不放星级与音质标记
- * （音质改从右键菜单切换），乱序键与循环键仍在。被卸下的键持有焦点时，焦点转到同名的元素上，没有同名元素就落在
+ * 是朝上的音量浮层。窗宽 ≤ 640 再去掉星级、音质标记与收藏键，控制组挪到右边（音质改从右键菜单切换），
+ * 乱序键与循环键仍在。被卸下的键持有焦点时，焦点转到同名的元素上，没有同名元素就落在
  * 播放键上。没有当前曲目时整条不出现（主窗按它装卸），卸下时焦点在里面，就转交给标题栏的 ⋯。过长的文字
  * 截断，右缘渐隐，悬停显示全文。换曲时曲名与下面一行先退场后进场（`useTextSwap`），封面推入（`NowPlayingCover`）
  */
@@ -139,8 +140,6 @@ export function PlayerBar({ size = 'large' }: PlayerBarProps) {
           <div ref={text} className={styles.text}>
             <div className={styles.titleRow}>
               <NowPlayingTitle className={styles.title} track={track} mv={labels} />
-              {labels && display.rating && <NowPlayingRating size="small" track={track} />}
-              {tier !== 'hidden' && <NowPlayingFavorite path={track?.path} />}
               {labels &&
                 (track && trackOrigin(track.path) === 'online' ? (
                   <QualityButton track={track} {...QUALITY_FOCUS} />
@@ -148,7 +147,13 @@ export function PlayerBar({ size = 'large' }: PlayerBarProps) {
                   track && <FormatBadge track={track} reading={format} size="small" />
                 ))}
             </div>
-            <TrackByline className={styles.byline} track={track} />
+            <div className={styles.subRow}>
+              <TrackByline className={styles.byline} track={track} />
+              <span className={styles.marks}>
+                {labels && display.rating && <NowPlayingRating size="small" track={track} />}
+                {tier !== 'hidden' && <NowPlayingFavorite path={track?.path} />}
+              </span>
+            </div>
           </div>
         </div>
         <div ref={setControls} className={styles.controls}>

@@ -240,7 +240,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
         ).toBeTruthy();
       }
       await expect(songs.subtitle).toHaveText(width === 390 ? '8 首' : /^8 首\d+ 分钟$/);
-      await expect(songs.subtitle).toHaveAttribute('data-tip', /^8 首 · \d+ 分钟$/);
+      await expect(songs.subtitle).toHaveAttribute('data-tip', /^8 首\u2003\d+ 分钟$/);
     }
     await songs.view.locator('[data-filter-toggle]').click();
     const chips = page.locator('[data-preset-chips]');

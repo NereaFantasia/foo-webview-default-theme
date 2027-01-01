@@ -6,15 +6,6 @@
   margin-block: var(--spacingVerticalXS) var(--spacingVerticalS);
 }
 
-.source {
-  overflow: hidden;
-  margin-inline-start: auto;
-  color: var(--text-secondary);
-  font-size: var(--fontSizeBase200);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .notice {
   margin-block: var(--spacingVerticalS);
   color: var(--text-secondary);

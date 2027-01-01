@@ -2,6 +2,7 @@
 export const SPECTROGRAM_FLOOR_DB = -120;
 /** 听得见的范围，Hz。高采样率的大图可以只看这一段 */
 export const AUDIBLE_HERTZ = 24000;
+export const SPECTROGRAM_COLUMNS = 1280;
 
 /** 整首的声谱图。计算期间逐步填满，每次交出的 `levels` 是同一个数组 */
 export interface Spectrogram {

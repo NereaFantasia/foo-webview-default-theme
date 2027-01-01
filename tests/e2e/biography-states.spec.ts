@@ -183,7 +183,7 @@ for (const [colorScheme, width] of [
     await expect(panel(page).getByRole('progressbar', { name: '正在读取简介' })).toHaveCount(1);
     held.respond(0, { success: true, status: 500, headers: {}, body: '' });
     held.release();
-    await expect(panel(page).getByText('未能确认艺人 · 无法连接数据源')).toBeVisible();
+    await expect(panel(page).getByText('未能确认艺人：无法连接数据源')).toBeVisible();
     await expect(panel(page).getByText('尚未关联在线资料')).toHaveCount(0);
     await expect(panel(page).getByRole('button', { name: '重试', exact: true })).toBeEnabled();
     await field.fill('https://www.last.fm/zh/music/Queen');

@@ -2,7 +2,9 @@ import { atom, createStore } from 'jotai/vanilla';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { entries, resetEventLog } from '../../../src/diagnostics/eventLog.ts';
 import type { BackendStatus } from '../../../src/update/backendBootstrap.ts';
-import { ROOT_URL, sha256 } from '../../../src/update/contract.ts';
+import { REQUIRED_HOST_VERSION } from '../../../src/host/hostInfo.ts';
+import { isNightlyPlugin } from '../../../src/kit/nightlyVersion.ts';
+import { NIGHTLY_ROOT_URL, ROOT_URL, sha256 } from '../../../src/update/contract.ts';
 import { confirmedStartupAtom } from '../../../src/update/loaderConfirmation.ts';
 import { startPluginUpdater } from '../../../src/update/pluginUpdater.ts';
 import { startUpdater } from '../../../src/update/updater.ts';
@@ -27,12 +29,16 @@ const STARTUP = {
 } as const;
 const encoder = new TextEncoder();
 
-/** `tamper`：把候选的 DLL 换成哈希对不上的内容，再启动发起方；`stable`：根清单里的主题 */
+/**
+ * `tamper`：把候选的 DLL 换成哈希对不上的内容，再启动发起方；`stable`：根清单里的主题；
+ * `plugin`：正在用的组件；`offered`：根清单里的组件
+ */
 async function setup(
   mode: 'notify' | 'auto' = 'notify',
   tamper = false,
   initial: Readonly<Record<string, string>> = {},
   stable: readonly unknown[] = [],
+  { plugin = STARTUP.plugin as string, offered = '2.1.0', channel = 'stable' } = {},
 ) {
   const env = installTemplateHost({
     'current.json': JSON.stringify({ schema: 1, frontend: { version: CURRENT } }),
@@ -45,7 +51,9 @@ async function setup(
     ...initial,
   });
   env.host.config.set('defaultTheme.update.mode', mode);
+  env.host.config.set('defaultTheme.update.channel', channel);
   const signer = await rootSigner('plugin');
+  const nightlySigner = await rootSigner('nightly');
   const files = ['foo_ui_webview2.dll', 'WebView2Loader.dll'].map((path, index) => ({
     path,
     bytes: new Uint8Array(128).fill(index + 1),
@@ -72,14 +80,14 @@ async function setup(
           })),
         ),
       }),
-      [signer],
+      [isNightlyPlugin(version) ? nightlySigner : signer],
     );
     const bytes = encoder.encode(text);
     routes.set(url, bytes);
     for (const file of files) routes.set(new URL(file.path, url).href, file.bytes);
     return { version, arch: 'x64', url, size: bytes.length, sha256: await sha256(bytes) };
   };
-  const candidate = await publication();
+  const candidate = await publication(offered);
   async function root(serial: number, plugins = [candidate]) {
     routes.set(
       ROOT_URL,
@@ -87,6 +95,12 @@ async function setup(
         await signRoot(rootPayload(serial, { plugins, channels: { stable } }), [signer]),
       ),
     );
+  }
+  /** 答清单原文 */
+  async function nightlyRoot(serial: number, plugins: readonly unknown[]): Promise<string> {
+    const text = await signRoot(rootPayload(serial, { plugins }), [nightlySigner]);
+    routes.set(NIGHTLY_ROOT_URL, encoder.encode(text));
+    return text;
   }
   await root(1);
   if (tamper)
@@ -109,7 +123,7 @@ async function setup(
     is64bit: true,
     isPortable: true,
     profilePath: 'E:\\player\\profile',
-    plugin: { name: 'foo_ui_webview2', version: '2.0.0' },
+    plugin: { name: 'foo_ui_webview2', version: plugin },
   });
   env.host.answer('misc.getComponentPath', {
     success: true,
@@ -156,6 +170,7 @@ async function setup(
   const updater = startUpdater(store, {
     host: env.host.fb,
     keys: [signer],
+    nightlyKeys: [nightlySigner],
     writer: createMemoryConfigWriter(env.host.fb),
     pause: async () => {},
   });
@@ -167,13 +182,13 @@ async function setup(
     updater,
     backend,
     { request },
-    { host: env.host.fb, keys: [signer], pause: async () => {} },
+    { host: env.host.fb, keys: [signer], nightlyKeys: [nightlySigner], pause: async () => {} },
   );
   onTestFinished(() => {
     service.dispose();
     updater.dispose();
   });
-  store.set(confirmedStartupAtom, STARTUP);
+  store.set(confirmedStartupAtom, { ...STARTUP, plugin });
   if (!stable.length) {
     await service.check();
     await vi.waitFor(() =>
@@ -194,6 +209,7 @@ async function setup(
     candidate,
     routes,
     root,
+    nightlyRoot,
     publication,
     dlls: files,
     prepared,
@@ -578,6 +594,55 @@ describe('插件更新发起方', () => {
         failure: '原宿主身份无法确认，未强制结束',
       }),
     );
+  });
+});
+
+describe('组件的每日构建', () => {
+  const NIGHTLY = '99.0.0-nightly.2026123101';
+  const using = { plugin: NIGHTLY, offered: REQUIRED_HOST_VERSION };
+
+  it('渠道是每日构建时收到它，准备时交出每日构建的清单', async () => {
+    const env = await setup('notify', false, {}, [], { channel: 'nightly' });
+    const candidate = await env.publication(NIGHTLY);
+    const root = await env.nightlyRoot(1, [candidate]);
+    await env.service.check();
+    await vi.waitFor(() =>
+      expect(env.status()).toEqual({
+        phase: 'available',
+        version: NIGHTLY,
+        sha256: candidate.sha256,
+      }),
+    );
+    await env.service.install(candidate.sha256);
+    const request = env.request.mock.calls.find(([path]) => path === '/plugin/prepare')?.[1];
+    expect(request).toMatchObject({ root, request: { previousVersion: '2.0.0' } });
+  });
+
+  it('换到正式版渠道后可以换回较低的正式版，低于主题要求的不提供', async () => {
+    const env = await setup('notify', false, {}, [], using);
+    expect(env.status()).toMatchObject({ version: REQUIRED_HOST_VERSION, rollback: true });
+    await env.root(2, [await env.publication('2.1.0')]);
+    await env.service.check();
+    await vi.waitFor(() => expect(env.status()).toEqual({ phase: 'current' }));
+    await env.root(3, [await env.publication('99.0.0'), env.candidate]);
+    await env.service.check();
+    await vi.waitFor(() => expect(env.status()).toMatchObject({ version: '99.0.0' }));
+    expect(env.status()).not.toHaveProperty('rollback');
+  });
+
+  it('渠道仍是每日构建时不提供较低的正式版', async () => {
+    const env = await setup('notify', false, {}, [], using);
+    await env.nightlyRoot(1, []);
+    await env.updater.setChannel('nightly');
+    await vi.waitFor(() => expect(env.status()).toEqual({ phase: 'current' }));
+  });
+
+  it('清单里不属于自己的版本不认', async () => {
+    const env = await setup('notify', false, {}, [], { channel: 'nightly' });
+    await env.root(2, [await env.publication(NIGHTLY)]);
+    await env.nightlyRoot(1, [await env.publication('99.0.0')]);
+    await env.service.check();
+    await vi.waitFor(() => expect(env.status()).toEqual({ phase: 'off' }));
   });
 });
 

@@ -8,6 +8,7 @@ export const LYRICS_SOURCE_IDS = [
   'ttmlDb',
   'lrcmux',
   'apple',
+  'qq',
 ] as const;
 export type LyricsSourceId = (typeof LYRICS_SOURCE_IDS)[number];
 
@@ -28,6 +29,8 @@ export interface LyricsQuery {
    * 手动搜索（有 `keywords`）时不用
    */
   readonly neteaseId?: string;
+  /** 这一首在 QQ 音乐的曲目 ID（mid），只有 QQ 音乐在线曲目才有，用法同 `neteaseId` */
+  readonly qqId?: string;
 }
 
 /** 按 ID 认出的那一首：身份已经确定，曲名与艺人照查询写，名字写法不同不该拉低匹配分 */
@@ -51,6 +54,8 @@ export interface LyricsCandidate {
   readonly source: LyricsSourceId;
   readonly ref: string;
   readonly title: string;
+  /** 平台给的译名与别名，只用来认曲名，不显示；里面可能混着「电影主题曲」一类的说明 */
+  readonly aliases?: readonly string[];
   /** 已按这家的写法拆成单个艺人 */
   readonly artists: readonly string[];
   readonly album: string;
@@ -69,6 +74,10 @@ export type LyricsFetchResult = LyricsContent | 'missing' | 'failed';
 
 export interface LyricsSource {
   readonly id: LyricsSourceId;
+  /** 把曲名与艺人拼成关键词去搜的来源。曲名里的说明会让它搜不到，换短的关键词值得再试 */
+  readonly byKeywords?: true;
+  /** 歌词从不带译文的来源。已经有逐字词、只差译文时不再问它 */
+  readonly untranslated?: true;
   /** 请求失败答 `failed`；搜到零条答空数组 */
   search(query: LyricsQuery, signal?: AbortSignal): Promise<readonly LyricsCandidate[] | 'failed'>;
   fetch(candidate: LyricsCandidate, signal?: AbortSignal): Promise<LyricsFetchResult>;

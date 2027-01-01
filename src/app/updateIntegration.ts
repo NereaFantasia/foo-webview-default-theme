@@ -44,6 +44,7 @@ export function updateNotice(
         };
       }
       case 'blocked':
+        if (current.rollback) return null;
         return current.limit === 'plugin'
           ? {
               kind: 'updatePlugin',
@@ -203,6 +204,8 @@ export function statusLine(
         error: false,
       };
     case 'blocked':
+      if (status.rollback)
+        return { text: t('update.rollbackPlugin', { version: status.latest }), error: false };
       return status.limit === 'plugin'
         ? {
             text: t('update.blockedPlugin', {

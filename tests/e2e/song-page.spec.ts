@@ -174,6 +174,17 @@ test('同专辑的曲目：点曲名去它的单曲页，双击从那一行起�
   await expect(album.getByRole('listitem')).toHaveCount(2);
   await expect(album.locator('li[aria-current]')).toContainText('Feather');
   const scroller = view(page).locator('[data-detail-scroller]');
+  // 宿主替身解码不了音频，「声音」一节会撤掉；等页面收完，高度不再变，再记离开时的位置
+  await expect(section(page, 'sound')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      scroller.evaluate(async (element) => {
+        const before = element.scrollHeight;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return element.scrollHeight === before;
+      }),
+    )
+    .toBe(true);
   await album.scrollIntoViewIfNeeded();
   const top = await scroller.evaluate((element) => element.scrollTop);
   expect(top).toBeGreaterThan(0);
@@ -217,6 +228,10 @@ test('没有歌词、标签与统计的曲目不留空节', async ({ page }) => 
   await expect(section(page, 'format')).toBeVisible();
   for (const name of ['lyrics', 'staff', 'comment', 'versions', 'album'])
     await expect(section(page, name)).toHaveCount(0);
+  // 位置就是被测行为：中等宽度时剩下的两节并排，不各占半行
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const top = async (name: string) => (await section(page, name).boundingBox())?.y;
+  await expect.poll(async () => (await top('file')) === (await top('format'))).toBe(true);
 });
 
 test('文件已不在时写明，不出各节', async ({ page }) => {

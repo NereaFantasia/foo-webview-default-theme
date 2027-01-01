@@ -34,6 +34,9 @@ const CHIP_SURFACE = {
     [ENABLED_CONTROL]: { backgroundColor: 'var(--bg-chip)' },
   },
 };
+const CHIP_HOVER = {
+  backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralForeground1} 12%, transparent)`,
+};
 
 const useStyles = makeStyles({
   icon: {
@@ -78,10 +81,8 @@ const useStyles = makeStyles({
         ...shorthands.borderColor(
           `color-mix(in srgb, ${tokens.colorNeutralForeground1} 10%, transparent)`,
         ),
-        ':hover': {
-          backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralForeground1} 12%, transparent)`,
-        },
-        ':active,:hover:active,:active:focus-visible': { backgroundColor: 'var(--bg-chip)' },
+        ':hover': CHIP_HOVER,
+        ':active,:hover:active,:active:focus-visible': CHIP_HOVER,
       },
     },
   },

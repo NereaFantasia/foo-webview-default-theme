@@ -8,7 +8,6 @@ export const genresEn = {
   'genres.filter': 'Filter genres',
   'genres.all': 'All',
   'genres.tidy': 'Needs attention',
-  'genres.counts': '{albums} albums · {tracks} tracks',
   'genres.total': '{count} genres',
   'genres.unknown': 'No genre',
   'genres.pick': 'Choose a genre',

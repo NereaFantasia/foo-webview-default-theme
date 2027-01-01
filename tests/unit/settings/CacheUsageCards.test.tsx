@@ -10,7 +10,11 @@ import { ServicesContext, serviceMap } from '../../../src/kit/useService.ts';
 import { backendStateKey } from '../../../src/server/backendConnection.ts';
 import type { BackendHealth } from '../../../src/server/backendProtocol.ts';
 import type { StoreUsage } from '../../../src/server/storeUsage.ts';
-import { CoverCacheCard } from '../../../src/settings/CacheUsageCards.tsx';
+import { CoverCacheCard, SpectrogramCacheCard } from '../../../src/settings/CacheUsageCards.tsx';
+import {
+  spectrogramCacheKey,
+  startSpectrogramCache,
+} from '../../../src/track/info/spectrogramCache.ts';
 
 interface ActEnvironment {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -18,7 +22,9 @@ interface ActEnvironment {
 
 const MIB = 1024 * 1024;
 
-function mount(options: { connected?: boolean; clear?: () => Promise<void> } = {}) {
+function mount(
+  options: { connected?: boolean; clear?: () => Promise<void>; spectra?: boolean } = {},
+) {
   const store = createStore();
   let usage: StoreUsage = { count: 120, bytes: 2.5 * MIB };
   const thumbs: CoverThumbs = {
@@ -36,6 +42,15 @@ function mount(options: { connected?: boolean; clear?: () => Promise<void> } = {
     ),
     dispose: vi.fn(),
   };
+  let bytes = 3 * MIB;
+  const spectra = startSpectrogramCache({
+    get: async () => null,
+    put: async () => {},
+    usage: async () => ({ count: bytes ? 1 : 0, bytes }),
+    clear: async () => {
+      bytes = 0;
+    },
+  });
   const backend = {
     failed: atom(false),
     port: atom<number | null>(options.connected === false ? null : 4321),
@@ -54,10 +69,11 @@ function mount(options: { connected?: boolean; clear?: () => Promise<void> } = {
           {
             value: serviceMap([
               { key: coverThumbsKey, value: thumbs },
+              { key: spectrogramCacheKey, value: spectra },
               { key: backendStateKey, value: backend },
             ]),
           },
-          createElement(CoverCacheCard),
+          createElement(options.spectra ? SpectrogramCacheCard : CoverCacheCard),
         ),
       ),
     );
@@ -74,7 +90,7 @@ function mount(options: { connected?: boolean; clear?: () => Promise<void> } = {
   };
 }
 
-describe('封面缩略图设置卡', () => {
+describe('缓存设置卡', () => {
   let environment: ActEnvironment;
 
   beforeEach(() => {
@@ -84,6 +100,16 @@ describe('封面缩略图设置卡', () => {
 
   afterEach(() => {
     delete environment.IS_REACT_ACT_ENVIRONMENT;
+  });
+
+  it('声谱图单独统计，清理后重新显示占用且保留封面', async () => {
+    const view = mount({ spectra: true });
+    await vi.waitFor(() => expect(view.text()).toContain('3 MiB'));
+    expect(view.text()).toContain(view.t('settings.spectrogramCache'));
+    await act(async () => view.button()?.click());
+    await vi.waitFor(() => expect(view.text()).toContain('0 MiB'));
+    expect(await view.thumbs.usage()).toMatchObject({ bytes: 2.5 * MIB });
+    view.unmount();
   });
 
   it('说明行写张数与大小；清理后重读占用', async () => {

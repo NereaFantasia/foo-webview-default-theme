@@ -38,7 +38,7 @@ import { OnlineTrackMenu } from './OnlineTrackMenu.tsx';
 import { usePreviewOnlineTrack } from './usePreviewOnlineTrack.ts';
 import { useOnlineTileActions } from './useOnlineTileActions.ts';
 import styles from './OnlineResults.module.css';
-import { ElsewhereAlbums } from './ElsewhereAlbums.tsx';
+import { AlbumsWithElsewhere } from './ElsewhereAlbums.tsx';
 import { elsewhereHeadings } from './ElsewhereMark.tsx';
 import { useOpenElsewhere } from './useElsewhere.ts';
 import { useAlbumSupplement, useSearchSupplement } from './useSearchSupplement.ts';
@@ -250,25 +250,26 @@ export function OnlineSection({
           />
         </div>
       );
+    const grid = (
+      <OnlineKindGrid
+        category={category}
+        centered={false}
+        artists={kinds.artist}
+        albums={kinds.album.items}
+        playlists={kinds.playlist.items}
+        tracks={category === 'mvs' ? kinds.mv.items : tracks}
+        videos={videos}
+        scroller={scroller}
+        tileActions={tileActions}
+        onPlay={activate}
+        onTrackMenu={openCardMenu}
+      />
+    );
+    if (category !== 'albums') return grid;
     return (
-      <>
-        {category === 'albums' && (
-          <ElsewhereAlbums albums={elsewhereAlbums} tileActions={tileActions} />
-        )}
-        <OnlineKindGrid
-          category={category}
-          centered={false}
-          artists={kinds.artist}
-          albums={kinds.album.items}
-          playlists={kinds.playlist.items}
-          tracks={category === 'mvs' ? kinds.mv.items : tracks}
-          videos={videos}
-          scroller={scroller}
-          tileActions={tileActions}
-          onPlay={activate}
-          onTrackMenu={openCardMenu}
-        />
-      </>
+      <AlbumsWithElsewhere platform={platform} albums={elsewhereAlbums} tileActions={tileActions}>
+        {grid}
+      </AlbumsWithElsewhere>
     );
   };
   const counted = (value: number | null, one: MessageKey, many: MessageKey) =>

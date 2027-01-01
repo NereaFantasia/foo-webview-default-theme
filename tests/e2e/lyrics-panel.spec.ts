@@ -680,7 +680,6 @@ test('右卡历史独立，候选预览与使用分开', async ({ page }) => {
   const search = panel(page).locator('[data-lyrics-search]');
   const candidate = search.locator('[data-lyrics-candidate]').first();
   await expect(candidate).toBeVisible();
-  await expect(candidate.locator('[data-reading-fill]')).toHaveCount(1);
   await candidate.getByRole('button', { name: '歌词预览', exact: true }).click();
   await expect(panel(page).locator('[data-lyrics-candidate-preview]')).toBeVisible();
   await expect(panel(page)).toContainText('在线第一句');

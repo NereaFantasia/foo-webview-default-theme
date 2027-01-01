@@ -118,12 +118,12 @@
 }
 
 /* 按下时整张卡往里收 */
-.root:has(> .cover) {
+.clickable {
   will-change: transform;
 }
 
 /* 控件位压在盖板上面：去向图标让点击穿到盖板，开关照常操作 */
-.root:has(> .cover) .control {
+.clickable .control {
   position: relative;
   z-index: 1;
   align-items: center;
@@ -131,12 +131,12 @@
   pointer-events: none;
 }
 
-.root:has(> .cover) .control > :not(svg) {
+.clickable .control > :not(svg) {
   pointer-events: auto;
 }
 
 /* 说明下面的操作反馈（如「重试保存」）也压在盖板上面，照常能点 */
-.root:has(> .cover) .text :is(a, button) {
+.clickable .text :is(a, button) {
   position: relative;
   z-index: 1;
 }
@@ -149,6 +149,6 @@
   background-image: linear-gradient(var(--state-pressed), var(--state-pressed));
 }
 
-.root:has(> .cover) .control {
+.clickable .control {
   color: var(--text-secondary);
 }

@@ -48,11 +48,8 @@ describe('currentLinePlace', () => {
     expect(currentLinePlace(6000).alignPosition).toBeCloseTo(0.31, 6);
   });
 
-  it('矮栏里整句居中在工具条与底部渐隐之间，工具条往下挪时跟着挪', () => {
-    const { alignAnchor, alignPosition } = currentLinePlace(222);
-    expect(alignAnchor).toBe('center');
-    expect(alignPosition * 222).toBeCloseTo((40 + 190) / 2, 6);
-    expect(currentLinePlace(222, 20).alignPosition * 222).toBeCloseTo((60 + 190) / 2, 6);
+  it('矮栏里整句居中在栏的正中，上下渐隐一样高', () => {
+    expect(currentLinePlace(222)).toEqual({ alignAnchor: 'center', alignPosition: 0.5 });
   });
 
   it('还没量到栏高时按高栏处理', () => {

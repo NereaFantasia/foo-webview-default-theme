@@ -27,7 +27,7 @@ Default Theme 是 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webv
 - 单曲页 - 歌词、波形、响度与声谱图
 - 筛选 - 歌曲、专辑与播放列表的左侧筛选栏，各项取值联动
 - 拖放 - 专辑、曲目与外部文件可拖入播放列表或队列
-- 沉浸视图 - 图纸样式实时呈现频谱、声场与波形；歌词样式以歌词为主，可改用满幅封面；Coverflow 可翻看 CD 盒，取出歌词本；背景可选流动亮片
+- 沉浸视图 - 图纸样式实时呈现频谱、声场与波形；歌词样式以歌词为主，可改用满幅封面；Coverflow 可翻看珠宝盒，取出歌词本；背景可选流动亮片
 - 歌词 - 逐字高亮，双语对照，可显示在桌面
 - 在线音乐 - 支持 Apple Music、网易云音乐、QQ 音乐、酷狗音乐和哔哩哔哩，各平台按需安装、单独更新。搜索和艺人页可列出[其他平台上的歌曲和专辑](./GUIDE.zh-CN.md#跨平台查找)
 - 下载 - 将支持下载的曲目保存为本地文件，并写入标签与封面
@@ -41,9 +41,9 @@ Default Theme 是 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webv
 
 ## 展示
 
-### 沉浸视图 · CD 盒
+### 沉浸视图 · 珠宝盒
 
-<img src=".github/assets/readme-jewel.webp" alt="翻看 CD 盒，打开后取出歌词本翻页" width="100%" />
+<img src=".github/assets/readme-jewel.webp" alt="翻看珠宝盒，打开后取出歌词本翻页" width="100%" />
 
 <table>
   <tr>

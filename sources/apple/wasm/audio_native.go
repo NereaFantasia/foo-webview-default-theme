@@ -172,7 +172,7 @@ func (c *catalog) selectNativeStream(
 			},
 		})
 		if err == nil {
-			if in.Download && audioExceedsLimit(&sel.Media, in.byteLimit()) {
+			if audioExceedsLimit(&sel.Media, in.byteLimit()) {
 				return nil, "", nil, failure(codeAudioTooLarge)
 			}
 			var mixes []string
@@ -408,6 +408,7 @@ func (c *catalog) nativeAudioStream(ctx context.Context, in audioInput) (any, er
 	if err != nil {
 		return nil, err
 	}
+	in.stream = true
 	sel, codec, mixes, err := c.selectNativeStream(ctx, mgr, in)
 	if err != nil {
 		return nil, err

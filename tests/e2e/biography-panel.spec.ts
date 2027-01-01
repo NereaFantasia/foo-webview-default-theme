@@ -57,7 +57,7 @@ test('默认关闭，确认身份后显示完整正文与出处许可 @smoke', a
   expect(host.callsTo('http.get')).toEqual([]);
   await confirm(page);
   await expect(page.getByText('第一段简介。', { exact: true })).toBeVisible();
-  await expect(page.getByText('Last.fm · 用户撰写')).toBeVisible();
+  await expect(page.getByText('Last.fm（用户撰写）')).toBeVisible();
   await expect(page.getByText('CC BY-SA 3.0')).toBeVisible();
   await expect(page.getByRole('button', { name: '收起', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '刷新简介' })).toBeEnabled();
@@ -169,7 +169,7 @@ test('窄视口中长名字和长正文不造成水平溢出', async ({ page }) 
   await enable(page);
   await confirm(page);
   await expandBiographyArticle(page);
-  await expect(page.getByText('Last.fm · 用户撰写')).toBeVisible();
+  await expect(page.getByText('Last.fm（用户撰写）')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );

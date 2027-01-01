@@ -33,25 +33,35 @@ describe('kiloHertz', () => {
 
 describe('formatBadge', () => {
   it('编码大写；无损写位深/采样率，有损写比特率', () => {
-    expect(formatBadge(flac, lossless(16))).toEqual({ codec: 'FLAC', detail: '16/44.1' });
+    expect(formatBadge(flac, lossless(16))).toEqual({ codec: 'FLAC', detail: '16 bit / 44.1 kHz' });
     expect(formatBadge({ ...flac, sampleRate: 96000 }, lossless(24))).toEqual({
       codec: 'FLAC',
-      detail: '24/96',
+      detail: '24 bit / 96 kHz',
     });
     expect(formatBadge(mp3, { lossless: false, bits: 16 })).toEqual({
       codec: 'MP3',
-      detail: '320k',
+      detail: '320 kbps',
     });
   });
 
+  it('DSD 只写采样率，以兆赫计', () => {
+    const dsd = (sampleRate: number) =>
+      formatBadge({ codec: 'DSD', sampleRate, bitrate: 5645 }, lossless(1));
+    expect(dsd(2_822_400)?.detail).toBe('2.8 MHz');
+    expect(dsd(11_289_600)?.detail).toBe('11.2 MHz');
+  });
+
   it('位深、编码方式取不到时只写采样率', () => {
-    expect(formatBadge(flac, lossless(null))).toEqual({ codec: 'FLAC', detail: '44.1' });
-    expect(formatBadge(flac, 'failed')).toEqual({ codec: 'FLAC', detail: '44.1' });
-    expect(formatBadge(mp3, { lossless: null, bits: 16 })).toEqual({ codec: 'MP3', detail: '48' });
+    expect(formatBadge(flac, lossless(null))).toEqual({ codec: 'FLAC', detail: '44.1 kHz' });
+    expect(formatBadge(flac, 'failed')).toEqual({ codec: 'FLAC', detail: '44.1 kHz' });
+    expect(formatBadge(mp3, { lossless: null, bits: 16 })).toEqual({
+      codec: 'MP3',
+      detail: '48 kHz',
+    });
     // 有损却没有比特率（网络流常见）：退回采样率。
     expect(formatBadge({ ...mp3, bitrate: 0 }, { lossless: false, bits: null })).toEqual({
       codec: 'MP3',
-      detail: '48',
+      detail: '48 kHz',
     });
   });
 

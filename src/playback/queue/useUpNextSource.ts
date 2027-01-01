@@ -15,7 +15,7 @@ import { upListAtom } from './upNext.ts';
 export type UpNextSourceKind = 'album' | 'playlist' | 'seed' | 'other';
 
 export interface UpNextSource {
-  /** 节头写的来源，如「专辑 · Modal Soul」 */
+  /** 节头写的来源，如「专辑：Modal Soul」 */
   readonly label: string;
   readonly shortLabel: string;
   readonly kind: UpNextSourceKind;

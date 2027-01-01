@@ -333,16 +333,16 @@ test.describe('没有在线音乐的来源', () => {
     expect(settings.errors).toEqual([]);
   });
 
-  test('设置里没有「在线音乐」分区，上次停在那里的显示第一个分区', async ({ page }) => {
+  test('设置的「在线音乐」里只有模块的下载', async ({ page }) => {
     await page.addInitScript((key) => {
       if (location.protocol !== 'about:') localStorage.setItem(key, 'music');
     }, SETTINGS_SECTION_STORAGE_KEY);
     const settings = await openSettings(page);
-    await expect(page.getByRole('heading', { level: 2, name: '常规', exact: true })).toBeVisible();
-    await expect(settings.nav.getByRole('button', { name: '在线内容', exact: true })).toBeVisible();
-    await expect(settings.nav.getByRole('button', { name: '在线音乐', exact: true })).toHaveCount(
-      0,
-    );
+    await expect(
+      page.getByRole('heading', { level: 2, name: '在线音乐', exact: true }),
+    ).toBeVisible();
+    await expect(settings.card('在线音乐模块')).toBeVisible();
+    await expect(settings.card('默认音质')).toHaveCount(0);
     expect(settings.errors).toEqual([]);
   });
 });

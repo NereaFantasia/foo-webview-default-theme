@@ -83,7 +83,6 @@
   font: inherit;
   text-align: start;
   cursor: default;
-  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 
 .row:not([data-naming]):hover {

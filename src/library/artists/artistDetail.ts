@@ -74,8 +74,6 @@ export interface ArtistDetailState {
 export const DETAIL_DEBOUNCE_MS = 300;
 /** 同时在途的取曲目请求数 */
 const CONCURRENCY = 3;
-/** 一次求值的曲目数 */
-const PLAY_BATCH = 500;
 export const TOP_PLAYED = 10;
 /** 常合作最多列几位 */
 export const COLLABORATOR_LIMIT = 12;
@@ -173,19 +171,16 @@ export async function readTopPlayed(
 ): Promise<ArtistPlays | null> {
   const played: PlayedTrack[] = [];
   let known = false;
-  for (let start = 0; start < tracks.length; start += PLAY_BATCH) {
-    const batch = tracks.slice(start, start + PLAY_BATCH);
-    const rows = await evalBatchRows(host, '$if2(%play_count%,)', batch.map(trackPathOf));
-    if (!alive()) return null;
-    if (!rows) return { status: 'unavailable' };
-    rows.forEach((row, at) => {
-      const track = batch[at];
-      if (!track || !row?.success || !row.result) return;
-      known = true;
-      const plays = Number.parseInt(row.result, 10);
-      if (plays > 0) played.push({ track, plays });
-    });
-  }
+  const rows = await evalBatchRows(host, '$if2(%play_count%,)', tracks.map(trackPathOf), alive);
+  if (!alive()) return null;
+  if (!rows) return { status: 'unavailable' };
+  rows.forEach((row, at) => {
+    const track = tracks[at];
+    if (!track || !row?.success || !row.result) return;
+    known = true;
+    const plays = Number.parseInt(row.result, 10);
+    if (plays > 0) played.push({ track, plays });
+  });
   if (!known) return { status: 'unavailable' };
   played.sort((a, b) => b.plays - a.plays || a.track.title.localeCompare(b.track.title));
   return { status: 'ready', top: played.slice(0, TOP_PLAYED) };

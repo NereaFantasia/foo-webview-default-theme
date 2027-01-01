@@ -10,7 +10,6 @@ import {
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { useAtomValueRawSync } from 'jotai/react';
 import {
-  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -372,10 +371,9 @@ export function VideoInfoCard({
       )}
       <div className={styles.stats}>
         {facts.map((fact, index) => (
-          <Fragment key={index}>
-            {index > 0 && ' · '}
+          <span key={index} className={styles.fact}>
             {fact}
-          </Fragment>
+          </span>
         ))}
         <Count
           icon={<ThumbLike16Regular />}

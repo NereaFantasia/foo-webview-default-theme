@@ -63,7 +63,7 @@ function Collaborators() {
       {t('artists.collaborators')}{' '}
       {people.slice(0, 5).map((artist, at) => (
         <span key={artist.name}>
-          {at > 0 && ' · '}
+          {at > 0 && t('album.nameSeparator')}
           <Link onClick={() => services.places.open(artist.name)}>{artist.name}</Link>
         </span>
       ))}

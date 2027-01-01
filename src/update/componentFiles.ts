@@ -10,6 +10,8 @@ export interface ComponentInstallOptions {
   /** 大文件经模板虚拟源读取，避免通过桥传递整份 Base64。 */
   readonly readLocal: (relative: string, size: number) => Promise<Uint8Array<ArrayBuffer>>;
   readonly progress?: (completed: number, total: number) => void;
+  /** 有安装标记的直接使用，不核对文件内容。省略时逐个核对，损坏的重装 */
+  readonly trustMarker?: boolean;
 }
 
 export async function componentDirectories(

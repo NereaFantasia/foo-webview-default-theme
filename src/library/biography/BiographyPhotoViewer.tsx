@@ -19,7 +19,7 @@ import { escapeOnOtherSurface } from '../../nav/surfaceFocus.ts';
 import { useCommand } from '../../nav/useCommand.ts';
 import { usePresenceHold } from '../../motion/usePresenceHold.ts';
 import { CURVE, DURATION_MS } from '../../motion/timing.ts';
-import type { BiographyTranslate } from './BiographyPanel.tsx';
+import type { Translate } from '../../i18n/translate.ts';
 import type { BiographyPhoto } from './biographyPhotos.ts';
 import { BiographyPhotoImage } from './BiographyPhotoImage.tsx';
 import { BiographyPhotoSource } from './online/BiographyPhotoSource.tsx';
@@ -77,7 +77,7 @@ export function BiographyPhotoViewer({
   readonly photos: readonly BiographyPhoto[];
   readonly index: number;
   readonly top: number;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
   readonly onSelect: (index: number) => void;
   readonly onClose: () => void;
   readonly commandPrefix?: string;
@@ -255,7 +255,10 @@ export function BiographyPhotoViewer({
                   />
                 ) : (
                   <>
-                    {t('biography.localPhoto')} · {photo?.album}
+                    {t('common.labeled', {
+                      label: t('biography.localPhoto'),
+                      text: photo?.album ?? '',
+                    })}
                   </>
                 )}
               </div>

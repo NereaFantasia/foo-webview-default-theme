@@ -96,6 +96,18 @@ describe('hostPcmSource', () => {
     expect(piece.log).toStrictEqual(['copy', 'release']);
   });
 
+  test.each([{ truncated: true }, { frames: 0 }])(
+    '不把截断或没有样本的音频当作完整分段，仍归还缓冲：%o',
+    async (partial) => {
+      const piece = fakePcm();
+      const { host } = fakeHost(async () => ({ ...piece.pcm, ...partial }));
+      await expect(
+        createHostPcmSource(host)(CUE, RANGE, new AbortController().signal),
+      ).rejects.toThrow('未取得完整的音频片段');
+      expect(piece.log).toEqual(['release']);
+    },
+  );
+
   test('电台流不取：给 null，一次都不问宿主', async () => {
     const { host, calls } = fakeHost(async () => fakePcm().pcm);
     const signal = new AbortController().signal;

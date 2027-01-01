@@ -7,12 +7,13 @@ import { coverPathOf } from '../../covers/coverPath.ts';
 import { artworkRequestSize } from '../../host/artworkSize.ts';
 import { coverflowLayout } from '../scene/coverflowSlots.ts';
 import { loadStyle } from '../jewel-case/arrangement.ts';
+import { FOCUS } from '../presets/presets.ts';
 import { sceneLayoutAtom } from '../scene/sceneActions.ts';
 import { useSceneFrame } from '../scene/sceneContext.ts';
 import type { StoredOptions } from '../scene/presetOptions.ts';
 import type { PresetTemplateProps } from '../scene/presetTemplate.ts';
 import type { SceneView } from '../scene/sceneState.ts';
-import { CoverflowKey } from './CoverflowKey.tsx';
+import { ModeKeys } from './ModeKeys.tsx';
 import { editOpenAtom } from './editSession.ts';
 import styles from './PresetLayers.module.css';
 import { loadedStage, loadStage } from './stageLoader.ts';
@@ -28,23 +29,26 @@ export interface PresetLayersProps {
   readonly view: SceneView;
   /** 当前预设的用户存档 */
   readonly stored?: StoredOptions;
+  /** 聚焦歌词的用户存档 */
+  readonly focusStored?: StoredOptions;
 }
 
 /**
  * 预设场景双层布局容器
  *
- * 叠加当前预设模板与 Coverflow 的三维舞台，样式偏好在舞台挂上之前读好。
+ * 叠加当前预设模板、聚焦歌词与 Coverflow 的三维舞台，样式偏好在舞台挂上之前读好。
  * 进入模式时通过 Activity 隐藏预设模板而不卸载，保留歌词等组件生命周期；退出模式时为舞台预留退场动画时长。
  * 设置编辑开着时模板不接指针与焦点：画面上的点击由编辑层接管，是选对象，不是播放或跳转
  */
-export function PresetLayers({ Template, view, stored }: PresetLayersProps) {
+export function PresetLayers({ Template, view, stored, focusStored }: PresetLayersProps) {
   const current = useAtomValueRawSync(currentTrackAtom);
   const store = useStore();
   const mode = useAtomValueRawSync(sceneLayoutAtom).mode;
   useLayoutEffect(() => loadStyle(store), [store]);
   const shown = mode === 'coverflow';
   const editing = useAtomValueRawSync(editOpenAtom);
-  const stage = usePresence(shown, STAGE_EXIT_MS);
+  // 换到聚焦歌词时没有封面可飞回去，舞台不播退场，随整页的旧画面淡出
+  const stage = usePresence(shown, mode === 'focus' ? 0 : STAGE_EXIT_MS);
   // 挂上舞台时已预先加载好就直接用，不经 Suspense 挂起；挂着期间不换，换了组件舞台会重挂
   const [picked, pick] = useState<{
     readonly mounted: boolean;
@@ -64,12 +68,17 @@ export function PresetLayers({ Template, view, stored }: PresetLayersProps) {
           <Template scene={view} stored={stored} />
         </div>
       </Activity>
+      {mode === 'focus' && (
+        <div className={styles.template} inert={editing}>
+          <FOCUS.Template scene={view} stored={focusStored} />
+        </div>
+      )}
       {stage.mounted && (
         <Suspense>
           <Stage leaving={!shown} />
         </Suspense>
       )}
-      <CoverflowKey />
+      <ModeKeys />
     </>
   );
 }

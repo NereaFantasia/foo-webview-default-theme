@@ -15,6 +15,7 @@ import { togglePerfOverlay } from '../immersive/perf/perfOverlay.ts';
 import type { ViewServices } from '../immersive/page/viewServices.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
+import { lyricsSignalAtom } from '../lyrics/lyricsSignal.ts';
 import type { BrowserPanelService } from '../nav/browserPanel.ts';
 import type { CommandRegistry } from '../nav/commandRegistry.ts';
 import { mainHistoryAtom, type HistoryEntry, type NavHistoryService } from '../nav/navHistory.ts';
@@ -125,6 +126,7 @@ export function startImmersiveIntegration(
         host,
         history: deps.history,
         hold: atom((get) => get(deps.browser.open) || get(shelfSearchOpenAtom)),
+        keep: atom((get) => get(lyricsSignalAtom).kind !== 'rest'),
         fullscreenOnEnter: () => store.get(immersiveHostFullscreenAtom),
         resumed,
         fullscreenManaged: () => {

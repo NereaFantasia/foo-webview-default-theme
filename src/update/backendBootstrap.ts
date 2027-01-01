@@ -1,12 +1,15 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
+import { log } from '../diagnostics/eventLog.ts';
 import type { Store } from '../kit/store.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { BackendConnection } from '../server/backendConnection.ts';
 import type { RuntimeCheckHost } from '../server/runtimeCheck.ts';
 import {
   prepareBackend,
+  recheckBackend,
   type BackendInstallProgress,
+  type InstalledBackend,
   type PrepareBackendOptions,
 } from './backendInstall.ts';
 import { confirmPluginStartup, type PluginConfirmationHost } from './pluginMaintenance.ts';
@@ -54,7 +57,14 @@ export interface BackendBootstrap {
   dispose(): void;
 }
 
-/** 当前前端自身携带的描述控制补装；没有描述时保持纯前端模式，也不联网。 */
+/** 后端连上之后隔这么久才核对文件内容，避开启动时的加载，毫秒 */
+const RECHECK_DELAY_MS = 30_000;
+
+/**
+ * 当前前端自身携带的描述控制补装；没有描述时保持纯前端模式，也不联网。
+ *
+ * 装好的后端先直接拉起，连上之后再核对文件内容。连不上时当场完整核对，损坏的重装后再连一次
+ */
 export function startBackendBootstrap(
   store: Store,
   connection: Pick<BackendConnection, 'connect' | 'failed'>,
@@ -67,6 +77,7 @@ export function startBackendBootstrap(
   let attempted: ConfirmedStartup | null = null;
   // 判定中断前的就绪状态：巡检恢复后原样换回
   let interrupted: BackendStatus | null = null;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
   const show = (value: BackendStatus) => {
     if (!lifetime.signal.aborted) store.set(state, value);
   };
@@ -98,24 +109,52 @@ export function startBackendBootstrap(
     };
     const files = templateFiles(host.file, startup.directory, current);
     const version = startup.session.version;
-    const backend = await prepareBackend(files, host, version, installOptions(current, report));
+    const install = installOptions(current, report);
+    const connect = ({ entry, runtime }: InstalledBackend) => {
+      report({ phase: 'connecting' });
+      return connection.connect({
+        directory: files.directory,
+        executable: files.path(runtime.executable),
+        entry: files.path(entry),
+        version: version.v,
+        installId: startup.installId,
+        sessionId: startup.session.sessionId,
+        runtimeVersion: runtime.version,
+        runtimeArch: runtime.arch,
+      });
+    };
+    let backend = await prepareBackend(files, host, version, { ...install, trustMarker: true });
     if (typeof backend === 'string') return report({ phase: backend });
-    const { runtime } = backend;
-    current();
-    report({ phase: 'connecting' });
-    const connected = await connection.connect({
-      directory: files.directory,
-      executable: files.path(runtime.executable),
-      entry: files.path(backend.entry),
-      version: version.v,
-      installId: startup.installId,
-      sessionId: startup.session.sessionId,
-      runtimeVersion: runtime.version,
-      runtimeArch: runtime.arch,
-    });
+    let connected;
+    try {
+      connected = await connect(backend);
+    } catch (error) {
+      current();
+      const checked = await prepareBackend(files, host, version, install);
+      // 没有换上新装的，说明文件完好，报原来的原因
+      if (
+        typeof checked === 'string' ||
+        (checked.directory === backend.directory &&
+          checked.runtime.directory === backend.runtime.directory)
+      )
+        throw error;
+      backend = checked;
+      connected = await connect(backend);
+    }
     current();
     await confirmPluginStartup(files, startup, connected, host, current);
     report({ phase: 'ready', version: connected.version, runtime: connected.runtime });
+    const running = backend;
+    clearTimeout(recheck);
+    recheck = setTimeout(() => {
+      recheckBackend(files, running, installOptions(current)).then(
+        (intact) => {
+          if (!intact) log.warn('backend', 'files.damaged');
+        },
+        // 读不出或已换版本、已释放：下次启动照常再核对
+        () => {},
+      );
+    }, RECHECK_DELAY_MS);
   }
 
   function run(): Promise<void> {
@@ -171,6 +210,7 @@ export function startBackendBootstrap(
     },
     dispose() {
       lifetime.abort();
+      clearTimeout(recheck);
       for (const off of offs) off();
     },
   };

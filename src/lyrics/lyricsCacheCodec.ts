@@ -11,8 +11,8 @@ import {
 /** 缓存里一条的内容：取到的歌词，或来源明确没有这首 */
 export type CachedLyrics = FoundLyrics | 'missing';
 
-/** 存档格式变了就改这一位，旧条目随键变化自然不再命中 */
-const FORMAT = 1;
+/** 存档格式、歌词的解析结果或选取规则变了就改这一位，旧条目随键变化自然不再命中 */
+const FORMAT = 3;
 
 const field = (raw: unknown, key: string): unknown =>
   typeof raw === 'object' && raw !== null ? Reflect.get(raw, key) : undefined;
@@ -27,7 +27,7 @@ const finite = (value: unknown): value is number =>
  */
 export async function lyricsQueryDigest(
   query: LyricsQuery,
-  prefs: Pick<LyricsPrefs, 'order' | 'sources'>,
+  prefs: Pick<LyricsPrefs, 'order' | 'sources' | 'translated'>,
 ): Promise<string> {
   const text = JSON.stringify([
     FORMAT,
@@ -37,8 +37,10 @@ export async function lyricsQueryDigest(
     query.albumArtists,
     query.durationMs,
     query.neteaseId ?? '',
+    query.qqId ?? '',
     prefs.sources ?? [],
     prefs.order ?? [],
+    prefs.translated ?? false,
   ]);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');

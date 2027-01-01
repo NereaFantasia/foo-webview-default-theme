@@ -1,4 +1,4 @@
-import { simplifyChars } from '../../../lyrics/online/simplifiedChars.ts';
+import { simplifyChars } from '../../../kit/simplifiedChars.ts';
 import { matchKey, titleKey } from '../identity/artistMatch.ts';
 import type { AppleAlbum, AppleArtistHit } from './appleCatalog.ts';
 

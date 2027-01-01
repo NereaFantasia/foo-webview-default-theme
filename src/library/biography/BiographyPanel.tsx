@@ -21,18 +21,13 @@ import {
 import { useAtomValueRawSync } from 'jotai/react';
 import type { Ref } from 'react';
 import { useExternalLinks } from '../../kit/external-link/ExternalLinkProvider.tsx';
-import type { biographyEn } from '../../i18n/biographyEn.ts';
+import type { Translate } from '../../i18n/translate.ts';
 import type { BiographyPrefsService } from './biographyPrefs.ts';
 import { BiographyArticle, type AboutRow } from './article/BiographyArticle.tsx';
 import { IdentitySection } from './identity/IdentitySection.tsx';
 import styles from './BiographyPanel.module.css';
 import { useBiographyView, type BiographyViewProps } from './useBiographyView.ts';
 import { useViewControlStyles } from '../../theme/controlStyles.ts';
-
-export type BiographyTranslate = (
-  key: keyof typeof biographyEn,
-  params?: Readonly<Record<string, string | number>>,
-) => string;
 
 export interface BiographyPanelProps extends BiographyViewProps {
   /** 标题，缺省是艺人名 */
@@ -43,7 +38,7 @@ export interface BiographyPanelProps extends BiographyViewProps {
   readonly rows?: readonly AboutRow[];
   readonly artistImages?: ReadonlyMap<string, string>;
   readonly artistLinks?: ReadonlyMap<string, () => void>;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
 }
 
 export function BiographyOnlineSetting({
@@ -53,7 +48,7 @@ export function BiographyOnlineSetting({
   inputRef,
 }: {
   readonly prefs: BiographyPrefsService;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
   readonly labelId?: string;
   readonly inputRef?: Ref<HTMLInputElement>;
 }) {
@@ -174,59 +169,71 @@ export function BiographyPanel(props: BiographyPanelProps) {
           </div>
         )}
       </div>
-      <div className={styles.status} role="status">
-        {loading && <Spinner size="tiny" aria-label={t('biography.loading')} />}
-        {status && <span>{status}</span>}
-        {state.fallbackProblem && (
-          <span>
-            {t('biography.lastfmFallbackFailed')} · {t(`biography.${state.fallbackProblem}`)}
-          </span>
-        )}
-        {state.problemDetail && <span className={styles.statusDetail}>{state.problemDetail}</span>}
-        {state.stale && <span>{t('biography.stale')}</span>}
-        {state.cacheFailed && <span>{t('biography.cacheFailed')}</span>}
-        {settings.failed && <span>{t('biography.prefsFailed')}</span>}
-        {state.detailsProblem && (
-          <span>
-            {t('biography.detailsFailed')} · {t(`biography.${state.detailsProblem}`)}
-          </span>
-        )}
-        {state.detailsProblemDetail && (
-          <span className={styles.statusDetail}>{state.detailsProblemDetail}</span>
-        )}
-        {(state.problem ||
-          state.detailsProblem ||
-          state.fallbackProblem ||
-          state.status === 'cleared') && (
-          <Button
-            className={controls.icon}
-            size="small"
-            appearance="subtle"
-            icon={<ArrowClockwise20Regular />}
-            disabled={loading || cache.clearing}
-            onClick={view.retry}
-          >
-            {t('biography.retry')}
-          </Button>
-        )}
-        {apple && state.status === 'missing' && (
-          <Button
-            className={controls.icon}
-            size="small"
-            appearance="subtle"
-            onClick={view.reidentify}
-          >
-            {t('biography.appleNotThis')}
-          </Button>
-        )}
-      </div>
-      {props.onOpenSettings && state.status === 'disabled' && (
-        <div className={styles.settingsLink}>
-          <Link onClick={props.onOpenSettings}>{t('biography.openSettings')}</Link>
-        </div>
-      )}
-      <IdentitySection {...props} view={view} />
       <BiographyArticle
+        lead={
+          <>
+            <div className={styles.status} role="status">
+              {loading && <Spinner size="tiny" aria-label={t('biography.loading')} />}
+              {status && <span>{status}</span>}
+              {state.fallbackProblem && (
+                <span>
+                  {t('common.labeled', {
+                    label: t('biography.lastfmFallbackFailed'),
+                    text: t(`biography.${state.fallbackProblem}`),
+                  })}
+                </span>
+              )}
+              {state.problemDetail && (
+                <span className={styles.statusDetail}>{state.problemDetail}</span>
+              )}
+              {state.stale && <span>{t('biography.stale')}</span>}
+              {state.cacheFailed && <span>{t('biography.cacheFailed')}</span>}
+              {settings.failed && <span>{t('biography.prefsFailed')}</span>}
+              {state.detailsProblem && (
+                <span>
+                  {t('common.labeled', {
+                    label: t('biography.detailsFailed'),
+                    text: t(`biography.${state.detailsProblem}`),
+                  })}
+                </span>
+              )}
+              {state.detailsProblemDetail && (
+                <span className={styles.statusDetail}>{state.detailsProblemDetail}</span>
+              )}
+              {(state.problem ||
+                state.detailsProblem ||
+                state.fallbackProblem ||
+                state.status === 'cleared') && (
+                <Button
+                  className={controls.icon}
+                  size="small"
+                  appearance="subtle"
+                  icon={<ArrowClockwise20Regular />}
+                  disabled={loading || cache.clearing}
+                  onClick={view.retry}
+                >
+                  {t('biography.retry')}
+                </Button>
+              )}
+              {apple && state.status === 'missing' && (
+                <Button
+                  className={controls.icon}
+                  size="small"
+                  appearance="subtle"
+                  onClick={view.reidentify}
+                >
+                  {t('biography.appleNotThis')}
+                </Button>
+              )}
+            </div>
+            {props.onOpenSettings && state.status === 'disabled' && (
+              <div className={styles.settingsLink}>
+                <Link onClick={props.onOpenSettings}>{t('biography.openSettings')}</Link>
+              </div>
+            )}
+            <IdentitySection {...props} view={view} />
+          </>
+        }
         name={props.name ?? artist ?? ''}
         avatar={props.avatar}
         rows={props.rows}

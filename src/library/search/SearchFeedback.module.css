@@ -6,7 +6,7 @@
 .root:not(:empty) {
   padding: var(--spacingVerticalM) var(--spacingHorizontalS);
 }
-/* 结果页的「没有匹配结果」与「在线音乐里搜索」上下居中排 */
+/* 结果页的「没有匹配结果」与「搜索在线音乐」上下居中排 */
 .empty {
   display: flex;
   flex-direction: column;

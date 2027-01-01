@@ -28,9 +28,7 @@
   outline: none;
   cursor: default;
   user-select: none;
-  transition:
-    background-color var(--motion-faster) var(--curveLinear),
-    border-radius var(--motion-fast) var(--motion-curve-point-to-point);
+  transition: border-radius var(--motion-fast) var(--motion-curve-point-to-point);
 }
 
 /* 组首末行的圆角随换人过渡：末行被移走、末尾入队时，大圆角不硬切。行第一次挂载没有「之前」，不过渡 */
@@ -111,10 +109,7 @@
   vertical-align: middle;
 }
 
-/* 悬停时换内容或出现的几处（手柄、行尾的 ⋯、封面上的播放键）：自绘元素的指针反馈，83 ms 线性淡变。藏起来的一方
-   淡完才 `visibility: hidden`，不接指针也不进读屏；出现的一方立即可见、再淡入
-
-   手柄在左边距里，不占列。边距比图标窄时以边距的中线对齐，图标两侧的空白伸到外面 */
+/* 手柄在左边距里，不占列。边距比图标窄时以边距的中线对齐，图标两侧的空白伸到外面 */
 .handle {
   position: absolute;
   inset-block: 0;
@@ -122,20 +117,14 @@
   display: grid;
   place-content: center;
   width: var(--queue-row-pad, var(--spacingHorizontalS));
-  opacity: 0;
   visibility: hidden;
   color: var(--text-secondary);
   cursor: grab;
-  transition:
-    opacity var(--motion-faster) var(--curveLinear),
-    visibility 0s linear var(--motion-faster);
 }
 
 .row[data-movable]:hover .handle,
 .row[data-preview] .handle {
-  opacity: 1;
   visibility: visible;
-  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
 .row[data-preview] .handle {
@@ -177,7 +166,6 @@
   color: var(--colorNeutralForegroundStaticInverted);
   opacity: 0;
   cursor: pointer;
-  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
 .row:hover .play,
@@ -232,9 +220,6 @@
 .row[data-kind='earlier'] > * {
   opacity: 0.55;
   filter: grayscale(0.35);
-  transition:
-    opacity var(--motion-faster) var(--curveLinear),
-    filter var(--motion-faster) var(--curveLinear);
 }
 
 .row[data-kind='earlier']:is(:hover, :focus-within, [data-selected]) > * {
@@ -294,7 +279,6 @@
   font-size: var(--fontSizeBase200);
   font-variant-numeric: tabular-nums;
   text-align: end;
-  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
 /* ⋯ 出现在行尾文字的位置上 */
@@ -308,17 +292,10 @@
   flex: none;
 }
 
-/* 评分占标题行的位置，出现时标题随之截断，布局不过渡，只让星淡入 */
+/* 评分占标题行的位置，出现时标题随之截断 */
 .row:hover .rating,
 .row:focus-within .rating {
   display: inline-flex;
-  animation: row-fade-in var(--motion-faster) var(--curveLinear);
-}
-
-@keyframes row-fade-in {
-  from {
-    opacity: 0;
-  }
 }
 
 .subtitle {
@@ -350,12 +327,7 @@
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
-  opacity: 0;
   visibility: hidden;
-  transition:
-    opacity var(--motion-faster) var(--curveLinear),
-    visibility 0s linear var(--motion-faster),
-    background-color var(--motion-faster) var(--curveLinear);
 }
 
 .more:hover {
@@ -363,11 +335,7 @@
 }
 
 .row:hover .more {
-  opacity: 1;
   visibility: visible;
-  transition:
-    opacity var(--motion-faster) var(--curveLinear),
-    background-color var(--motion-faster) var(--curveLinear);
 }
 
 /* 主线程跟不上滚动时列表里没有行（见 `useQueueVirtualRows`），占位的封面与两行文字画成列表的背景，随内容由浏览器滚动。

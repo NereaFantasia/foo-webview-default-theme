@@ -13,6 +13,7 @@ import {
   Speaker220Regular,
   TargetArrow20Regular,
   TextQuote20Regular,
+  TextEffects20Regular,
   Translate20Regular,
   Window20Regular,
 } from '@fluentui/react-icons';
@@ -67,6 +68,7 @@ const ICONS: Readonly<Record<CreditId, ReactElement>> = {
   amll: <TextQuote20Regular />,
   foobox: <Speaker220Regular />,
   lyricify: <TargetArrow20Regular />,
+  braccato: <TextEffects20Regular />,
   opencc: <Translate20Regular />,
 };
 

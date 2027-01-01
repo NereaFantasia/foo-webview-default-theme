@@ -149,7 +149,7 @@ export function readPluginStatus(value: unknown): PluginTransactionStatus | null
   if (
     !phase ||
     typeof version !== 'string' ||
-    !/^\d+\.\d+\.\d+$/.test(version) ||
+    !/^\d+\.\d+\.\d+(?:-nightly\.\d{10})?$/.test(version) ||
     typeof releaseSha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(releaseSha256) ||
     (error !== null && typeof error !== 'string') ||

@@ -7,11 +7,14 @@
 }
 
 .titleRow {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--spacingHorizontalL);
   min-width: 0;
+  --sync-top: calc(100% + var(--spacingVerticalXS));
+  --sync-inset: 0;
 }
 
 .titles {

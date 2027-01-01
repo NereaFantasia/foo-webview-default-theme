@@ -53,7 +53,7 @@ export interface LyricsMotion {
   readonly alignPosition: number;
 }
 
-/** AMLL 0.6.0 的缺省值。关闭弹簧后的过渡取自 AMLL 样式表中的 `transform .5s`，曲线是 CSS 缺省的 `ease` */
+/** AMLL 的缺省值。关闭弹簧后的过渡取自 AMLL 样式表中的 `transform .5s`，曲线是 CSS 缺省的 `ease` */
 const AMLL_MOTION: LyricsMotion = {
   spring: true,
   scaleSpring: { mass: 2, damping: 25, stiffness: 100 },

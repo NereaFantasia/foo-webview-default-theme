@@ -16,14 +16,6 @@
   margin-inline-start: calc(var(--capsule-cover) + var(--spacingHorizontalM));
 }
 
-/* 曲名后面隔 6 跟着星；曲名放不下时先截它，星贴着截断处、不让位 */
-.titleRow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacingHorizontalSNudge);
-  min-width: 0;
-}
-
 /* 截断与渐隐归 `TruncatedText`：只在真的放不下时才渐隐 */
 .title {
   min-width: 0;
@@ -43,8 +35,11 @@
   line-height: 16px;
 }
 
+/* 音质标记，后面隔 8 是星级或收藏键；放不下时先收标记的规格 */
 .badgeRow {
   display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
   min-width: 0;
 }
 
@@ -64,7 +59,8 @@
     filter var(--motion-faster) var(--curveLinear);
 }
 
-.center:has(> [data-seek-takeover][data-visible]) > :not([data-seek-takeover]) {
+/* 预览总是紧接在控制组后面，写法的限制见 `PlayerBar.module.css` 的同一条规则 */
+.center > :has(+ [data-seek-takeover][data-visible]) {
   opacity: 0.35;
   filter: blur(4px);
   pointer-events: none;

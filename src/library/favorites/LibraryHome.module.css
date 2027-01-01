@@ -40,7 +40,6 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition: background-color var(--motion-faster) var(--curveLinear);
 }
 
 .row:hover {
@@ -93,6 +92,17 @@
 .cards {
   flex: 1;
   min-width: 0;
+}
+
+/* 「喜爱歌曲」与专属歌单分两次读到，每张挂上时淡入，已经在的不重播 */
+.cards [role='listitem'] {
+  animation: arrive var(--motion-faster) var(--curveLinear) backwards;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
 }
 
 .heading {

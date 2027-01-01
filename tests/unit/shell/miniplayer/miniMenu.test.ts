@@ -92,10 +92,10 @@ describe('迷你播放器队列行的菜单', () => {
       album: [command('go-to-album', { label: '转到专辑', disabled: true, reason: '没有专辑页' })],
     });
     expect(items.find((item) => item.id === 'send-to')?.submenu).toEqual([
-      expect.objectContaining({ label: '夜跑 · 已锁定', enabled: false }),
+      expect.objectContaining({ label: '夜跑 (已锁定)', enabled: false }),
     ]);
     expect(items.find((item) => item.id === 'go-to-album')).toMatchObject({
-      label: '转到专辑 · 没有专辑页',
+      label: '转到专辑 (没有专辑页)',
       enabled: false,
     });
   });

@@ -1,5 +1,5 @@
 import { serviceKey } from '../kit/serviceKey.ts';
-import { readAnalysisCacheGet } from './analysisCacheProtocol.ts';
+import { readAnalysisCacheGet, type AnalysisCacheKind } from './analysisCacheProtocol.ts';
 import type { BackendConnection } from './backendConnection.ts';
 import { readStoreUsage, type StoreUsage } from './storeUsage.ts';
 
@@ -18,9 +18,10 @@ const REQUEST_TIMEOUT_MS = 5000;
 
 export function startAnalysisCache(
   backend: Pick<BackendConnection, 'request'>,
+  kind: AnalysisCacheKind = 'analysis',
 ): AnalysisCacheClient {
   const send = (action: string, body: unknown, signal?: AbortSignal) =>
-    backend.request(`/analysis/${action}`, body, { timeoutMs: REQUEST_TIMEOUT_MS, signal });
+    backend.request(`/${kind}/${action}`, body, { timeoutMs: REQUEST_TIMEOUT_MS, signal });
   return {
     async get(key, signal) {
       const reply = readAnalysisCacheGet(await send('get', { key }, signal));

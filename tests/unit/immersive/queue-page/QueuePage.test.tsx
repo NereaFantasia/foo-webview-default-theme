@@ -14,8 +14,8 @@ describe('QueuePage', () => {
     expect(html).toContain('data-scene-element="queue"');
     expect(html).toContain(`--queue-row-height:${QUEUE_PAGE_ROW_HEIGHT}px`);
     expect(html).not.toContain('data-queue-history-key');
-    // 没有队列也没有接下来：只写「队列是空的」，没有当前曲目卡
-    expect(html).toMatch(/队列是空的|Queue is empty/i);
+    // 没有队列也没有接下来：只写「播放队列为空」，没有当前曲目卡
+    expect(html).toMatch(/播放队列为空|Queue is empty/i);
   });
 
   it('列的上沿与高度由预设给，写成变量', async () => {

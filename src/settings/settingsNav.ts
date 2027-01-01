@@ -18,6 +18,7 @@ export const SETTINGS_SECTIONS = [
   'music',
   'online',
   'shortcuts',
+  'update',
   'about',
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

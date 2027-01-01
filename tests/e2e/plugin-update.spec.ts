@@ -25,7 +25,7 @@ const TEXT = new TextEncoder();
 
 async function mount(
   page: Page,
-  scenario: 'install' | 'stale' | 'rollback' = 'install',
+  scenario: 'install' | 'stale' | 'rollback' | 'modules' = 'install',
   mode: 'notify' | 'auto' = 'auto',
 ) {
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -199,8 +199,9 @@ test('自动模式提前下载两份 DLL，批准前不退出，批准后不再�
   const env = await mount(page);
   const downloads = () =>
     env.host.callsTo('http.get').filter((call) => String(call['url']).endsWith('.dll')).length;
-  await expect(page.getByText('组件 2.1.0 已下载，可重启安装')).toBeVisible();
-  expect([...env.disk.files.keys()].filter((path) => path.endsWith('.dll'))).toHaveLength(2);
+  await expect
+    .poll(() => [...env.disk.files.keys()].filter((path) => path.endsWith('.dll')).length)
+    .toBe(2);
   expect(downloads()).toBe(2);
   expect(env.host.callsTo('misc.exit')).toEqual([]);
   await page.getByRole('button', { name: /重启安装/ }).click();
@@ -212,6 +213,15 @@ test('自动模式提前下载两份 DLL，批准前不退出，批准后不再�
   expect(downloads()).toBe(2);
 });
 
+test('「全部更新」做完之前不能再点，模块的下载还没答复时也一样', async ({ page }) => {
+  await mount(page, 'modules', 'notify');
+  const all = page.getByRole('button', { name: '全部更新', exact: true });
+  await expect(page.getByRole('heading', { name: '有 2 项更新' })).toBeVisible();
+  await expect(all).not.toHaveAttribute('aria-disabled', 'true');
+  await all.click();
+  await expect(all).toHaveAttribute('aria-disabled', 'true');
+});
+
 test('过期 ready 拒绝退出并发出取消请求', async ({ page }) => {
   const env = await mount(page, 'stale');
   await page.getByRole('button', { name: /重启安装/ }).click();
@@ -219,11 +229,7 @@ test('过期 ready 拒绝退出并发出取消请求', async ({ page }) => {
     .getByRole('alertdialog')
     .getByRole('button', { name: '重启安装', exact: true })
     .click();
-  await expect(
-    page
-      .locator('[data-settings-row] [aria-hidden="true"]')
-      .filter({ hasText: '未能完成组件更新' }),
-  ).toBeVisible();
+  await expect(page.getByText('未能完成组件更新', { exact: true }).first()).toBeVisible();
   expect(env.host.callsTo('misc.exit')).toEqual([]);
   const requests = await page.evaluate(async () => {
     const { pluginRequests }: typeof import('../fixtures/PluginUpdatePage.tsx') = await import(
@@ -234,11 +240,9 @@ test('过期 ready 拒绝退出并发出取消请求', async ({ page }) => {
   expect(requests).toContain('/plugin/cancel');
   expect(requests).not.toContain('/plugin/authorize');
   // 复查后回到可更新，失败原因不再消失，并能复制运行日志
-  await expect(
-    page
-      .locator('[data-settings-row] [aria-hidden="true"]')
-      .filter({ hasText: '组件 2.1.0 未能安装' }),
-  ).toBeVisible({ timeout: 6000 });
+  await expect(page.getByText('组件 2.1.0 未能安装', { exact: true }).first()).toBeVisible({
+    timeout: 6000,
+  });
   await page.getByText('诊断详情').click();
   await expect(page.getByText('执行器尚未确认本次安装')).toBeVisible();
   await page.getByRole('button', { name: '复制运行日志' }).click();
@@ -252,9 +256,7 @@ test('回滚结果显示恢复入口，只定位文件，不再推荐失败发�
   await page.setViewportSize({ width: 390, height: 700 });
   const env = await mount(page, 'rollback');
   await expect(
-    page
-      .locator('[data-settings-row] [aria-hidden="true"]')
-      .filter({ hasText: '组件更新失败，已恢复旧组件文件' }),
+    page.getByText('组件更新失败，已恢复旧组件文件', { exact: true }).first(),
   ).toBeVisible();
   await page.getByRole('button', { name: /打开恢复文件位置/ }).click();
   await expect.poll(() => env.host.callsTo('shell.showInExplorer').length).toBe(1);

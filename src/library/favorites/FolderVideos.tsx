@@ -137,7 +137,12 @@ export function FolderVideos({
     ) : null;
 
   return (
-    <div ref={setScroller} className={styles.root} data-favorites-folder-videos>
+    <div
+      ref={setScroller}
+      className={styles.root}
+      data-ready={state?.phase === 'ready' || undefined}
+      data-favorites-folder-videos
+    >
       <CoverGrid
         shape={VIDEO_GRID_SHAPE}
         keyOf={keyOfTrack}

@@ -21,7 +21,6 @@ export const SCENE_PREF_KEYS = {
   startPage: 'default-theme.immersive.startPage.v1',
   presetOptions: 'default-theme.immersive.presetOptions.v1',
   collapseWithoutLyrics: 'default-theme.immersive.collapseWithoutLyrics.v1',
-  toolbarCollapsed: 'default-theme.immersive.lyricsToolbarCollapsed.v1',
   sidePair: 'default-theme.immersive.coverflow.sidePair.v1',
 } as const;
 
@@ -38,13 +37,6 @@ export const startPagePref: LocalPref<SidebarPage> = defineLocalPref({
  */
 export const collapseWithoutLyricsPref: LocalPref<boolean> = defineLocalPref({
   key: SCENE_PREF_KEYS.collapseWithoutLyrics,
-  fallback: false,
-  ...ON_OFF,
-});
-
-/** 歌词工具条收成单个图标；存 `on`，缺省展开 */
-export const toolbarCollapsedPref: LocalPref<boolean> = defineLocalPref({
-  key: SCENE_PREF_KEYS.toolbarCollapsed,
   fallback: false,
   ...ON_OFF,
 });
@@ -82,11 +74,10 @@ export const presetOptionsPref: LocalPref<PresetOptionStore> = defineLocalPref<P
   format: (value) => JSON.stringify(value),
 });
 
-/** 把起始页签、侧栏同时显示、各预设的可调项、无歌词收起与工具条的收起状态读进 `store`；与 `loadImmersivePrefs` 一样，只在首帧之前或头一次进视图之前调一次 */
+/** 把起始页签、侧栏同时显示、各预设的可调项与无歌词收起读进 `store`；与 `loadImmersivePrefs` 一样，只在首帧之前或头一次进视图之前调一次 */
 export function loadScenePrefs(store: Store, storage?: PrefStorage | null): void {
   startPagePref.load(store, storage);
   sidePairPref.load(store, storage);
   presetOptionsPref.load(store, storage);
   collapseWithoutLyricsPref.load(store, storage);
-  toolbarCollapsedPref.load(store, storage);
 }

@@ -1,0 +1,114 @@
+/* 左缘与卡头的标题对齐，右缘与「复制」对齐 */
+.body {
+  display: grid;
+  gap: var(--spacingVerticalXL);
+  padding: var(--spacingVerticalL) var(--settings-row-end) var(--spacingVerticalXL)
+    var(--settings-row-start);
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+
+/* 上面有本地服务的一行时隔一条线 */
+.body:not(:first-child) {
+  border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+.compact {
+  padding-inline: var(--spacingHorizontalL);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: var(--spacingVerticalM) var(--spacingHorizontalL);
+  margin: 0;
+}
+
+.facts dd {
+  margin: var(--spacingVerticalXXS) 0 0;
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+  font-variant-numeric: tabular-nums;
+}
+
+.connection {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacingHorizontalXS);
+}
+
+.connection > svg {
+  color: var(--error);
+}
+
+.connection[data-connected] > svg {
+  color: var(--colorStatusSuccessForeground1);
+}
+
+/* 每个平台一格，底色比展开区亮一级 */
+.sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: var(--spacingVerticalS) var(--spacingHorizontalS);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sources > li {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalM);
+  min-width: 0;
+  padding: var(--spacingVerticalMNudge) var(--spacingHorizontalM);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-settings-card);
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-primary);
+}
+
+/* 盖过 `PlatformMark` 自带的 16 */
+.sources .mark > * {
+  width: 24px;
+  height: 24px;
+}
+
+.name {
+  color: var(--text-primary);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+.source {
+  flex: 1;
+  min-width: 0;
+}
+
+.state {
+  overflow-wrap: anywhere;
+}
+
+.state[data-error] {
+  color: var(--error);
+}
+
+.failure {
+  display: flex;
+  gap: var(--spacingHorizontalM);
+}
+
+/* 图标与名称那一行居中对齐 */
+.failure > svg {
+  flex: none;
+  margin-top: var(--spacingVerticalXXS);
+  color: var(--error);
+}

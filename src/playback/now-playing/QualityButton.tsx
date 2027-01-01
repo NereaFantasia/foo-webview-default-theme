@@ -44,12 +44,12 @@ const COVER = {
 } as const;
 
 const useStyles = makeStyles({
-  // 边框与文字由里面的格式标记画，按钮自己只画悬停、按下的底
+  // 图形与文字由里面的徽章画，按钮自己只画悬停、按下的底
   root: {
     // 与 `FormatBadge` 的小号一致：曲名放不下时先收规格文字
     flex: '0 9999 auto',
     minWidth: 'min-content',
-    // 平台徽章比本地的格式标记高一档，正好是曲名的行高
+    // 徽章的高度，也是曲名的行高
     height: '20px',
     columnGap: tokens.spacingHorizontalXXS,
     // 内外边距都取 4：125% 等缩放下是整数个设备像素，徽章与菜单里的那枚画得一样，展开时换过去不跳
@@ -61,9 +61,8 @@ const useStyles = makeStyles({
   },
   // 沉浸视图里曲名大，标记用大一档的
   large: { flex: 'none', height: '24px' },
-  // 切换途中边框、文字与转圈换强调色
+  // 切换途中徽章文字与转圈换强调色
   switching: {
-    '--format-badge-line': tokens.colorBrandStroke1,
     '--format-badge-text': tokens.colorBrandForeground1,
     '&, &:hover, &:active, &:hover:active': { color: tokens.colorBrandForeground1 },
   },
@@ -83,7 +82,7 @@ export interface QualityButtonProps {
   readonly track: Track | null;
   /** `large` 给沉浸视图里的大字，缺省与播放栏同一档 */
   readonly size?: 'default' | 'large';
-  /** 为假时标记只留编码框，见 `FormatBadge` */
+  /** 为假时只留徽章，不写规格 */
   readonly showDetail?: boolean;
   /** 为真时 Apple 的音质写短名称，见 `SourceBadge` */
   readonly shortName?: boolean;

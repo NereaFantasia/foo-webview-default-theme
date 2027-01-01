@@ -124,8 +124,8 @@ export function conditionQuery(condition: TrackCondition): string | null {
 export function conditionLabel(condition: TrackCondition, t: Translate): string {
   const field = t(CONDITION_FIELDS[condition.field].label);
   const operator = t(OPERATOR_LABELS[condition.operator]);
-  if (condition.operator === 'missing') return `${field} · ${operator}`;
+  if (condition.operator === 'missing') return `${field} ${operator}`;
   const value =
     condition.operator === 'between' ? `${condition.value}–${condition.end}` : condition.value;
-  return `${field} · ${operator} ${value}`;
+  return `${field} ${operator} ${value}`;
 }

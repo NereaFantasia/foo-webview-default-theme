@@ -7,11 +7,10 @@ import {
   DialogTitle,
   Spinner,
 } from '@fluentui/react-components';
-import { MusicNote220Regular, PuzzlePiece20Regular, Server20Regular } from '@fluentui/react-icons';
+import { PuzzlePiece20Regular } from '@fluentui/react-icons';
 import { useAtomValueRawSync } from 'jotai/react';
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
-import { FadeImage } from '../kit/FadeImage.tsx';
 import { useService } from '../kit/useService.ts';
 import { Dialog, useDialogExit } from '../motion/Surfaces.tsx';
 import { ModuleLicenses, type ModuleLicensesProps } from '../playback/ModuleLicenses.tsx';
@@ -23,10 +22,7 @@ import { componentOf, type MusicComponentEntry } from '../server/ncmComponent.ts
 import { useViewControlStyles } from '../theme/controlStyles.ts';
 import { DialogSurface } from '../theme/DialogSurface.tsx';
 import { uninstallChoices } from './about.ts';
-import bilibiliLogo from './module-logos/bilibili.webp';
-import kugouLogo from './module-logos/kugou.webp';
-import ncmLogo from './module-logos/ncm.webp';
-import qqLogo from './module-logos/qq.webp';
+import { ModuleIcon } from './ModuleIcon.tsx';
 import styles from './MusicComponentsCard.module.css';
 import { SettingsExpander } from './SettingsExpander.tsx';
 import { SettingsRow } from './SettingsRow.tsx';
@@ -38,25 +34,8 @@ interface MusicComponentsCardProps {
   readonly waiting?: boolean;
 }
 
-const logo = (src: string) => (
-  <FadeImage className={styles.logo} src={src} alt="" draggable={false} />
-);
-
 /**
- * 平台的 LOGO 随主题带，不用来源包给的地址：没装的模块读不到那份地址，向平台官网取图也会在用户选定之前
- * 就发出请求。Apple Music 与在线音源服务用各自卡上的图标
- */
-const ICONS: Readonly<Record<MusicModule, ReactElement>> = {
-  ncm: logo(ncmLogo),
-  qq: logo(qqLogo),
-  kugou: logo(kugouLogo),
-  bilibili: logo(bilibiliLogo),
-  apple: <MusicNote220Regular />,
-  lxserver: <Server20Regular />,
-};
-
-/**
- * 「在线音乐模块」：后端登记的每个来源包一行，没装的下载、装了的卸载；设置的「关于」与新人引导共用
+ * 「在线音乐模块」：后端登记的每个来源包一行，没装的下载、装了的卸载；设置的「在线音乐」与新人引导共用
  * 没有来源时也在，卸载之后它是设置里唯一与在线音乐有关的地方。进页时重读一次在线音乐状态，读到之后才读各包
  */
 export function MusicComponentsCard({ waiting = false }: MusicComponentsCardProps) {
@@ -105,7 +84,7 @@ export function MusicComponentsCard({ waiting = false }: MusicComponentsCardProp
             {read.map((row) => (
               <ComponentRow
                 key={row.id}
-                icon={ICONS[row.id]}
+                icon={<ModuleIcon module={row.id} />}
                 name={t(MODULE_NAMES[row.id])}
                 component={row.component}
                 termsId={termsId}

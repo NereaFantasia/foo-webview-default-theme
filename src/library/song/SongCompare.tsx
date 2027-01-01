@@ -51,8 +51,12 @@ function useResults(tracks: readonly LibraryTrack[], deps: SongDeps | null) {
         };
         patch({ readings: await deps.readings(track, signal).catch(() => null) });
         if (signal.aborted) return;
-        const complete = await loadSpectrogram(deps.spectrogram, track, signal, (data) =>
-          patch({ data }),
+        const complete = await loadSpectrogram(
+          deps.spectrogram,
+          track,
+          signal,
+          (data) => patch({ data }),
+          deps.spectrogramCache,
         );
         if (signal.aborted) return;
         if (!complete) patch({ failed: true });

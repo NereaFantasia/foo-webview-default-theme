@@ -54,7 +54,7 @@
   white-space: nowrap;
 }
 
-.words > * + *::before {
+.words > :not(:first-child)::before {
   content: '';
   display: inline-block;
   width: var(--strokeWidthThin);

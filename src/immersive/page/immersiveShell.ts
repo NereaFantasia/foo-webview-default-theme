@@ -62,6 +62,11 @@ export interface ImmersiveShellDeps {
    * Coverflow 的搜索框展开时也不藏。变为假时重置计时
    */
   hold?: Atom<boolean>;
+  /**
+   * 为真时到点也不隐藏，已经隐藏的不因此出现：歌词键正在转圈或显示来源，藏掉就看不到结果。
+   * 变为假时重置计时
+   */
+  keep?: Atom<boolean>;
   host?: ImmersiveHost;
   /** 闲置计时调度器，默认使用 `setTimeout` */
   schedule?: Schedule;
@@ -156,7 +161,8 @@ export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): Imm
   function armIdle(): void {
     cancelIdle?.();
     cancelIdle = undefined;
-    if (left || (deps.active && !store.get(deps.active)) || (deps.hold && store.get(deps.hold))) {
+    const kept = [deps.hold, deps.keep].some((atom) => atom && store.get(atom));
+    if (left || kept || (deps.active && !store.get(deps.active))) {
       return;
     }
     cancelIdle = schedule(() => {
@@ -185,6 +191,7 @@ export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): Imm
     offHistory();
     offActive?.();
     offHold?.();
+    offKeep?.();
     if (!entered) return;
     entered = false;
     exitHostFullscreen();
@@ -246,6 +253,7 @@ export function startImmersiveShell(store: Store, deps: ImmersiveShellDeps): Imm
         armIdle();
       })
     : undefined;
+  const offKeep = deps.keep ? store.sub(deps.keep, armIdle) : undefined;
 
   armIdle();
   // 宿主未连接时 SDK 方法约等待 100ms 返回 NOT_SUPPORTED：跳过查询，F11 不起作用

@@ -77,6 +77,23 @@ describe('网易云来源', () => {
     expect(http.requests()[0]?.url.searchParams.get('s')).toBe('Idol');
   });
 
+  it('译名与别名记作候选的别名', async () => {
+    const song = {
+      id: 1,
+      name: '打ち上げ花火',
+      transNames: ['打上花火'],
+      alias: ['《烟花》主题曲'],
+      artists: [{ name: 'Daoko' }],
+      duration: 289_586,
+    };
+    const http = installLyricsHttp({
+      [SEARCH]: json({ code: 200, result: { songs: [song] } }),
+    });
+    expect(await createNeteaseSource(http.host).search(query)).toMatchObject([
+      { title: '打ち上げ花火', aliases: ['打上花火', '《烟花》主题曲'] },
+    ]);
+  });
+
   it('搜不到时 result 里没有 songs，答空数组；code 不是 200 答失败', async () => {
     const empty = installLyricsHttp({ [SEARCH]: json({ code: 200, result: { songCount: 0 } }) });
     expect(await createNeteaseSource(empty.host).search(query)).toEqual([]);

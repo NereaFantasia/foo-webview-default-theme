@@ -18,7 +18,6 @@
   padding: 0 var(--spacingHorizontalMNudge);
   border-radius: var(--borderRadiusMedium);
   background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
-  transition: --hover-tint var(--motion-faster) var(--curveLinear);
 }
 /* 活动项的底与悬停、按下的状态层分画在两层上，活动项悬停时照样有反馈 */
 .row[data-on] {

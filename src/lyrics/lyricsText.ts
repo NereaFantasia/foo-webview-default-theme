@@ -11,7 +11,7 @@ const META_TAG = /^\[[a-z#]+:[^\]]*\]$/i;
 /** 行首的时间码；只有时间码、没有字的行，纯文本里不留 */
 const TIME_TAGS = /^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+/;
 
-const lineText = (line: LyricLine): string =>
+export const lineText = (line: LyricLine): string =>
   line.words
     .map((word) => word.word)
     .join('')
@@ -77,9 +77,27 @@ function plainLines(text: string): string[] {
     .filter((line) => line !== '');
 }
 
+const REPLACEMENT = /<translation\b[^>]*\btype=["']replacement["']/;
+
+/**
+ * Apple 给繁体歌词附的简体写法标为 `replacement`，用途是替换正文，解析器把它放在译文里
+ * 逐字换进正文，时间沿用正文的；字数与正文不同的行不换
+ */
+function applyReplacement(line: LyricLine): LyricLine {
+  const chars = line.translatedLyric.match(/\S/gu) ?? [];
+  if (chars.length === 0 || lineText(line).match(/\S/gu)?.length !== chars.length) return line;
+  let index = 0;
+  const words = line.words.map((word) => ({
+    ...word,
+    word: word.word.replace(/\S/gu, (char) => chars[index++] ?? char),
+  }));
+  return { ...line, words, translatedLyric: '' };
+}
+
 function parseTtml(text: string): LyricLine[] {
   try {
-    return parseTTML(text).lines;
+    const { lines } = parseTTML(text);
+    return REPLACEMENT.test(text) ? lines.map(applyReplacement) : lines;
   } catch {
     return [];
   }
@@ -130,18 +148,18 @@ export function isWordLevel(content: LyricsContent): boolean {
 const ATTACH_TOLERANCE_MS = 1000;
 
 /**
- * 把另给的一份逐行 LRC（译文或音译）并进歌词行：每条配给开始时间离它最近、相差不超过 1 秒、还没配过的行
+ * 把另给的译文或音译（逐行 LRC 或已解析的行）并进歌词行：每条配给开始时间离它最近、相差不超过 1 秒、还没配过的行
  * 网易云的译文按逐行词的时间码写，逐字词的行首与它常差几十毫秒，所以按最近配，不要求相等
  * 网易云用「//」占位表示这一行没有译文，不并
  */
 export function attachLineTexts(
   lines: readonly LyricLine[],
-  extra: string,
+  extra: string | readonly LyricLine[],
   slot: 'translatedLyric' | 'romanLyric',
 ): LyricLine[] {
   const result = lines.map((line) => ({ ...line }));
   const taken = new Set<number>();
-  for (const row of parseLrcLike(extra).lines) {
+  for (const row of typeof extra === 'string' ? parseLrcLike(extra).lines : extra) {
     const value = lineText(row);
     if (!value || value === '//') continue;
     let best = -1;

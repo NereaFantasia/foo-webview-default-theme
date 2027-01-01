@@ -302,7 +302,7 @@ test('多碟：碟、曲顺序下按碟分节，节头写副标题；按标题�
   await expect(discs.first()).toHaveText('碟 1');
   expect((await rowTitles(page))[0]).toBe('Song 1-01');
   await scroller(page).evaluate((element) => element.scrollTo({ top: 1200 }));
-  await expect(page$(page).locator('[data-detail-disc="2"]')).toHaveText('碟 2 · Live');
+  await expect(page$(page).locator('[data-detail-disc="2"]')).toHaveText('碟 2 Live');
 });
 
 test('整页一起滚：曲目表不分列，页头随行滚走；End 落到最后一首', async ({ page }) => {
@@ -529,7 +529,7 @@ test('排序只列五个字段，方向独立；换字段沿用方向，收起�
   expect((await rowTitles(page))[0]).toBe('Song 2-30');
   await field.click();
   await menu.getByRole('menuitemradio', { name: '专辑顺序', exact: true }).click();
-  await expect(page$(page).locator('[data-detail-disc]').first()).toHaveText('碟 2 · Live');
+  await expect(page$(page).locator('[data-detail-disc]').first()).toHaveText('碟 2 Live');
   expect((await rowTitles(page))[0]).toBe('Song 2-30');
   await toggle.click();
   await expect(page$(page).locator('[data-detail-sort-controls]')).toBeHidden();
@@ -628,3 +628,34 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page$(page).locator('[data-detail-sort-direction]')).toBeVisible();
   });
 }
+
+test('页面插入元素时只重算附近的样式，不波及整页', async ({ page, browser }) => {
+  // 有封面才画光晕，详情页根元素上的 `:has()` 规则随之生效
+  await start(page, { cover: RED_COVER });
+  await openFromMenu(page, 'The Wall');
+  await expect(page$(page).locator('[data-cover-glow]')).toHaveCount(1);
+  await browser.startTracing(page, { categories: ['devtools.timeline', 'blink.user_timing'] });
+  const total = await scroller(page).evaluate((element) => {
+    const probe = element.appendChild(document.createElement('div'));
+    // 先结清在此之前积下的样式改动，标记之间只剩插入引起的重算
+    void getComputedStyle(probe).color;
+    performance.mark('probe-start');
+    for (let round = 0; round < 5; round++) {
+      probe.append(document.createElement('span'));
+      void getComputedStyle(probe).color;
+    }
+    performance.mark('probe-end');
+    probe.remove();
+    return document.querySelectorAll('*').length;
+  });
+  const trace = JSON.parse((await browser.stopTracing()).toString()) as {
+    traceEvents: { name: string; ts: number; args?: { elementCount?: number } }[];
+  };
+  const at = (name: string) => trace.traceEvents.find((event) => event.name === name)?.ts ?? NaN;
+  const [from, to] = [at('probe-start'), at('probe-end')];
+  const counts = trace.traceEvents
+    .filter((event) => event.name === 'UpdateLayoutTree' && event.ts >= from && event.ts <= to)
+    .map((event) => event.args?.elementCount ?? 0);
+  expect(counts).toHaveLength(5);
+  expect(Math.max(...counts)).toBeLessThan(total / 10);
+});

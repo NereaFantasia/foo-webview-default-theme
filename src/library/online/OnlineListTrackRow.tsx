@@ -2,7 +2,6 @@ import { makeStyles } from '@fluentui/react-components';
 import { useAtomValueRawSync } from 'jotai/react';
 import { memo, useMemo } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
-import { LIST_ROW_FILL_MOTION } from '../../motion/listRowMotion.ts';
 import { qualityLabel } from '../../playback/musicPlatforms.ts';
 import { TierMark } from '../../playback/now-playing/SourceBadge.tsx';
 import { onlineKey } from '../../playback/onlineTracks.ts';
@@ -28,7 +27,7 @@ import type { SearchListItemProps } from '../search/SearchResultList.tsx';
 
 const useStyles = makeStyles({
   // 这一页的行不画选中指示条，选中只看底色
-  row: { position: 'relative', height: '100%', ...LIST_ROW_FILL_MOTION },
+  row: { position: 'relative', height: '100%' },
   // 放得下「Apple Music」与它的 LOGO：别的平台有的曲目在这一列标平台，各行的专辑列仍对齐
   quality: { width: '108px' },
 });

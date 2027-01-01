@@ -31,6 +31,7 @@ import {
 import { pluralAtom } from '../../i18n/plural.ts';
 import { Metadata, MetadataItem } from '../../kit/Metadata.tsx';
 import { TrackMetadata } from '../../track/TrackMetadata.tsx';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 /** 页面里一首曲目的两行字：曲名、艺人与专辑各自可点。整行单击就打开的地方（下拉）不用它，写纯文字 */
 function TrackLinkLabels({
@@ -161,9 +162,9 @@ export const SearchResultRow = memo(function SearchResultRow({
         : hit.track.title || hit.track.path || '';
   const subtitle =
     hit.kind === 'artist'
-      ? artistCounts.join(' · ')
+      ? artistCounts.join(FACT_GAP)
       : hit.kind === 'album'
-        ? [albumArtistOf(hit.album), albumYearOf(hit.album)].filter(Boolean).join(' · ')
+        ? [albumArtistOf(hit.album), albumYearOf(hit.album)].filter(Boolean).join(FACT_GAP)
         : [hit.track.artist, hit.track.album].filter(Boolean).join(' - ');
   // 下拉里几类混排、没有组头，种类写在第二行开头；分了类的列表里写在行尾
   const mixed = onOpen !== undefined && hit.kind !== 'track';
@@ -188,7 +189,7 @@ export const SearchResultRow = memo(function SearchResultRow({
           <span className={styles.line}>
             {[t(hit.kind === 'artist' ? 'search.kindArtist' : 'search.kindAlbum'), subtitle]
               .filter(Boolean)
-              .join(' · ')}
+              .join(FACT_GAP)}
           </span>
         ) : hit.kind === 'artist' ? (
           <Metadata className={styles.subtitle}>

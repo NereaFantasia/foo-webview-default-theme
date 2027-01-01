@@ -105,6 +105,7 @@ export function createHostPcmSource(host: PcmHost = fb, access: OnlineAccess = {
     }
     try {
       signal.throwIfAborted();
+      if (pcm.truncated || pcm.frames === 0) throw new Error('未取得完整的音频片段');
       return { audio: pcm.toAudioBuffer(), start: pcm.start };
     } finally {
       pcm.release();
@@ -130,6 +131,8 @@ export function createHostFullRatePcm(host: PcmHost = fb, access: OnlineAccess =
       return {
         sampleRate: pcm.sampleRate,
         frames: pcm.frames,
+        truncated: pcm.truncated,
+        start: pcm.start,
         planes: Array.from({ length: pcm.channels }, (_, channel) => pcm.getChannelView(channel)),
         release: () => pcm.release(),
       };

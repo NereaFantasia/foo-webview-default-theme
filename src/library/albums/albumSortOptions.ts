@@ -37,7 +37,10 @@ export function albumSortOptions(
   customCommand?: SortGroup<ListSortField>['command'],
 ): SortGroup<ListSortField>[] {
   return GROUPS.map((group) => ({
-    label: `${t(group.title)}${group.title === 'albumList.groupStats' && playcount === false ? ` · ${t('albumList.statsMissing')}` : ''}`,
+    label:
+      group.title === 'albumList.groupStats' && playcount === false
+        ? t('common.qualified', { name: t(group.title), note: t('albumList.statsMissing') })
+        : t(group.title),
     options: group.fields.map((field) => ({
       value: field,
       label: t(ALBUM_SORT_LABELS[field]),

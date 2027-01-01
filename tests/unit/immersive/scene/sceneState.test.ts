@@ -294,6 +294,15 @@ describe('搜索开着：歌词页不因为没有歌词而自动居中', () => {
     expect(searching.autoCentered).toBe(false);
   });
 
+  it('因没有歌词居中着时打开搜索：仍居中，换上歌词、关掉搜索后才展开', () => {
+    const centered = deriveSceneView(lyricsState, env('absent'), null);
+    const searching = deriveSceneView(lyricsState, env('absent', true, true), centered);
+    expect(searching.centered).toBe(true);
+    const found = deriveSceneView(lyricsState, env('present', true, true), searching);
+    expect(found.centered).toBe(true);
+    expect(deriveSceneView(lyricsState, env('present'), found).centered).toBe(false);
+  });
+
   it('搜索开着时歌词请求中、结果是没有：仍不居中', () => {
     const held = deriveSceneView(lyricsState, env('present', true, true), null);
     expect(deriveSceneView(lyricsState, env('pending', true, true), held).centered).toBe(false);
@@ -354,5 +363,21 @@ describe('无歌词时收起侧栏的开关（autoCollapse）', () => {
     const off = settleView(held, lyricsState, withCollapse('absent', false));
     expect(off.glide).toBe(true);
     expect(off.next.view.centered).toBe(false);
+  });
+});
+
+describe('歌词工具的键', () => {
+  it('停在歌词页就有，没有歌词而自动居中时也有', () => {
+    expect(deriveSceneView(state('lyrics'), env('present'), null).showLyricsKey).toBe(true);
+    const centered = deriveSceneView(state('lyrics'), env('absent'), null);
+    expect(centered.centered).toBe(true);
+    expect(centered.showLyricsKey).toBe(true);
+  });
+
+  it('手动收起侧栏、放不下侧栏、在别的页时没有', () => {
+    const closed = setSidebar(initialSceneState('lyrics'), 'closed');
+    expect(deriveSceneView(closed, env('present'), null).showLyricsKey).toBe(false);
+    expect(deriveSceneView(state('lyrics'), env('present', false), null).showLyricsKey).toBe(false);
+    expect(deriveSceneView(state('queue'), env('present'), null).showLyricsKey).toBe(false);
   });
 });

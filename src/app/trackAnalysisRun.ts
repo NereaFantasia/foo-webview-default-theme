@@ -1,8 +1,12 @@
-import type { Atom, PrimitiveAtom } from 'jotai/vanilla';
+import { atom, type Atom, type PrimitiveAtom } from 'jotai/vanilla';
 import { fb } from 'foo-webview-sdk/bridge';
 import { createAnalysisResults } from '../immersive/analysis/analysisResults.ts';
-import { createHostPcmSource } from '../immersive/analysis/hostPcmSource.ts';
-import { startTrackAnalysis, trackAnalysisAtom } from '../immersive/analysis/trackAnalysis.ts';
+import { createHostPcmSource, type PcmHost } from '../immersive/analysis/hostPcmSource.ts';
+import {
+  platformBeatTrackAtom,
+  startTrackAnalysis,
+  trackAnalysisAtom,
+} from '../immersive/analysis/trackAnalysis.ts';
 import { MIN_CONFIDENCE, type BeatTrack } from '../immersive/tempo/beatTracker.ts';
 import { onlineAnalysisAtom } from '../immersive/page/immersivePrefs.ts';
 import { lightBeats } from '../immersive/tempo/strongBeats.ts';
@@ -27,6 +31,8 @@ const trackOf = ({ times, bpm }: PlatformBeats): BeatTrack => ({
 
 export interface TrackAnalysisRunOptions {
   readonly wanted: Atom<boolean>;
+  readonly whole?: Atom<boolean>;
+  readonly pcmHost?: PcmHost;
   /** 结果里的拍点写到这里 */
   readonly beats: PrimitiveAtom<readonly LitBeat[] | null>;
   readonly cache: AnalysisCacheClient;
@@ -35,26 +41,28 @@ export interface TrackAnalysisRunOptions {
 
 export function runTrackAnalysis(
   store: Store,
-  { wanted, beats, cache, platform }: TrackAnalysisRunOptions,
+  { wanted, whole = atom(false), beats, cache, platform, pcmHost }: TrackAnalysisRunOptions,
 ) {
   initializeImmersivePrefs(store);
+  const setTimeline = () => {
+    const given = store.get(platform);
+    store.set(platformBeatTrackAtom, given ? trackOf(given) : null);
+  };
+  const offTimeline = store.sub(platform, setTimeline);
+  setTimeline();
   const start = () =>
     startTrackAnalysis(store, {
       wanted,
-      source: createHostPcmSource(fb, { mode: () => store.get(onlineAnalysisAtom) }),
+      playback: { mode: onlineAnalysisAtom, whole },
+      source: createHostPcmSource(pcmHost ?? fb, { mode: () => store.get(onlineAnalysisAtom) }),
       cache: createAnalysisResults(cache).analysis,
     });
   let service = start();
   const publish = () => {
     const { beats: track, drums } = store.get(trackAnalysisAtom);
-    const given = store.get(platform);
-    // 平台给了拍点时主光照它走，不必等整首解码；本机分析算完后只用鼓点补光
-    store.set(
-      beats,
-      given ? lightBeats(trackOf(given), drums, given.bars) : lightBeats(track, drums),
-    );
+    store.set(beats, lightBeats(track, drums, store.get(platform)?.bars));
   };
-  const offs = [store.sub(trackAnalysisAtom, publish), store.sub(platform, publish)];
+  const offs = [offTimeline, store.sub(trackAnalysisAtom, publish)];
   publish();
   return {
     /** 上次没有取到结果时重来：在线曲目的取法可能已在设置里改过 */
@@ -66,6 +74,7 @@ export function runTrackAnalysis(
     },
     dispose() {
       for (const off of offs) off();
+      store.set(platformBeatTrackAtom, null);
       service.dispose();
       store.set(beats, null);
     },

@@ -29,9 +29,9 @@ describe('音频流菜单的文字', () => {
   it('副行写编码、声道、采样率、码率，默认流末尾加「默认」，缺的项不写', () => {
     expect(
       text({ codec: 'FLAC', channels: 2, sampleRate: 44100, bitrate: 1411, default: true }).detail,
-    ).toBe('FLAC · 立体声 · 44.1 kHz · 1411 kbps · 默认');
+    ).toBe('FLAC\u2003立体声\u200344.1 kHz\u20031411 kbps\u2003默认');
     expect(text({ codec: 'AAC', channels: 1, sampleRate: 48000 }).detail).toBe(
-      'AAC · 单声道 · 48 kHz',
+      'AAC\u2003单声道\u200348 kHz',
     );
     expect(text({ channels: 6 }).detail).toBe('6 声道');
     expect(text({}).detail).toBe('');

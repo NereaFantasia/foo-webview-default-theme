@@ -40,7 +40,7 @@ function SyncedRows() {
  * 收缩档与竖版图纸底部的歌词日志：依次是上一行、当前行与下一行，时间码在前。
  * 图纸上的歌词是日志而不是歌词页，换行时直接替换，不滚动
  *
- * 没有时间轴时只显示「纯文本 · n 行」一个标签，不显示正文，因为任取三行没有时间轴的文字没有意义。
+ * 没有时间轴时只显示「纯文本，n 行」一个标签，不显示正文，因为任取三行没有时间轴的文字没有意义。
  * 其他状态显示对应的状态文字。没有歌词时整段不显示。
  * 段首横线由这里绘制，因此横线随整段一起隐藏，不会留下空标题
  */
@@ -53,7 +53,7 @@ export function LyricLog() {
       <header className={styles.head}>
         <span className={styles.key}>Lyrics</span>
         <span className={`${styles.key} ${styles.source}`} data-field="lyrics-source">
-          {source ? `${source} · ${state}` : ''}
+          {source ? `${source} (${state})` : ''}
         </span>
       </header>
       {state !== 'synced' ? (

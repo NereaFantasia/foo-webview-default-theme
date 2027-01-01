@@ -4,7 +4,7 @@ export const subtitlesZhCN: Record<keyof typeof subtitlesEn, string> = {
   'subtitles.label': '字幕',
   'subtitles.off': '关闭',
   'subtitles.toggle': '打开或关闭字幕',
-  'subtitles.formatAss': 'ASS · 无样式',
+  'subtitles.formatAss': 'ASS（无样式）',
   'subtitles.denied': '无法读取系统盘上的字幕文件',
   'subtitles.load': '加载字幕文件…',
   'subtitles.loadTitle': '加载字幕文件',

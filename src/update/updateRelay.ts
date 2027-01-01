@@ -47,8 +47,8 @@ export interface UpdateRelay {
 
 interface RelayComponent {
   readonly status: Atom<PluginUpdateStatus>;
-  /** 下载合适的组件，答它的发行清单哈希；没有合适的答 null */
-  stage(): Promise<string | null>;
+  /** 下载合适的组件，答它的发行清单哈希；没有可更新的答 `none`，没下成答 `failed` */
+  stage(): Promise<string>;
   install(sha256: string): Promise<void>;
 }
 
@@ -139,10 +139,11 @@ export function startUpdateRelay(
 
   async function proceed(startup: ConfirmedStartup): Promise<void> {
     const current = store.get(updater.status);
-    if (current.phase === 'idle' && !current.failure)
-      return end({ phase: 'done', version: startup.session.version.v });
+    const version = startup.session.version.v;
+    const settled = current.phase === 'idle' && !current.failure;
+    if (settled && !round.component) return end({ phase: 'done', version });
     const themeReady = current.phase === 'ready';
-    const needsComponent = current.phase === 'blocked' && current.limit === 'plugin';
+    const needsComponent = settled || (current.phase === 'blocked' && current.limit === 'plugin');
     if ((!themeReady && !needsComponent) || round.restarts >= MAX_RESTARTS)
       return end({ phase: 'stopped' });
     if (themeReady) {
@@ -150,12 +151,14 @@ export function startUpdateRelay(
       if (await updater.restart()) await delay(RESTART_WAIT_MS);
       return end({ phase: 'stopped' });
     }
-    step('component', current.latest);
-    const sha256 = await component.stage().catch(() => null);
+    const target = 'latest' in current ? current.latest : version;
+    step('component', target);
+    const staged = await component.stage().catch(() => 'failed');
     if (!active) return;
-    if (sha256 !== null) {
-      step('install', current.latest);
-      await component.install(sha256);
+    if (staged === 'none' && settled) return end({ phase: 'done', version });
+    if (staged !== 'none' && staged !== 'failed') {
+      step('install', target);
+      await component.install(staged);
       await stayed();
     }
     return end({ phase: 'stopped' });
@@ -188,6 +191,7 @@ export function startUpdateRelay(
         ...(record.theme === theme ? [] : [{ kind: 'theme', version: theme } as const]),
         ...(record.plugin === plugin ? [] : [{ kind: 'plugin', version: plugin } as const]),
       ],
+      ...(record.component && { component: true }),
     };
     step('theme', record.target);
     for (let left = CONFIRM_TRIES; left > 0; left -= 1) {

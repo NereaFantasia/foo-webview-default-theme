@@ -1,4 +1,4 @@
-// 生成歌词匹配用的繁转简单字表 src/lyrics/online/tsCharacters.ts。
+// 生成比较名字用的繁转简单字表 src/kit/tsCharacters.ts。
 // 数据取 OpenCC 的 data/dictionary/TSCharacters.txt（Apache-2.0），钉在下面的提交上；
 // 只收「一个字对一个字」的条目，取第一个候选，与原字相同的不收。要跟上游时改 COMMIT 重跑。
 //
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const COMMIT = '3ac34aa439a9908dd49fa92b5174b46314787ac2';
 const SOURCE = `https://raw.githubusercontent.com/BYVoid/OpenCC/${COMMIT}/data/dictionary/TSCharacters.txt`;
-const OUT = 'src/lyrics/online/tsCharacters.ts';
+const OUT = 'src/kit/tsCharacters.ts';
 /** 每行放几对，只为生成物好读。 */
 const PAIRS_PER_LINE = 40;
 

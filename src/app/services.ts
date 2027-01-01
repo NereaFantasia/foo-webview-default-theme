@@ -146,6 +146,7 @@ import {
 } from '../server/backendConnection.ts';
 import { connectDevBackend } from '../server/devBackend.ts';
 import { analysisCacheKey, startAnalysisCache } from '../server/analysisCache.ts';
+import { spectrogramCacheKey, startSpectrogramCache } from '../track/info/spectrogramCache.ts';
 import { downloadDetailsKey, startDownloadDetails } from '../server/downloadDetails.ts';
 import { settle } from '../host/hostCall.ts';
 import { trackAbilities } from '../host/trackOrigin.ts';
@@ -328,6 +329,10 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   const music = scope.add(musicClientKey, startMusicClient(connection));
   scope.bind(settingsBackupKey, createSettingsBackup({ prefs, config: configWriter, music }));
   const analysisCache = scope.bind(analysisCacheKey, startAnalysisCache(connection));
+  scope.bind(
+    spectrogramCacheKey,
+    startSpectrogramCache(startAnalysisCache(connection, 'spectrogram')),
+  );
   const downloadDetails = scope.bind(downloadDetailsKey, startDownloadDetails(connection));
   const analysis = scope.add(
     sharedAnalysisKey,
@@ -572,7 +577,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
         install: updater.install,
         reset: updater.reset,
         showChangelog: changelog.show,
-        showModules: () => settingsNav.open('about', 'online.components'),
+        showModules: () => settingsNav.open('music', 'online.components'),
         backend: {
           failed: atom((get) => get(backend.status).phase === 'failed'),
           retry: backend.retry,

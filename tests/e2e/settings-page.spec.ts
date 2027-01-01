@@ -76,6 +76,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
         '在线音乐',
         '在线内容',
         '快捷键',
+        '更新',
         '关于',
       ];
       await expect(settings.nav.getByRole('button')).toHaveText(groups);
@@ -331,7 +332,7 @@ test('「常规」里已关闭的提醒在「应用」末尾，缓存与个人�
     .locator('[data-settings-card] [id], [data-settings-expander] > :first-child [id], h3')
     .filter({
       hasText:
-        /^(应用|托盘|已关闭的提醒|缓存|媒体库缓存|歌词缓存|整轨分析结果|个人数据|保存本地歌曲的收听记录|收听记录|默认歌词与时间校正|相关设置)$/,
+        /^(应用|托盘|已关闭的提醒|缓存|媒体库缓存|歌词缓存|整轨分析结果|声谱图缓存|个人数据|保存本地歌曲的收听记录|收听记录|默认歌词与时间校正|相关设置)$/,
     });
   await expect(titles).toHaveText([
     '应用',
@@ -341,6 +342,7 @@ test('「常规」里已关闭的提醒在「应用」末尾，缓存与个人�
     '媒体库缓存',
     '歌词缓存',
     '整轨分析结果',
+    '声谱图缓存',
     '个人数据',
     '保存本地歌曲的收听记录',
     '收听记录',

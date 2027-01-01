@@ -1,13 +1,11 @@
 import type { LibraryTrack } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { albumKeyOf, trackAlbumKeyOf, type Album, type AlbumKey } from '../host/libraryContract.ts';
+import { pacedBatches } from '../host/pacedBatches.ts';
 
 export interface AlbumTracksFace {
   library: Pick<typeof fb.library, 'getAlbumTracks' | 'getTracks'>;
 }
-
-/** 按句柄取行时每批的句柄数，宿主取一首约 0.22 ms */
-const HANDLE_BATCH = 200;
 
 /** 按句柄取行；宿主答失败时抛出，已不在库里的跳过 */
 async function tracksByHandle(
@@ -15,11 +13,12 @@ async function tracksByHandle(
   handles: readonly string[],
 ): Promise<LibraryTrack[]> {
   const rows: LibraryTrack[] = [];
-  for (let at = 0; at < handles.length; at += HANDLE_BATCH) {
-    const answer = await host.library.getTracks(handles.slice(at, at + HANDLE_BATCH));
+  await pacedBatches(handles, async (batch) => {
+    const answer = await host.library.getTracks([...batch]);
     if (answer.success === false) throw new Error(answer.error);
     rows.push(...(answer.tracks as LibraryTrack[]));
-  }
+    return true;
+  });
   return rows;
 }
 

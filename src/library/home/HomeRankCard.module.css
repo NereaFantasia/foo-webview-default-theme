@@ -137,7 +137,6 @@
   background: var(--colorBackgroundOverlay);
   color: var(--colorNeutralForegroundStaticInverted);
   opacity: 0;
-  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
 .lead[data-hovered] .play,
@@ -213,7 +212,6 @@
   color: var(--colorNeutralForeground1);
   font: inherit;
   cursor: pointer;
-  transition: background-color var(--motion-faster) var(--curveLinear);
 }
 
 .entry::before {
@@ -222,7 +220,6 @@
   inset-inline: var(--spacingHorizontalS);
   border-top: var(--strokeWidthThin) solid var(--line-subtle);
   content: '';
-  transition: opacity var(--motion-faster) var(--curveLinear);
 }
 
 .entry:hover::before,

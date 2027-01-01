@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useCommand } from '../../../nav/useCommand.ts';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import type { BiographyProblem } from '../biographyModel.ts';
-import type { BiographyTranslate } from '../BiographyPanel.tsx';
+import type { Translate } from '../../../i18n/translate.ts';
 import type { AppleIdentityService } from './appleIdentity.ts';
 import type { AppleCandidate } from './appleMatch.ts';
 import { AppleCandidateList } from './AppleCandidateList.tsx';
@@ -29,7 +29,7 @@ export interface AppleIdentitySearchProps {
   readonly disabled: boolean;
   readonly onPick: (id: string) => void;
   readonly onClose: () => void;
-  readonly t: BiographyTranslate;
+  readonly t: Translate;
 }
 
 /**
@@ -116,7 +116,10 @@ export function AppleIdentitySearch({
         {phase.kind === 'failed' && (
           <p className={styles.note}>
             <span>
-              {t('biography.identityFailed')} · {t(`biography.${phase.reason}`)}
+              {t('common.labeled', {
+                label: t('biography.identityFailed'),
+                text: t(`biography.${phase.reason}`),
+              })}
             </span>
             <Button className={controls.field} size="small" onClick={() => void search()}>
               {t('biography.retry')}

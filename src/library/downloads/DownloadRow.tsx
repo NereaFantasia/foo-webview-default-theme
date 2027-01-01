@@ -45,6 +45,7 @@ import { useTrackPlayKey, type TrackPlayKeyProps } from '../../track/TrackPlayKe
 import { Cover } from '../search/online/OnlineItems.tsx';
 import type { SearchListItemProps } from '../search/SearchResultList.tsx';
 import styles from './DownloadsPage.module.css';
+import { FACT_GAP } from '../../kit/factGap.ts';
 
 /** 行里能按的命令 */
 export interface DownloadRowActions {
@@ -184,8 +185,30 @@ export function DownloadRow({
           local.bitrate > 0 ? `${local.bitrate} kbps` : '',
         ]
           .filter(Boolean)
-          .join(' · ')
+          .join(FACT_GAP)
       : undefined;
+  const failure =
+    status === 'failed' ? t('download.failed', { reason: t(reasonKey(item.reason)) }) : null;
+  const sourceName = platformName(t, track.ref.platform);
+  const platform = (
+    <div className={styles.platform}>
+      <PlatformMark logo={logo} />
+      <span className={styles.provider} data-tip={sourceName}>
+        <ObjectLink to={source} tabIndex={-1}>
+          {sourceName}
+        </ObjectLink>
+      </span>
+    </div>
+  );
+  const credits = (
+    <TrackMetadata
+      share
+      artist={artist}
+      album={album}
+      artistContent={<LinkedArtists artists={links.artists} tabIndex={-1} />}
+      albumContent={<LinkedAlbum album={links.album} tabIndex={-1} />}
+    />
+  );
 
   return (
     <div
@@ -196,6 +219,7 @@ export function DownloadRow({
       aria-setsize={row.total}
       className={styles.row}
       data-press-menu
+      data-incomplete={status !== 'done' || undefined}
       data-gone={gone || undefined}
       data-selected={row.selected || undefined}
       data-focused={row.focused || undefined}
@@ -223,6 +247,9 @@ export function DownloadRow({
             </ObjectLink>
           </Text>
           <TitleMarks>
+            {playing !== 'none' && (
+              <PlayingMark active={playing === 'active'} label={t('table.nowPlaying')} />
+            )}
             {track.explicit && <ExplicitMark />}
             <FavoriteStarMark kind="track" target={track.ref} />
             {status === 'done' && item.adm && (
@@ -235,36 +262,17 @@ export function DownloadRow({
             {accessTag && <SlantTag size="small">{accessTag}</SlantTag>}
           </TitleMarks>
         </div>
-        <TrackMetadata
-          share
-          artist={artist}
-          album={album}
-          artistContent={<LinkedArtists artists={links.artists} tabIndex={-1} />}
-          albumContent={<LinkedAlbum album={links.album} tabIndex={-1} />}
-        />
-      </div>
-      {playing !== 'none' && (
-        <PlayingMark active={playing === 'active'} label={t('table.nowPlaying')} />
-      )}
-      <div className={styles.platform}>
-        <PlatformMark logo={logo} />
-        <ObjectLink to={source} tabIndex={-1}>
-          {platformName(t, track.ref.platform)}
-        </ObjectLink>
-      </div>
-      <span className={styles.quality} data-tip={specTip}>
-        {item.quality && (
-          <TierMark
-            platform={track.ref.platform}
-            quality={item.quality}
-            label={qualityLabel(t, track.ref.platform, item.quality)}
-            size="small"
-            glyph
-          />
+        {status === 'done' ? (
+          credits
+        ) : (
+          <div className={styles.byline}>
+            {platform}
+            {credits}
+          </div>
         )}
-      </span>
+      </div>
       {status === 'waiting' && (
-        <div className={styles.progress}>
+        <div className={styles.progress} data-active={active !== null || undefined}>
           {active && (
             <ProgressBar
               value={active.size ? active.received / active.size : undefined}
@@ -272,7 +280,10 @@ export function DownloadRow({
               aria-label={title}
             />
           )}
-          <div className={styles.progressText}>
+          <div
+            className={styles.progressText}
+            data-tip={[progress, rate?.speed, rate?.left].filter(Boolean).join(FACT_GAP)}
+          >
             <span>{progress}</span>
             {rate && (
               <span className={styles.rate}>
@@ -283,13 +294,25 @@ export function DownloadRow({
           </div>
         </div>
       )}
-      {status === 'failed' && (
-        <span className={`${styles.progress} ${styles.failed}`}>
-          {t('download.failed', { reason: t(reasonKey(item.reason)) })}
+      {failure && (
+        <span className={styles.failed} data-tip={failure}>
+          {failure}
         </span>
       )}
       {status === 'done' && (
         <>
+          {platform}
+          <span className={styles.quality} data-tip={specTip}>
+            {item.quality && (
+              <TierMark
+                platform={track.ref.platform}
+                quality={item.quality}
+                label={qualityLabel(t, track.ref.platform, item.quality)}
+                size="small"
+                glyph
+              />
+            )}
+          </span>
           <span className={styles.size}>
             {gone ? t('download.missing') : item.bytes ? sizeText(locale, unit, item.bytes) : null}
           </span>

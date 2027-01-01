@@ -6,7 +6,7 @@ import { CURRENT, STARTUP, publishTheme, setupUpdater, text } from '../../fixtur
 import type { BackendBootstrap, BackendStatus } from '../../../src/update/backendBootstrap.ts';
 import { ROOT_URL, sha256 } from '../../../src/update/contract.ts';
 import { json } from '../../../src/update/loaderContract.ts';
-import { AUTO_UPDATE, UPDATE_CHANNEL, UPDATE_MODE } from '../../../src/update/updater.ts';
+import { AUTO_UPDATE, UPDATE_CHANNEL, UPDATE_MODE } from '../../../src/update/updatePrefs.ts';
 
 const OFF = atom<BackendStatus>({ phase: 'off' });
 
@@ -774,6 +774,32 @@ describe('更新渠道', () => {
     expect(revoked.pointer()).toMatchObject({ frontend: { version: { v: NIGHTLY } } });
   });
 
+  it('组件也是每日构建时，主题等组件先换回；断网时也不用本机留着的正式版', async () => {
+    const kept = await publishTheme('0.1.2');
+    const t = await setupUpdater({
+      channel: 'nightly',
+      current: NIGHTLY,
+      plugin: '2.5.0-nightly.2026123101',
+      files: installedCopy('0.1.2_keptaa', kept.candidate.releaseSha256),
+    });
+    await t.root(1, [kept]);
+    t.confirm();
+    await t.updater.setChannel('stable');
+    const waits = { phase: 'blocked', limit: 'plugin', latest: '0.1.2', rollback: true };
+    expect(t.status()).toMatchObject(waits);
+    expect(t.pointer()).not.toHaveProperty('frontend.pending');
+    // 装组件时记下目标，重启后接着换主题
+    await t.updater.maintain(async () => {});
+    expect(json(t.env.text('state/update-resume.json') ?? null)).toMatchObject({
+      target: '0.1.2',
+      last: false,
+    });
+    t.routes.set(ROOT_URL, new Error('offline'));
+    await t.updater.install();
+    expect(t.status()).toMatchObject({ phase: 'idle' });
+    expect(t.pointer()).not.toHaveProperty('frontend.pending');
+  });
+
   it('定时检查不自动换回正式版，只提示', async () => {
     const t = await setupUpdater({ mode: 'auto', current: NIGHTLY });
     await t.root(1, [await publishTheme('0.1.2')]);
@@ -841,6 +867,18 @@ describe('更新渠道', () => {
 describe('要重启几次的更新', () => {
   const RESUME = 'state/update-resume.json';
   const needsPlugin = () => publishTheme('0.3.0', { requires: { foo_ui_webview2: '>=2.4.0' } });
+
+  it('主题换好后还要更新组件时，同样先征得同意并记下组件', async () => {
+    const t = await setupUpdater({ mode: 'notify' });
+    await t.root(1, [await publishTheme('0.2.0')]);
+    t.confirm();
+    await t.updater.install();
+    const restarted = t.updater.restart(true);
+    expect(t.store.get(t.updater.consent)).toMatchObject({ latest: '0.2.0' });
+    t.store.get(t.updater.consent)?.answer(true);
+    expect(await restarted).toBe(true);
+    expect(json(t.env.text(RESUME) ?? null)).toMatchObject({ last: false, component: true });
+  });
 
   it('还差几步时先征得同意，记下进度再重启；取消不重启，也不算失败', async () => {
     const t = await setupUpdater({ mode: 'notify' });

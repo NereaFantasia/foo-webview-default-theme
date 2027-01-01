@@ -26,6 +26,8 @@ export const useSidebarItemStyles = makeStyles({
     padding: `0 ${tokens.spacingHorizontalM} 0 ${tokens.spacingHorizontalMNudge}`,
     color: tokens.colorNeutralForeground1,
     cursor: 'default',
+    // 去掉 Fluent 自带的底色过渡，原因同列表行（`motion/listRowMotion.ts`）
+    transitionDuration: '0s',
     '@media (forced-colors: none)': {
       backgroundColor: 'transparent',
       '&:not([aria-disabled="true"])': {

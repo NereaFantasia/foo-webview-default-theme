@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { onlineLog, openOnlineHarness } from '../fixtures/onlinePage.ts';
 import { collectPageErrors } from '../fixtures/pageHost.ts';
 
@@ -253,5 +253,40 @@ test('哔哩哔哩：视频与多 P 视频排成图块、页签换名，视频�
   await expect(page.getByRole('heading', { name: 'BL Live' })).toBeVisible();
   for (const text of ['UP 9', '3P', '1:30:00'])
     await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('专辑分类里别的平台的专辑排成一行，各列与下面自己的结果对齐，放不下时可翻页', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors = collectPageErrors(page);
+  await openOnlineHarness(page, { category: 'albums', qq: 'package', otheralbums: 'on' });
+  const elsewhere = page.getByRole('list', { name: '其他平台上的专辑' });
+  const own = page.getByRole('list', { name: '专辑', exact: true });
+  /** 第一行各张的左缘与右缘 */
+  const firstRow = (list: Locator) =>
+    list.getByRole('listitem').evaluateAll((cells) => {
+      const boxes = cells.map((cell) => cell.getBoundingClientRect());
+      return boxes
+        .filter(({ top }) => top === boxes[0]?.top)
+        .flatMap((box) => [box.left, box.right]);
+    });
+  for (const width of [1400, 1000, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    // 列对齐就是这里要保证的行为。网格的边长取整、余下的分进间距，横排行不取整，两者相差不到 2 像素
+    await expect(async () => {
+      const columns = await firstRow(own);
+      const above = await firstRow(elsewhere);
+      expect(columns.length).toBeGreaterThan(2);
+      expect(above).toHaveLength(8 * 2);
+      expect(columns.filter((x, at) => Math.abs(x - (above[at] ?? NaN)) >= 2)).toEqual([]);
+    }).toPass();
+  }
+  const last = elsewhere.getByRole('listitem').last();
+  await expect(last).not.toBeInViewport();
+  while (await page.getByRole('button', { name: '下一页' }).isEnabled())
+    await page.getByRole('button', { name: '下一页' }).click();
+  await expect(last).toBeInViewport({ ratio: 0.9 });
   expect(errors).toEqual([]);
 });

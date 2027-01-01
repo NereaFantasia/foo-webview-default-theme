@@ -124,7 +124,7 @@ export function ContextMenuHarness() {
         at={at}
         targetKey={String(version)}
         title="已选 3 首"
-        subtitle="Massive Attack · 58:24"
+        subtitle="Massive Attack 58:24"
         backLabel="返回"
         items={items}
         surfaceMotion={MENU_SURFACE_MOTION}

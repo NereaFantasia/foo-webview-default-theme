@@ -18,8 +18,8 @@ import type { PlatformBeats } from './trackAnalysisRun.ts';
 
 /** 整轨分析，沉浸视图与播放栏随拍亮起的光共用一份，同一首只算一次 */
 export interface SharedAnalysis {
-  /** 登记一个使用方：任一使用方的 `wanted` 为真时分析当前曲目。用完释放 */
-  request(wanted: Atom<boolean>): { dispose(): void };
+  /** 跟拍只需要播放位置附近的鼓点。要显示整轨分频或读数时传 `whole` */
+  request(wanted: Atom<boolean>, scope?: 'rhythm' | 'whole'): { dispose(): void };
   /** 当前曲目的整曲响度、峰值和动态范围独立于节拍分析，所有显示入口共用 */
   requestDynamics(wanted: Atom<boolean>): { dispose(): void };
   /** 播放栏的完整辉光和补光共用一条时间线 */
@@ -39,8 +39,8 @@ export function startSharedAnalysis(
   },
   sourceOf?: (track: Track) => Promise<MusicRef | null>,
 ): SharedAnalysis {
-  const requests = atom<readonly Atom<boolean>[]>([]);
-  const wanted = atom((get) => get(requests).some((request) => get(request)));
+  const requests = atom<readonly { active: Atom<boolean>; whole: boolean }[]>([]);
+  const wanted = atom((get) => get(requests).some(({ active }) => get(active)));
   const beats = atom<readonly LitBeat[] | null>(null);
   let running: Promise<{ retry(): void; dispose(): void } | null> | undefined;
   let disposed = false;
@@ -66,7 +66,15 @@ export function startSharedAnalysis(
   onGain();
 
   const given = atom<PlatformBeats | null>(null);
+  const waiting = atom(false);
+  // 没有平台拍点时仍需整曲找拍。等待平台答复期间先读短段，避免和起播争用带宽
+  const whole = atom(
+    (get) =>
+      (!get(waiting) && !get(given)) ||
+      get(requests).some((view) => view.whole && get(view.active)),
+  );
   let asked = '';
+  let lookup: AbortController | undefined;
   let offBeats: (() => void)[] = [];
   /** Apple 曲目（含已下载的本地文件）优先用已保存或平台提供的拍点；取不到时用本机分析的 */
   async function askBeats() {
@@ -74,27 +82,37 @@ export function startSharedAnalysis(
     const key = track ? trackKeyOf(track) : '';
     if (key === asked) return;
     asked = key;
+    lookup?.abort();
+    store.set(waiting, !!platform && !!track);
     store.set(given, null);
     if (!platform || !track) return;
-    const ref = onlineRefOf(track.path) ?? (await sourceOf?.(track).catch(() => null)) ?? null;
-    if (disposed || asked !== key || ref?.platform !== 'am') return;
-    const saved = await platform.savedTrackDetails?.(ref).catch(() => null);
-    if (disposed || asked !== key) return;
-    const savedBeats = saved?.about?.analysis?.beats;
-    if (savedBeats && saved?.about?.bpm) {
-      store.set(given, { ...savedBeats, bpm: saved.about.bpm });
-      return;
+    lookup = new AbortController();
+    const { signal } = lookup;
+    try {
+      const ref = onlineRefOf(track.path) ?? (await sourceOf?.(track).catch(() => null));
+      if (signal.aborted || ref?.platform !== 'am') return;
+      const saved = await platform.savedTrackDetails?.(ref).catch(() => null);
+      if (signal.aborted) return;
+      const savedBeats = saved?.about?.analysis?.beats;
+      if (savedBeats && saved?.about?.bpm) {
+        store.set(given, { ...savedBeats, bpm: saved.about.bpm });
+        return;
+      }
+      const about = await platform.about(ref, { signal }).catch(() => null);
+      const found = about?.analysis?.beats;
+      if (signal.aborted || !found || !about?.bpm) return;
+      store.set(given, { ...found, bpm: about.bpm });
+    } finally {
+      if (!signal.aborted) store.set(waiting, false);
     }
-    const about = await platform.about(ref).catch(() => null);
-    const found = about?.analysis?.beats;
-    if (disposed || asked !== key || !found || !about?.bpm) return;
-    store.set(given, { ...found, bpm: about.bpm });
   }
 
   function open() {
     return import('./trackAnalysisRun.ts').then(
       ({ runTrackAnalysis }) =>
-        disposed ? null : runTrackAnalysis(store, { wanted, beats, cache, platform: given }),
+        disposed
+          ? null
+          : runTrackAnalysis(store, { wanted, whole, beats, cache, platform: given, pcmHost }),
       () => {
         running = undefined;
         return null;
@@ -103,8 +121,9 @@ export function startSharedAnalysis(
   }
 
   return {
-    request(added) {
-      store.set(requests, [...store.get(requests), added]);
+    request(added, scope = 'rhythm') {
+      const view = { active: added, whole: scope === 'whole' };
+      store.set(requests, [...store.get(requests), view]);
       if (!offBeats.length) {
         offBeats = [currentTrackAtom, wanted].map((source) =>
           store.sub(source, () => void askBeats()),
@@ -117,7 +136,7 @@ export function startSharedAnalysis(
         dispose() {
           store.set(
             requests,
-            store.get(requests).filter((request) => request !== added),
+            store.get(requests).filter((request) => request !== view),
           );
         },
       };
@@ -139,6 +158,7 @@ export function startSharedAnalysis(
     dispose() {
       if (disposed) return;
       disposed = true;
+      lookup?.abort();
       offGain();
       for (const off of offBeats) off();
       store.set(meters, []);

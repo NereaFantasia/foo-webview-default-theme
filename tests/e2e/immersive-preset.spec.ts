@@ -486,7 +486,7 @@ test('当前封面的共享名字整页只有一个', async ({ page }) => {
   expect(holders).toBe(1);
 });
 
-test('控制层的键：设置键与退出键是 36 的正圆，侧栏键的托盘也是 36 高，没有被挤扁；中线同在 y = 38', async ({
+test('控制层的键：设置键与退出键是 40 的正圆，侧栏键的托盘也是 40 高，没有被挤扁；中线同在 y = 40', async ({
   page,
 }) => {
   await openPresets(page);
@@ -498,11 +498,11 @@ test('控制层的键：设置键与退出键是 36 的正圆，侧栏键的托�
   ];
   for (const key of keys) await expect(key).toBeVisible();
   const rects = await Promise.all(keys.map((key) => box(key)));
-  expect(rects[0]?.width).toBe(36);
-  expect(rects[2]?.width).toBe(36);
+  expect(rects[0]?.width).toBe(40);
+  expect(rects[2]?.width).toBe(40);
   for (const rect of rects) {
-    expect(rect.height).toBe(36);
-    expect(rect.y + rect.height / 2).toBeCloseTo(38, 0);
+    expect(rect.height).toBe(40);
+    expect(rect.y + rect.height / 2).toBeCloseTo(40, 0);
   }
 });
 
@@ -880,148 +880,86 @@ test('没有歌词、侧栏展开着时收起：退场的栏里说明还在，�
   await expect(phased).toHaveCount(0, { timeout: 3000 });
 });
 
-const toolbar = (page: Page): Locator => page.locator('[data-lyrics-toolbar]');
-const tool = (page: Page, name: string): Locator => page.locator(`[data-lyrics-tool="${name}"]`);
+const lyricsKey = (page: Page): Locator => page.locator('[data-lyrics-corner] button');
+const lyricsMenu = (page: Page): Locator => page.getByRole('dialog', { name: '歌词工具' });
 
-test('歌词工具条：宽档放得下全部键，窗宽 1280 与宽档下限 1251 都没有键被挤出条外，字号块收窄、校正块保持原宽', async ({
-  page,
-}) => {
+async function openLyricsMenu(page: Page): Promise<Locator> {
+  await page.mouse.move(700, 300);
+  await lyricsKey(page).click();
+  const menu = lyricsMenu(page);
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+test('歌词面板：键只在歌词页出现', async ({ page }) => {
   await openPresets(page);
-  for (const width of [1280, 1251]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(toolbar(page).locator('[data-form]')).toHaveAttribute('data-form', 'wide');
-    await expect
-      .poll(async () => {
-        const bar = await box(toolbar(page));
-        const last = await box(tool(page, 'settings'));
-        return Math.round(bar.x + bar.width - (last.x + last.width));
-      })
-      .toBeGreaterThanOrEqual(0);
-    const font = await box(toolbar(page).getByRole('group', { name: '歌词缩放' }));
-    const timing = await box(toolbar(page).getByRole('group', { name: '时间校正' }));
-    expect(timing.width, String(width)).toBeCloseTo(163, 0);
-    expect(font.width, String(width)).toBeGreaterThanOrEqual(100);
-    const slider = await box(
-      toolbar(page).getByRole('group', { name: '歌词缩放' }).getByRole('slider'),
-    );
-    expect(slider.width, String(width)).toBeGreaterThanOrEqual(36);
-  }
+  await expect(lyricsKey(page)).toBeVisible();
+  await sidebarKey(page, '队列').click();
+  await expect(lyricsKey(page)).toHaveCount(0);
+  await sidebarKey(page, '歌词').click();
+  await expect(lyricsKey(page)).toBeVisible();
 });
 
-test('歌词工具条：对齐键轮换居左、居中、居右，歌词栏跟着变，键名带当前对齐', async ({ page }) => {
+test('歌词面板：改对齐与缩放，歌词栏跟着变；Esc 只收面板', async ({ page }) => {
   await openPresets(page);
-  const align = tool(page, 'align');
   const lyrics = element(page, 'lyrics').locator('[data-lyrics-align]').first();
-  await expect(align).toHaveAccessibleName('文字对齐：居左');
-  await expect(lyrics).toHaveAttribute('data-lyrics-align', 'left');
-  await align.click();
-  await expect(align).toHaveAccessibleName('文字对齐：居中');
+  const menu = await openLyricsMenu(page);
+  await menu.getByRole('tab', { name: '居中' }).click();
   await expect(lyrics).toHaveAttribute('data-lyrics-align', 'center');
-  await align.click();
-  await expect(align).toHaveAccessibleName('文字对齐：居右');
-  await expect(lyrics).toHaveAttribute('data-lyrics-align', 'right');
-  await align.click();
+  await menu.getByRole('tab', { name: '居左' }).click();
   await expect(lyrics).toHaveAttribute('data-lyrics-align', 'left');
-});
-
-test('歌词工具条：歌词没有译文和音译时两个开关都在，都置灰', async ({ page }) => {
-  await openPresets(page);
-  for (const name of ['translation', 'romanization'])
-    await expect(tool(page, name)).toHaveAttribute('aria-disabled', 'true');
-});
-
-test('歌词工具条：缩放块两端的 A− 与 A+ 每次 5%，滑块与滚轮调的是同一个值', async ({ page }) => {
-  await openPresets(page);
-  const group = toolbar(page).getByRole('group', { name: '歌词缩放' });
-  await expect(group).toContainText('100%');
-  await group.getByRole('button', { name: '增大字号' }).click();
-  await expect(group).toContainText('105%');
-  await group.getByRole('button', { name: '减小字号' }).click();
-  await group.getByRole('button', { name: '减小字号' }).click();
-  await expect(group).toContainText('95%');
-  await group.getByRole('slider').focus();
+  await expect(menu).toContainText('100%');
+  const slider = menu.getByRole('slider', { name: '歌词缩放' });
+  await slider.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(group).toContainText('100%');
-  // 向上滚动增大，向下滚动减小，每格 5%
-  const rect = await box(group);
-  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
-  await page.mouse.wheel(0, -100);
-  await expect(group).toContainText('105%');
+  await expect(menu).toContainText('105%');
+  // 向下滚动减小，每格 5%
+  await slider.hover();
   await page.mouse.wheel(0, 100);
-  await expect(group).toContainText('100%');
+  await expect(menu).toContainText('100%');
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator('[data-scene="presets"]')).toBeVisible();
 });
 
-test('歌词工具条：校正块的步进与恢复键', async ({ page }) => {
+test('歌词面板：校正单击一步，按住连续加，点当前值恢复原时间', async ({ page }) => {
   await openPresets(page);
-  const group = toolbar(page).getByRole('group', { name: '时间校正' });
-  await expect(group).toContainText('0 s');
-  await group.getByRole('button', { name: '延后 0.5 秒' }).click();
-  await expect(group).toContainText('+0.5 s');
-  await group.getByRole('button', { name: '提前 0.1 秒' }).click();
-  await expect(group).toContainText('+0.4 s');
-  await group.getByRole('button', { name: '恢复原时间' }).click();
-  await expect(group).toContainText('0 s');
+  const menu = await openLyricsMenu(page);
+  const timing = menu.locator('[data-lyrics-tool="timing"]');
+  const later = timing.getByRole('button', { name: '延后 0.1 秒' });
+  await later.click();
+  await expect(timing).toContainText('+0.1 s');
+  await timing.getByRole('button', { name: '提前 0.1 秒' }).click();
+  await expect(timing).toContainText(/(^|[^.\d])0 s/);
+  await later.hover();
+  await page.mouse.down();
+  // 按住时一直在加，只看加过了三步，不等某个正好的值
+  await expect(timing).toContainText(/\+(?:0\.[3-9]|[1-9])/);
+  await page.mouse.up();
+  await timing.getByRole('button', { name: /^\+/ }).click();
+  await expect(timing).toContainText(/(^|[^.\d])0 s/);
 });
 
-test('歌词工具条：搜索展开成输入框，第一次 Esc 只收起搜索，第二次才离开视图', async ({ page }) => {
+test('歌词面板：搜索在面板里展开，Esc 依次回到各项、收起面板、离开视图', async ({ page }) => {
   await openPresets(page);
-  await tool(page, 'search').click();
-  const query = toolbar(page).getByRole('searchbox', { name: '搜索关键词' });
+  const menu = await openLyricsMenu(page);
+  await menu.getByRole('button', { name: '搜索歌词' }).click();
+  const query = menu.getByRole('searchbox', { name: '搜索关键词' });
   await expect(query).toBeFocused();
-  await expect(page.locator('[data-lyrics-toolbar-results]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(query).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: '搜索歌词' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
   await expect(page.locator('[data-scene="presets"]')).toBeVisible();
-  await expect(tool(page, 'search')).toBeFocused();
+  await expect(lyricsKey(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-scene="presets"]')).toHaveCount(0);
 });
 
-test('歌词工具条：窗宽 700 时字号与校正收成图标键，点开是小面板，Esc 先收面板', async ({
-  page,
-}) => {
-  await openPresets(page, { width: 700, height: 600 });
-  await expect(toolbar(page).getByRole('group', { name: '歌词缩放' })).toHaveCount(0);
-  await expect(tool(page, 'font')).toBeVisible();
-  await expect(tool(page, 'timing')).toBeVisible();
-  await tool(page, 'font').click();
-  const panel = page.getByRole('dialog', { name: '歌词缩放' });
-  await expect(panel.getByRole('slider')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(panel).toHaveCount(0);
-  await expect(page.locator('[data-scene="presets"]')).toBeVisible();
-});
-
-test('歌词工具条：歌词设置键离开沉浸视图', async ({ page }) => {
+test('歌词面板：歌词设置离开沉浸视图', async ({ page }) => {
   await openPresets(page);
-  await tool(page, 'settings').click();
+  const menu = await openLyricsMenu(page);
+  await menu.getByRole('button', { name: '歌词设置' }).click();
   await expect(page.locator('[data-scene="presets"]')).toHaveCount(0);
-});
-
-test('歌词工具条：收起成单个图标，再展开；收起后键都不可达', async ({ page }) => {
-  await openPresets(page);
-  const bar = toolbar(page).locator('[data-state]');
-  await expect(bar).toHaveAttribute('data-state', 'open');
-  await tool(page, 'collapse').click();
-  await expect(bar).toHaveAttribute('data-state', 'collapsed');
-  await expect.poll(async () => (await box(bar)).width).toBeCloseTo(40, 0);
-  await expect.poll(async () => (await box(bar)).height).toBeCloseTo(40, 0);
-  await expect(tool(page, 'expand')).toBeFocused();
-  await expect(tool(page, 'search')).not.toBeFocused();
-  await tool(page, 'expand').click();
-  await expect(bar).toHaveAttribute('data-state', 'open');
-  await expect.poll(async () => (await box(bar)).width).toBeCloseTo(0.55 * 1280 - 112, 0);
-  await expect.poll(async () => (await box(bar)).height).toBeCloseTo(72, 0);
-});
-
-test('歌词工具条：存档里是收起的，进视图就是单个图标，点开能展开', async ({ page }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem('default-theme.immersive.lyricsToolbarCollapsed.v1', 'on'),
-  );
-  await openPresets(page);
-  const bar = toolbar(page).locator('[data-state]');
-  await expect(bar).toHaveAttribute('data-state', 'collapsed');
-  await expect.poll(async () => (await box(bar)).width).toBeCloseTo(40, 0);
-  await tool(page, 'expand').click();
-  await expect(bar).toHaveAttribute('data-state', 'open');
 });

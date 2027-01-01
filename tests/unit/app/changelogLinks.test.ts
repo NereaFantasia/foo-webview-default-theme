@@ -40,6 +40,14 @@ describe('更新内容里的主题内目标', () => {
     expect(deps.mini.enter).toHaveBeenCalledOnce();
   });
 
+  it('设置项换过分区时，旧的目标打开它现在所在的分区', () => {
+    const { deps, links } = setup();
+    links.open('theme:settings/about#update.channelTitle');
+    expect(deps.settingsNav.open).toHaveBeenLastCalledWith('update', 'update.channelTitle');
+    links.open('theme:settings/about#online.components');
+    expect(deps.settingsNav.open).toHaveBeenLastCalledWith('music', 'online.components');
+  });
+
   it('右侧卡已经停在这一页时不收起，只是预览时停靠', () => {
     const docked = setup();
     docked.links.open('theme:card/queue');
@@ -62,7 +70,6 @@ describe('更新内容里的主题内目标', () => {
       'theme:album',
       'theme:songs/x',
       'theme:settings/general#settings.gone',
-      'theme:settings/general#settings.accent',
       'theme:discover',
     ]) {
       expect(links.available(target), target).toBe(false);

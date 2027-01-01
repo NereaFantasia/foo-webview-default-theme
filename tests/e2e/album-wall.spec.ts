@@ -71,7 +71,7 @@ test('悬停键跟着指针挪，可见的只有悬停那一块上的一对；�
   await tile(page, 'Kind of Blue').hover();
   await keys.locator('[data-tile-more]').click();
   await expect(caption(page)).toContainText('Kind of Blue');
-  await expect(caption(page)).toContainText('Miles Davis · 10 首');
+  await expect(caption(page)).toContainText('Miles Davis 10 首');
   await page.keyboard.press('Escape');
   await expect(menu(page)).toBeHidden();
   await expect(grid(page)).toBeFocused();
@@ -166,7 +166,7 @@ test('右键落在选择里作用于整个选择；落在选择外改为只选�
 
   await tile(page, 'Blue Train').click({ button: 'right' });
   await expect(caption(page)).toContainText('2 张专辑');
-  await expect(caption(page)).toContainText('Abbey Road, Blue Train · 20 首');
+  await expect(caption(page)).toContainText('Abbey Road, Blue Train 20 首');
   const enqueue = menu(page).locator('[data-action="enqueue"]');
   await expect(enqueue).not.toHaveAttribute('aria-disabled', 'true');
   await enqueue.click();
@@ -177,7 +177,7 @@ test('右键落在选择里作用于整个选择；落在选择外改为只选�
 
   await tile(page, 'Revolver').click({ button: 'right' });
   await expect(caption(page)).toContainText('Revolver');
-  await expect(caption(page)).toContainText('The Beatles · 10 首');
+  await expect(caption(page)).toContainText('The Beatles 10 首');
   await expect(subtitle(page)).not.toContainText('已选');
   await expect(tile(page, 'Revolver')).toHaveAttribute('aria-selected', 'true');
   await expect(tile(page, 'Abbey Road')).toHaveAttribute('aria-selected', 'false');
@@ -312,7 +312,7 @@ test.describe('英文界面', () => {
     await expect(head).toContainText('1 album');
     await expect(head).not.toContainText('albums');
     await tile(page, 'Solo').click({ button: 'right' });
-    await expect(caption(page)).toContainText('Sam · 1 track');
+    await expect(caption(page)).toContainText('Sam 1 track');
     await expect(caption(page)).not.toContainText('tracks');
     await page.keyboard.press('Escape');
   });

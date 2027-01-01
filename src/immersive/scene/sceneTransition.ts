@@ -9,8 +9,11 @@ import './sceneTransition.css';
  */
 export type SceneTransition = (update: () => void, fade?: SceneFade) => void;
 
-/** `scene` 为图纸与预设互换；`layout` 为换预设与进入 Coverflow，两边可能都有歌词，旧画面淡出得更快，减少重影 */
-export type SceneFade = 'scene' | 'layout';
+/**
+ * `scene` 为图纸与预设互换；`layout` 为换预设与进入 Coverflow，两边可能都有歌词，旧画面淡出得更快，减少重影；
+ * `focus` 为进出聚焦歌词，两边没有共用的元素，各自淡出、淡入，不移动
+ */
+export type SceneFade = 'scene' | 'layout' | 'focus';
 
 /** 视图过渡所需的最小文档接口契约 */
 export interface TransitionDocument {
@@ -44,6 +47,8 @@ export const GLIDE_MS = Math.round(DURATION_MS.normal / GLIDE_SPEED);
 
 /** 过渡期间根元素标记属性，供样式表放行指针事件并配置根快照。取值为 `SceneFade`，不淡出整页时为空 */
 export const TRANSITION_ATTRIBUTE = 'sceneTransition';
+/** 过渡取旧画面时根元素上的标记，换成新状态时移除 */
+const CAPTURE_ATTRIBUTE = 'sceneCapture';
 
 /** 各文档根元素上在途过渡的个数。场景与页面各有一份调度，根标记要等全部过渡结束才移除 */
 const running = new WeakMap<object, number>();
@@ -70,8 +75,12 @@ export function createSceneTransition(deps: TransitionDeps): SceneTransition {
     root.style.setProperty('--scene-fade-duration', stretch(DURATION_MS.faster));
     root.style.setProperty('--scene-exit-duration', stretch(DURATION_MS.fast));
     root.dataset[TRANSITION_ATTRIBUTE] = fade ?? '';
+    root.dataset[CAPTURE_ATTRIBUTE] = '';
     running.set(root, (running.get(root) ?? 0) + 1);
-    const transition = doc.startViewTransition(() => deps.flush(update));
+    const transition = doc.startViewTransition(() => {
+      delete root.dataset[CAPTURE_ATTRIBUTE];
+      deps.flush(update);
+    });
     const release = deps.catchPress?.(() => transition.skipTransition());
     const done = () => {
       release?.();

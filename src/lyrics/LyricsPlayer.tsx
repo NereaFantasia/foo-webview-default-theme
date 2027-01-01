@@ -27,6 +27,7 @@ import {
   type LyricsDisplay,
 } from './lyricsDisplay.ts';
 import { prepareLyricsLines } from './lyricsTiming.ts';
+import { levelLyricRows, lyricsFadeStyle } from './lyricsFade.ts';
 import styles from './LyricsPlayer.module.css';
 
 export interface LyricsPlayerProps {
@@ -102,6 +103,11 @@ function AnimatedLyrics({
   const followedScheme = useAtomValueRawSync(colorSchemeAtom);
   const scheme = fixedScheme ?? followedScheme;
   const align = display?.align ?? 'left';
+  const fade = display?.fade ?? null;
+  const fades = useRef(fade !== null);
+  fades.current = fade !== null;
+  // 与 AMLL 判断逐行歌词的条件相同：每行至多一个词
+  const byLine = useMemo(() => lines.every((line) => line.words.length <= 1), [lines]);
   const seek = useRef(onSeek);
   seek.current = onSeek;
   const guard = useMemo(() => {
@@ -137,6 +143,7 @@ function AnimatedLyrics({
     if (!parent) return undefined;
     const created = guard.run(() => new DomLyricPlayer());
     if (!created) return undefined;
+    if (fades.current) levelLyricRows(created);
     // AMLL 挂入虚拟行后先测量再写位置；非弹簧模式会把这次定位误播成从顶部落下的过渡
     const inserted = new MutationObserver((records) => {
       guard.run(() => {
@@ -253,6 +260,7 @@ function AnimatedLyrics({
     '--amll-lp-font-size': `${fontSize}px`,
     '--lyrics-transition-duration': `${reduced ? 0 : motion.transitionMs}ms`,
     '--lyrics-transition-curve': curve(motion.transitionCurve),
+    ...(fade ? lyricsFadeStyle(fade) : {}),
     ...(display?.translationFontSize != null
       ? { '--lyrics-translation-size': `${display.translationFontSize}px` }
       : {}),
@@ -270,6 +278,7 @@ function AnimatedLyrics({
       style={style}
       data-scheme={scheme}
       data-lyrics-align={align}
+      data-fade={fade ? (byLine ? 'line' : 'word') : undefined}
       data-spring={motion.spring && !reduced ? 'on' : 'off'}
       data-reduced-motion={reduced || undefined}
       data-translation={display?.showTranslation === false ? 'hidden' : undefined}

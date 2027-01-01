@@ -3,6 +3,7 @@ import { ReasonTooltip } from '../ReasonTooltip.tsx';
 import { SlantTag } from '../SlantTag.tsx';
 import type { ContextMenuCommand } from './contextMenuItems.ts';
 import { useContextMenuStyles } from './contextMenuStyles.ts';
+import { FACT_GAP } from '../factGap.ts';
 
 export interface ContextMenuEntryViewProps {
   readonly entry: ContextMenuCommand;
@@ -11,7 +12,7 @@ export interface ContextMenuEntryViewProps {
 
 export function ContextMenuEntryView({ entry, onInvoke }: ContextMenuEntryViewProps) {
   const classes = useContextMenuStyles();
-  const secondary = [entry.detail, entry.keys].filter(Boolean).join(' · ');
+  const secondary = [entry.detail, entry.keys].filter(Boolean).join(FACT_GAP);
   const name = entry.view ?? entry.label;
   const props = {
     ...entry.data,

@@ -110,7 +110,7 @@ export function startFoldersActions(
           if (ok === true && current() && action === 'play' && first)
             deps.record(
               foldersSubjects(target.nodes),
-              target.nodes.map((node) => node.name).join(' · '),
+              target.nodes.map((node) => node.name).join(', '),
             );
           if (ok === true && typeof action === 'object')
             void undoOffers.offer('sent', action.guid, tracks.length);

@@ -27,7 +27,7 @@ Default Theme is the default theme for [foo_ui_webview2](https://github.com/Nere
 - Song page — lyrics, waveform, loudness and spectrogram
 - Filters — a filter pane beside songs, albums and playlists, where each choice narrows the others
 - Drag and drop — drag albums, tracks and external files into a playlist or the queue
-- Immersive view — a Blueprint style with spectrum, stereo field and waveform in real time, a lyrics-first style with an optional full-bleed cover, Coverflow for browsing CD cases and taking out the booklet, and an optional Glitter background
+- Immersive view — a Blueprint style with spectrum, stereo field and waveform in real time, a lyrics-first style with an optional full-bleed cover, Coverflow for browsing jewel cases and taking out the booklet, and an optional Glitter background
 - Lyrics — word-by-word highlighting, with translations, and an optional desktop window
 - Online music — install and update Apple Music, NetEase Cloud Music, QQ Music, Kugou Music and Bilibili separately. Search results and artist pages can include [songs and albums from other services](./GUIDE.md#find-on-other-services)
 - Downloads — save eligible tracks as local files with tags and cover art
@@ -41,9 +41,9 @@ Default Theme is the default theme for [foo_ui_webview2](https://github.com/Nere
 
 ## Showcase
 
-### Immersive view · CD cases
+### Immersive view · Jewel cases
 
-<img src=".github/assets/readme-jewel-en.webp" alt="Browsing CD cases, opening one and paging through its booklet" width="100%" />
+<img src=".github/assets/readme-jewel-en.webp" alt="Browsing jewel cases, opening one and paging through its booklet" width="100%" />
 
 <table>
   <tr>

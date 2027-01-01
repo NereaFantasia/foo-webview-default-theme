@@ -133,6 +133,7 @@ function candidateOf(item: unknown): LyricsCandidate | null {
 export function createKugouSource(host: LyricsHttpHost): LyricsSource {
   return {
     id: 'kugou',
+    byKeywords: true,
     async search(query: LyricsQuery, signal?: AbortSignal) {
       const keyword = query.keywords ?? [query.artists[0], query.title].filter(Boolean).join(' - ');
       const params = new URLSearchParams({ ver: '1', man: 'yes', client: 'pc', keyword });

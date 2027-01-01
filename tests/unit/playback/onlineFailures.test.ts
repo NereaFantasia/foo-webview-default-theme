@@ -233,7 +233,7 @@ describe('在线曲目的播放失败', () => {
   it('超时、连不上、限流、会员、播放许可、登录与安全验证的原因写失败那首所在的平台；别的原因不带平台名', () => {
     const t = createTranslate(zhCN, {});
     const at = (platform: 'wy' | 'tx' | 'kw' | 'kg') => ({ platform, id: '1' });
-    expect(failureReason(t, { code: 'timeout', ref: at('kw') })).toBe('酷我没有及时答复');
+    expect(failureReason(t, { code: 'timeout', ref: at('kw') })).toBe('酷我未及时响应');
     expect(failureReason(t, { code: 'upstream-unavailable', ref: at('kg') })).toBe('无法连接酷狗');
     expect(failureReason(t, { code: 'rate-limited', ref: at('wy') })).toBe(
       '网易云提示请求过于频繁',

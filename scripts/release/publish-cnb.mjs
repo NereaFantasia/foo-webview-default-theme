@@ -50,8 +50,8 @@ async function publish() {
     },
   });
   if (!values.dir || !values.checkout) throw new Error('需要 --dir 与 --checkout');
-  if (values.nightly && (values.plugin || values.probe !== undefined))
-    throw new Error('--nightly 不能与 --plugin、--probe 同用');
+  if (values.nightly && values.probe !== undefined)
+    throw new Error('--nightly 不能与 --probe 同用');
   const target = values.nightly ? NIGHTLY : STABLE;
   const dryRun = values['dry-run'];
   const checkout = values.checkout;
@@ -67,7 +67,7 @@ async function publish() {
   }
 
   const verified = await (values.plugin
-    ? verifyPluginArtifacts(values.dir)
+    ? verifyPluginArtifacts(values.dir, target)
     : verifyArtifacts(values.dir, target.keys));
   const tag = values.probe ?? verified.tag;
   step(`分发物核对通过：${verified.tag}，根清单序号 ${verified.serial}`);

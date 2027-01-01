@@ -22,7 +22,7 @@ import type { LyricsCandidate, LyricsQuery } from './online/lyricsSource.ts';
 export interface LyricsTarget extends LyricsTrack {
   /** 网络流的曲名可在相同路径下变化，查询元数据也参与过期保护 */
   readonly query: LyricsQuery;
-  /** 平台标明这首是纯音乐。本地文件的标签另由本地歌词服务读出，两者任一成立就不到在线来源找词 */
+  /** 平台标明这首是纯音乐，或曲名写明是伴奏。本地文件的标签另由本地歌词服务读出，两者任一成立就不到在线来源找词 */
   readonly instrumental?: true;
 }
 
@@ -115,7 +115,7 @@ export function startLyrics(store: Store, deps: LyricsDeps): LyricsService {
     controller: AbortController,
     identity: string,
   ): Promise<void> {
-    let result: FoundLyrics | 'missing' | 'failed' | null;
+    let result: FoundLyrics | 'missing' | 'incomplete' | 'failed' | null;
     const bypass = fresh === identity;
     if (bypass) fresh = null;
     try {
@@ -127,7 +127,9 @@ export function startLyrics(store: Store, deps: LyricsDeps): LyricsService {
         if (controller.signal.aborted) return;
         search ??= createLyricsOnline(deps.host, await session.sources());
         result = await search(query, prefs, controller.signal);
-        if (result && result !== 'failed') deps.cache?.store(query, prefs, result);
+        // 有来源没问到时不能当作没有这首的词记下来
+        if (result && result !== 'failed' && result !== 'incomplete')
+          deps.cache?.store(query, prefs, result);
       }
     } catch {
       result = 'failed';
@@ -139,7 +141,7 @@ export function startLyrics(store: Store, deps: LyricsDeps): LyricsService {
     outcome =
       result && typeof result === 'object'
         ? { ...result, status: 'ready', key: target.key }
-        : result === 'missing'
+        : result === 'missing' || result === 'incomplete'
           ? localFailed
             ? { status: 'failed', key: target.key, stage: 'local' }
             : { status: 'missing', key: target.key, reason: 'online' }
@@ -209,6 +211,7 @@ export function startLyrics(store: Store, deps: LyricsDeps): LyricsService {
       albumArtists: [...target.query.albumArtists],
       durationMs: target.query.durationMs,
       ...(target.query.neteaseId ? { neteaseId: target.query.neteaseId } : {}),
+      ...(target.query.qqId ? { qqId: target.query.qqId } : {}),
     };
     const next = JSON.stringify([target.key, query, prefs]);
     if (next !== input) {

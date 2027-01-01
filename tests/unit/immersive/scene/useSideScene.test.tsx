@@ -17,6 +17,7 @@ function viewOf(overrides: Partial<SceneView>): SceneView {
     autoCentered: false,
     showTabs: true,
     showSidebarEntry: true,
+    showLyricsKey: true,
     sidebarOpen: false,
     ...overrides,
   };

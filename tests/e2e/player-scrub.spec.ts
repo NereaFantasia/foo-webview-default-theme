@@ -193,14 +193,14 @@ test('键盘聚焦到进度线不展开；按键才展开，停手约 1.5 秒或
   expect(errors).toEqual([]);
 });
 
-test('网络流：悬停态里只写已播与「直播 · 不能跳转」，不写总长', async ({ page }) => {
+test('网络流：悬停态里只写已播与「直播不支持调整进度」，不写总长', async ({ page }) => {
   const stream = makeTrack({ path: 'http://radio.example/live', title: 'Live Radio', duration: 0 });
   const { errors } = await openPlayer(page, { state: { track: stream, canSeek: false } });
   const strip = lcd(page);
   const line = await lineCenter(strip);
   await page.mouse.move(line.x, line.y);
   await expect(strip).toHaveAttribute('data-scrub', 'on');
-  await expect(strip).toContainText('直播 · 不支持调整进度');
+  await expect(strip).toContainText('直播不支持调整进度');
   await expect(clock(strip, 'position')).toHaveText('0:42');
   await expect(clock(strip, 'duration')).toHaveText('');
   expect(errors).toEqual([]);

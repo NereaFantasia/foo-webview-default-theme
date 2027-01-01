@@ -38,7 +38,7 @@ import {
 } from '../../../track/info/InfoParts.tsx';
 import { FollowKey } from '../../detail/FavoriteObjectKeys.tsx';
 import { BiographySource, BiographyText } from '../article/BiographyArticle.tsx';
-import type { BiographyDetails } from '../details/biographyDetailsModel.ts';
+import { factText, type BiographyDetails } from '../details/biographyDetailsModel.ts';
 import { IdentitySection } from '../identity/IdentitySection.tsx';
 import {
   useBiographyView,
@@ -344,7 +344,7 @@ function Text({
         <BiographyText
           document={document}
           name={props.name ?? props.artist ?? ''}
-          credit={state.details?.tags.join(' · ') ?? ''}
+          credit={state.details?.tags.join(t('album.nameSeparator')) ?? ''}
           avatar={avatar}
           source={source}
           card
@@ -399,10 +399,9 @@ function Facts({
   const exact = new Intl.NumberFormat(locale);
   const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
   const rows: InfoRowText[] = [
-    // MusicBrainz 的日期与地点之间用间隔号，这里只留空白
     ...facts.map((fact): InfoRowText => [
       fact.kind ? t(`biography.${fact.kind}`) : fact.label,
-      fact.value.replaceAll(' · ', '  '),
+      factText(fact),
     ]),
     ...counters.map(({ kind, label, value }): InfoRowText => [
       kind ? `Last.fm ${t(`biography.${kind}`)}` : label,

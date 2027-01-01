@@ -16,6 +16,8 @@ export const THEME_VERSION = metadata.version;
 /** 许可全文的网址：主题以 AGPL-3.0-only 发布 */
 export const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
 
+export const PROJECT_URL = 'https://github.com/NereaFantasia/foo-webview-default-theme';
+
 /**
  * 「复制」放进剪贴板的文字：第一行是主题的版本，后面是 foobar2000 与组件的诊断信息。不随界面语言变：
  * 贴进问题报告里给维护者看，一种写法好认
@@ -65,7 +67,7 @@ export interface RuntimeReportSources {
 
 export const runtimeReportKey = serviceKey<RuntimeReportSources>('runtimeReport');
 
-/** 关于页「在线音乐服务」此刻读到的状态 */
+/** 关于页「诊断信息」里在线音乐服务此刻的状态 */
 export interface MusicServiceSnapshot {
   /** 已连上的后端端口；没连上时为 null */
   readonly port: number | null;
@@ -73,8 +75,8 @@ export interface MusicServiceSnapshot {
   readonly health: { readonly version: string; readonly runtime: string } | null;
   /** 后端的在线音乐状态；还没读到时为 null */
   readonly music: MusicStatus | null;
-  /** 网易云组件登记的版本；问不到或开发时没有登记时为 null */
-  readonly ncmVersion: string | null;
+  /** 各模块正在用的版本，按模块名；问不到或开发时没有登记的不列 */
+  readonly versions: Readonly<Record<string, string>>;
   /** 页面载入以来最后一次播放失败 */
   readonly lastFailure: MusicStreamFailure | null;
   /** 页面留着的最近几次播放失败，按平台与错误码计次 */
@@ -82,30 +84,35 @@ export interface MusicServiceSnapshot {
 }
 
 /**
- * 「在线音乐服务」的「复制」放进剪贴板的文字，同版本卡不随界面语言变。不含令牌、Cookie、网易云昵称与
+ * 「诊断信息」的「复制」里在线音乐服务的几行，不随界面语言变。不含令牌、Cookie、网易云昵称与
  * lxserver 的地址：问题报告可能贴在公开的地方
  */
 export function musicServiceReport(snapshot: MusicServiceSnapshot): string {
-  const { port, health, music, ncmVersion, lastFailure } = snapshot;
+  const { port, health, music, versions, lastFailure } = snapshot;
+  const versioned = (text: string, module: string) =>
+    versions[module] ? `${text} ${versions[module]}` : text;
   const lines = [
     port === null
       ? 'backend: not connected'
       : `backend: connected 127.0.0.1:${port}${health ? `, ${health.version}, Node ${health.runtime}` : ''}`,
   ];
   if (music) {
-    const component = ncmVersion ? `${music.ncm} ${ncmVersion}` : music.ncm;
     const account = statusSource(music, 'wy')?.account ? 'signed in' : 'signed out';
-    lines.push(`netease: ${component}, ${account}, unblock ${music.unblock ? 'on' : 'off'}`);
+    lines.push(
+      `netease: ${versioned(music.ncm, 'ncm')}, ${account}, unblock ${music.unblock ? 'on' : 'off'}`,
+    );
     if (music.lx !== 'unconfigured') {
       const platforms = music.sources
         .filter((source) => source.module === 'lxserver' && !source.unavailable)
         .map((source) => source.platform);
-      lines.push(`lxserver: ${music.lx}, platforms ${platforms.join(' ') || 'none'}`);
+      lines.push(
+        `lxserver: ${versioned(music.lx, 'lxserver')}, platforms ${platforms.join(' ') || 'none'}`,
+      );
     }
     for (const source of music.sources) {
       if (source.module === 'ncm' || source.module === 'lxserver') continue;
       const signed = source.account ? 'signed in' : 'signed out';
-      lines.push(`${source.module}: ${source.platform}, ${signed}`);
+      lines.push(`${versioned(source.module, source.module)}: ${source.platform}, ${signed}`);
     }
   }
   if (lastFailure) {

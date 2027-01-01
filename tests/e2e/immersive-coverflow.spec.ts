@@ -176,7 +176,7 @@ test('专辑状态的平面样式：Enter 从第一首起播选中的那张专�
   ]);
 });
 
-test('CD 盒样式浏览队列：左上只写选中的曲名与「艺人 - 专辑」，回到正在播放时收起', async ({
+test('珠宝盒样式浏览队列：左上只写选中的曲名与「艺人 - 专辑」，回到正在播放时收起', async ({
   page,
 }) => {
   await page.addInitScript((key) => localStorage.setItem(key, 'presets'), SCENE_KEY);
@@ -196,7 +196,7 @@ test('CD 盒样式浏览队列：左上只写选中的曲名与「艺人 - 专�
   await player.host.emit('playback:trackChanged', playingAt(player.state.track, 30));
   await page.locator('[data-coverflow-key]').click();
   await expect(page.locator('[data-stage="coverflow"]')).toBeVisible();
-  await chooseStyle(page, 'CD 盒 · 阶梯');
+  await chooseStyle(page, '珠宝盒（阶梯）');
   const info = selectedInfo(page);
   await expect(info).not.toHaveAttribute('data-shown');
   const detail = '很长的艺人姓名以及合作艺人 - 很长的专辑名称与附加说明';
@@ -209,9 +209,9 @@ test('CD 盒样式浏览队列：左上只写选中的曲名与「艺人 - 专�
   await expect(info.locator('div')).toHaveText(['曲目 29', detail]);
 });
 
-test('专辑状态的 CD 盒样式：浏览别处时左上写专辑名与「艺人 - 年份 - 曲目数」', async ({ page }) => {
+test('专辑状态的珠宝盒样式：浏览别处时左上写专辑名与「艺人 - 年份 - 曲目数」', async ({ page }) => {
   await openAlbums(page);
-  await chooseStyle(page, 'CD 盒 · 阶梯');
+  await chooseStyle(page, '珠宝盒（阶梯）');
   await page.keyboard.press('ArrowRight');
   const info = selectedInfo(page);
   await expect(info).toHaveAttribute('data-shown', 'true');
@@ -647,10 +647,10 @@ test('Coverflow 里的设置编辑：不退出 Coverflow，能进的内页随样
   await page.locator('[data-settings-key]').click();
   await expect(editPanel(page)).toBeVisible();
   await expect(page.locator('[data-stage="coverflow"]')).toBeVisible();
-  await expect(pages).toHaveText([/^背景/]);
+  await expect(pages).toHaveText([/^背景/, /^歌词/]);
 
-  await editPanel(page).getByRole('button', { name: 'CD 盒 · 阶梯' }).click();
-  await expect(pages).toHaveText([/^显示/, /^背景/]);
+  await editPanel(page).getByRole('button', { name: '珠宝盒（阶梯）' }).click();
+  await expect(pages).toHaveText([/^显示/, /^背景/, /^歌词/]);
   expect(await stored(STYLE_KEY)).toBe('stairs');
   await page.locator('[data-edit-page="coverflow-show"]').click();
   await editPanel(page).locator('[data-setting="jewel-paper-back"]').click();
@@ -781,13 +781,6 @@ test('侧栏：歌词与队列分开看，也能同时看；队列里看得见�
   await player.host.emit('playback:trackChanged', playingAt(player.state.track, 0));
   await expect(sidePage(page, 'lyrics')).toBeVisible();
   await expect(sidePage(page, 'queue')).toHaveCount(0);
-  // 工具条弹出的小面板挂在侧栏里，才与它同一倾角
-  await page.mouse.move(520, 300);
-  await side(page).locator('[data-lyrics-tool="font"]').click();
-  await expect(side(page).getByRole('slider', { name: '歌词缩放' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(side(page).getByRole('slider', { name: '歌词缩放' })).toHaveCount(0);
-
   await chooseSidePage(page, '队列');
   await expect(sidePage(page, 'lyrics')).toHaveCount(0);
   const last = sidePage(page, 'queue')
@@ -819,6 +812,27 @@ test('侧栏：歌词与队列分开看，也能同时看；队列里看得见�
   await toggle.click();
   await expect(sidePage(page, 'lyrics')).toBeVisible();
   await expect(sidePage(page, 'queue')).toBeVisible();
+});
+
+test('播放栏里的歌词工具键：侧栏收着或在队列页时点它，侧栏换到歌词并打开面板', async ({ page }) => {
+  await openCoverflow(page);
+  const menu = page.getByRole('dialog', { name: '歌词工具' });
+  const key = page.locator('[data-player-key="lyricsTools"]');
+  await page.mouse.move(500, 300);
+  await page.locator('[data-side-key]').click();
+  await expect(side(page)).toHaveCount(0);
+  await page.mouse.move(520, 310);
+  await key.click();
+  await expect(menu).toBeVisible();
+  await expect(sidePage(page, 'lyrics')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  await chooseSidePage(page, '队列');
+  await expect(sidePage(page, 'lyrics')).toHaveCount(0);
+  await key.click();
+  await expect(menu).toBeVisible();
+  await expect(sidePage(page, 'lyrics')).toBeVisible();
 });
 
 // 面板倾斜时一行左右两端不在同一高度，落点按没有倾斜的行高算

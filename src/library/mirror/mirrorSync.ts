@@ -11,6 +11,7 @@ import {
   trackPathOf,
   type LibraryEventsFace,
 } from '../../host/libraryContract.ts';
+import { pacedBatches } from '../../host/pacedBatches.ts';
 import { waitForHost, type HostReadyFace } from '../../host/waitForHost.ts';
 import type { Store } from '../../kit/store.ts';
 import { readMirrorTrack, type MirrorTrack } from '../../server/libraryMirrorProtocol.ts';
@@ -18,8 +19,6 @@ import type { MirrorClient } from './mirrorClient.ts';
 
 /** 整库重建时每页向宿主请求的行数，与整库曲目的分页相同 */
 const REBUILD_PAGE = 2000;
-/** 增量读取时每批的句柄数。宿主读取一个约需 0.25 ms，200 个约需 50 ms */
-const TRACK_BATCH = 200;
 /** 一次对账中变化的曲目超过该数时整库重建，不再逐批读取 */
 const REBUILD_ABOVE = 3000;
 /** 一次同步最多对账的轮数。达到上限仍未追平，说明媒体库持续变化，稍后再同步 */
@@ -90,12 +89,6 @@ function defaultLocks(): MirrorLocks | null {
   const locks: LockManager | undefined =
     typeof navigator === 'undefined' ? undefined : navigator.locks;
   return locks ?? null;
-}
-
-function batches<T>(items: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let at = 0; at < items.length; at += size) out.push(items.slice(at, at + size));
-  return out;
 }
 
 function validRow(raw: unknown): MirrorTrack {
@@ -191,12 +184,13 @@ export function startMirrorSync(store: Store, deps: MirrorSyncDeps): LibraryMirr
   async function fetchRows(handles: readonly string[], grouping: string) {
     const rows: MirrorTrack[] = [];
     const missing: string[] = [];
-    for (const batch of batches(handles, TRACK_BATCH)) {
-      const answer = await settle(() => host.library.getTracks(batch));
+    await pacedBatches(handles, async (batch) => {
+      const answer = await settle(() => host.library.getTracks([...batch]));
       if (!answer || answer.success === false) throw new Error('宿主没有答复曲目行');
       rows.push(...(await withGroups(answer.tracks.map(validRow), grouping)));
       missing.push(...answer.missing);
-    }
+      return true;
+    });
     return { rows, missing };
   }
 

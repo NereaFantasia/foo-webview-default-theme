@@ -68,6 +68,8 @@ export interface AccountFavoritesService {
     kind: K,
     library?: boolean,
   ): Atom<AccountFavoritesRead<K>>;
+  /** 这个平台有条目正在读：第一次分页读、后台重读与手动刷新，收藏与云端媒体库合在一起 */
+  syncing(platform: MusicPlatform): Atom<boolean>;
   /**
    * 页面要这一类：没读过或读失败时分页读全，读过的先照旧给出、在后台重读。重读到的第一页与给出的条目开头一致、
    * 总数也相同时认定没变，不再往下读；否则读完整份换上。返回放手函数；都放手后在途的读取作废
@@ -228,6 +230,9 @@ export function startAccountFavorites(
       readonly reads: Reads;
       readonly library: Reads;
       readonly keys: PrimitiveAtom<Keys>;
+      /** 在途的条目读取数 */
+      readonly pending: PrimitiveAtom<number>;
+      readonly syncing: Atom<boolean>;
       generation: number;
       signedAs: string | null;
     }
@@ -267,10 +272,13 @@ export function startAccountFavorites(
   function entryOf(platform: MusicPlatform) {
     let entry = platforms.get(platform);
     if (!entry) {
+      const pending = atom(0);
       entry = {
         reads: idleReads(),
         library: idleReads(),
         keys: atom(NO_KEYS),
+        pending,
+        syncing: atom((get) => get(pending) > 0),
         generation: 0,
         signedAs: signedAs(platform),
       };
@@ -410,9 +418,13 @@ export function startAccountFavorites(
     library = false,
   ): Promise<boolean> {
     const record = wanted.get(wantKey(platform, kind, library));
-    return record
-      ? load(platform, kind, AbortSignal.any([lifetime.signal, record.round.signal]), full, library)
-      : Promise.resolve(true);
+    if (!record) return Promise.resolve(true);
+    const { pending } = entryOf(platform);
+    const signal = AbortSignal.any([lifetime.signal, record.round.signal]);
+    store.set(pending, store.get(pending) + 1);
+    return load(platform, kind, signal, full, library).finally(() =>
+      store.set(pending, store.get(pending) - 1),
+    );
   }
 
   /** 身份表里加上或去掉一项；还没读到身份表时不动 */
@@ -577,6 +589,7 @@ export function startAccountFavorites(
 
   return {
     read: (platform, kind, library) => readsOf(platform, library)[kind],
+    syncing: (platform) => entryOf(platform).syncing,
     want,
     retry,
     async refresh(platform, library) {

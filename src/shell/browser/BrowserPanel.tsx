@@ -37,10 +37,13 @@ const panesAtom = atom((get) => ({
 
 /**
  * 点在这些元素上不算点了面板外部。入口键：否则按下时先收起面板，随后的单击又把面板打开。
+ * 退出键：面板开着时退出要带到面板停的那一页，按下时先收起面板就带不过去。
  * 搜索下拉与应用的轻提示都经 Portal 挂在面板的组件树之外，点下拉里的建议、点提示上的「关闭」「重试」都不应收起面板
  */
 const exemptCompanions = (target: Element) =>
-  target.closest('[data-browse-key], [data-search-flyout], [data-app-toast]') !== null;
+  target.closest(
+    '[data-browse-key], [data-immersive-exit], [data-search-flyout], [data-app-toast]',
+  ) !== null;
 
 /**
  * 点击面板外部收起面板后，拦截随后的一次 click，使其不落到下层的场景元素上。

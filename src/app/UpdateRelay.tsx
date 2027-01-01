@@ -15,7 +15,7 @@ import {
   Subtract16Regular,
 } from '@fluentui/react-icons';
 import { useAtomValueRawSync, useSetAtom, useStore } from 'jotai/react';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useLayoutEffect } from 'react';
 import { windowShellKey } from '../host/windowShell.ts';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { briefNoticeAtom } from '../kit/briefNotice.ts';
@@ -60,6 +60,11 @@ function RelayOverlay({ relay }: { readonly relay: Extract<RelayStatus, { phase:
   const store = useStore();
   const titleId = useId();
   const steps = relaySteps(t, relay, theme, component);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute('data-update-relay', true);
+    return () => root.removeAttribute('data-update-relay');
+  }, []);
   useEffect(() => {
     windowShell.coverMaximizeButton(true);
     // 沉浸视图开着时也要求盖住，留给它自己撤
@@ -77,7 +82,6 @@ function RelayOverlay({ relay }: { readonly relay: Extract<RelayStatus, { phase:
       className={styles.root}
       tabIndex={-1}
       aria-labelledby={titleId}
-      data-update-relay
       onKeyDown={(event) => {
         // 不让 Esc 关掉，也不让页面的快捷键收到按键
         if (event.key === 'Escape') event.preventDefault();

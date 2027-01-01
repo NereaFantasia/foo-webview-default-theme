@@ -12,6 +12,12 @@ import { fontStyleOf, fontWeightOf } from '../kit/variableFont.ts';
 import { fontNameOf } from '../theme/fontStack.ts';
 import { LYRICS_ALIGN_ANCHORS, type LyricsAlignAnchor } from './lyricsMotion.ts';
 import type { LyricsView } from './lyricsSettings.ts';
+import {
+  LYRICS_DIM_RANGE,
+  LYRICS_REST_FADE_RANGE,
+  LYRICS_TRANSLATION_FADE_RANGE,
+  type LyricsFade,
+} from './lyricsFade.ts';
 
 export const LYRICS_OPTIMIZATIONS = [
   'normalizeSpaces',
@@ -47,6 +53,8 @@ export interface LyricsDisplay extends LyricsTypography {
   readonly fontSize: number;
   /** 歌词的水平对齐，通过每行的对唱标记实现，见 `alignLyricLines` */
   readonly align: LyricsAlign;
+  /** null 表示使用 AMLL 自身的淡显 */
+  readonly fade: LyricsFade | null;
   readonly autoSeek: boolean;
   readonly overscan: number;
   readonly backgroundLast: boolean;
@@ -73,6 +81,11 @@ export interface LyricsViewAppearance extends LyricsTypography {
   /** 存档字号。沉浸视图以 22 为缩放基准，实际字号由版式计算 */
   readonly fontSize: number;
   readonly align: LyricsAlign;
+  /** 变淡的百分比，含义见 `LyricsFade` */
+  readonly restFade: number;
+  readonly translationFade: number;
+  /** 显示歌词时背景压暗的百分比，只用于沉浸视图 */
+  readonly backdropDim: number;
   readonly backgroundLast: boolean;
   readonly positionMode: 'layout' | 'custom';
   readonly alignAnchor: LyricsAlignAnchor;
@@ -83,6 +96,7 @@ export const DEFAULT_LYRICS_DISPLAY: LyricsDisplay = {
   ...DEFAULT_LYRICS_TYPOGRAPHY,
   fontSize: 22,
   align: 'left',
+  fade: null,
   autoSeek: true,
   overscan: 300,
   backgroundLast: false,
@@ -126,6 +140,7 @@ export function parseLyricsDisplay(raw: unknown): LyricsDisplay {
       LYRICS_FONT_SIZE_RANGE.max,
     ),
     align: LYRICS_ALIGNS.find((value) => value === field(raw, 'align')) ?? d.align,
+    fade: d.fade,
     autoSeek: boolean(field(raw, 'autoSeek'), d.autoSeek),
     overscan: number(field(raw, 'overscan'), d.overscan, 0, 2000),
     backgroundLast: boolean(field(raw, 'backgroundLast'), d.backgroundLast),
@@ -244,6 +259,19 @@ export function parseLyricsViewAppearance(raw: unknown, view: LyricsView): Lyric
       view === 'immersive' ? (22 * LYRICS_SCALE_RANGE.max) / 100 : LYRICS_FONT_SIZE_RANGE.max,
     ),
     align: display.align,
+    restFade: number(
+      field(raw, 'restFade'),
+      50,
+      LYRICS_REST_FADE_RANGE.min,
+      LYRICS_REST_FADE_RANGE.max,
+    ),
+    translationFade: number(
+      field(raw, 'translationFade'),
+      25,
+      LYRICS_TRANSLATION_FADE_RANGE.min,
+      LYRICS_TRANSLATION_FADE_RANGE.max,
+    ),
+    backdropDim: number(field(raw, 'backdropDim'), 25, LYRICS_DIM_RANGE.min, LYRICS_DIM_RANGE.max),
     backgroundLast: display.backgroundLast,
     positionMode:
       view === 'immersive' && field(raw, 'positionMode') !== 'custom' ? 'layout' : 'custom',
@@ -303,6 +331,7 @@ export function startLyricsDisplay(
         ...get(DISPLAY_PREF.atom),
         fontSize: appearance.fontSize,
         align: appearance.align,
+        fade: { rest: appearance.restFade, translation: appearance.translationFade },
         backgroundLast: appearance.backgroundLast,
         translationFontSize: appearance.translationFontSize,
         showTranslation: appearance.showTranslation,
@@ -350,4 +379,6 @@ export function startLyricsDisplay(
   };
 }
 
-export const lyricsDisplayKey = serviceKey<ReturnType<typeof startLyricsDisplay>>('lyricsDisplay');
+export type LyricsDisplayService = ReturnType<typeof startLyricsDisplay>;
+
+export const lyricsDisplayKey = serviceKey<LyricsDisplayService>('lyricsDisplay');

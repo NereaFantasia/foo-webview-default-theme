@@ -8,6 +8,7 @@ import { startPluginController } from '../../plugin-update/controller.ts';
 import { digest } from '../../plugin-update/files.ts';
 import type { PluginPlan } from '../../plugin-update/plan.ts';
 import { preparePluginUpdate } from '../../plugin-update/prepare.ts';
+import { isNightlyPlugin } from '../../../src/kit/nightlyVersion.ts';
 import { INITIAL_TRUST, acceptRoot } from '../../../src/update/rootTrust.ts';
 import { verifyPluginRelease } from '../../../src/update/pluginRelease.ts';
 import {
@@ -17,9 +18,11 @@ import {
 import { publicSpki, signEnvelope } from '../../../scripts/release/signing.mjs';
 
 const keys = vi.hoisted<{ keyId: string; spki: string }[]>(() => []);
+const nightlyKeys = vi.hoisted<{ keyId: string; spki: string }[]>(() => []);
 vi.mock('../../../src/update/contract.ts', async (original) => ({
   ...(await original<typeof import('../../../src/update/contract.ts')>()),
   BUILT_IN_KEYS: keys,
+  NIGHTLY_KEYS: nightlyKeys,
 }));
 vi.mock('node:child_process', async (original) => ({
   ...(await original<typeof import('node:child_process')>()),
@@ -46,9 +49,10 @@ afterEach(async () => {
     await rm(path, { recursive: true, force: true });
   }
   keys.length = 0;
+  nightlyKeys.length = 0;
 });
 
-async function setup() {
+async function setup(version = '2.1.0') {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'wvu-controller-')));
   directories.push(base);
   const profile = join(base, 'profile');
@@ -63,12 +67,14 @@ async function setup() {
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   const signer = { keyId: 'plugin', privateKeyPem };
-  keys.push({ keyId: signer.keyId, spki: publicSpki(privateKeyPem) });
+  const nightly = isNightlyPlugin(version);
+  const trusted = nightly ? nightlyKeys : keys;
+  trusted.push({ keyId: signer.keyId, spki: publicSpki(privateKeyPem) });
   const signedRelease = await signEnvelope(
     JSON.stringify({
       format: 1,
       component: 'foo_ui_webview2',
-      version: '2.1.0',
+      version,
       arch: 'x64',
       updater: 1,
       profileCompatible: true,
@@ -91,7 +97,7 @@ async function setup() {
       channels: { stable: [] },
       plugins: [
         {
-          version: '2.1.0',
+          version,
           arch: 'x64',
           url: 'https://example.com/plugin.json',
           size: Buffer.byteLength(signedRelease),
@@ -101,12 +107,15 @@ async function setup() {
     }),
     [signer],
   );
-  const decision = await acceptRoot(INITIAL_TRUST, root, keys);
+  const decision = await acceptRoot(INITIAL_TRUST, root, trusted);
   if (decision.kind !== 'accepted') throw new Error('根清单未通过');
-  await writeFile(
-    join(template, 'state/update-state.json'),
-    JSON.stringify({ schema: 1, trust: decision.state, failures: {} }),
-  );
+  const { state } = decision;
+  const saveState = (trust: object) =>
+    writeFile(
+      join(template, 'state/update-state.json'),
+      JSON.stringify({ schema: 1, failures: {}, ...trust }),
+    );
+  await saveState(nightly ? { trust: INITIAL_TRUST, nightly: state } : { trust: state });
   const options = {
     directory: template,
     version: '0.2.0',
@@ -178,8 +187,40 @@ async function setup() {
     },
   };
   const prepared = (await controller.request('prepare', input)) as PluginTransactionStatus;
-  return { controller, options, input, prepared, child, directory, plan, text, signer, template };
+  return {
+    controller,
+    options,
+    input,
+    prepared,
+    child,
+    directory,
+    plan,
+    text,
+    signer,
+    template,
+    state,
+    saveState,
+  };
 }
+
+describe('组件的每日构建', () => {
+  it('按每日构建的清单准备；它的钥在正式版的清单里吊销后拒绝', async () => {
+    const env = await setup('2.5.0-nightly.2026123101');
+    expect(env.prepared).toMatchObject({
+      phase: 'prepared',
+      version: '2.5.0-nightly.2026123101',
+    });
+    const trust = { ...INITIAL_TRUST, revokedKeys: [env.signer.keyId] };
+    await env.saveState({ trust, nightly: env.state });
+    await expect(env.controller.request('prepare', env.input)).rejects.toThrow('未通过校验');
+  });
+
+  it('没有接受过每日构建的清单时不准备', async () => {
+    const env = await setup('2.5.0-nightly.2026123101');
+    await env.saveState({ trust: INITIAL_TRUST });
+    await expect(env.controller.request('prepare', env.input)).rejects.toThrow('可信更新状态');
+  });
+});
 
 describe('插件执行器交接', () => {
   it('清空 Node 环境后独立启动，ready 不会自动生成退出授权', async () => {

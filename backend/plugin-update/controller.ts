@@ -9,10 +9,11 @@ import {
   type PluginTransactionRef,
   type PluginTransactionStatus,
 } from '../../src/server/pluginProtocol.ts';
-import { BUILT_IN_KEYS } from '../../src/update/contract.ts';
+import { isNightlyPlugin } from '../../src/kit/nightlyVersion.ts';
+import { BUILT_IN_KEYS, NIGHTLY_KEYS } from '../../src/update/contract.ts';
 import { record } from '../../src/update/loaderContract.ts';
 import { verifyPluginRelease } from '../../src/update/pluginRelease.ts';
-import { acceptRoot, readTrustState } from '../../src/update/rootTrust.ts';
+import { acceptNightlyRoot, acceptRoot, readTrustState } from '../../src/update/rootTrust.ts';
 import { trimTransactions } from './cleanup.ts';
 import { atomic, canonical, digest, readBytes, readJson, samePath } from './files.ts';
 import { loadPlan, TERMINAL_PHASES } from './plan.ts';
@@ -139,11 +140,21 @@ export function startPluginController(options: ControllerOptions) {
       throw new Error('需要先处理上一笔插件更新');
     const state = await readJson(join(options.directory, 'state/update-state.json'));
     const trust = record(state) ? readTrustState(state.trust) : null;
-    if (!trust) throw new Error('缺少可信更新状态');
-    const root = await acceptRoot(trust, value.root, BUILT_IN_KEYS);
+    if (!record(state) || !trust) throw new Error('缺少可信更新状态');
+    // 每日构建的组件只列在每日构建的清单里，两份清单各有各的钥与序号
+    const nightly = isNightlyPlugin((await verifyPluginRelease(request.signedRelease)).version);
+    const known = nightly ? readTrustState(state.nightly) : trust;
+    if (!known) throw new Error('缺少每日构建的可信更新状态');
+    const root = nightly
+      ? await acceptNightlyRoot(known, trust, value.root, NIGHTLY_KEYS)
+      : await acceptRoot(known, value.root, BUILT_IN_KEYS);
     if (root.kind !== 'accepted') throw new Error('插件准备时根清单未通过校验');
-    const keys = BUILT_IN_KEYS.filter((key) => !root.state.revokedKeys.includes(key.keyId));
-    const release = await verifyPluginRelease(request.signedRelease, keys);
+    const { revokedKeys } = root.state;
+    const release = await verifyPluginRelease(
+      request.signedRelease,
+      BUILT_IN_KEYS.filter((key) => !revokedKeys.includes(key.keyId)),
+      NIGHTLY_KEYS.filter((key) => !revokedKeys.includes(key.keyId)),
+    );
     if (
       !root.payload.plugins.some(
         (item) =>

@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startBackend, type BackendServer } from '../server.ts';
 import {
@@ -59,6 +60,22 @@ async function start(prepare?: (directory: string) => Promise<void>, proxy?: Pro
 }
 
 describe('本地后端', () => {
+  it('声谱图独立路由可容纳最大图，校验身份并保留普通分析的请求上限', async () => {
+    const env = await start();
+    const key = 'a'.repeat(64);
+    const data = gzipSync(randomBytes(1280 * 2048 + 16)).toString('base64');
+    const post = (path: string, body: unknown, headers: Record<string, string> = env.headers) =>
+      fetch(env.url + path, { method: 'POST', headers, body: JSON.stringify(body) });
+    expect((await post('/spectrogram/stats', {}, {})).status).toBe(403);
+    expect((await post('/analysis/put', { key, data })).status).toBe(413);
+    expect((await post('/spectrogram/put', { key, data })).status).toBe(200);
+    const read = await post('/spectrogram/get', { key });
+    expect(await read.json()).toEqual({ data });
+    expect((await post('/spectrogram/put', { key, data: 'x'.repeat(3_700_000) })).status).toBe(413);
+    expect((await post('/spectrogram/clear', {})).status).toBe(200);
+    expect(await (await post('/spectrogram/stats', {})).json()).toEqual({ count: 0, bytes: 0 });
+  });
+
   it('专辑查找记录经接口存取，不带令牌或格式不对时拒绝', async () => {
     const env = await start();
     const post = (action: string, body: unknown, headers: Record<string, string> = env.headers) =>

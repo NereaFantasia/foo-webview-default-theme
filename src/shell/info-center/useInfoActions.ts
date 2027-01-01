@@ -54,7 +54,7 @@ export function useInfoActions(): (kind: InfoKind) => readonly InfoAction[] {
     run: () => service.restartForUpdate(kind),
   });
   const recheck: InfoAction = { label: 'info.retry', run: () => service.retry() };
-  const plugin = settings('info.viewPlugin', 'about');
+  const plugin = settings('info.viewPlugin', 'update');
   const pluginPage = page('update.openPluginReleases', PLUGIN_RELEASES_PAGE);
   const themePage = page('update.openReleases', THEME_RELEASES_PAGE);
   const actions: Readonly<Record<InfoKind, readonly InfoAction[]>> = {

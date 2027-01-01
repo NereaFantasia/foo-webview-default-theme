@@ -1,11 +1,12 @@
-/* 高 36、圆角 18，1px 的描边画在盒子里面，键离描边内侧四周都是 2、彼此隔 2 */
+/* 高 36、两端半圆，1px 的描边画在盒子里面，键离描边内侧四周都是 2、彼此隔 2。
+   高由 `--nav-key-size` 改，里面的键与圆键跟着变 */
 .capsule {
   box-sizing: border-box;
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--spacingHorizontalXXS);
-  height: 36px;
+  height: var(--nav-key-size, 36px);
   padding: calc(var(--spacingVerticalXXS) + var(--strokeWidthThin))
     calc(var(--spacingHorizontalXXS) + var(--strokeWidthThin));
   border-radius: var(--borderRadiusCircular);
@@ -20,8 +21,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: var(--nav-key-size, 36px);
+  height: var(--nav-key-size, 36px);
   border-radius: var(--borderRadiusCircular);
   backdrop-filter: var(--capsule-filter);
   pointer-events: auto;

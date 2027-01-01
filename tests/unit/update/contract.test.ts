@@ -120,9 +120,18 @@ describe('readRootPayload', () => {
       return reading.kind === 'ok' ? reading.payload.plugins : 'invalid';
     };
     expect(read(undefined)).toEqual([]);
-    expect(read([plugin])).toEqual([plugin]);
+    const nightly = { ...plugin, version: '2.5.0-nightly.2026123101' };
+    expect(read([plugin, nightly])).toEqual([plugin, nightly]);
     expect(
-      read([plugin, { ...plugin, arch: 'arm64' }, { ...plugin, version: '2.1' }, '不是对象']),
+      read([
+        plugin,
+        { ...plugin, arch: 'arm64' },
+        ...['2.1', '2.1.0-rc.1', '02.5.0-nightly.2026123101'].map((version) => ({
+          ...plugin,
+          version,
+        })),
+        '不是对象',
+      ]),
     ).toEqual([plugin]);
     expect(read('不是数组')).toEqual([]);
   });

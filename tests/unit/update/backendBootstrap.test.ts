@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { atom, createStore } from 'jotai/vanilla';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startBackendBootstrap } from '../../../src/update/backendBootstrap.ts';
 import type { PlatformHints } from '../../../src/update/nodeRuntime.ts';
 import {
@@ -13,6 +13,10 @@ import { zipEntries } from '../../../scripts/release/zip.mjs';
 import { templateFiles, toBase64 } from '../../../src/update/templateFiles.ts';
 import { installTemplateHost, TEMPLATE_DIRECTORY } from '../../fixtures/templateHost.ts';
 import type { BackendLaunch } from '../../../src/server/backendConnection.ts';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function setup(enabled = true, platform: PlatformHints | null = null) {
   const env = installTemplateHost();
@@ -95,6 +99,8 @@ async function setup(enabled = true, platform: PlatformHints | null = null) {
     return { success: true, processId: 123 };
   });
   const failed = atom(false);
+  /** 接下来几次新装用的目录后缀，用完后都是 abc123 */
+  const suffixes: string[] = [];
   const connect = vi.fn(async (target: BackendLaunch) => ({
     ...target,
     protocol: 1 as const,
@@ -119,14 +125,14 @@ async function setup(enabled = true, platform: PlatformHints | null = null) {
             ),
         },
       },
-      suffix: () => 'abc123',
+      suffix: () => suffixes.shift() ?? 'abc123',
       pause: async () => {},
       readLocal: async (relative) => new Uint8Array(env.files.get(relative) ?? []),
       platform: async () => platform,
     },
   );
   onTestFinished(() => service.dispose());
-  return { ...env, store, startup, service, connect, failed, routes };
+  return { ...env, store, startup, service, connect, failed, routes, suffixes };
 }
 
 describe('当前版本后端补装', () => {
@@ -168,6 +174,56 @@ describe('当前版本后端补装', () => {
     env.routes.clear();
     await env.service.retry();
     expect(env.store.get(env.service.status).phase).toBe('ready');
+  });
+
+  const NODE = 'rt/node-24.16.0-x64_abc123/node.exe';
+
+  it('已装好时不自检就连接', async () => {
+    const env = await setup();
+    env.store.set(confirmedStartupAtom, env.startup);
+    await env.service.retry();
+    const checks = env.host.callsTo('shell.spawn').length;
+    await env.service.retry();
+    expect(env.connect).toHaveBeenCalledTimes(2);
+    expect(env.host.callsTo('shell.spawn')).toHaveLength(checks);
+  });
+
+  it('连不上时核对文件：损坏的重装后再连，完好的报原来的原因', async () => {
+    const env = await setup();
+    env.store.set(confirmedStartupAtom, env.startup);
+    await env.service.retry();
+
+    env.connect.mockRejectedValueOnce(new Error('本地后端启动失败'));
+    await env.service.retry();
+    expect(env.connect).toHaveBeenCalledTimes(2);
+    expect(env.store.get(env.service.status)).toMatchObject({
+      phase: 'failed',
+      detail: '本地后端启动失败',
+    });
+
+    env.files.set(NODE, new Uint8Array([9]));
+    env.suffixes.push('def456', 'def456');
+    env.connect.mockRejectedValueOnce(new Error('无法启动本地后端'));
+    await env.service.retry();
+    expect(env.store.get(env.service.status).phase).toBe('ready');
+    expect(env.connect.mock.lastCall?.[0].executable).toContain('node-24.16.0-x64_def456');
+  });
+
+  it('连上之后核对出损坏的运行时，这次照常使用，下次启动重装', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const env = await setup();
+    env.store.set(confirmedStartupAtom, env.startup);
+    await env.service.retry();
+    env.files.set(NODE, new Uint8Array([9]));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(() =>
+      expect(env.text('rt/node-24.16.0-x64_abc123/installed.json')).toBe('{}'),
+    );
+    expect(env.store.get(env.service.status).phase).toBe('ready');
+
+    env.suffixes.push('def456', 'def456');
+    await env.service.retry();
+    expect(env.connect.mock.lastCall?.[0].executable).toContain('node-24.16.0-x64_def456');
   });
 
   it('后端巡检恢复后，「连接已中断」换回中断前的就绪状态', async () => {

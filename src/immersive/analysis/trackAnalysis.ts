@@ -2,6 +2,9 @@ import type { Track } from 'foo-webview-sdk';
 import { atom, type Atom, type PrimitiveAtom } from 'jotai/vanilla';
 import { log } from '../../diagnostics/eventLog.ts';
 import { rejectionCode } from '../../diagnostics/hostFailures.ts';
+import type { OnlineAnalysis } from '../../host/onlineAnalysis.ts';
+import { trackOrigin } from '../../host/trackOrigin.ts';
+import { onlineRefOf } from '../../playback/onlineTracks.ts';
 import { currentTrackAtom } from '../../playback/playback.ts';
 import { analysisTrack, audioKeyOf } from '../../playback/audioMix.ts';
 import type { AudioMix } from '../../server/musicMix.ts';
@@ -10,6 +13,7 @@ import { serviceKey } from '../../kit/serviceKey.ts';
 import type { Store } from '../../kit/store.ts';
 import type { BeatTrack } from '../tempo/beatTracker.ts';
 import { createDrumAnalysis } from './drumAnalysis.ts';
+import { createProgressiveDrums } from './progressiveDrums.ts';
 import { WAVEFORM_RESOLUTION } from '../waveform/fullWaveform.ts';
 import {
   BANDS,
@@ -105,6 +109,8 @@ export interface TrackAnalysisOptions {
   /** 结果写到哪里，缺省是 `trackAnalysisAtom`。同时启动两份时各给各的 */
   state?: PrimitiveAtom<TrackAnalysisModel>;
   cache?: ResultCache<AnalysisResult>;
+  /** 仅当前播放的共享分析需要跟随播放位置。其他曲目的读取不使用播放器进度 */
+  playback?: { mode: Atom<OnlineAnalysis>; whole: Atom<boolean> };
   deps?: TrackAnalysisDeps;
 }
 
@@ -131,7 +137,14 @@ const sharedState = createAnalysisState();
 // 按 store 记录进行中的离线渲染。离线渲染无法中断，退出视图后重新进入也须等它结束。渲染完成即删除记录，不缓存音频
 const renderingByStore = new WeakMap<Store, Promise<BandSignals | void>>();
 
-export const trackAnalysisAtom: Atom<TrackAnalysisModel> = atom((get) => get(sharedState));
+/** 平台的逐拍时间线只供当前播放使用，整轨缓存始终存本机分析结果 */
+export const platformBeatTrackAtom = atom<BeatTrack | null>(null);
+
+export const trackAnalysisAtom: Atom<TrackAnalysisModel> = atom((get) => {
+  const state = get(sharedState);
+  const beats = get(platformBeatTrackAtom);
+  return beats ? { ...state, beats } : state;
+});
 
 /** 在线曲目的时长可能先由播放状态给出，随后才补进曲目信息。只给正在播放的曲目补时长 */
 export const playingAnalysisTrackAtom = atom((get) => {
@@ -171,6 +184,7 @@ export function startTrackAnalysis(
     source,
     wanted,
     cache,
+    playback,
     track = playingAnalysisTrackAtom,
     state: stateAtom = sharedState,
   } = options;
@@ -189,7 +203,7 @@ export function startTrackAnalysis(
   let last: Result | null = null;
   let awaitingDuration = false;
   // 上一次处理的输入，尚未处理时为 null
-  let input: { key: string; want: boolean } | null = null;
+  let input: { key: string; want: boolean; mode?: OnlineAnalysis; handle?: string } | null = null;
 
   function stop(): void {
     token += 1;
@@ -228,21 +242,50 @@ export function startTrackAnalysis(
       store.set(stateAtom, modelOf('failed', null));
       return;
     }
+    const mode =
+      playback && trackOrigin(current.path) === 'online' ? store.get(playback.mode) : null;
+    if (mode === 'off') {
+      inflight = null;
+      store.set(stateAtom, modelOf('idle', null));
+      return;
+    }
     const { duration, sampleRate: rate } = current;
     const energies = createEnergies(duration, ANALYSIS_SAMPLE_RATE);
     const percussion = createDrumAnalysis(controller.signal);
+    const renderPiece = (audio: AudioBuffer) => renderingStep(render(audio));
+    const progress =
+      playback && onlineRefOf(current.path)?.platform === 'am'
+        ? createProgressiveDrums(
+            {
+              store,
+              whole: mode === 'segments' ? playback.whole : atom(true),
+              duration,
+              windows: WAVEFORM_RESOLUTION,
+              track: current,
+              source: from,
+              signal: controller.signal,
+              render: renderPiece,
+              publish(drums) {
+                if (id === token)
+                  store.set(stateAtom, { status: 'loading', bands: null, beats: null, drums });
+              },
+            },
+            percussion,
+          )
+        : null;
     let details: DrumHits | undefined;
     let workerBeats: BeatTrack | null | undefined;
     let result: WaveformBands | null;
     try {
       result = await analyseSegments(
-        (range) => from(current, range, controller.signal),
+        progress?.read ?? ((range) => from(current, range, controller.signal)),
         duration,
         WAVEFORM_RESOLUTION,
         {
           ...segmentDeps,
+          segments: progress?.segments,
           isCurrent: () => id === token,
-          render: (audio) => renderingStep(render(audio)),
+          render: renderPiece,
           onSegment: async (signals, piece, start, end) => {
             if (!energies) return;
             const { sampleRate } = piece.audio;
@@ -252,6 +295,7 @@ export function startTrackAnalysis(
               if (id !== token) return;
             }
             await renderingStep(percussion.add(piece, start, end));
+            if (progress && id === token) await progress.accept(piece, start, end, energies);
           },
         },
       );
@@ -273,6 +317,7 @@ export function startTrackAnalysis(
       log.warn('host', 'analysis.failed', { code: rejectionCode(error), rate });
       result = null;
     } finally {
+      progress?.dispose();
       percussion.dispose();
     }
     if (id !== token) return;
@@ -293,7 +338,7 @@ export function startTrackAnalysis(
       }
     }
     if (id !== token) return;
-    const ms = Math.round(performance.now() - startedAt);
+    const ms = Math.round(performance.now() - startedAt - (progress?.waitingMs ?? 0));
     if (ms >= SLOW_ANALYSIS_MS) log.warn('host', 'analysis.slow', { ms, rate });
     const drums = result && energies ? drumHits(energies, details) : null;
     const computed = { key, bands: result, beats: beatTrack, drums };
@@ -308,9 +353,20 @@ export function startTrackAnalysis(
     const track = store.get(trackAtom);
     const key = audioKeyOf(track);
     const want = store.get(playbackConnectedAtom) && store.get(wanted);
+    const online = playback && track && trackOrigin(track.path) === 'online';
+    const mode = online ? store.get(playback.mode) : undefined;
+    const handle = online ? track.handle : undefined;
     const durationReady = awaitingDuration && (track?.duration ?? 0) > 0;
-    if (input && input.key === key && input.want === want && !durationReady) return;
-    input = { key, want };
+    if (
+      input?.key === key &&
+      input.want === want &&
+      input.mode === mode &&
+      input.handle === handle &&
+      !durationReady
+    )
+      return;
+    if ((input?.mode !== mode || input?.handle !== handle) && !last?.bands) last = null;
+    input = { key, want, mode, handle };
     awaitingDuration = false;
     if (!source || unavailable) return;
     stop();
@@ -344,6 +400,7 @@ export function startTrackAnalysis(
     store.sub(playbackConnectedAtom, follow),
     store.sub(wanted, follow),
   ];
+  if (playback) offs.push(store.sub(playback.mode, follow));
   follow();
 
   return {

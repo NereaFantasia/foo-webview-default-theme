@@ -31,6 +31,7 @@ import { dragTracks } from '../../trackDrag.ts';
 import { TrackMenu } from '../../TrackMenu.tsx';
 import { useViewControlStyles } from '../../../theme/controlStyles.ts';
 import { useArtists } from '../artistsContext.ts';
+import { FACT_GAP } from '../../../kit/factGap.ts';
 
 export interface ArtistTopRow {
   readonly title: string;
@@ -168,7 +169,7 @@ export function ArtistTopTracks({
                               tabIndex={-1}
                             />
                           )}
-                          {albumName && year && ' · '}
+                          {albumName && year && FACT_GAP}
                           {year}
                         </>
                       ) : undefined

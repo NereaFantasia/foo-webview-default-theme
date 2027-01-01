@@ -1,3 +1,4 @@
+import { isNightlyPlugin } from '../kit/nightlyVersion.ts';
 import { PLUGIN_COMPONENT, compareVersions, satisfies, type Candidate } from './contract.ts';
 
 export interface FailedRelease {
@@ -33,12 +34,15 @@ export type ReleaseChoice =
       readonly limit: SelectionLimit | null;
       /** limit 为 plugin 时，最新版要求的插件版本范围。 */
       readonly pluginRange: string | null;
+      /** 从每日构建换回正式版，版本号可能更低 */
+      readonly rollback?: true;
     }
   | {
       readonly kind: 'blocked';
       readonly latest: string;
       readonly limit: SelectionLimit;
       readonly pluginRange: string | null;
+      readonly rollback?: true;
     };
 
 function limitOf(candidate: Candidate, context: SelectionContext): SelectionLimit | null {
@@ -64,12 +68,21 @@ function offered(candidates: readonly Candidate[], context: SelectionContext): C
     .sort((a, b) => compareVersions(b.version, a.version) ?? 0);
 }
 
-/** 从每日构建换回正式版时能装的最高版本，不看它是否比当前版本低；没有时答 null。 */
+/**
+ * 从每日构建换回正式版时能装的最高版本，不看它是否比当前版本低；没有时答 null
+ *
+ * 组件也是每日构建时要先换回组件：0.5.2 及更早的主题不认识这种组件，先换主题会使组件更新一直失败
+ */
 export function selectRollback(
   stable: readonly Candidate[],
   context: SelectionContext,
-): Candidate | null {
-  return offered(stable, context).find((candidate) => limitOf(candidate, context) === null) ?? null;
+): ReleaseChoice | null {
+  const candidate = offered(stable, context).find((item) => limitOf(item, context) === null);
+  if (!candidate) return null;
+  const common = { latest: candidate.version, pluginRange: null, rollback: true } as const;
+  return isNightlyPlugin(context.plugin)
+    ? { kind: 'blocked', limit: 'plugin', ...common }
+    : { kind: 'install', candidate, limit: null, ...common };
 }
 
 /** 每次只升一步，从不降级：选中版本确认之后，下一次检查再看能不能继续升。 */

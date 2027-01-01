@@ -57,8 +57,8 @@ export interface CapsuleClassicProps {
 
 /**
  * 药丸形胶囊：内容卡窄于矩形版式的下限时各档都用它（矩形版式见 `CapsuleRect`、`CapsuleLcd`）。
- * 左端是圆形封面（按下进入沉浸视图），中间是曲名与艺人、专辑（`TrackByline`）两行。中档曲名后面跟着星级，
- * 再是音质标记：本地曲目是格式标记（`FormatBadge`），在线曲目是音质键。右边是播放控制组（含顺序键）与
+ * 左端是圆形封面（按下进入沉浸视图），中间是曲名与艺人、专辑（`TrackByline`）两行。中档曲名后面是音质标记：
+ * 本地曲目是格式标记（`FormatBadge`），在线曲目是音质键；署名后面是星级或收藏键。右边是播放控制组（含顺序键）与
  * 「音量、⋯」两组。中档宽 680（641–1007 宽 600），高 64；小档宽 480，高 56，封面 44，不放星级、音质标记与收藏键。
  * 卡片窄到放不下时撑满卡宽
  *
@@ -110,8 +110,6 @@ export function CapsuleClassic({ size, visible, autoHidden, attach }: CapsuleCla
       <div ref={text} className={`${styles.text} ${styles.soft}`}>
         <div className={styles.titleRow}>
           <NowPlayingTitle className={styles.title} track={track} mv={labels} />
-          {labels && display.rating && <NowPlayingRating size="compact" track={track} />}
-          {labels && <NowPlayingFavorite path={track?.path} />}
           {labels &&
             (track && trackOrigin(track.path) === 'online' ? (
               <QualityButton track={track} {...QUALITY_FOCUS} />
@@ -119,7 +117,15 @@ export function CapsuleClassic({ size, visible, autoHidden, attach }: CapsuleCla
               track && <FormatBadge track={track} reading={format} size="small" />
             ))}
         </div>
-        <TrackByline pointerOnly className={styles.byline} track={track} />
+        <div className={styles.subRow}>
+          <TrackByline pointerOnly className={styles.byline} track={track} />
+          {labels && (
+            <span className={styles.marks}>
+              {display.rating && <NowPlayingRating size="compact" track={track} />}
+              <NowPlayingFavorite path={track?.path} />
+            </span>
+          )}
+        </div>
       </div>
       <div className={`${styles.controls} ${styles.soft}`}>
         <PlaybackControls />

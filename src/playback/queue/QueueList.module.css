@@ -141,7 +141,7 @@
   background: var(--colorNeutralBackgroundAlpha);
 }
 
-.placeholderText span + span {
+.placeholderText > :last-child {
   width: 50%;
 }
 

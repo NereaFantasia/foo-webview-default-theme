@@ -3,6 +3,8 @@
  * 字段照常忽略；读不懂的根清单格式或更高的更新器要求一律转为手动更新。
  */
 
+import { isNightlyPlugin } from '../kit/nightlyVersion.ts';
+
 /** 根清单的唯一地址，发出去以后永不改动。 */
 export const ROOT_URL =
   'https://cnb.cool/foo-ui-webview2/default-theme/-/git/raw/main/manifest.json';
@@ -37,7 +39,7 @@ export const BUILT_IN_KEYS: readonly PublishedKey[] = [
   },
 ];
 /**
- * 每日构建清单的公钥，只验那一份清单，不能签发正式版与组件。泄露时在正式版的根清单里吊销它。
+ * 每日构建的公钥，只验那一份清单与组件的每日构建，不能签发正式版。泄露时在正式版的根清单里吊销它。
  */
 export const NIGHTLY_KEYS: readonly PublishedKey[] = [
   {
@@ -174,6 +176,14 @@ export function isStableVersion(text: unknown): text is string {
   return typeof text === 'string' && text.length <= 48 && STABLE_PATTERN.test(text);
 }
 
+/** 组件另有每日构建，写法见 `isNightlyPlugin` */
+export function isPluginVersion(text: unknown): text is string {
+  return (
+    isStableVersion(text) ||
+    (typeof text === 'string' && isNightlyPlugin(text) && version(text) !== null)
+  );
+}
+
 function range(text: unknown): text is string {
   return typeof text === 'string' && text.startsWith('>=') && isStableVersion(text.slice(2));
 }
@@ -266,7 +276,7 @@ function strings(value: unknown, valid: (item: unknown) => item is string): stri
 }
 
 function pluginCandidate(value: unknown): PluginCandidate | null {
-  if (!record(value) || !isStableVersion(value.version)) return null;
+  if (!record(value) || !isPluginVersion(value.version)) return null;
   if (value.arch !== 'x64' && value.arch !== 'x86') return null;
   const file = releaseFile(value, MAX_PLUGIN_RELEASE_BYTES);
   return file ? { ...file, version: value.version, arch: value.arch } : null;

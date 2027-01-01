@@ -16,11 +16,6 @@
   gap: var(--spacingHorizontalS);
 }
 
-.logo {
-  width: 20px;
-  height: 20px;
-}
-
 /* 卸载对话框的正文：说明、勾选框与失败原因自上而下 */
 .content {
   display: flex;

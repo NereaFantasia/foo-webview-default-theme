@@ -108,9 +108,9 @@ describe('paperScale', () => {
   test('stageQualityLine：位深、码率、采样率与编码方式一行写完，缺哪项去哪项，都缺给空串', () => {
     expect(
       stageQualityLine({ bitDepth: '16', bitrate: 955, sampleRate: 44100, encoding: 'lossless' }),
-    ).toBe('16-bit / ~955kbps / 44.1kHz · lossless');
+    ).toBe('16-bit / ~955kbps / 44.1kHz / lossless');
     expect(stageQualityLine({ bitrate: 320, sampleRate: 44100, encoding: 'lossy' })).toBe(
-      '~320kbps / 44.1kHz · lossy',
+      '~320kbps / 44.1kHz / lossy',
     );
     expect(stageQualityLine({ bitDepth: '24', sampleRate: 96000 })).toBe('24-bit / 96kHz');
     expect(stageQualityLine({ encoding: 'lossless' })).toBe('lossless');

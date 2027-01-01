@@ -75,7 +75,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await trigger.click();
     const viewer = page.getByRole('dialog', { name: 'Queen' });
     await expect(viewer).toBeVisible();
-    await expect(viewer.getByText('本地艺人图片 · Early')).toBeVisible();
+    await expect(viewer.getByText('本地艺人图片：Early')).toBeVisible();
     const image = viewer.locator('img').first();
     expect(
       await image.evaluate(
@@ -87,11 +87,11 @@ for (const colorScheme of ['dark', 'light'] as const) {
     const titlebar = await page.locator('[data-titlebar]').boundingBox();
     expect((await viewer.boundingBox())?.y).toBe(titlebar?.height);
     await page.keyboard.press('End');
-    await expect(viewer.getByText('本地艺人图片 · Later')).toBeVisible();
+    await expect(viewer.getByText('本地艺人图片：Later')).toBeVisible();
     await page.keyboard.press('Home');
-    await expect(viewer.getByText('本地艺人图片 · Early')).toBeVisible();
+    await expect(viewer.getByText('本地艺人图片：Early')).toBeVisible();
     await page.keyboard.press('ArrowRight');
-    await expect(viewer.getByText('本地艺人图片 · Later')).toBeVisible();
+    await expect(viewer.getByText('本地艺人图片：Later')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(viewer).toHaveCount(0);
     await expect(trigger).toBeFocused();

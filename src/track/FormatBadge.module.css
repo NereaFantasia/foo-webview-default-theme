@@ -1,81 +1,148 @@
-/* 两种尺寸的字号、行高、内边距、斜边宽度与规格文字不同，用途见 `FormatBadgeProps.size` */
+/* Archivo 斜体最宽、最粗的一档，只含 ASCII 字符。声明整段字重，免得浏览器再合成一次粗体 */
+@font-face {
+  font-family: 'Archivo Wordmark';
+  font-display: block;
+  font-weight: 100 900;
+  src: url('./archivo-wordmark.woff2') format('woff2');
+}
+
+/* 字标的各项尺寸都由大写字母高推出，比例取自字体：大写字母高 0.688em，竖笔宽 0.247em */
 .badge {
+  --cap-height: 12px;
+  --mark-size: calc(var(--cap-height) / 0.688);
+  --stem: calc(var(--mark-size) * 0.247);
+  --mark-gap: calc(var(--cap-height) * 0.155);
+  /* 字体自身的倾斜角，斜条与规格跟它平行 */
+  --lean: -10deg;
+  --badge-height: 20px;
+  --spec-size: 12px;
+  /* Bahnschrift 的大写字母高 */
+  --spec-cap: calc(var(--spec-size) * 0.71);
+
   display: inline-flex;
   flex: none;
   align-items: center;
+  box-sizing: border-box;
+  height: var(--badge-height);
+  column-gap: var(--spacingHorizontalSNudge);
   white-space: nowrap;
 }
 
-/* 曲名放不下时先收规格文字，再截曲名：标记比曲名先收窄，规格文字放不下就换到第二行，被固定的高度裁掉 */
+/* 曲名放不下时先收规格，再截曲名：规格放不下就换到第二行，被固定的高度裁掉 */
 .badge[data-size='small'] {
   flex: 0 9999 auto;
   flex-wrap: wrap;
-  box-sizing: border-box;
   min-width: min-content;
-  height: 16px;
   overflow: hidden;
-  --badge-pad: var(--spacingHorizontalXS);
-  --badge-slant: 4px;
-  column-gap: var(--spacingHorizontalXS);
-  font-size: var(--fontSizeBase100);
-  line-height: 14px;
 }
 
 .badge[data-size='medium'] {
-  --badge-pad: var(--spacingHorizontalSNudge);
-  --badge-slant: 5px;
-  column-gap: var(--spacingHorizontalSNudge);
-  font-size: 11px;
-  line-height: 18px;
+  --cap-height: 15px;
+  --badge-height: 24px;
+  --spec-size: 14px;
 }
 
-/* 描边画在这一层，只画一次；`overflow` 裁剪使金块的右侧圆角与外框一致。
-   描边与文字的颜色可由外层的 `--format-badge-line`、`--format-badge-text` 改写 */
-.tag {
+/* 说明文字可能是中文，字面比大写字母高 */
+.badge[data-label] {
+  --cap-height: 10px;
+}
+
+/* 字标与规格都占满高度，离底边一样远，两者的基线才对得齐。右边让出斜体伸出去的部分 */
+.mark,
+.detail {
   display: inline-flex;
+  flex: none;
+  align-items: flex-end;
   box-sizing: border-box;
-  overflow: hidden;
-  border: var(--strokeWidthThin) solid var(--format-badge-line, var(--line));
-  border-radius: var(--borderRadiusMedium);
+  height: var(--badge-height);
+  padding-block-end: var(--spacingVerticalXS);
+}
+
+/* 颜色可由外层的 `--format-badge-text` 改写 */
+.mark {
+  padding-inline-end: calc(var(--mark-size) * 0.07);
+  color: var(--format-badge-text, var(--text-primary));
+}
+
+.badge:is([data-label], [data-grade='128k']) .mark {
   color: var(--format-badge-text, var(--text-secondary));
-  font-weight: var(--fontWeightSemibold);
 }
 
-.badge[data-hires] .tag {
-  border-color: color-mix(in srgb, var(--colorPaletteMarigoldBorder2) 70%, transparent);
+/* 金色只给 Hi-Res，与平台徽章的一致 */
+.badge[data-grade='flac24bit'] .mark {
+  color: var(
+    --format-badge-text,
+    color-mix(
+      in srgb,
+      var(--colorPaletteMarigoldForeground1) 45%,
+      var(--colorPaletteMarigoldForeground2)
+    )
+  );
 }
 
-.codec {
-  display: flex;
-  align-items: center;
-  padding: 0 var(--badge-pad);
+.name,
+.detail > span {
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
 }
 
-/* 金块左边斜切，斜边就是它与编码框的交界。两侧内边距各加斜边宽度的一半，使文字到斜边中线的距离等于普通内边距 */
-.codec:has(+ .tier) {
-  padding-inline-end: calc(var(--badge-pad) + var(--badge-slant) / 2);
+.name {
+  font-family: 'Archivo Wordmark', var(--fontFamilyBase);
+  font-size: var(--mark-size);
+  font-weight: var(--fontWeightBold);
 }
 
-.tier {
-  display: flex;
-  align-items: center;
-  margin-inline-start: calc(var(--badge-slant) * -1);
-  padding: 0 var(--badge-pad) 0 calc(var(--badge-pad) + var(--badge-slant) / 2);
-  background: color-mix(in srgb, var(--colorPaletteMarigoldBackground2) 85%, transparent);
-  clip-path: polygon(var(--badge-slant) 0, 100% 0, 100% 100%, 0 100%);
-  color: var(--colorPaletteMarigoldForeground2);
+/* 与大写字母同高，与首字母的左边平行。宽度依次是竖笔的四分之一、一半、四分之三，首字母的竖笔接成第四道；字的左侧留白从间隔里扣掉 */
+.stripes {
+  display: inline-flex;
+  column-gap: var(--mark-gap);
+  height: var(--cap-height);
+  margin-inline-end: calc(var(--mark-gap) - var(--mark-size) * 0.028);
+  transform: skewX(var(--lean));
+  transform-origin: 0 100%;
+}
+
+/* A 的左边线约斜 33 度，脚伸出字框 0.038em：斜条改为与这条边平行。斜得多显得细而密，宽度与间隔各放宽一成 */
+.stripes[data-lead='A'] {
+  --lean: -33.4deg;
+  --stem: calc(var(--mark-size) * 0.277);
+  --mark-gap: calc(var(--cap-height) * 0.17);
+
+  margin-inline-end: calc(var(--mark-gap) + var(--mark-size) * 0.038);
+}
+
+.stripes > span {
+  width: calc(var(--stem) * 0.25);
+  background: currentColor;
+  opacity: 0.3;
+}
+
+.stripes > :nth-child(2) {
+  width: calc(var(--stem) * 0.5);
+  opacity: 0.55;
+}
+
+.stripes > :nth-child(3) {
+  width: calc(var(--stem) * 0.75);
+  opacity: 0.8;
 }
 
 .detail {
+  padding-inline-end: calc(var(--spec-cap) * 0.18);
   color: var(--text-secondary);
-  font-weight: var(--fontWeightRegular);
+  font-family: Bahnschrift, var(--fontFamilyBase);
+  font-size: var(--spec-size);
   font-variant-numeric: tabular-nums;
+  transform: skewX(var(--lean));
+  transform-origin: 0 calc(100% - var(--spacingVerticalXS));
 }
 
-.badge[data-size='small'] .detail {
-  color: var(--text-muted);
-}
-
-.badge[data-size='medium'] .detail {
-  font-size: 12px;
+/* 斜杠自带的斜度与字不同，藏起字形，画一道与字平行的细线 */
+.detail > .slash {
+  width: var(--strokeWidthThin);
+  height: var(--spec-cap);
+  margin-inline: var(--spacingHorizontalXS);
+  overflow: hidden;
+  background: var(--text-muted);
+  text-indent: 100%;
 }

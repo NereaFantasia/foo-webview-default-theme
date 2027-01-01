@@ -42,6 +42,7 @@ import {
 import { OnlineVideoListTile, OnlineVideoTrackTile } from './OnlineVideoTiles.tsx';
 import { useOnlineDrag } from './useOnlineDrag.ts';
 import { FavoriteStarMark } from '../../../track/TitleMarks.tsx';
+import { FACT_GAP } from '../../../kit/factGap.ts';
 
 /** 最佳匹配按最大一档的边长取图，CSS 像素 */
 const BEST_ART = 176;
@@ -100,7 +101,8 @@ function OnlineBestCard({
     ),
     dataset: { 'data-online-best': best.kind },
   };
-  const line = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+  const line = (parts: readonly (string | null | undefined)[]) =>
+    parts.filter(Boolean).join(FACT_GAP);
   if (best.kind === 'track') {
     const { item } = best;
     const song = musicTrackLinks(item).song?.ref;
