@@ -2,8 +2,9 @@ import { REDUCED_MOTION_MS } from '../../motion/timing.ts';
 import type { LyricsClockFace } from '../lyricsDriver.ts';
 import { depthMotion, sweepWords } from './depthMotion.ts';
 import { focusSegmentAt, focusSegmentsOf, type FocusCue, type FocusSegment } from './focusCues.ts';
+import { playDots } from './focusDots.ts';
 import { buildLine, element, fitWords, type FocusLine } from './focusLine.ts';
-import type { FocusMotion } from './focusMotion.ts';
+import { retireWords, type FocusMotion } from './focusMotion.ts';
 import { stageMotion } from './stageMotion.ts';
 import styles from './FocusLyrics.module.css';
 
@@ -31,12 +32,24 @@ const stillMotion: FocusMotion = {
     }).finished,
 };
 
+/** 直接压在桌面上显示：字号固定，已唱与未唱用两种颜色，字下面垫阴影。颜色与阴影由使用方经 CSS 变量给出 */
+export interface FocusOverlay {
+  /** 字号，CSS 像素。放不下时缩小，不小于 `minFont` */
+  readonly fontSize: number;
+  readonly minFont: number;
+  /** 一句连同小字最多多高，CSS 像素 */
+  readonly maxHeight: number;
+}
+
 export interface FocusSettings {
   readonly cues: readonly FocusCue[];
   readonly motion: FocusMotionName;
   readonly reduced: boolean;
-  /** 相对缺省字号的倍数 */
+  /** 相对缺省字号的倍数。给出 `overlay` 时不用 */
   readonly scale: number;
+  readonly overlay?: FocusOverlay | undefined;
+  /** 下一句开唱前就提前进场，缺省提前 */
+  readonly advance?: boolean | undefined;
   /** 歌词的播放校正，秒；正值延后显示 */
   readonly offset: number;
   readonly fontFamily: string;
@@ -62,6 +75,11 @@ export interface FocusStage {
 /** 字号取画面宽的 7.4% 与高的 15% 中较小的一个 */
 const FONT_WIDTH = 0.074;
 const FONT_HEIGHT = 0.15;
+const MIN_FONT = 24;
+/** 一句连同译文最多占画面高度的比例 */
+const MAX_HEIGHT = 0.7;
+/** 译文排在画面底部时，给它留出位置 */
+const MAX_HEIGHT_FOOT = 0.56;
 
 /** 首次显示时整个画面由下方升起：起点在画面高的几成处，毫秒 */
 const RISE = 0.14;
@@ -73,36 +91,10 @@ const RISE_DELAY = 120;
 /** 时钟校准退回上一句的末尾、差距不超过这么久时，仍留在当前句，秒 */
 const STEP_BACK = 0.3;
 
-/**
- * 间奏圆点。进场、点亮与退场的编排、时长与曲线取自 AMLL 的间奏点：三点先后淡入、依次点亮，
- * 间奏的最后一秒先涨大，再收小消失，收完时下一句正好进场。时间单位毫秒
- */
-const DOTS = 3;
-const DOT_DIM = 0.25;
-/** 前一句先退场，圆点等这么久再淡入；前奏不用等 */
-const DOTS_HOLD = 500;
-const DOT_ENTER = 750;
-const DOT_STAGGER = 80;
-const DOT_ENTER_EASING = 'cubic-bezier(0.33, 0, 0.67, 0.33)';
-const DOT_LIT_EASING = 'cubic-bezier(0.56, 0.01, 0.45, 1)';
-const SWELL_MS = 750;
-const SWELL_SCALE = 1.25;
-const SWELL_EASING = 'cubic-bezier(0.14, 0.06, 0.25, 1)';
-const SHRINK_MS = 250;
-const SHRINK_SCALE = 0.4;
-const SHRINK_EASING = 'cubic-bezier(0.29, 0.03, 1, 0.38)';
-const SHRINK_FADE_EASING = 'cubic-bezier(0.43, 0.08, 0.83, 0.31)';
 /** 跳到间奏里、离下一句进场不到这么久时不显示圆点，免得还没点亮就收掉 */
 const DOTS_LEAST = 2400;
 /** 间奏途中跳走时直接淡出 */
 const DOTS_LEAVE = 250;
-/** 一次呼吸大约多久；实际取整数次，涨大之前正好落回原大 */
-const BREATH_MS = 4200;
-const BREATH_SCALE = 1.14;
-/** 吸气占一次呼吸的比例，呼气更慢 */
-const INHALE = 0.42;
-/** 正弦的一半：两头都慢下来，涨到最大与落回原大时没有折返感 */
-const SINE = 'cubic-bezier(0.37, 0, 0.63, 1)';
 
 /** 此刻画面上的一句或间奏圆点 */
 interface Shown {
@@ -141,8 +133,8 @@ export function startFocusStage(host: HTMLElement, clock: LyricsClockFace): Focu
   const leaving = new Set<HTMLElement>();
 
   const position = (): number => clock.position() - (settings?.offset ?? 0);
-  const baseFont = ({ scale }: FocusSettings): number =>
-    Math.min(size.width * FONT_WIDTH, size.height * FONT_HEIGHT) * scale;
+  const baseFont = ({ scale, overlay }: FocusSettings): number =>
+    overlay?.fontSize ?? Math.min(size.width * FONT_WIDTH, size.height * FONT_HEIGHT) * scale;
 
   /** 移除一层，连同里面还在播的动画 */
   function drop(root: HTMLElement): void {
@@ -185,62 +177,8 @@ export function startFocusStage(host: HTMLElement, clock: LyricsClockFace): Focu
     const dots = element(styles.dots);
     root.style.fontSize = `${baseFont(now)}px`;
     root.append(dots);
-    const whole = (segment.to - segment.from) * 1000;
-    // 最后一个点在涨大到头时才点满
-    const span = (whole - SHRINK_MS) / DOTS;
-    const sung = Array.from({ length: DOTS }, (_, index) => {
-      const cell = element(undefined);
-      const dot = element(styles.dot);
-      cell.append(dot);
-      dots.append(cell);
-      if (!settle) {
-        cell.animate([{ opacity: 0 }, { opacity: 1 }], {
-          delay: (segment.from > 0 ? DOTS_HOLD : 0) + DOT_STAGGER * index,
-          duration: DOT_ENTER,
-          easing: DOT_ENTER_EASING,
-          fill: 'backwards',
-        });
-      }
-      return dot.animate([{ opacity: DOT_DIM }, { opacity: 1 }], {
-        delay: span * index,
-        duration: span,
-        easing: DOT_LIT_EASING,
-        fill: 'both',
-      });
-    });
     host.append(root);
-    if (!now.reduced) {
-      const body = whole - SWELL_MS - SHRINK_MS;
-      const breaths = Math.max(1, Math.round(body / BREATH_MS));
-      const shrink = 1 - SHRINK_MS / whole;
-      sung.push(
-        dots.animate(
-          [
-            { transform: 'scale(1)', easing: SINE },
-            { transform: `scale(${BREATH_SCALE})`, offset: INHALE, easing: SINE },
-            { transform: 'scale(1)' },
-          ],
-          { duration: body / breaths, iterations: breaths },
-        ),
-        root.animate(
-          [
-            { transform: 'scale(1)' },
-            { transform: 'scale(1)', offset: body / whole, easing: SWELL_EASING },
-            { transform: `scale(${SWELL_SCALE})`, offset: shrink, easing: SHRINK_EASING },
-            { transform: `scale(${SHRINK_SCALE})` },
-          ],
-          { duration: whole, fill: 'both' },
-        ),
-        root.animate(
-          [
-            { opacity: 1 },
-            { opacity: 1, offset: shrink, easing: SHRINK_FADE_EASING },
-            { opacity: 0 },
-          ],
-          { duration: whole, fill: 'both' },
-        ),
-      );
-    }
+    const sung = playDots(root, dots, segment, now.reduced, settle);
     return { segment, root, sung, origin: segment.from, line: null };
   }
 
@@ -248,18 +186,22 @@ export function startFocusStage(host: HTMLElement, clock: LyricsClockFace): Focu
     const { show } = segment;
     if (show === null) return null;
     if (show === 'interlude') return now.interlude ? buildDots(segment, now, settle) : null;
+    const { overlay } = now;
     const motion = motionOf(now);
     const line = buildLine(host, show, {
       fontSize: baseFont(now),
-      frameHeight: size.height,
       footSize: now.translationSize,
       letters: motion.letters,
+      minFont: overlay?.minFont ?? MIN_FONT,
+      maxHeight: overlay?.maxHeight ?? size.height * (show.foot ? MAX_HEIGHT_FOOT : MAX_HEIGHT),
+      shade: overlay !== undefined,
     });
     const voices = line.voices.map((voice) => ({
       voice,
       words: fitWords(voice.words, segment.to + motion.spill / now.speed, motion.tail),
     }));
     const sung = motion.sing(line, voices, segment.from);
+    if (overlay) sung.push(...voices.flatMap((voice) => retireWords(voice, segment.from)));
     return { segment, root: line.root, sung, origin: segment.from, line };
   }
 
@@ -357,7 +299,9 @@ export function startFocusStage(host: HTMLElement, clock: LyricsClockFace): Focu
       else host.style.setProperty('--focus-weight', String(next.fontWeight));
       host.style.setProperty('--focus-unsung', String(next.unsung));
       host.style.setProperty('--focus-sub', `${next.translationSize}em`);
-      if (!last || last.cues !== next.cues) segments = focusSegmentsOf(next.cues);
+      if (!last || last.cues !== next.cues || last.advance !== next.advance) {
+        segments = focusSegmentsOf(next.cues, next.advance);
+      }
       const upcoming = focusSegmentAt(segments, position());
       // 还是同一句时原地重排；换了曲目或歌词时照常退场、进场
       sync(shown !== null && upcoming !== null && sameCue(shown.segment.show, upcoming.show));

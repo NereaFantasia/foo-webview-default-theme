@@ -106,10 +106,7 @@ export function OnlineArtistPage({ list }: { readonly list: OnlineListSubject })
   const name = owner?.name ?? list.title;
   const albums = useArtistLayout(list.ref);
   const own = albums.layout;
-  const extra = useExtraAlbums(
-    useMemo(() => (owner && ready ? { ...owner, tracks: items } : null), [owner, ready, items]),
-    albums.state,
-  );
+  const extra = useExtraAlbums(ready ? owner : null, albums.state);
   const layout = useMemo(() => own && insertReleases(own, extra), [own, extra]);
   const albumsPhase = albums.state?.phase;
   const portrait = useOnlineArtistPortrait(

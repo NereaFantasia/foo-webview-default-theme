@@ -112,6 +112,7 @@ export const lyricsEn = {
   'lyrics.transitionMs': 'Transition duration (ms)',
   'lyrics.transitionCurve': 'Transition curve',
   'lyrics.processing': 'Lyric processing',
+  'lyrics.hideCredits': 'Hide song credits',
   'lyrics.optimize.normalizeSpaces': 'Normalize consecutive spaces',
   'lyrics.optimize.resetLineTimestamps': 'Align line times to word times',
   'lyrics.optimize.syncMainAndBackgroundLines': 'Sync lead and background vocal times',

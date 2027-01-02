@@ -233,13 +233,21 @@ function readQueryTitle(title: string): Title {
   return lastQuery.read;
 }
 
-/** 曲名的档：在候选的曲名与别名里取最像的一个。去掉译名、客串与版本说明后相同的至少是很高 */
+/** 标题里除整个名字以外的写法：括号里的译名与外文名，以及原名连着外文名时的前后两段 */
+const writingsOf = ({ name, native, notes }: Title) =>
+  native === name ? notes : [native, name.slice(native.length), ...notes];
+
+/** 名字相同，或一边的名字是另一边的另一种写法，如「연애의 조건 (LOVE OPTIONS)」与「Love Options」 */
+const sameWriting = (a: Title, b: Title) =>
+  a.name === b.name || writingsOf(a).includes(b.name) || writingsOf(b).includes(a.name);
+
+/** 曲名的档：在候选的曲名与别名里取最像的一个。去掉客串与版本说明后有一种写法相同的至少是很高 */
 function compareTitle(title: string, candidate: LyricsCandidate): PartLevel {
   let best: PartLevel = 'none';
   for (const name of [candidate.title, ...(candidate.aliases ?? [])]) {
     let level = compareName(title, name);
     if (level === null) continue;
-    if (!atLeast(level, 'veryHigh') && readQueryTitle(title).name === readTitle(name).name)
+    if (!atLeast(level, 'veryHigh') && sameWriting(readQueryTitle(title), readTitle(name)))
       level = 'veryHigh';
     if (atLeast(level, best)) best = level;
   }
@@ -327,7 +335,8 @@ export function compareTrack(query: LyricsQuery, candidate: LyricsCandidate): Ma
   );
   const duration = compareDuration(query.durationMs, candidate.durationMs);
   const gap = duration === null ? Infinity : Math.abs(query.durationMs - candidate.durationMs);
-  const known = title !== 'none';
+  // 不同的外文曲名，字母也常有一半以上凑巧相同，低档不算认出
+  const known = atLeast(title, 'medium');
   const { level: artist, foreign } = compareCredits(query, candidate, known);
   // 单曲的专辑名就是曲名，不能再当作旁证
   const sameAlbum =

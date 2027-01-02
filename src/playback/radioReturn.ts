@@ -24,6 +24,7 @@ export interface RadioReturnHost extends HostReadyFace {
     | 'playTrack'
     | 'duplicate'
     | 'remove'
+    | 'reorderPlaylists'
   >;
   readonly queue: Pick<typeof fb.queue, 'insertNext' | 'getCount' | 'playNow'>;
   readonly player: Pick<typeof fb.player, 'getCurrentTrackIndex' | 'seek'>;

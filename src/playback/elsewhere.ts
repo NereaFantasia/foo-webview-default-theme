@@ -19,15 +19,18 @@ import { onlineKey } from './onlineTracks.ts';
 import { preferredFirst, PREFERRED_PLATFORM } from './preferredPlatform.ts';
 import {
   bareName,
-  likeAlbumTitle,
   sameAlbumTitle,
+  sameRelease,
   sameWork,
   shareArtist,
   shareName,
+  translatedWork,
 } from '../track/sameRecording.ts';
 
 /** 同时向平台发出的查找数，多了会触发平台的频率限制 */
 const PARALLEL = 2;
+/** 曲名是译名的那份，只在搜索结果的前几条里认 */
+const TRANSLATED_WITHIN = 3;
 /** 平台提示请求频繁后，这里停多久再向它要，毫秒；用户自己的搜索不受影响 */
 const REST_MS = 60_000;
 /** 找到的最多留这么多首；重找时后端多半有缓存 */
@@ -224,9 +227,12 @@ export function startElsewhere(
     return inTurn(async () => {
       for (const query of searchQueries(track.title, track.artists[0])) {
         if (!needed()) throw new Error('不再需要这次查找');
-        for (const item of await search(platform, 'track', query))
-          if (sameWork(track, item) && (await sameCredits(track.artists, item.artists)))
-            return item;
+        const items = await search(platform, 'track', query);
+        const alike = [
+          ...items.filter((item) => sameWork(track, item)),
+          ...items.slice(0, TRANSLATED_WITHIN).filter((item) => translatedWork(track, item)),
+        ];
+        for (const item of alike) if (await sameCredits(track.artists, item.artists)) return item;
       }
       return null;
     });
@@ -273,8 +279,8 @@ export function startElsewhere(
       for (const query of searchQueries(album.title, album.artists[0])) {
         if (!needed()) throw new Error('不再需要这次查找');
         const items = await search(platform, 'album', query);
-        // 标题完全相同的优先，没有时再看只差译名的
-        for (const same of [sameAlbumTitle, likeAlbumTitle])
+        // 标题完全相同的优先，没有时再看只是写法不同的
+        for (const same of [sameAlbumTitle, sameRelease])
           for (const item of items)
             if (same(album, item) && (await sameCredits(album.artists, item.artists))) return item;
       }

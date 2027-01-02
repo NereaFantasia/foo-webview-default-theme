@@ -1,0 +1,17 @@
+/* 比线高出上下各 4，不接指针；位置由元素按预览的比例写进 `left` */
+.marker {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  border-radius: var(--borderRadiusSmall);
+  background: var(--text-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+  translate: -50% -50%;
+}
+
+.marker[data-visible] {
+  opacity: 1;
+}

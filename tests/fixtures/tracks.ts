@@ -20,6 +20,7 @@ export function makeTrack(overrides: Partial<Track> = {}): Track {
     albumArtist: 'Nujabes',
     albumArtists: overrides.albumArtist === undefined ? ['Nujabes'] : [overrides.albumArtist],
     genre: 'Hip-Hop',
+    genres: ['Hip-Hop'],
     date: '2005',
     trackNumber: 1,
     discNumber: 1,

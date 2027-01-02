@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -12,7 +13,9 @@ import {
 } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import { currentTrackAtom, playbackAtom } from '../../playback/playback.ts';
+import { SeekLyricsPopover } from '../../lyrics/SeekLyrics.tsx';
 import { trackKeyOf } from '../../playback/playbackContract.ts';
+import { useSeekPreview } from '../../playback/seek/useSeekPreview.ts';
 import { colorSchemeAtom } from '../../theme/colorScheme.ts';
 import { trackAnalysisAtom } from '../analysis/trackAnalysis.ts';
 import { coverRampAtom as accentRampAtom } from '../../theme/accentState.ts';
@@ -46,6 +49,7 @@ const PLAYHEAD_HALF = 1;
 const bandsAtom = atom((get) => get(trackAnalysisAtom).bands);
 const bandsStatusAtom = atom((get) => get(trackAnalysisAtom).status);
 const durationAtom = atom((get) => get(playbackAtom).duration);
+const generationAtom = atom((get) => get(playbackAtom).trackGeneration);
 const hasTrackAtom = atom((get) => get(currentTrackAtom) !== null);
 
 function tickClass(index: number, count: number): string {
@@ -59,7 +63,7 @@ function tickClass(index: number, count: number): string {
  * 分道画法的道名挂在带左侧的边距里，随分道淡入淡出。铺满外框给的盒子，几何变量由外框按档给全
  *
  * 它同时是 seek 目标（`useWaveformSeek`）：拖动中播放头跟指针走，松手后在宿主确认前停在目标上；不能 seek 时
- * 不响应、光标不变。播放头的位置与换数据时的形变见 `useWaveformMotion`，播放头与胶囊的字在帧回调里直接写 DOM，
+ * 不响应、光标不变。悬停与拖动时，指针处的时间与歌词写在波形上方。播放头的位置与换数据时的形变见 `useWaveformMotion`，播放头与胶囊的字在帧回调里直接写 DOM，
  * 不经 React 状态。新数据还没到时画一条未播色的中线
  *
  * 条色读 `--paper-ink` / `--paper-hot` / `--paper-waveform-idle`：canvas 读不到 CSS 变量，挂载、封面 ramp 变、
@@ -79,6 +83,18 @@ export function PaperWaveform() {
   const scale = useContext(StageScaleContext);
   const { playback } = useViewServices();
   const { seekable, gesture } = useWaveformSeek((seconds) => void playback.seek(seconds));
+  const generation = useAtomValueRawSync(generationAtom);
+  const band = useRef<HTMLDivElement>(null);
+  const [onMode, setOnMode] = useState(false);
+  const preview = useSeekPreview(band, {
+    enabled: seekable && !onMode,
+    generation,
+    duration,
+    // 按下后指针仍在带上移动，悬停的位置就是拖到的位置
+    position: 0,
+    dragging: false,
+    descriptionId: useId(),
+  });
   const canvas = useRef<HTMLCanvasElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
@@ -171,6 +187,7 @@ export function PaperWaveform() {
   const openMenu = (event: MouseEvent<HTMLDivElement>): void => {
     if (event.defaultPrevented || bandsStatus === 'unavailable') return;
     event.preventDefault();
+    preview.escape();
     menu.current?.openAt({ x: event.clientX, y: event.clientY });
   };
   const lanesShown = drawnMode === 'lanes' && ready;
@@ -195,7 +212,13 @@ export function PaperWaveform() {
           </span>
         ))}
       </div>
-      <div className={styles.band} onPointerDown={gesture.press} onContextMenu={openMenu}>
+      <div
+        ref={band}
+        className={styles.band}
+        onPointerDown={gesture.press}
+        onPointerMove={preview.move}
+        onContextMenu={openMenu}
+      >
         <canvas ref={canvas} className={styles.columns} aria-hidden />
         {message && <span className={styles.message}>{message}</span>}
         {LANE_NAMES.map((name, lane) => (
@@ -214,6 +237,7 @@ export function PaperWaveform() {
           mode={mode}
           bandsStatus={bandsStatus}
           hovered={hovered}
+          onPointerInside={setOnMode}
           onSelect={(next) => chooseWaveformMode(store, next)}
         />
       </div>
@@ -222,6 +246,7 @@ export function PaperWaveform() {
           <span ref={clock} className={styles.clock} data-field="playhead" />
         </div>
       )}
+      <SeekLyricsPopover target={preview.target} view="immersive" />
     </div>
   );
 }

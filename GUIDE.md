@@ -126,6 +126,29 @@ The following features require signing in to NetEase Cloud Music, QQ Music or Ap
 - **Autoplay**: When **Autoplay** on the queue page is turned on, similar songs are added to the end of the queue as it runs low, and the existing queue is kept. Turning it off removes the added songs that have not played yet. It is off by default and works only when the playback order is **Default**.
 - **Queue commands**: The **More** menu on the queue page can create a station or clear the tracks up next. Clearing can be undone and does not affect the current track.
 
+### AutoMix
+
+When **AutoMix** is turned on in **Settings > Playback**, the end of one song is mixed with the start of the next. Songs with suitable beats are overlapped in time with each other. The others are joined with the silence between them removed. This feature is experimental and off by default. It requires component version 2.5.0 or later and can also be switched in the **More** menu of the player bar.
+
+Matching beats requires beat data:
+
+- **Apple Music module**: When installed, beat data is looked up from Apple by song title and artist.
+- **Beat analysis module**: Can be downloaded below **AutoMix**. It analyzes songs without beat data from Apple on this computer.
+
+In the following cases there is no transition, and tracks change as they normally do:
+
+| Item | No transition when |
+|---|---|
+| Playback order | The queue is empty and the playback order is not **Default** or **Repeat (playlist)**, or **Playback follows cursor** is on in foobar2000 |
+| Stopping | Playback is set to stop after the current track |
+| DSP | The crossfader or another DSP that needs to know where tracks change is active |
+| Output device | The two songs have different sample rates and the output device is not **Default** |
+| Album | The two songs are consecutive tracks of the same album |
+| Source | CDs, internet radio, Bilibili videos and music videos from online music services |
+| Channels and length | Either song is not stereo or is shorter than 30 seconds |
+
+There may not be enough time to prepare a transition after seeking or changing the next song close to the end.
+
 ### Filters
 
 Click **Filter** on the Songs page or a playlist page, or **Filters** on the Albums page, to display the filter pane on the left. The available values update with each other.
@@ -205,6 +228,8 @@ If lyrics are displayed incorrectly, choose **Reload lyrics** in the More menu o
 ### Display and seeking
 
 With timed lyrics, click a line to jump to its time when the track supports seeking. This is not available for lyrics without timestamps. Hovering over or dragging the progress bar also previews timed lyrics near the target position.
+
+Credits such as the lyricist and composer, which online lyrics often include at the beginning, are hidden by default. To show them, turn off **Hide song credits** under **Settings > Lyrics > Lyric processing**.
 
 Use **Timing adjustment** to move lyrics earlier or later, replay the current line or restore the original timing. Fonts, sizes, translations, romanization, AMLL / WinUI 3 / Custom motion presets and lyric processing options are under **Settings > Lyrics**.
 

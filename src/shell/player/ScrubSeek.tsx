@@ -10,6 +10,7 @@ import styles from './ScrubSeek.module.css';
 import { SEEK_FOCUS } from '../../playback/controls/playerFocus.ts';
 import type { ScrubState } from '../../playback/now-playing/NowPlayingDisplay.tsx';
 import { SeekBar } from '../../playback/seek/SeekBar.tsx';
+import { liveTransitionAtom } from '../../playback/song-transition/transitionCue.ts';
 import { seekDecorAtom } from '../../playback/seek/seekDecor.ts';
 import { clockText, endClockText } from '../../playback/seekDraft.ts';
 import { playerBarDisplayAtom } from '../../theme/playerBarDisplay.ts';
@@ -160,17 +161,18 @@ export function ScrubSeek({ form, size = 'medium', onScrubChange }: ScrubSeekPro
       setHover(null);
     },
   });
-  // 提示贴着这一块的下沿、横向跟着指针
+  // 提示出在显示屏或胶囊的外沿、横向跟着指针。只避开进度线的话，栏在窗口底部时提示翻到上方，会盖住歌词
   const target: PositioningVirtualElement | undefined = hover
     ? {
         getBoundingClientRect: () => {
-          const box = root.current?.getBoundingClientRect();
+          const box = root.current?.offsetParent?.getBoundingClientRect();
           return new DOMRect(hover.x, box?.top ?? 0, 0, box?.height ?? 0);
         },
       }
     : undefined;
   const seekable = canSeek && duration > 0;
   const live = track !== null && !(track.duration > 0);
+  const lit = useAtomValueRawSync(liveTransitionAtom) !== null;
   return (
     <Tooltip
       content={hover ? clockText(hover.fraction * duration) : ''}
@@ -252,7 +254,12 @@ export function ScrubSeek({ form, size = 'medium', onScrubChange }: ScrubSeekPro
                     </span>
                   )}
                 </div>
-                <div className={styles.line} data-seek-track aria-hidden="true">
+                <div
+                  className={styles.line}
+                  data-seek-track
+                  data-lit={lit || undefined}
+                  aria-hidden="true"
+                >
                   {display.track}
                 </div>
                 <div

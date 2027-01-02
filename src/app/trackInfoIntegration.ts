@@ -20,6 +20,7 @@ export function infoTrackFromRow(row: TableTrack): Track {
     albumArtists: [...(row.albumArtists ?? [])],
     albumArtist: row.albumArtist ?? '',
     genre: row.genre ?? '',
+    genres: [],
     date: row.date ?? '',
     codec: row.codec ?? '',
     bitrate: row.bitrate ?? 0,

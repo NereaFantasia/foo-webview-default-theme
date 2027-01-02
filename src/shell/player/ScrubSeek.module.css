@@ -26,12 +26,20 @@
 }
 
 .line {
+  --light-stretch: calc(1 / var(--scrub-scale));
   transform: scaleY(var(--scrub-scale));
   transition: transform var(--motion-fast) var(--curveDecelerateMid);
   pointer-events: none;
 }
 
+/* 智能过渡时上下撑开，遮罩才裁不到光晕；外边距抵掉所占的高度 */
+.line[data-lit] {
+  margin-block: calc(-2 * var(--spacingVerticalXXXL));
+  padding-block: calc(2 * var(--spacingVerticalXXXL));
+}
+
 .root[data-scrub='on'] .line {
+  --light-stretch: 1;
   transform: scaleY(1);
 }
 

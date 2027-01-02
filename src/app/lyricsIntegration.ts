@@ -154,6 +154,7 @@ export function startLyricsIntegration(
     local,
     archive,
     cache,
+    display: display.display,
     ...(apple ? { apple: apple.access } : {}),
   });
   const signal = startLyricsSignal(store, service);

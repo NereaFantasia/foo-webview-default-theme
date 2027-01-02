@@ -28,6 +28,8 @@ interface HostSide {
   bufferSeconds: number;
 }
 
+const TRANSITION = 'WebView2 UI transitions';
+
 /** 宿主这一侧的设置：写进来的改它，读出去的是它，像真宿主那样 */
 function realistic(host: UnitHost, side: Partial<HostSide> = {}): HostSide {
   const now: HostSide = {
@@ -93,7 +95,11 @@ function realistic(host: UnitHost, side: Partial<HostSide> = {}): HostSide {
   });
   host.answer('dsp.getChain', () => ({
     success: true,
-    dsps: now.dsps.map((name, index) => ({ index, guid: `{${index}}`, name })),
+    dsps: now.dsps.map((name, index) => ({
+      index,
+      guid: name === TRANSITION ? '{C07AF52A-0E18-439F-A571-A07651018B20}' : `{${index}}`,
+      name,
+    })),
     activePreset: null,
     activePresetIndex: now.preset ?? -1,
   }));
@@ -310,6 +316,22 @@ describe('startAudioSettings', () => {
     host.answer('dsp.setChain', hostFailure('OPERATION_FAILED'));
     await service.selectPreset(null);
     expect(state().failed).toEqual(['preset']);
+  });
+
+  it('组件为智能过渡插入 DSP 时，选着的预设不变，也不算用户改过 DSP', async () => {
+    const host = installFakeHost();
+    const now = realistic(host, { preset: 1, dsps: ['Equalizer'] });
+    const { state } = await start(host);
+    now.preset = null;
+    now.dsps = [TRANSITION, 'Equalizer'];
+    host.emit('audio:dspPresetChanged', {});
+    await vi.waitFor(() => expect(state().transitionDsp).toBe(true));
+    expect(state()).toMatchObject({ activePreset: 1, dsps: ['Equalizer'] });
+
+    now.dsps = [TRANSITION, 'Resampler'];
+    host.emit('audio:dspPresetChanged', {});
+    await vi.waitFor(() => expect(state().dsps).toEqual(['Resampler']));
+    expect(state().activePreset).toBeNull();
   });
 
   it('改来源：没给的处理保持原值，不乐观更新，以回读为准', async () => {

@@ -64,6 +64,11 @@
   padding-inline-end: var(--spacingHorizontalS);
 }
 
+/* 智能过渡几个字紧跟在署名与星级后面 */
+.subRow > .transition {
+  margin-inline-start: var(--spacingHorizontalM);
+}
+
 /* 两侧等宽，控制组落在窗口正中；最窄一档控制组挪到右边，余下的都给文字。中间一列至少与播放控制同宽，
    两侧各够 508 之后随窗口加宽，至多占三分之一，悬停进度条时的歌词预览占用这一格。
    下限写 min-content：写 auto 时，上限小于播放控制的宽度会把下限一并压低，两列的键就会重叠 */

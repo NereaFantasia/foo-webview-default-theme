@@ -150,6 +150,8 @@ func (c *catalog) run(ctx context.Context, operation, input string) (any, error)
 		return decoded(input, func(in detailsInput) (any, error) { return c.details(ctx, in) })
 	case "song":
 		return decoded(input, func(in detailsInput) (any, error) { return c.song(ctx, in) })
+	case "transition":
+		return decoded(input, func(in detailsInput) (any, error) { return c.transition(ctx, in) })
 	case "variants":
 		return decoded(input, func(in variantsInput) (any, error) { return c.variants(ctx, in) })
 	case "shelf":
@@ -213,25 +215,9 @@ func (c *catalog) run(ctx context.Context, operation, input string) (any, error)
 	case "alac-repair":
 		return decoded(input, func(in alacRepairInput) (any, error) { return c.alacRepair(in) })
 	case "audio":
-		if c.hasNativeAccount() {
-			return decoded(input, func(in audioInput) (any, error) {
-				if in.Token != "" {
-					return private(ctx, c, input, c.audio)
-				}
-				return c.nativeAudio(ctx, in)
-			})
-		}
-		return private(ctx, c, input, c.audio)
+		return c.openSong(ctx, input, c.nativeAudio, c.audio)
 	case "audio-stream":
-		if c.hasNativeAccount() {
-			return decoded(input, func(in audioInput) (any, error) {
-				if in.Token != "" {
-					return private(ctx, c, input, c.audioStream)
-				}
-				return c.nativeAudioStream(ctx, in)
-			})
-		}
-		return private(ctx, c, input, c.audioStream)
+		return c.openSong(ctx, input, c.nativeAudioStream, c.audioStream)
 	case "mv-info":
 		return decoded(input, func(in mvInput) (any, error) { return c.mvInfo(ctx, in) })
 	case "mv-audio-stream":
@@ -432,14 +418,17 @@ func biographyOf(a *ampapi.Attributes) *biography {
 func (c *catalog) shelf(ctx context.Context, in shelfInput) (*shelf, error) {
 	about := kinds[in.Kind]
 	path := "/" + in.Kind + "/" + url.PathEscape(in.ID) + "/"
+	query := url.Values{"offset": {strconv.Itoa(in.Offset)}}
 	switch {
 	case slices.Contains(about.views, in.Shelf):
 		path += "view/"
+		// 不写时一页只有 10 项，最多 100
+		query.Set("limit", "100")
 	case !slices.Contains(about.relations, in.Shelf):
 		return nil, failure(codeInvalid)
 	}
 	var doc ampapi.Document
-	if _, err := c.get(ctx, in.place, path+in.Shelf, url.Values{"offset": {strconv.Itoa(in.Offset)}}, &doc); err != nil {
+	if _, err := c.get(ctx, in.place, path+in.Shelf, query, &doc); err != nil {
 		return nil, err
 	}
 	if doc.Data == nil {

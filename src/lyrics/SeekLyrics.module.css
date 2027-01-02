@@ -48,38 +48,62 @@
 }
 
 .popover {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--spacingVerticalXS);
-  width: min(
-    calc(320px - 2 * var(--spacingHorizontalM) - 2 * var(--strokeWidthThin)),
-    calc(100vw - 4 * var(--spacingHorizontalM) - 2 * var(--strokeWidthThin))
-  );
-  text-align: left;
+  text-align: center;
 }
 
-.popover:not([data-synced]) {
-  width: auto;
+.popover[data-position='below'] {
+  flex-direction: column-reverse;
 }
 
-.popover:not([data-synced]) .lines {
-  display: none;
+.popover .lines {
+  position: relative;
+  max-width: min(280px, calc(100vw - 4 * var(--spacingHorizontalL)));
 }
 
-.popover .main {
-  color: var(--colorNeutralForeground1);
+/* 退场的旧句不撑开气泡，宽高随新句一次到位 */
+.popover .outgoing {
+  position: absolute;
+  inset: 0;
+}
+
+.popover .main,
+.takeover .main {
   display: -webkit-box;
   max-height: calc(2 * var(--lineHeightBase300));
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
+  text-wrap: balance;
+}
+
+.popover .main {
+  color: var(--colorNeutralForeground1);
 }
 
 .popover .sub {
-  margin-top: var(--spacingVerticalXXS);
+  display: -webkit-box;
+  height: auto;
+  max-height: calc(2 * var(--lineHeightBase200));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--colorNeutralForeground2);
+  white-space: normal;
+  text-wrap: balance;
 }
 
-.popover:not([data-sub]) .sub {
+/* 迷你播放器的窗口矮，原文与译文各留一行，气泡不伸出窗口 */
+@media (height < 240px) {
+  .popover .main,
+  .popover .sub {
+    -webkit-line-clamp: 1;
+  }
+}
+
+/* 栏内的预览保留副行的高度，原文不因这一句有没有译文上下挪动 */
+:is(.popover, .takeover) .sub:empty {
   display: none;
 }
 
@@ -105,14 +129,13 @@
   text-align: center;
 }
 
-/* 占用控制区：叠在控制组所在的格子上，时间在上、歌词居中在下；有副行时主行只留一行。底是被模糊淡化的
-   控制组（外面定），这里不画底 */
+/* 占用控制区：叠在控制组所在的格子上，居中，上下各多占 2，放得下两行原文加一行译文。底是被模糊淡化的控制组
+   （外面定），这里不画底 */
 .takeover {
   position: absolute;
-  inset: 0;
+  inset: calc(-1 * var(--spacingVerticalXXS)) 0;
   display: grid;
   align-content: center;
-  justify-items: stretch;
   text-align: center;
   opacity: 0;
   transition: opacity var(--motion-faster) var(--curveLinear);
@@ -121,25 +144,4 @@
 
 .takeover[data-visible] {
   opacity: 1;
-}
-
-.takeover .time {
-  color: var(--text-secondary);
-}
-
-.takeover .main {
-  display: -webkit-box;
-  max-height: calc(2 * var(--lineHeightBase300));
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-}
-
-.takeover[data-sub] .main {
-  max-height: var(--lineHeightBase300);
-  -webkit-line-clamp: 1;
-}
-
-.takeover:not([data-sub]) .sub {
-  display: none;
 }

@@ -60,12 +60,13 @@ async function start(): Promise<SceneEnv> {
       ramp: accentRampAtom,
       shown: atom(false),
       process: atom((get) => {
-        const { optimize, maskMode, maskChar } = get(lyrics.display.display);
-        return { optimize, maskMode, maskChar };
+        const { optimize, maskMode, maskChar, overscan } = get(lyrics.display.display);
+        return { optimize, maskMode, maskChar, overscan };
       }),
       font: fontChoiceAtom,
       translate: translateAtom,
       writer: createMemoryConfigWriter(env.host.fb),
+      menuIcon: () => undefined,
       page: 'desktop-lyrics.html',
     },
     env.host.fb,

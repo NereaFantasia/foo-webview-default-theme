@@ -87,21 +87,19 @@ describe('音质徽章', () => {
     expect(mark('bl', '128k', { qualities: ['128k'] })).toMatchObject({ text: '192k', lit: 3 });
   });
 
-  it('Apple Music 缺省只写名称，开启 glyph 时画波形标识并在窄列里省掉 Hi-Res 后面的 Lossless', () => {
-    expect(mark('am', '320k').text).toBe('AAC');
-    expect(mark('am', 'flac').text).toBe('Lossless');
+  it('Apple Music 在列表里画波形标识并省掉 Hi-Res 后面的 Lossless，缺省尺寸只写名称', () => {
+    expect(mark('am', '320k')).toMatchObject({ text: 'AAC', hasGlyph: false });
+    expect(mark('am', 'flac')).toMatchObject({ text: 'Lossless', hasGlyph: false });
     expect(mark('am', 'flac24bit').text).toBe('Hi-Res Lossless');
-    expect(mark('am', 'flac24bit', { size: 'small' }).text).toBe('Hi-Res');
-    expect(mark('am', 'flac', { size: 'small', glyph: true })).toMatchObject({
+    expect(mark('am', 'flac', { glyph: true }).hasGlyph).toBe(true);
+    expect(mark('am', 'flac', { size: 'small' })).toMatchObject({
       text: 'Lossless',
       name: '档位名',
       size: 'small',
       hasGlyph: true,
     });
-    expect(mark('am', 'flac24bit', { size: 'small', glyph: true })).toMatchObject({
+    expect(mark('am', 'flac24bit', { size: 'small' })).toMatchObject({
       text: 'Hi-Res',
-      name: '档位名',
-      size: 'small',
       hasGlyph: true,
     });
   });

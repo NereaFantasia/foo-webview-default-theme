@@ -1,9 +1,11 @@
-import { atom, type Atom } from 'jotai/vanilla';
+import { atom, type Atom, type Getter } from 'jotai/vanilla';
 import type { Store } from '../kit/store.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { LocalLyricsService, LyricsTrack } from './lyricsLocal.ts';
 import { LYRICS_PRIORITY, type LyricsPrefs, type LyricsPrefsService } from './lyricsPrefs.ts';
-import { isWordLevel } from './lyricsText.ts';
+import { withoutCredits } from './lyricsCredits.ts';
+import type { LyricsDisplay } from './lyricsDisplay.ts';
+import { isWordLevel, type LyricsContent } from './lyricsText.ts';
 import type { LyricsCoverAccess } from './lyricsCandidateCovers.ts';
 import type { LyricsCacheService } from './lyricsCache.ts';
 import { lyricsVersion, type LyricsArchive, type LyricsReady } from './lyricsArchive.ts';
@@ -51,6 +53,8 @@ export interface LyricsDeps {
   readonly cache?: Pick<LyricsCacheService, 'lookup' | 'store'>;
   /** 没有给时不用 Apple Music */
   readonly apple?: AppleLyricsAccess;
+  /** 没有给时不隐藏制作名单 */
+  readonly display?: Atom<Pick<LyricsDisplay, 'hideCredits'>>;
 }
 
 export interface LyricsService {
@@ -64,10 +68,7 @@ export interface LyricsService {
   /** 为当前曲目保留一次预览取词需求，沿用已有来源设置，不刷新已经完成的结果 */
   requestPreview(): void;
   candidate(id: string): LyricsCandidate | undefined;
-  previewCandidate(
-    candidate: LyricsCandidate,
-    subject?: string,
-  ): Promise<import('./lyricsText.ts').LyricsContent | null>;
+  previewCandidate(candidate: LyricsCandidate, subject?: string): Promise<LyricsContent | null>;
   choose(candidate: LyricsCandidate, makeDefault?: boolean, subject?: string): Promise<boolean>;
   restoreAutomatic(): Promise<boolean>;
   setOffset(seconds: number): Promise<boolean>;
@@ -101,6 +102,28 @@ export function startLyrics(store: Store, deps: LyricsDeps): LyricsService {
       ? (get(deps.archive.record).offsets[lyricsVersion(ready)] ?? 0)
       : 0;
   });
+  const hideCredits = atom((get) => !!deps.display && get(deps.display).hideCredits);
+  /** 同一份歌词每次都给同一个结果，界面按对象判断歌词有没有换 */
+  const trimmed = new WeakMap<LyricsContent, LyricsContent>();
+
+  /** 隐藏制作名单后的歌词。只用于显示，缓存与手选的存档都留原文 */
+  function shownContent(
+    get: Getter,
+    content: LyricsContent,
+    candidate?: LyricsCandidate,
+  ): LyricsContent {
+    const query = get(deps.track)?.query;
+    if (!get(hideCredits) || !query) return content;
+    let shown = trimmed.get(content);
+    if (!shown) {
+      shown = withoutCredits(content, {
+        titles: [query.title, ...(candidate ? [candidate.title] : [])],
+        artists: [...query.artists, ...(candidate?.artists ?? [])],
+      });
+      trimmed.set(content, shown);
+    }
+    return shown;
+  }
 
   function cancel(): void {
     request?.abort();
@@ -283,10 +306,22 @@ export function startLyrics(store: Store, deps: LyricsDeps): LyricsService {
   follow();
 
   return {
-    state: atom((get) => get(state)),
+    state: atom((get) => {
+      const current = get(state);
+      if (current.status !== 'ready') return current;
+      const content = shownContent(get, current.content, current.candidate);
+      return content === current.content
+        ? current
+        : { ...current, content, original: current.content };
+    }),
     choices: session.choices,
     covers: session.covers,
-    preview: session.preview,
+    preview: atom((get) => {
+      const current = get(session.preview);
+      return current.status === 'ready'
+        ? { ...current, content: shownContent(get, current.content, current.candidate) }
+        : current;
+    }),
     offset,
     subject,
     requestPreview() {

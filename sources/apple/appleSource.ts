@@ -9,11 +9,12 @@ import type {
   MusicSourceCapabilities,
 } from '../../src/server/musicSource.ts';
 import type { AppleAccount } from './appleAccount.ts';
-import { createAppleCatalog } from './appleCatalog.ts';
+import { createAppleCatalog, storefrontOf } from './appleCatalog.ts';
 import type { AppleHost } from './appleHost.ts';
 import { createApplePersonal } from './applePersonal.ts';
 import { createApplePlayback } from './applePlayback.ts';
 import { APPLE_BRAND, APPLE_PLATFORM, APPLE_QUALITIES, isAppleCatalogId } from './appleRecords.ts';
+import { findAppleTransition } from './appleTransition.ts';
 import { createAppleVideo } from './appleVideo.ts';
 
 /** 识曲用的 PCM 一秒的字节数 */
@@ -256,6 +257,24 @@ export function startAppleSource(
           ],
         ),
       ),
+      // 智能过渡用：答这一首的节拍分析。不是 Apple 的曲目按曲名、艺人与时长找同一首
+      'apple-transition': {
+        run: async (body, signal) => {
+          const { id, title, artist, durationMs } = checked(body, {
+            id: optional(matches(/^\d{1,20}$/)),
+            title: (value) => isText(value, 200),
+            artist: (value) => typeof value === 'string' && value.length <= 200,
+            durationMs: isInteger,
+          });
+          const song = {
+            ...(typeof id === 'string' ? { id } : {}),
+            title: String(title),
+            artist: String(artist),
+            durationMs: Number(durationMs),
+          };
+          return findAppleTransition(host, await storefrontOf(account, signal), song, signal);
+        },
+      },
       'apple-account': {
         run: async (body, signal) => {
           const { refresh } = checked(body, { refresh: optional((value) => value === true) });

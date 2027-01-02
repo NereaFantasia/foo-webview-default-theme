@@ -56,6 +56,7 @@ function setup(
   const active = atom(true);
   const connected = atom(true);
   const pref = atom<LyricsPrefs>({ enabled, sources: ['lrclib'] });
+  const display = atom({ hideCredits: true });
   const local = startLocalLyrics(store, { host: host.fb, track: current, connected });
   const archive = withArchive
     ? startLyricsArchive(store, current, host.fb, createMemoryConfigWriter(host.fb))
@@ -69,6 +70,7 @@ function setup(
     prefs: { pref },
     archive,
     cache,
+    display,
   });
   onTestFinished(() => {
     service.dispose();
@@ -86,6 +88,7 @@ function setup(
     connect: (value: boolean) => store.set(connected, value),
     order: (order: NonNullable<LyricsPrefs['order']>) =>
       store.set(pref, { ...store.get(pref), order }),
+    hideCredits: (value: boolean) => store.set(display, { hideCredits: value }),
     online: (value: boolean) => store.set(pref, { ...store.get(pref), enabled: value }),
     ask: (sources: LyricsPrefs['sources']) => store.set(pref, { ...store.get(pref), sources }),
   };
@@ -569,6 +572,32 @@ describe('自动取词的缓存', () => {
     env.play(target('b'));
     await expect.poll(env.state).toMatchObject({ status: 'missing', key: 'b', reason: 'online' });
     expect(cache.store).toHaveBeenCalledOnce();
+  });
+
+  it('制作名单只在显示时隐藏：缓存留原文，开关切换不重新取词，预览与用上后一致', async () => {
+    const cache = fakeCache();
+    const env = setup(true, false, cache);
+    env.host.answer('http.get', httpLyrics('a', '[00:00]词：某人\n[00:01]曲：某人\n[00:14]a歌词'));
+    env.play(target());
+    await expect.poll(env.state).toMatchObject({ status: 'ready' });
+    const lines = () => {
+      const state = env.state();
+      return state.status === 'ready' ? state.content.lines.length : 0;
+    };
+    const hidden = env.state();
+    expect(lines()).toBe(1);
+    const stored = cache.store.mock.calls[0]?.[2];
+    expect(typeof stored === 'object' && stored.content.lines).toHaveLength(3);
+    if (hidden.status !== 'ready' || !hidden.candidate) throw new Error('缺少候选');
+    await env.service.previewCandidate(hidden.candidate);
+    expect(env.store.get(env.service.preview)).toMatchObject({ content: hidden.content });
+    const asked = env.host.callsTo('http.get').length;
+    env.hideCredits(false);
+    expect(lines()).toBe(3);
+    env.hideCredits(true);
+    const again = env.state();
+    expect(again.status === 'ready' && again.content).toBe(hidden.content);
+    expect(env.host.callsTo('http.get')).toHaveLength(asked);
   });
 
   it('重新读取绕过缓存并覆盖写；只绕过这一次', async () => {

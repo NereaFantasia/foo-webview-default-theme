@@ -15,7 +15,7 @@
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 2px var(--scene-shadow, var(--colorNeutralShadowKeyDarker));
   user-select: none;
-  transition: opacity var(--motion-faster) var(--curveLinear);
+  transition: opacity var(--idle-fade);
 
   /* 静止时各件共用这些值。放大时只在各自节点上更新，镜像时起始边在右 */
   --flow: 1;

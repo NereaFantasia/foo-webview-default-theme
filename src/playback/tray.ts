@@ -1,6 +1,7 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import type { ConfigWriter } from '../host/configWrite.ts';
+import { fetchImageData } from '../host/fetchImage.ts';
 import { hostCommand } from '../host/hostCall.ts';
 import { miniWindowAtom, type MiniWindowService } from '../host/miniWindow.ts';
 import { waitForHost, type HostReadyFace } from '../host/waitForHost.ts';
@@ -131,6 +132,8 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
   let clickSerial = 0;
   // 上一次下发的歌曲卡内容：在线曲目才有，换了才重发菜单，本地曲目之间换曲不重发
   let sentCard = 'null';
+  // 在线封面的地址与取回的图片。菜单每次打开都重新画，只给地址时要当场去图床取，封面会晚一步出现
+  let cover = { url: '', data: '' };
   const offs: (() => void)[] = [];
   const waiter = waitForHost(host);
 
@@ -155,6 +158,15 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
     if (!(await hostCommand(() => host.tray.setTooltip(next)))) fail('tooltip');
   }
 
+  /** 先取回在线封面，到了再发一次带图片的菜单。取不到时菜单里留着地址，由菜单自己去取 */
+  async function loadCover(url: string): Promise<void> {
+    cover = { url, data: '' };
+    const data = await fetchImageData(url);
+    if (disposed || cover.url !== url || !data) return;
+    cover = { url, data };
+    await sendMenu();
+  }
+
   /** 全量下发当前配置的托盘菜单；若后续已有新菜单下发，当前调用的失败结果自动忽略 */
   async function sendMenu(): Promise<void> {
     if (!connected()) return;
@@ -162,9 +174,12 @@ export function startTray(store: Store, deps: TrayDeps, host: TrayFace = fb): Tr
     const look = trayMenuLookOf(store);
     const nowPlaying = onlineNowPlaying(store);
     sentCard = JSON.stringify(nowPlaying);
+    if (nowPlaying?.cover && nowPlaying.cover !== cover.url) void loadCover(nowPlaying.cover);
     const zones = buildTrayMenu({
       t: store.get(translateAtom),
-      nowPlaying,
+      nowPlaying: nowPlaying?.cover
+        ? { ...nowPlaying, cover: cover.data || nowPlaying.cover }
+        : nowPlaying,
       icon: deps.icon,
       volumeScale: store.get(volumeScaleAtom),
       desktopLyrics: store.get(deps.desktopLyrics),

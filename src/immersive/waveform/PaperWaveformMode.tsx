@@ -50,6 +50,8 @@ export interface PaperWaveformModeProps {
   /** 指针在波形上 */
   readonly hovered: boolean;
   onSelect(mode: WaveformMode): void;
+  /** 指针进出按钮与它的菜单 */
+  onPointerInside(inside: boolean): void;
   readonly ref?: Ref<WaveformModeMenu>;
 }
 
@@ -84,6 +86,7 @@ export function PaperWaveformMode({
   bandsStatus,
   hovered,
   onSelect,
+  onPointerInside,
   ref,
 }: PaperWaveformModeProps) {
   const t = useAtomValueRawSync(translateAtom);
@@ -144,6 +147,8 @@ export function PaperWaveformMode({
       className={styles.mode}
       data-hidden={!shown || undefined}
       onPointerDown={(event) => event.stopPropagation()}
+      onPointerEnter={() => onPointerInside(true)}
+      onPointerLeave={() => onPointerInside(false)}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();

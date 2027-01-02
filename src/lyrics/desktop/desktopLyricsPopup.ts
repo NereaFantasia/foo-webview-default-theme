@@ -1,10 +1,17 @@
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { hostCommand, settle } from '../../host/hostCall.ts';
-import { placeBox, readScreen } from '../../host/miniPlacement.ts';
+import { placeBox, readScreen, type Box } from '../../host/miniPlacement.ts';
 import { waitForHost, type HostReadyFace } from '../../host/waitForHost.ts';
 import type { Store } from '../../kit/store.ts';
-import type { DesktopLyricsMode, DesktopLyricsSizeMemory } from './desktopLyricsPrefs.ts';
+import {
+  BOTTOM_GAP,
+  reshape,
+  scaleSpec,
+  windowSpecOf,
+  type WindowSpec,
+} from './desktopLyricsLayout.ts';
+import type { DesktopLyricsSizeMemory } from './desktopLyricsPrefs.ts';
 import {
   DESKTOP_LYRICS_LINES_KEY,
   DESKTOP_LYRICS_VIEW_KEY,
@@ -28,6 +35,7 @@ export interface DesktopLyricsPopupFace extends HostReadyFace {
     | 'setClickThroughExcludeRegions'
     | 'clearClickThroughExcludeRegions'
     | 'setResizable'
+    | 'startResize'
     | 'setMinSize'
     | 'getBounds'
     | 'setPosition'
@@ -43,6 +51,9 @@ export interface PopupRect {
   readonly height: number;
 }
 
+/** 能拖着改尺寸的边与角，取值同宿主的 `window.startResize` */
+export type PopupEdge = 'left' | 'right' | 'bottom' | 'bottomleft' | 'bottomright';
+
 export interface DesktopLyricsPopup {
   readonly view: Atom<DesktopLyricsView | null>;
   readonly lines: Atom<DesktopLyricsLines | null>;
@@ -53,32 +64,35 @@ export interface DesktopLyricsPopup {
   setPointerInside(inside: boolean): void;
   /** 穿透与否、穿透时仍可点的那块（解锁键）。同样的值不重发 */
   setClickThrough(through: boolean, keep: PopupRect | null): void;
-  switchMode(): void;
+  /** 弹出菜单：`anchor` 是菜单左上角在页面里的位置，CSS 像素 */
+  openMenu(anchor: { readonly x: number; readonly y: number }): void;
+  /** 从 `edge` 这条边或角开始改尺寸，要在按下指针时调用。宿主接着抓住鼠标，直到松开 */
+  startResize(edge: PopupEdge): void;
+  /**
+   * 拖动窗口，只在原生拖动用不了的地方用（见 `DesktopLyricsWindow.module.css` 的 `.frame`）：
+   * 宿主每次移动都会激活再撤回这个窗口，主窗口的标题栏与阴影跟着闪
+   */
   beginDrag(): void;
   dragBy(x: number, y: number): void;
   endDrag(): void;
-  /** 多行的最小尺寸，也是单行的固定高度，CSS 像素；约束与尺寸串行下发 */
-  setLayout(width: number, height: number, singleWidth: number): void;
+  /** 按形态摆好窗口的尺寸与下限。锁定、形态与记住的尺寸从共享状态读，约束与尺寸串行下发 */
+  setLayout(spec: WindowSpec): void;
   dispose(): void;
 }
 
 /** 窗口位置隔多久看一次，毫秒。宿主不报窗口移动，只能看页面的屏幕坐标变没变 */
 const BOUNDS_POLL_MS = 1000;
-/** 移回屏幕时窗口底边离工作区底边，CSS 像素 */
-const BOTTOM_GAP = 48;
 /** 窗口露在工作区里少于这么多就当看不见，CSS 像素 */
 const VISIBLE_MIN = 48;
 
 const rectKey = (rect: PopupRect | null) =>
   rect ? `${rect.x},${rect.y},${rect.width},${rect.height}` : '';
 
+/** `spec` 换算成物理像素，连同锁定与这种形态要恢复的尺寸 */
 interface PopupLayout {
-  readonly mode: DesktopLyricsMode;
+  readonly spec: WindowSpec;
   readonly locked: boolean;
-  readonly width: number;
-  readonly height: number;
-  readonly singleWidth: number;
-  readonly multilineSize: DesktopLyricsSizeMemory | null;
+  readonly remembered: Partial<DesktopLyricsSizeMemory> | null;
 }
 
 interface PopupDrag {
@@ -107,7 +121,8 @@ export function startDesktopLyricsPopup(
   let layout: PopupLayout | null = null;
   let layoutKey = '';
   let applyingLayout = false;
-  let sizedMode: DesktopLyricsMode | null = null;
+  /** 窗口此刻的尺寸是按哪一份摆的；null 是还没摆过 */
+  let sized: WindowSpec | null = null;
   let drag: PopupDrag | null = null;
   let lastPlace = '';
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -142,6 +157,33 @@ export function startDesktopLyricsPopup(
     }
   }
 
+  /**
+   * 窗口应有的矩形，物理像素。歌词区的底边与中线不动，再推回工作区里；透明的一段不计入。
+   * 多行的尺寸由用户拖定，只在换到多行时恢复；单句的高总是取 `spec`
+   */
+  function targetOf(bounds: Box, { spec, remembered }: PopupLayout): Box {
+    const switched = sized !== null && sized.mode !== spec.mode;
+    const keep = spec.mode === 'single' ? { width: bounds.width, height: spec.height } : bounds;
+    const wanted = switched ? { ...spec, ...remembered } : keep;
+    const height = Math.max(spec.minHeight, spec.mode === 'single' ? spec.height : wanted.height);
+    const screen = readScreen();
+    const most = screen ? Math.floor((screen.work.right - screen.work.left) * ratio()) : Infinity;
+    const width = Math.min(most, Math.max(spec.minWidth, wanted.width));
+    const box = reshape(bounds, (sized ?? spec).room, width, height, spec.room);
+    if (!screen) return box;
+    const visible = { ...box, height: height - spec.room };
+    const view = {
+      ...screen,
+      window: {
+        ...screen.window,
+        left: screen.window.left + (box.x - bounds.x) / ratio(),
+        top: screen.window.top + (box.y - bounds.y) / ratio(),
+      },
+    };
+    const corner = { horizontal: 'left', vertical: 'top' } as const;
+    return { ...box, ...placeBox(visible, width, visible.height, corner, view, ratio()) };
+  }
+
   async function applyLayout(): Promise<void> {
     if (applyingLayout || disposed) return;
     applyingLayout = true;
@@ -151,43 +193,26 @@ export function startDesktopLyricsPopup(
         const next: PopupLayout | null = layout;
         attempted = next;
         if (!next) break;
+        const { spec } = next;
         const current = () => !disposed && layout === next;
         if (!(await hostCommand(() => host.ui.setResizable(false))) || !current()) continue;
-        if (!(await hostCommand(() => host.ui.setMinSize(next.width, next.height))) || !current())
-          continue;
-        if (next.mode === 'single' || sizedMode === 'single') {
-          const bounds = await settle(() => host.ui.getBounds());
-          if (!current() || !bounds?.success) continue;
-          const screen = readScreen();
-          const availableWidth = screen
-            ? Math.floor((screen.work.right - screen.work.left - BOTTOM_GAP) * ratio())
-            : Infinity;
-          const size =
-            next.mode === 'single'
-              ? {
-                  width: Math.min(availableWidth, Math.max(bounds.width, next.singleWidth)),
-                  height: next.height,
-                }
-              : (next.multilineSize ?? { width: bounds.width, height: Math.round(472 * ratio()) });
-          const width = Math.max(next.width, size.width);
-          const height = Math.max(next.height, size.height);
-          const position = screen
-            ? placeBox(
-                bounds,
-                width,
-                height,
-                { horizontal: 'left', vertical: 'top' },
-                screen,
-                ratio(),
-              )
-            : { x: bounds.x, y: bounds.y };
-          const ok = await hostCommand(() => host.ui.setBounds({ ...position, width, height }));
-          // 尺寸写入完成后即使偏好已变化，也要记住实际写入的模式，下一轮才会正确恢复
-          if (ok) sizedMode = next.mode;
-          if (!ok || !current()) continue;
-        } else sizedMode = next.mode;
-        if (next.mode === 'multi' && !next.locked)
-          await hostCommand(() => host.ui.setResizable(true));
+        const bounds = await settle(() => host.ui.getBounds());
+        if (!current() || !bounds?.success) continue;
+        const target = targetOf(bounds, next);
+        const moved =
+          target.x !== bounds.x ||
+          target.y !== bounds.y ||
+          target.width !== bounds.width ||
+          target.height !== bounds.height;
+        const limit = () => hostCommand(() => host.ui.setMinSize(spec.minWidth, spec.minHeight));
+        // 窗口比新的下限小时宿主立即从左上角撑大它，所以变高时先摆好再设下限
+        const growing = target.height > bounds.height;
+        if (!growing && (!(await limit()) || !current())) continue;
+        if (moved && !(await hostCommand(() => host.ui.setBounds(target)))) continue;
+        // 摆好后偏好已经又变了，也要记住实际摆成的样子，下一轮才知道从哪种形态换来
+        sized = spec;
+        if (!current() || (growing && (!(await limit()) || !current()))) continue;
+        if (!next.locked) await hostCommand(() => host.ui.setResizable(true));
       }
     } finally {
       applyingLayout = false;
@@ -212,26 +237,49 @@ export function startDesktopLyricsPopup(
     apply(key, answer.value);
   }
 
-  /** 移到所在屏幕的工作区下方居中 */
-  function recenter(): void {
+  /**
+   * 窗口此刻的矩形与所在屏幕的工作区，浏览器的屏幕坐标。尺寸问宿主：窗口刚打开、宿主改它的样式时，
+   * 浏览器报的尺寸会短暂变成 0
+   */
+  async function frameNow() {
     const screen = readScreen();
-    if (!screen) return;
-    const { work, window: frame } = screen;
-    const width = frame.right - frame.left;
-    const height = frame.bottom - frame.top;
+    const bounds = await settle(() => host.ui.getBounds());
+    if (disposed || !screen || !bounds?.success) return null;
+    const { left, top } = screen.window;
+    return {
+      bounds,
+      work: screen.work,
+      left,
+      top,
+      width: bounds.width / ratio(),
+      height: bounds.height / ratio(),
+    };
+  }
+
+  /** 移到所在屏幕的工作区下方居中，透明的一段不计入 */
+  async function recenter(): Promise<void> {
+    const now = await frameNow();
+    const current = store.get(view);
+    if (!now || !current) return;
+    const { bounds, work, left, top, width, height } = now;
     const x = work.left + (work.right - work.left - width) / 2;
-    const y = work.bottom - height - BOTTOM_GAP;
-    void hostCommand(() => host.ui.setPosition(Math.round(x * ratio()), Math.round(y * ratio())));
+    const y = work.bottom - (height - windowSpecOf(current).room) - BOTTOM_GAP;
+    await hostCommand(() =>
+      host.ui.setPosition(
+        bounds.x + Math.round((x - left) * ratio()),
+        bounds.y + Math.round((y - top) * ratio()),
+      ),
+    );
   }
 
   /** 屏幕拔掉、分辨率变了时，记下的位置可能整个落在工作区外 */
-  function rescueIfLost(): void {
-    const screen = readScreen();
-    if (!screen) return;
-    const { work, window: frame } = screen;
-    const overlapX = Math.min(frame.right, work.right) - Math.max(frame.left, work.left);
-    const overlapY = Math.min(frame.bottom, work.bottom) - Math.max(frame.top, work.top);
-    if (overlapX < VISIBLE_MIN || overlapY < VISIBLE_MIN) recenter();
+  async function rescueIfLost(): Promise<void> {
+    const now = await frameNow();
+    if (!now) return;
+    const { work, left, top, width, height } = now;
+    const overlapX = Math.min(left + width, work.right) - Math.max(left, work.left);
+    const overlapY = Math.min(top + height, work.bottom) - Math.max(top, work.top);
+    if (overlapX < VISIBLE_MIN || overlapY < VISIBLE_MIN) await recenter();
   }
 
   async function reportPlace(): Promise<void> {
@@ -269,7 +317,7 @@ export function startDesktopLyricsPopup(
       }),
       host.on('window:message', ({ sourceWindowId, message }) => {
         if (sourceWindowId === 'main' && parseDesktopLyricsMessage(message)?.type === 'recenter')
-          recenter();
+          void recenter();
       }),
     );
     await Promise.all([
@@ -277,7 +325,7 @@ export function startDesktopLyricsPopup(
       read(DESKTOP_LYRICS_LINES_KEY, 'lines'),
     ]);
     if (disposed) return;
-    rescueIfLost();
+    void rescueIfLost();
     void reportPlace();
     timer = setInterval(() => void reportPlace(), BOUNDS_POLL_MS);
   }
@@ -311,24 +359,21 @@ export function startDesktopLyricsPopup(
           : host.ui.clearClickThroughExcludeRegions(),
       );
     },
-    switchMode() {
-      const current = store.get(view);
-      if (disposed || !current || current.locked || applyingLayout) return;
+    openMenu(anchor) {
+      if (disposed) return;
       void settle(() => host.ui.getBounds()).then((bounds) => {
-        if (
-          disposed ||
-          applyingLayout ||
-          !bounds?.success ||
-          store.get(view)?.mode !== current.mode
-        )
-          return;
-        const { x, y, width, height } = bounds;
-        send({
-          type: 'mode',
-          mode: current.mode === 'multi' ? 'single' : 'multi',
-          bounds: { x, y, width, height },
-        });
+        if (disposed) return;
+        const at = bounds?.success
+          ? {
+              x: Math.round(bounds.x + anchor.x * ratio()),
+              y: Math.round(bounds.y + anchor.y * ratio()),
+            }
+          : null;
+        send({ type: 'menu', at });
       });
+    },
+    startResize(edge) {
+      if (!disposed) void hostCommand(() => host.ui.startResize(edge));
     },
     beginDrag() {
       const currentView = store.get(view);
@@ -356,16 +401,18 @@ export function startDesktopLyricsPopup(
       drag.ended = true;
       void moveDrag(drag);
     },
-    setLayout(width, height, singleWidth) {
+    setLayout(spec) {
       const current = store.get(view);
       if (disposed || !current) return;
       const next: PopupLayout = {
-        mode: current.mode,
+        spec: scaleSpec(spec, ratio()),
         locked: current.locked,
-        width: Math.ceil(width * ratio()),
-        height: Math.ceil(height * ratio()),
-        singleWidth: Math.ceil(singleWidth * ratio()),
-        multilineSize: current.multilineSize,
+        remembered:
+          spec.mode === 'multi'
+            ? current.multilineSize
+            : current.singleWidth === null
+              ? null
+              : { width: current.singleWidth },
       };
       const key = JSON.stringify(next);
       if (key === layoutKey) return;

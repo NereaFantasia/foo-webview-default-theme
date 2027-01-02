@@ -60,6 +60,8 @@ export interface LyricsDisplay extends LyricsTypography {
   readonly backgroundLast: boolean;
   readonly maskMode: MaskObsceneWordsMode;
   readonly maskChar: string;
+  /** 不显示歌词开头与结尾的制作名单 */
+  readonly hideCredits: boolean;
   readonly optimize: Readonly<Record<(typeof LYRICS_OPTIMIZATIONS)[number], boolean>>;
 }
 
@@ -102,6 +104,7 @@ export const DEFAULT_LYRICS_DISPLAY: LyricsDisplay = {
   backgroundLast: false,
   maskMode: '',
   maskChar: '*',
+  hideCredits: true,
   optimize: {
     normalizeSpaces: true,
     resetLineTimestamps: true,
@@ -149,6 +152,7 @@ export function parseLyricsDisplay(raw: unknown): LyricsDisplay {
       typeof maskChar === 'string' && [...maskChar].length === 1 && maskChar.trim()
         ? maskChar
         : d.maskChar,
+    hideCredits: boolean(field(raw, 'hideCredits'), d.hideCredits),
     optimize,
   };
 }
@@ -167,12 +171,13 @@ function parseTypography(raw: unknown): LyricsTypography {
 
 /** 各视图共用的歌词整理与渲染参数 */
 function baseDisplay(value: LyricsDisplay) {
-  const { autoSeek, overscan, maskMode, maskChar, optimize } = value;
+  const { autoSeek, overscan, maskMode, maskChar, hideCredits, optimize } = value;
   return {
     autoSeek,
     overscan,
     maskMode,
     maskChar,
+    hideCredits,
     optimize: { ...optimize },
   };
 }
@@ -301,7 +306,14 @@ const VIEW_PREFS = {
   immersive: viewPref('immersive'),
   mini: viewPref('mini'),
 };
-const COMMON_FIELDS = ['autoSeek', 'overscan', 'maskMode', 'maskChar', 'optimize'] as const;
+const COMMON_FIELDS = [
+  'autoSeek',
+  'overscan',
+  'maskMode',
+  'maskChar',
+  'hideCredits',
+  'optimize',
+] as const;
 
 export function startLyricsDisplay(
   store: Store,

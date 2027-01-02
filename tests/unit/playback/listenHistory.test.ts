@@ -11,7 +11,7 @@ import { startPlayback } from '../../../src/playback/playback.ts';
 import type { MusicStreamFailure } from '../../../src/server/musicProtocol.ts';
 import { BackendRequestError } from '../../../src/server/backendConnection.ts';
 import { onlineAddress } from '../../../src/server/onlineAddress.ts';
-import { trackRow } from '../../fixtures/libraryRows.ts';
+import { playedRow, trackRow } from '../../fixtures/libraryRows.ts';
 import { installFakeHost } from '../../fixtures/unitHost.ts';
 
 function setup(port: number | null = 5000, stats: unknown = { count: 0, bytes: 0, saved: true }) {
@@ -40,8 +40,8 @@ describe('本机收听记录', () => {
     const { host, store, sent } = setup();
     setListenLocal(store, true);
     setListenOnline(store, false);
-    host.emit('playback:itemPlayed', trackRow('', 'Online', { path: ONLINE_PATH }));
-    host.emit('playback:itemPlayed', trackRow('Album', 'Song'));
+    host.emit('playback:itemPlayed', playedRow(trackRow('', 'Online', { path: ONLINE_PATH })));
+    host.emit('playback:itemPlayed', playedRow(trackRow('Album', 'Song')));
     await flush();
     expect(sent).toMatchObject([{ track: { kind: 'local' } }]);
   });
@@ -49,11 +49,14 @@ describe('本机收听记录', () => {
   it('在线曲目计一次播放就记下身份；本地曲目要开了开关才记，电台流不记', async () => {
     const { host, store, sent } = setup();
     const local = trackRow('Album', 'Song', { artists: ['X', 'Y'], duration: 180 });
-    host.emit('playback:itemPlayed', trackRow('', 'Online', { path: ONLINE_PATH }));
-    host.emit('playback:itemPlayed', local);
-    host.emit('playback:itemPlayed', trackRow('', 'Radio', { path: 'http://radio.example/live' }));
+    host.emit('playback:itemPlayed', playedRow(trackRow('', 'Online', { path: ONLINE_PATH })));
+    host.emit('playback:itemPlayed', playedRow(local));
+    host.emit(
+      'playback:itemPlayed',
+      playedRow(trackRow('', 'Radio', { path: 'http://radio.example/live' })),
+    );
     setListenLocal(store, true);
-    host.emit('playback:itemPlayed', local);
+    host.emit('playback:itemPlayed', playedRow(local));
     await flush();
     expect(sent).toEqual([
       {
@@ -82,7 +85,9 @@ describe('本机收听记录', () => {
     const played = (id: string) =>
       host.emit(
         'playback:itemPlayed',
-        trackRow('', id, { path: onlineAddress(5000, { platform: 'wy', id }, '320k') ?? '' }),
+        playedRow(
+          trackRow('', id, { path: onlineAddress(5000, { platform: 'wy', id }, '320k') ?? '' }),
+        ),
       );
     const ids = () => sent.map((body) => JSON.stringify(body).match(/"id":"(\d+)"/)?.[1] ?? '');
     played('1');
@@ -172,7 +177,7 @@ async function playing() {
     latest = Math.max(at, Date.now(), latest) + 1;
     failed.push({ seq: latest, at, ref: { platform: 'am', id }, code: 'authentication' });
   };
-  const count = (id: string) => host.emit('playback:itemPlayed', track(id));
+  const count = (id: string) => host.emit('playback:itemPlayed', playedRow(track(id)));
   const open = (id: string, position: number) => {
     host.emit('playback:trackChanged', track(id));
     host.emit('playback:stateChanged', {

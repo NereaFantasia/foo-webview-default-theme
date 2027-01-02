@@ -81,6 +81,16 @@ describe('歌词键的转圈与来源标识', () => {
     expect(env.shown()).toEqual({ kind: 'rest' });
   });
 
+  it('开关制作名单的显示时不显示来源', () => {
+    const whole = ready('qq');
+    const env = setup(whole);
+    if (whole.status !== 'ready') throw new Error('缺少歌词');
+    env.set({ ...whole, content: { kind: 'plain', lines: [] }, original: whole.content });
+    expect(env.shown()).toEqual({ kind: 'rest' });
+    env.set(whole);
+    expect(env.shown()).toEqual({ kind: 'rest' });
+  });
+
   it('没找到时直接回到平时', () => {
     const env = setup(loading());
     vi.advanceTimersByTime(SPIN_AFTER_MS);

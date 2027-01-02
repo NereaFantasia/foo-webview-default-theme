@@ -12,6 +12,7 @@ import { prepareLyricsLines } from '../../../lyrics/lyricsTiming.ts';
 import { reducedMotionAtom } from '../../../motion/reducedMotion.ts';
 import { displayTitle } from '../../../playback/now-playing/nowPlaying.ts';
 import { currentTrackAtom } from '../../../playback/playback.ts';
+import { liveTransitionAtom } from '../../../playback/song-transition/transitionCue.ts';
 import { CoverflowBar } from '../../coverflow/CoverflowBar.tsx';
 import { LyricsMenu, ScaleRow } from '../../lyrics-column/LyricsMenu.tsx';
 import { LyricsToolsKey } from '../../lyrics-column/LyricsToolsKey.tsx';
@@ -106,6 +107,7 @@ export function FocusPreset({ stored }: PresetTemplateProps) {
   // 歌词晚于外壳放行，建立文字与动画不与进场动画挤在一起
   const released = useEntryReached('lyrics');
   const [menuOpen, setMenuOpen] = useState(false);
+  const lit = useAtomValueRawSync(liveTransitionAtom) !== null;
   const options = useMemo(() => mergeOptions(FOCUS_SCHEMA, stored), [stored]);
   const cues = useCues(options.translation === 'bottom');
   const style: CSSProperties & Record<`--${string}`, string> = {
@@ -120,6 +122,7 @@ export function FocusPreset({ stored }: PresetTemplateProps) {
         data-scene-element="focus-lyrics"
         data-lyrics-status={status}
         data-menu={menuOpen || undefined}
+        data-lit={lit || undefined}
       >
         <FocusLyrics
           clock={clock}
@@ -135,6 +138,7 @@ export function FocusPreset({ stored }: PresetTemplateProps) {
           translationSize={options.translationSize / 100}
           speed={options.speed / 100}
           interlude={options.interlude}
+          advance={display.optimize.tryAdvanceStartTime}
         />
         <div className={styles.screenReaderText}>
           {cues.map(({ text, backing, subs, foot }, index) => (

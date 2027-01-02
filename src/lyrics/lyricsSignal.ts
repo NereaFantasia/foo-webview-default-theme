@@ -1,7 +1,7 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import type { Store } from '../kit/store.ts';
 import { SPIN_AFTER_MS } from '../kit/spinDelay.ts';
-import type { LyricsSourceName } from './lyricsArchive.ts';
+import type { LyricsReady, LyricsSourceName } from './lyricsArchive.ts';
 import type { LyricsService } from './lyricsService.ts';
 
 /** 歌词键显示什么：平时的图标、转圈，或刚取到的歌词来自哪里 */
@@ -9,6 +9,9 @@ export type LyricsSignal =
   | { readonly kind: 'rest' }
   | { readonly kind: 'searching' }
   | { readonly kind: 'found'; readonly source: LyricsSourceName };
+
+/** 开关制作名单的显示不算换了歌词，按隐藏之前的比 */
+const bodyOf = ({ original, content }: LyricsReady) => original ?? content;
 
 const REST: LyricsSignal = { kind: 'rest' };
 
@@ -73,7 +76,7 @@ export function startLyricsSignal(
       return;
     }
     const kept = same && last.status === 'ready';
-    if (kept && last.content === next.content && last.source === next.source) return;
+    if (kept && bodyOf(last) === bodyOf(next) && last.source === next.source) return;
     if (!announce && !kept) {
       rest();
       return;

@@ -3,6 +3,7 @@ import { coverStatsText } from '../diagnostics/coverStats.ts';
 import { reportText } from '../diagnostics/eventLog.ts';
 import { musicStatsText } from '../diagnostics/musicStats.ts';
 import { diagnosticText, type Diagnostics } from '../host/hostInfo.ts';
+import { isNightlyVersion } from '../kit/nightlyVersion.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import {
   statusSource,
@@ -17,6 +18,14 @@ export const THEME_VERSION = metadata.version;
 export const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
 
 export const PROJECT_URL = 'https://github.com/NereaFantasia/foo-webview-default-theme';
+
+/** 使用教程的网址，`heading` 是要定位到的小节标题。每日构建打开自己那一版，新功能的说明只在其中 */
+export function guideUrl(language: string, heading = '', version = THEME_VERSION): string {
+  const branch = isNightlyVersion(version) ? 'nightly' : 'main';
+  const file = language === 'en' ? 'GUIDE.md' : 'GUIDE.zh-CN.md';
+  const anchor = heading && `#${encodeURIComponent(heading.toLowerCase().replaceAll(' ', '-'))}`;
+  return `${PROJECT_URL}/blob/${branch}/${file}${anchor}`;
+}
 
 /**
  * 「复制」放进剪贴板的文字：第一行是主题的版本，后面是 foobar2000 与组件的诊断信息。不随界面语言变：

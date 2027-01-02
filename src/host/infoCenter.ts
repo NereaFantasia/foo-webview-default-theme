@@ -47,6 +47,7 @@ export const BLOCKING_KINDS = [
   'hostMethodMissing',
 ] as const;
 export const REMINDER_KINDS = [
+  'playbackFollowsCursor',
   'playcountMissing',
   'atmosComponentMissing',
   'libraryNotConfigured',
@@ -175,12 +176,20 @@ export const preferenceSaveSummaryAtom = atom((get) => ({
 }));
 
 /**
- * 各种提醒此刻成不成立。条件出自媒体库、播放统计、收听记录与正在播放的文件，由装配层传进来，消息中心只管去重、
+ * 各种提醒此刻成不成立。条件出自媒体库、播放统计、收听记录、播放设置与正在播放的文件，由装配层传进来，消息中心只管去重、
  * 排序与「不再提示」
  */
 export type ReminderSources = Readonly<
-  Record<Exclude<ReminderKind, 'windowEffectsLimited' | 'atmosComponentMissing'>, Atom<boolean>>
+  Record<
+    Exclude<
+      ReminderKind,
+      'windowEffectsLimited' | 'atmosComponentMissing' | 'playbackFollowsCursor'
+    >,
+    Atom<boolean>
+  >
 > & {
+  /** foobar2000 的「播放跟随光标」开着；没有读到时为 null */
+  readonly playbackFollowsCursor?: Atom<boolean | null>;
   /** 播放过本地全景声文件，且没装能渲染它的组件 */
   readonly atmosComponentMissing?: Atom<boolean>;
   /** 收听记录没有落盘。不提供「不再提示」 */
@@ -329,6 +338,8 @@ export const infoMessagesAtom: Atom<readonly InfoMessage[]> = atom((get) => {
 
   const windowEffects = get(windowEffectsAtom);
   const active: Record<ReminderKind, boolean> = {
+    playbackFollowsCursor:
+      sources.playbackFollowsCursor !== undefined && get(sources.playbackFollowsCursor) === true,
     playcountMissing: get(sources.playcountMissing),
     atmosComponentMissing: sources.atmosComponentMissing
       ? get(sources.atmosComponentMissing)

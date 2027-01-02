@@ -26,8 +26,8 @@ export interface PrefetchSources {
 }
 
 /**
- * 播放时提前准备下一首，按需保留当前曲目供跳读。Apple 音频按分片留在临时文件中，
- * 不再整轨读入内存，下一首也只提前打开以取得索引和首片。
+ * 播放时提前准备下一首，按需保留当前曲目供跳读。当前是本地曲目时也要准备，否则换过去那一刻才向上游取，声音会断一下。
+ * Apple 音频按分片留在临时文件中，不再整轨读入内存，下一首也只提前打开以取得索引和首片。
  * 下一首见 `nextTrackOf`，推算不出时不预取
  *
  * 通知没有送到不算错误，照旧逐次向上游取
@@ -51,11 +51,10 @@ export function startOnlinePrefetch(
       sent.late = false;
     }
     if (!track || state !== 'playing' || position < NEXT_S) return;
-    if (!playing) return;
-    const apple = playing.ref.platform === 'am';
+    const apple = playing?.ref.platform === 'am';
     // 首段缓冲还很少时，下一首的索引请求会与当前曲目争用连接
     if (apple && position < CURRENT_S && (duration <= 0 || duration - position > CURRENT_S)) return;
-    if (!apple && !sent.current && position >= CURRENT_S) {
+    if (playing && !apple && !sent.current && position >= CURRENT_S) {
       sent.current = true;
       void hold(track.path);
     }

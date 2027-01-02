@@ -169,21 +169,59 @@ func allowed(method string, address *url.URL) bool {
 	return false
 }
 
+const (
+	apiHost  = "amp-api.music.apple.com"
+	edgeHost = "amp-api-edge.music.apple.com"
+)
+
+var catalogSearch = regexp.MustCompile(`^/v1/catalog/[a-z]{2}/search$`)
+
 // upstreamGuard 只放行 allowed 认可的请求，并按域名记录 429 的冷却时间。
 // 冷却期内直接答 429，不发请求也不等待：上游库自己的冷却会让请求最多等 60 秒，调用方只能看到超时
 type upstreamGuard struct {
 	next http.RoundTripper
 	mu   sync.Mutex
-	// 各域名可以再次请求的时间
+	// 各域名可以再次请求的时间。目录搜索另有额度，单独记在 limitKey 给的键下
 	until map[string]time.Time
 }
 
+// limitKey 答请求所属的额度：目录搜索被限流时，同一域名的其他请求照常
+func limitKey(req *http.Request) string {
+	host := strings.ToLower(req.URL.Host)
+	if catalogSearch.MatchString(req.URL.Path) {
+		return host + " search"
+	}
+	return host
+}
+
+// RoundTrip 把目录搜索先发到 edgeHost：apiHost 的搜索额度很小，连着几次就答 429。
+// 它答不了时再用 apiHost；带用户令牌的请求只发给 apiHost
 func (g *upstreamGuard) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodGet && strings.EqualFold(req.URL.Host, apiHost) &&
+		catalogSearch.MatchString(req.URL.Path) && req.Header.Get("Media-User-Token") == "" {
+		edge := req.Clone(req.Context())
+		edge.URL.Host, edge.Host = edgeHost, ""
+		resp, err := g.send(edge)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			return resp, nil
+		}
+		if err == nil {
+			resp.Body.Close()
+		}
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+	}
+	return g.send(req)
+}
+
+func (g *upstreamGuard) send(req *http.Request) (*http.Response, error) {
 	host := strings.ToLower(req.URL.Host)
 	if !allowed(req.Method, req.URL) {
 		return nil, failure(codeUnsupported)
 	}
-	if g.cooling(host) {
+	limit := limitKey(req)
+	if g.cooling(limit) {
 		return &http.Response{
 			Request:    req,
 			StatusCode: http.StatusTooManyRequests,
@@ -205,7 +243,7 @@ func (g *upstreamGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err == nil && resp.StatusCode == http.StatusTooManyRequests {
 		delay := min(ampapi.DefaultRetryDelay(resp.Header), time.Minute)
 		g.mu.Lock()
-		g.until[host] = time.Now().Add(delay)
+		g.until[limit] = time.Now().Add(delay)
 		g.mu.Unlock()
 	}
 	if err == nil && resp.StatusCode == http.StatusOK && strings.HasPrefix(host, "amp-api") {
@@ -216,10 +254,10 @@ func (g *upstreamGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-func (g *upstreamGuard) cooling(host string) bool {
+func (g *upstreamGuard) cooling(limit string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return time.Now().Before(g.until[host])
+	return time.Now().Before(g.until[limit])
 }
 
 // newCatalog 的 savedToken 是上次运行存下的开发者令牌，没有时为空串

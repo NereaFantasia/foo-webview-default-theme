@@ -557,7 +557,7 @@ describe('startPlayback', () => {
     expect(state().failure).toBe('command');
   });
 
-  it('正在准备回到上次的曲目时按播放不发给宿主：那会从活动列表起播', async () => {
+  it('正在准备回到上次的曲目时，按播放、上一首、下一首都不发给宿主：那会从活动列表起播', async () => {
     const point = { guid: 'g', row: 0, key: trackKeyOf(FEATHER), position: 9 };
     installPrefStorage({ getItem: () => JSON.stringify(point), setItem: () => {} });
     const host = installFakeHost();
@@ -574,7 +574,12 @@ describe('startPlayback', () => {
     try {
       await vi.waitFor(() => expect(reading.pending).toHaveLength(1));
       await playback.playOrPause();
+      await playback.next();
+      await playback.previous();
       expect(host.callsTo('playback.playOrPause')).toEqual([]);
+      expect(host.callsTo('playback.next')).toEqual([]);
+      expect(host.callsTo('playback.previous')).toEqual([]);
+      expect(store.get(skipIntentAtom)).toBeNull();
     } finally {
       resume.dispose();
       installPrefStorage(null);

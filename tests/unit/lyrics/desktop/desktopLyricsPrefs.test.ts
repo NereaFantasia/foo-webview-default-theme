@@ -1,34 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DESKTOP_LYRICS,
-  desktopFontSizeOf,
+  desktopLyricsConfig,
   parseDesktopLyricsBounds,
   parseDesktopLyricsPref,
 } from '../../../../src/lyrics/desktop/desktopLyricsPrefs.ts';
 
 describe('parseDesktopLyricsPref', () => {
-  it('旧偏好缺少模式和预设时沿用多行与 AMLL，新偏好保留独立选择', () => {
-    expect(parseDesktopLyricsPref({ open: true })).toMatchObject({
-      motionPreset: 'amll',
-      mode: 'multi',
-      multilineSize: null,
-    });
-    expect(
-      parseDesktopLyricsPref({
-        motionPreset: 'winui',
-        mode: 'single',
-        multilineSize: { width: 800, height: 500 },
-      }),
-    ).toMatchObject({
-      motionPreset: 'winui',
-      mode: 'single',
-      multilineSize: { width: 800, height: 500 },
-    });
-    expect(parseDesktopLyricsPref({ motionPreset: 'springy', mode: 'invalid' })).toMatchObject({
-      motionPreset: 'amll',
-      mode: 'multi',
-    });
-  });
   it('字体名与字重逐项校验：不合格的回到缺省', () => {
     expect(parseDesktopLyricsPref({ fontFamily: ' Georgia ', fontWeight: 450 })).toMatchObject({
       fontFamily: 'Georgia',
@@ -41,34 +19,94 @@ describe('parseDesktopLyricsPref', () => {
     expect(parseDesktopLyricsPref({})).toMatchObject({ fontFamily: '', fontWeight: null });
   });
 
-  it('自定义字号与译文字号逐项校验；自定义动效没存过是 null，存了逐项校验', () => {
-    expect(
-      parseDesktopLyricsPref({ size: 'custom', customSize: 46, translationSize: 24 }),
-    ).toMatchObject({
-      size: 'custom',
-      customSize: 46,
-      translationSize: 24,
-      motionCustom: null,
-    });
-    expect(parseDesktopLyricsPref({ customSize: 5, translationSize: 200 })).toMatchObject({
-      customSize: 40,
-      translationSize: null,
+  it('没存过时是单句透明；各项逐项校验，两种形态各记各的', () => {
+    expect(parseDesktopLyricsPref({ open: true })).toMatchObject({
+      mode: 'single',
+      fontSizes: { single: 36, multi: 26 },
+      backgrounds: { single: 'transparent', multi: 'plate' },
+      singleMotion: 'depth',
     });
     expect(
       parseDesktopLyricsPref({
-        motionPreset: 'custom',
-        motionCustom: { blur: false, hidePassedLines: 'yes', alignPosition: 0.456 },
+        mode: 'multi',
+        fontSizes: { single: 48, multi: 500 },
+        backgrounds: { single: 'glass', multi: 'transparent' },
+        singleMotion: 'stage',
+        multiMotion: { blur: true, scale: 'yes', alignPosition: 0.456 },
+        multilineSize: { width: 800, height: 500 },
+        singleWidth: 1200,
+        translationSize: 200,
       }),
     ).toMatchObject({
-      motionPreset: 'custom',
-      motionCustom: { blur: false, scale: true, hidePassedLines: false, alignPosition: 0.46 },
+      mode: 'multi',
+      fontSizes: { single: 48, multi: 26 },
+      backgrounds: { single: 'transparent', multi: 'transparent' },
+      singleMotion: 'stage',
+      multiMotion: { blur: true, scale: true, hidePassedLines: false, alignPosition: 0.46 },
+      multilineSize: { width: 800, height: 500 },
+      singleWidth: 1200,
+      translationSize: null,
     });
   });
 
-  it('当前行字号：前四档取定值，自定义取 customSize', () => {
-    expect(desktopFontSizeOf({ size: 'medium', customSize: 99 })).toBe(34);
-    expect(desktopFontSizeOf({ size: 'xlarge', customSize: 99 })).toBe(52);
-    expect(desktopFontSizeOf({ size: 'custom', customSize: 46 })).toBe(46);
+  it('旧版存档：形态照旧，改过的字号、透明背景与动效沿用，没改过的用新缺省', () => {
+    const untouched = {
+      mode: 'multi',
+      size: 'medium',
+      customSize: 40,
+      background: 'plate',
+      motionPreset: 'amll',
+      motionCustom: null,
+    };
+    expect(parseDesktopLyricsPref(untouched)).toMatchObject({
+      mode: 'multi',
+      fontSizes: { single: 36, multi: 26 },
+      backgrounds: { single: 'transparent', multi: 'plate' },
+      multiMotion: DEFAULT_DESKTOP_LYRICS.multiMotion,
+    });
+    expect(parseDesktopLyricsPref({ ...untouched, size: 'large' }).fontSizes).toEqual({
+      single: 42,
+      multi: 42,
+    });
+    expect(
+      parseDesktopLyricsPref({ ...untouched, motionPreset: 'winui' }).multiMotion,
+    ).toMatchObject({ blur: false, scale: false });
+    const motionCustom = { blur: true, scale: false, hidePassedLines: true, alignPosition: 0.3 };
+    expect(
+      parseDesktopLyricsPref({
+        ...untouched,
+        size: 'custom',
+        customSize: 46,
+        background: 'transparent',
+        motionPreset: 'custom',
+        motionCustom,
+      }),
+    ).toMatchObject({
+      fontSizes: { single: 46, multi: 46 },
+      backgrounds: { single: 'transparent', multi: 'transparent' },
+      multiMotion: motionCustom,
+    });
+  });
+
+  it('旧版的几项写回时原样留着，退回旧版本仍读得到；新值不被它们盖掉', () => {
+    const old = {
+      size: 'custom',
+      customSize: 46,
+      background: 'transparent',
+      motionPreset: 'custom',
+      motionCustom: { blur: false, scale: true, hidePassedLines: false, alignPosition: 0.5 },
+    };
+    const pref = parseDesktopLyricsPref(old);
+    const saved = desktopLyricsConfig({
+      ...pref,
+      fontSizes: { single: 30, multi: 20 },
+      backgrounds: { single: 'plate', multi: 'plate' },
+    });
+    expect(saved).toMatchObject(old);
+    expect(parseDesktopLyricsPref(saved)).toMatchObject({
+      fontSizes: { single: 30, multi: 20 },
+      backgrounds: { single: 'plate', multi: 'plate' },
+    });
   });
 
   it('不是对象时整份回到缺省', () => {
@@ -80,9 +118,7 @@ describe('parseDesktopLyricsPref', () => {
     const pref = parseDesktopLyricsPref({
       open: true,
       align: 'justify',
-      size: 'large',
       palette: 'custom',
-      background: 'glass',
       sungColor: '#ABCDEF',
       unsungColor: 'red',
       glowColor: '#12345',
@@ -91,9 +127,7 @@ describe('parseDesktopLyricsPref', () => {
     expect(pref).toMatchObject({
       open: true,
       align: 'center',
-      size: 'large',
       palette: 'custom',
-      background: 'plate',
       sungColor: '#abcdef',
       unsungColor: '',
       glowColor: '',

@@ -198,6 +198,10 @@ test('播放、音量、进度与评分继续使用已有宿主命令 @smoke', a
   await seek.focus();
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => x.calls('playback.setPosition').length).toBe(1);
+  await seek.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('2:00');
+  await page.mouse.move(1, 1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   const volume = x.root.getByRole('button', { name: '静音', exact: true });
   await volume.hover();
   await expect(page.getByRole('tooltip')).toHaveText(/^\d+$/);

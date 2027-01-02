@@ -41,7 +41,7 @@ describe('startAutoplaylistPreview', () => {
     expect(host.callsTo('library.query')).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(host.callsTo('library.query')).toEqual([
-      { query: '%rating% GREATER 3', limit: 1, fields: ['handle'] },
+      { query: '%rating% GREATER 3', limit: 1, fields: ['handle'], sort: '' },
     ]);
     expect(state()).toEqual({ status: 'ready', query: '%rating% GREATER 3', total: 4217 });
   });

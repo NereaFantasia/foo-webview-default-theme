@@ -114,6 +114,12 @@ export interface PlacedTile {
   readonly y: number;
 }
 
+/** 把 CSS 像素坐标取整到设备像素，供行内样式定位使用 */
+export function snapToDevicePixel(value: number): number {
+  const ratio = window.devicePixelRatio || 1;
+  return Math.round(value * ratio) / ratio;
+}
+
 /** 图块的渲染键：通常为专辑键，同一专辑可能跨节出现时前缀分节键 */
 export function tileKeyOf(item: GridRowItem, album: Album): string {
   const albumKey = albumKeyOf(album);

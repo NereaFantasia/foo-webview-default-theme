@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { libraryAnswers, SAMPLE_ALBUMS } from '../fixtures/albumLibrary.ts';
 import { albumRow } from '../fixtures/libraryRows.ts';
 import { collectPageErrors, installPageHost, type PageHost } from '../fixtures/pageHost.ts';
+import { overlappingPairs, withoutCssRound } from '../fixtures/withoutCssRound.ts';
 
 // 封面墙的指针与键盘：悬停键、两种作用对象的右键、双击与回车起播、打字即跳与全选
 // 专辑按名字平铺（缺省的分节依据），1280 宽时一行五块
@@ -26,6 +27,19 @@ async function start(page: Page): Promise<PageHost> {
 
 test.afterEach(() => {
   expect(errors).toEqual([]);
+});
+
+// 位置就是被测的行为：定位整条失效时，所有图块叠在左上角
+test('内核不支持 CSS round() 时，图块照样按行列排开，下拉不盖住图块', async ({ page }) => {
+  await withoutCssRound(page);
+  await start(page);
+  expect(await overlappingPairs(tiles(page))).toBe(0);
+  await tile(page, 'Blue Train').click();
+  await expect(page.locator('[data-fold-slot]')).toBeVisible();
+  // 展开途中下面的图块还在平移，停稳后才与下拉不重叠
+  await expect
+    .poll(() => overlappingPairs(page.locator('[data-album-tile], [data-fold-slot]')))
+    .toBe(0);
 });
 
 test('右键菜单开着时，指针移到别的图块上不出悬停键；菜单关了再出', async ({ page }) => {

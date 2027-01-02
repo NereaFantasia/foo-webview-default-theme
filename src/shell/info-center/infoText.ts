@@ -72,6 +72,7 @@ const TEXTS: Readonly<Record<InfoKind, InfoText>> = {
   },
   updateManual: { title: 'update.infoManual', detail: 'info.updateManualDetail' },
   updateShared: { title: 'update.infoShared', detail: 'info.updateSharedDetail' },
+  playbackFollowsCursor: { title: 'info.followCursor', detail: 'info.followCursorDetail' },
   playcountMissing: { title: 'info.playcountMissing', detail: 'info.playcountDetail' },
   atmosComponentMissing: { title: 'info.atmosMissing', detail: 'info.atmosDetail' },
   libraryNotConfigured: { title: 'info.libraryNotConfigured' },

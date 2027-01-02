@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -391,6 +392,9 @@ func TestFindAudioAssetPrefersCBCP256(t *testing.T) {
 		if asset.keyURI != "skd://high" || len(asset.media.Segments) != 1 {
 			t.Errorf("%s: keyURI=%q segments=%d, want skd://high and 1", quality, asset.keyURI, len(asset.media.Segments))
 		}
+		if asset.quality == nil || *asset.quality != "320k" {
+			t.Errorf("%s: AAC 256 没有报告音质", quality)
+		}
 	}
 	fallbackSong := playbackSong{Assets: []playbackAsset{
 		{URL: "https://aod-ssl.itunes.apple.com/low.m3u8", Flavor: "34:cbcp64"},
@@ -399,8 +403,8 @@ func TestFindAudioAssetPrefersCBCP256(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fallback: %v", err)
 	}
-	if asset.keyURI != "skd://low" {
-		t.Errorf("fallback keyURI=%q, want skd://low", asset.keyURI)
+	if asset.keyURI != "skd://low" || asset.quality != nil {
+		t.Errorf("fallback keyURI=%q, want skd://low without quality", asset.keyURI)
 	}
 }
 
@@ -486,5 +490,34 @@ track.mp4
 	}
 	if _, ok := streamSegments(&audioAsset{keyURI: "skd://one", media: &media3}, audioByteLimit); ok {
 		t.Fatal("multi-key playlist should fall back instead of streaming")
+	}
+}
+
+// 只有 AAC 256 的曲目没有增强清单，要换取用户令牌改走网页播放；其他失败照原样报告
+func TestSongWithoutEnhancedManifestUsesWebPlayback(t *testing.T) {
+	for _, tc := range []struct {
+		native error
+		web    bool
+	}{
+		{fmt.Errorf("清单查询：%w", amcore.ErrNoHLSPlaylist), true},
+		{fmt.Errorf("song 1: %w", playback.ErrNoEnhancedHLS), true},
+		{failure(codeRateLimited), false},
+		{nil, false},
+	} {
+		dir := t.TempDir()
+		seedAccount(t, dir, "listener@example.com")
+		upstream := newApple(nil)
+		c := newCatalogWithNative(upstream, "", dir, nil)
+		_, err := c.openSong(t.Context(), `{"id":"913803072","quality":"320k"}`,
+			func(context.Context, audioInput) (any, error) { return nil, tc.native }, c.audioStream)
+		if err := c.mgr.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if asked := len(upstream.calls) > 0; asked != tc.web {
+			t.Errorf("%v：换取令牌 %t，预期 %t", tc.native, asked, tc.web)
+		}
+		if !tc.web && !errors.Is(err, tc.native) {
+			t.Errorf("%v：实际错误 %v", tc.native, err)
+		}
 	}
 }

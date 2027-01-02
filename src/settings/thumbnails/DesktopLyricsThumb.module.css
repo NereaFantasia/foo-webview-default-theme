@@ -7,18 +7,25 @@
   container-type: inline-size;
 }
 
-/* 歌词窗：横跨缩略图的一条，字压在正中，工具条贴着上沿 */
+/* 歌词窗：单句贴着文字，靠下居中；多行是一块高的 */
 .window {
   position: absolute;
-  inset: 29% 6cqw auto;
+  bottom: 14%;
+  left: 50%;
   display: grid;
-  height: 44%;
   align-content: center;
   justify-items: center;
   row-gap: 1.2cqw;
-  padding-top: 5.4cqw;
+  padding: 2.4cqw 5cqw;
   border: var(--strokeWidthThin) solid transparent;
   border-radius: 3.2cqw;
+  transform: translateX(-50%);
+}
+
+.root[data-mode='multi'] .window {
+  inset: 10% 8cqw;
+  row-gap: 2cqw;
+  transform: none;
 }
 
 /* 底板：浅色半透明的磨砂块，在深色底上看得清；透明背景没有它，字直接压在底上 */
@@ -31,58 +38,29 @@
   );
 }
 
-.tools {
-  position: absolute;
-  top: 2.2cqw;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  column-gap: 2.4cqw;
-  transform: translateX(-50%);
-}
-
-.key,
-.icon {
-  display: block;
-  width: 2.6cqw;
-  height: 2.6cqw;
-  border-radius: 0.6cqw;
-  background-color: color-mix(
-    in srgb,
-    var(--colorNeutralForegroundStaticInverted) 70%,
-    transparent
-  );
-}
-
-.icon {
-  width: 3cqw;
-}
-
-.time {
-  display: block;
-  width: 6cqw;
-  height: 1.4cqw;
-  border-radius: var(--borderRadiusCircular);
-  background-color: color-mix(
-    in srgb,
-    var(--colorNeutralForegroundStaticInverted) 50%,
-    transparent
-  );
-}
-
 .main {
   font-size: 5.7cqw;
   font-weight: var(--fontWeightSemibold);
   line-height: 1.15;
   white-space: nowrap;
-}
-
-.sung {
   color: var(--colorNeutralForegroundStaticInverted);
 }
 
 .unsung {
-  color: color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 64%, transparent);
+  opacity: 0.5;
+}
+
+.root[data-palette='white'] .unsung {
+  opacity: 0.42;
+}
+
+/* 多行里当前行上下的两行 */
+.rest {
+  font-size: 4.6cqw;
+  font-weight: var(--fontWeightSemibold);
+  line-height: 1.15;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--colorNeutralForegroundStaticInverted) 42%, transparent);
 }
 
 .sub {

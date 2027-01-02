@@ -109,6 +109,16 @@ function SectionCards() {
       <SettingsSubheading>{t('settings.subLyricsShared')}</SettingsSubheading>
       <SettingsExpander icon={<TextDescription20Regular />} title={t('lyrics.processing')}>
         <div className={styles.rows}>
+          <SettingsRow title={t('lyrics.hideCredits')}>
+            {({ labelId, descriptionId }) => (
+              <Switch
+                aria-labelledby={labelId}
+                aria-describedby={descriptionId}
+                checked={display.hideCredits}
+                onChange={(_, data) => void displayService.update({ hideCredits: data.checked })}
+              />
+            )}
+          </SettingsRow>
           {LYRICS_OPTIMIZATIONS.map((name) => (
             <SettingsRow key={name} title={t(`lyrics.optimize.${name}`)}>
               {({ labelId, descriptionId }) => (

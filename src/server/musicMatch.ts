@@ -5,7 +5,9 @@ export const MUSIC_MATCH_KINDS = ['track', 'album', 'artist'] as const;
 export type MusicMatchKind = (typeof MUSIC_MATCH_KINDS)[number];
 
 /** 判定同曲、同专辑、同艺人的规则的版本。规则改了就加一，以前存的结论不再用 */
-export const MUSIC_MATCH_RULES = 2;
+export const MUSIC_MATCH_RULES = 4;
+/** 从这一版起找到的对应项仍然成立，只有「没有」的结论要重新核对 */
+export const MUSIC_MATCH_FOUND_SINCE = 2;
 
 /** 查 `ref` 这一项在 `platform` 上对应哪一个 */
 export interface MusicMatchRequest {

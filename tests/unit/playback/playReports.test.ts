@@ -7,7 +7,7 @@ import { startPlaybackSource } from '../../../src/playback/playbackSource.ts';
 import { startPlayReports } from '../../../src/playback/playReports.ts';
 import type { MusicPlayReport } from '../../../src/server/musicPlayReport.ts';
 import { onlineAddress } from '../../../src/server/onlineAddress.ts';
-import { trackRow } from '../../fixtures/libraryRows.ts';
+import { playedRow, trackRow } from '../../fixtures/libraryRows.ts';
 import { musicStatusRead, musicStatusSources } from '../../fixtures/music.ts';
 import { installFakeHost } from '../../fixtures/unitHost.ts';
 
@@ -83,7 +83,7 @@ describe('把播放计入平台账号', () => {
     wait(300);
     host.emit('playback:paused', { paused: false });
     wait(30);
-    host.emit('playback:itemPlayed', online('1'));
+    host.emit('playback:itemPlayed', playedRow(online('1')));
     wait(20);
     expect(await sent()).toEqual([]);
     host.emit('playback:trackChanged', online('2'));
@@ -105,7 +105,7 @@ describe('把播放计入平台账号', () => {
     for (const track of [online('mv_5'), trackRow('Album', 'Song')]) {
       skipped.host.emit('playback:trackChanged', track);
       skipped.wait(100);
-      skipped.host.emit('playback:itemPlayed', track);
+      skipped.host.emit('playback:itemPlayed', playedRow(track));
     }
     skipped.host.emit('playback:stopped', { reason: 'user' });
     expect(await skipped.sent()).toEqual([]);
@@ -113,7 +113,7 @@ describe('把播放计入平台账号', () => {
     const silent = await setup({ heard: false });
     silent.host.emit('playback:trackChanged', online('1'));
     silent.wait(100);
-    silent.host.emit('playback:itemPlayed', online('1'));
+    silent.host.emit('playback:itemPlayed', playedRow(online('1')));
     silent.host.emit('playback:stopped', { reason: 'eof' });
     expect(await silent.sent()).toEqual([]);
   });
@@ -125,7 +125,7 @@ describe('把播放计入平台账号', () => {
     for (const { host, wait } of [off, signedOut]) {
       host.emit('playback:trackChanged', online('1'));
       wait(100);
-      host.emit('playback:itemPlayed', online('1'));
+      host.emit('playback:itemPlayed', playedRow(online('1')));
       host.emit('playback:stopped', { reason: 'user' });
     }
     expect(await off.sent()).toEqual([]);
@@ -136,7 +136,7 @@ describe('把播放计入平台账号', () => {
     const { host, playback, sent, wait } = await setup();
     host.emit('playback:trackChanged', online('1'));
     wait(150);
-    host.emit('playback:itemPlayed', online('1'));
+    host.emit('playback:itemPlayed', playedRow(online('1')));
     const release = playback.holdPosition(150);
     host.emit('playback:stopped', { reason: 'starting_another' });
     host.emit('playback:starting', { command: 'play', paused: false });
@@ -154,7 +154,7 @@ describe('把播放计入平台账号', () => {
     host.emit('playback:trackChanged', online('1'));
     wait(40);
     host.emit('playback:trackChanged', online('2'));
-    host.emit('playback:itemPlayed', online('1'));
+    host.emit('playback:itemPlayed', playedRow(online('1')));
     wait(1);
     host.emit('playback:stopped', { reason: 'user' });
     expect(await sent()).toMatchObject([{ ref: { id: '1' }, listenedMs: 40_000 }]);

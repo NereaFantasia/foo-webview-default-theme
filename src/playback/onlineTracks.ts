@@ -291,6 +291,34 @@ export function startOnlineTracks(
 
 export const onlineTracksKey = serviceKey<OnlineTracksService>('onlineTracks');
 
+/** 取展示信息时最多等多久，毫秒。后端没连上时不让调用方一直等 */
+const INFO_WAIT_MS = 10_000;
+
+/** 在线曲目的展示信息，还没取过时先取，等它到或等到上限。不是在线曲目或没有取到时为 null */
+export function loadOnlineInfo(
+  store: Store,
+  tracks: Pick<OnlineTracksService, 'want'>,
+  path: string,
+): Promise<MusicTrack | null> {
+  const ref = onlineRefOf(path);
+  if (!ref) return Promise.resolve(null);
+  const key = onlineKey(ref);
+  const known = store.get(onlineTracksAtom);
+  if (known.has(key)) return Promise.resolve(known.get(key) ?? null);
+  tracks.want([ref]);
+  return new Promise((resolve) => {
+    const done = () => {
+      off();
+      clearTimeout(timer);
+      resolve(store.get(onlineTracksAtom).get(key) ?? null);
+    };
+    const off = store.sub(onlineTracksAtom, () => {
+      if (store.get(onlineTracksAtom).has(key)) done();
+    });
+    const timer = setTimeout(done, INFO_WAIT_MS);
+  });
+}
+
 /** 信息页「来源」一节：在线曲目是哪个平台的哪一首、按哪一档加进来的，取到的是不是第三方补全 */
 export interface OnlineSource {
   readonly ref: MusicRef;

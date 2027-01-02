@@ -13,6 +13,7 @@ import {
   type TrayDeps,
 } from '../../../src/playback/tray.ts';
 import { installPrefStorage } from '../../../src/kit/localPref.ts';
+import type { MusicTracksRequest } from '../../../src/server/musicProtocol.ts';
 import { chooseTrayClick, TRAY_CLICKS_KEY } from '../../../src/playback/trayClicks.ts';
 import { accentRampAtom } from '../../../src/theme/accentState.ts';
 import { chooseBaseAccent, chooseCustomAccent } from '../../../src/theme/baseAccent.ts';
@@ -316,6 +317,7 @@ describe('startTray', () => {
     expect(top()).toMatchObject([{ type: 'nowplaying', title: unknown }]);
     expect(top()).not.toMatchObject([{ cover: expect.anything() }]);
 
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     vi.useFakeTimers();
     answer([info]);
     await vi.advanceTimersByTimeAsync(MENU_COALESCE_MS);
@@ -337,6 +339,49 @@ describe('startTray', () => {
     host.emit('playback:trackChanged', makeTrack({ path: 'file://E:/Music/other.flac' }));
     await vi.advanceTimersByTimeAsync(MENU_COALESCE_MS);
     expect(host.callsTo('tray.setMenuZones')).toHaveLength(3);
+  });
+
+  it('在线封面先取回来再写进菜单，打开时不用联网；换到没有封面的曲目不留上一首的图', async () => {
+    const host = installFakeHost();
+    const track = (id: string) => {
+      const path = `http://127.0.0.1:51234/music/stream/wy/${id}.mp3?q=320k`;
+      return makeTrack({ path, title: path, artist: '', artists: [] });
+    };
+    host.answer('playback.getCurrentTrack', { success: true, found: true, track: track('7') });
+    const client = {
+      tracks: async ({ platform, ids }: MusicTracksRequest) =>
+        ids.map((id) => ({
+          ref: { platform, id },
+          title: `在线曲目 ${id}`,
+          subtitle: null,
+          artists: [],
+          album: null,
+          durationMs: 1000,
+          artwork: id === '7' ? 'https://p1.music.126.net/abc/123.jpg' : '',
+          qualities: [],
+          access: null,
+        })),
+    };
+    const fetched = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetched);
+    const { ready } = launch(host, client);
+    await ready;
+    const top = () => host.callsTo('tray.setMenuZones').at(-1)?.['top'];
+    await vi.waitFor(() =>
+      expect(top()).toMatchObject([{ title: '在线曲目 7', cover: 'data:image/jpeg;base64,AQID' }]),
+    );
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    host.emit('playback:trackChanged', track('8'));
+    await vi.waitFor(() => expect(top()).toMatchObject([{ title: '在线曲目 8' }]));
+    expect(top()).not.toMatchObject([{ cover: expect.anything() }]);
+
+    // 换回来时图还在，不再取
+    host.emit('playback:trackChanged', track('7'));
+    await vi.waitFor(() =>
+      expect(top()).toMatchObject([{ title: '在线曲目 7', cover: 'data:image/jpeg;base64,AQID' }]),
+    );
+    expect(fetched).toHaveBeenCalledTimes(1);
   });
 
   it('提示跟着曲目走，同值不重发', async () => {

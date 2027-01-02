@@ -15,11 +15,14 @@ import { playbackAtom } from '../playback.ts';
 import { playbackKey } from '../playbackContract.ts';
 import { positionClockKey } from '../positionClock.ts';
 import styles from './SeekBar.module.css';
+import { liveTransitionAtom, transitionStartAtom } from '../song-transition/transitionCue.ts';
+import { TransitionGlow } from '../song-transition/TransitionGlow.tsx';
 import { clampSeconds, clockText, endClockText, secondsAt, shownSeconds } from '../seekDraft.ts';
 import { choosePlayerBarDisplay, playerBarDisplayAtom } from '../../theme/playerBarDisplay.ts';
 import { useSeekGesture } from './useSeekGesture.ts';
 import { useService } from '../../kit/useService.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
+import { PreviewMarker } from './PreviewMarker.tsx';
 import { useSeekMotion, type SeekPlayhead } from './useSeekMotion.ts';
 import { useSeekPreview, type SeekPreview } from './useSeekPreview.ts';
 
@@ -240,22 +243,35 @@ export function SeekBar(props: SeekBarProps) {
     props.onHover(secondsAt(event.clientX, box.left, box.width, duration), event.clientX);
   };
 
+  const transition = useAtomValueRawSync(liveTransitionAtom);
+  const start = useAtomValueRawSync(transitionStartAtom);
+
   if (!track) return null;
   const note = !enabled && props.note ? props.note : null;
   const groove = (
-    <div className={styles.track} style={{ height: thickness }}>
-      <div className={styles.fill} data-seek-fill />
-      {duration > 0 &&
-        props.marks?.map((seconds) =>
-          seconds > 0 && seconds < duration ? (
-            <span
-              key={seconds}
-              className={styles.mark}
-              style={{ left: `${(seconds / duration) * 100}%` }}
-              data-seek-mark
-            />
-          ) : null,
+    <div className={styles.groove}>
+      <div className={styles.track} style={{ height: thickness }}>
+        {start !== null && !timeline && duration > 0 && (
+          <div
+            className={styles.blend}
+            style={{ left: `${(start / duration) * 100}%` }}
+            data-transition-start
+          />
         )}
+        <div className={styles.fill} data-seek-fill data-light="played" />
+        {duration > 0 &&
+          props.marks?.map((seconds) =>
+            seconds > 0 && seconds < duration ? (
+              <span
+                key={seconds}
+                className={styles.mark}
+                style={{ left: `${(seconds / duration) * 100}%` }}
+                data-seek-mark
+              />
+            ) : null,
+          )}
+      </div>
+      {transition && !timeline && <TransitionGlow key={transition.opened} cue={transition} />}
     </div>
   );
   // 轨道要裁掉已播那一段的圆角外沿，滑块只好与它并排放在一层定位盒里
@@ -271,12 +287,18 @@ export function SeekBar(props: SeekBarProps) {
     })
   ) : note ? (
     <span className={styles.note}>{note}</span>
-  ) : thumb && duration > 0 ? (
-    <div className={styles.rail}>
+  ) : duration > 0 ? (
+    <div className={styles.rail} data-light-scope>
       {groove}
-      <div className={styles.follow} data-seek-follow>
-        <div className={styles.thumb} data-seek-thumb />
-      </div>
+      {thumb && (
+        <div className={styles.follow} data-seek-follow>
+          <div className={styles.thumb} data-seek-thumb data-light="thumb" />
+        </div>
+      )}
+      {/* 拖动中手柄就在指针处，不再画竖线 */}
+      {props.preview && (
+        <PreviewMarker fraction={thumb && dragging ? null : (preview.target?.fraction ?? null)} />
+      )}
     </div>
   ) : (
     groove

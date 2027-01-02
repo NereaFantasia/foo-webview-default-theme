@@ -1,5 +1,6 @@
 import type { FocusWord } from './focusCues.ts';
-import type { FocusLine, FocusVoice, PlacedWord } from './focusLine.ts';
+import { element, type FocusLine, type FocusVoice, type PlacedWord } from './focusLine.ts';
+import styles from './FocusLyrics.module.css';
 
 /** 一段文字与它定好时间的词 */
 export interface SungVoice {
@@ -89,3 +90,30 @@ export function swellWord(
     ),
   );
 }
+
+/** 扫亮的光走完词尾的时间，毫秒 */
+const RETIRE_MS = 220;
+
+/**
+ * 直接压在桌面上时，唱到的词补足阴影，唱完的词撤掉底下未唱的那一份，否则字的边缘会透出未唱的颜色。
+ * 返回的动画以 `origin` 为 0 时刻
+ */
+export const retireWords = ({ voice, words }: SungVoice, origin: number): Animation[] =>
+  words.flatMap(({ node, box, text, start, end }) => {
+    const shade = element(styles['sung-shade'], text);
+    shade.style.left = `${box.x}px`;
+    shade.style.top = `${box.y}px`;
+    voice.main.insertBefore(shade, voice.base);
+    return [
+      shade.animate([{ opacity: 0 }, { opacity: 1 }], {
+        delay: (start - origin) * 1000,
+        duration: Math.max(0, end - start) * 1000,
+        fill: 'both',
+      }),
+      node.animate([{ opacity: 1 }, { opacity: 0 }], {
+        delay: (end - origin) * 1000,
+        duration: RETIRE_MS,
+        fill: 'both',
+      }),
+    ];
+  });

@@ -1,0 +1,136 @@
+.root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.root [data-song='from'] {
+  --fill: var(--from);
+  --light: var(--from-light);
+}
+
+.root [data-song='to'] {
+  --fill: var(--to);
+  --light: var(--to-light);
+}
+
+/* 光晕，垫在线的后面，上下比线宽出一圈，左右不出线的两端。线被压扁着画时（顶部悬浮栏的长条）由 `--light-stretch`
+   补回高度 */
+.sky {
+  position: absolute;
+  inset: calc(50% - 30px) 0;
+  z-index: -1;
+  scale: 1 var(--light-stretch, 1);
+}
+
+/* 深色的底上光更显，减到三分之二 */
+.root[data-tone='dark'] .sky {
+  opacity: 0.67;
+}
+
+/* 光在线的两端以内渐显渐隐，不在端头露出切口，也不伸到线外 */
+.halos,
+.bands {
+  --inset: 24px;
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--colorNeutralForeground1) var(--inset),
+    var(--colorNeutralForeground1) calc(100% - var(--inset)),
+    transparent
+  );
+}
+
+.bands {
+  --inset: 16%;
+}
+
+/* 竖向按高斯曲线淡出，贴着线最亮。两首的光相叠时相加，不互相盖住，交界处才不发灰 */
+.halo {
+  position: absolute;
+  inset: calc(50% - 14px) 0;
+  background: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--light) 5%, transparent) 12.5%,
+    color-mix(in srgb, var(--light) 24%, transparent) 25%,
+    color-mix(in srgb, var(--light) 56%, transparent) 37.5%,
+    color-mix(in srgb, var(--light) 75%, transparent) 50%,
+    color-mix(in srgb, var(--light) 56%, transparent) 62.5%,
+    color-mix(in srgb, var(--light) 24%, transparent) 75%,
+    color-mix(in srgb, var(--light) 5%, transparent) 87.5%,
+    transparent
+  );
+  opacity: 0;
+  mix-blend-mode: plus-lighter;
+}
+
+/* 两首的光晕在换色处相接，各留一段软边 */
+.halo[data-song='from'] {
+  mask-image: linear-gradient(to right, transparent, var(--colorNeutralForeground1) 30px);
+}
+
+.halo[data-song='to'] {
+  mask-image: linear-gradient(to left, transparent, var(--colorNeutralForeground1) 30px);
+}
+
+/* 与线等宽的一层，横向平移。扫动的亮条靠左，宽度与 `transitionFrames.ts` 的 `BAND` 一致；填色前沿的那一条正中落在前沿上 */
+.mover {
+  position: absolute;
+  inset: 0;
+}
+
+.glow,
+.band {
+  position: absolute;
+  left: 0;
+  width: calc(100% / 3);
+  opacity: 0;
+}
+
+.glow[data-song='to'],
+.band[data-song='to'] {
+  left: -12%;
+  width: 24%;
+}
+
+.glow {
+  inset-block: calc(50% - 20px);
+  background: radial-gradient(
+    closest-side,
+    var(--light),
+    color-mix(in srgb, var(--light) 72%, transparent) 22%,
+    color-mix(in srgb, var(--light) 34%, transparent) 48%,
+    color-mix(in srgb, var(--light) 9%, transparent) 76%,
+    transparent
+  );
+}
+
+.line {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--borderRadiusCircular);
+}
+
+/* 深色的底上亮条比线更亮。浅色的底上再亮就像线断了，用线原来的颜色 */
+.band {
+  --core: color-mix(in srgb, var(--light) 55%, var(--colorNeutralForegroundStaticInverted));
+
+  inset-block: 0;
+  background: linear-gradient(to right, transparent, var(--core) 40% 60%, transparent);
+}
+
+.root[data-tone='light'] .band {
+  --core: var(--fill);
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  background: var(--fill);
+  opacity: 0;
+}

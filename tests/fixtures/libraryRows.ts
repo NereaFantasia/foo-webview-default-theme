@@ -41,6 +41,7 @@ export function trackRow(
     albumArtist: extra.albumArtist ?? '',
     albumArtists: extra.albumArtist ? [extra.albumArtist] : [],
     genre: '',
+    genres: [],
     date: '',
     trackNumber: 0,
     discNumber: 0,
@@ -90,3 +91,6 @@ export function playlistRow(index: number, name: string, extra: Partial<Playlist
   };
   return row;
 }
+
+/** `playback:itemPlayed` 的载荷：曲目行加上宿主计数的时刻 */
+export const playedRow = <T extends LibraryTrack>(track: T) => ({ ...track, hostTime: 0 });

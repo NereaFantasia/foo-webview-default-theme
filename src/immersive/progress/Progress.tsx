@@ -1,10 +1,13 @@
-import { useAtomValueRawSync } from 'jotai/react';
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { SeekLyrics, SeekLyricsPopover } from '../../lyrics/SeekLyrics.tsx';
 import { CURVE, DURATION_MS } from '../../motion/timing.ts';
 import { reducedMotionAtom } from '../../motion/reducedMotion.ts';
 import { playbackAtom } from '../../playback/playback.ts';
+import { PreviewMarker } from '../../playback/seek/PreviewMarker.tsx';
 import { SeekBar, type SeekBarDisplay } from '../../playback/seek/SeekBar.tsx';
+import { TransitionLabel } from '../../playback/song-transition/TransitionLabel.tsx';
+import { liveTransitionAtom } from '../../playback/song-transition/transitionCue.ts';
 import { clockText } from '../../playback/seekDraft.ts';
 import { trackSwapAtom } from '../../playback/now-playing/trackSwap.ts';
 import styles from './Progress.module.css';
@@ -77,26 +80,12 @@ function Line({ display, inline }: { readonly display: SeekBarDisplay; readonly 
         <span data-seek-clock="position" data-previewing={(inline && previewing) || undefined}>
           {clockText(inline && display.preview ? display.preview.seconds : display.position)}
         </span>
+        <TransitionLabel className={styles.transition} />
         <span data-seek-clock="duration">
           {display.duration > 0 ? clockText(display.duration) : ''}
         </span>
       </div>
     </>
-  );
-}
-
-/** 预览位置的竖线。预览结束时在原位淡出，指针移动过程中位置变化不播放过渡 */
-function PreviewMarker({ fraction }: { readonly fraction: number | null }) {
-  const [shown, setShown] = useState(0);
-  if (fraction !== null && fraction !== shown) setShown(fraction);
-  return (
-    <span
-      className={styles.marker}
-      data-seek-preview
-      data-visible={fraction !== null || undefined}
-      style={{ left: `${shown * 100}%` }}
-      aria-hidden
-    />
   );
 }
 
@@ -109,15 +98,23 @@ function useFadeOnSwap(target: RefObject<HTMLElement | null>): void {
   const swap = useAtomValueRawSync(trackSwapAtom);
   const reduced = useAtomValueRawSync(reducedMotionAtom);
   const handled = useRef(swap.serial);
+  const store = useStore();
   useLayoutEffect(() => {
     if (swap.serial === handled.current) return;
     handled.current = swap.serial;
     const element = target.current;
-    if (!element || reduced || document.visibilityState !== 'visible') return;
+    // 智能过渡的光盖住了换曲，这里再淡入会闪一下
+    if (
+      !element ||
+      store.get(liveTransitionAtom) ||
+      reduced ||
+      document.visibilityState !== 'visible'
+    )
+      return;
     const animation = element.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: DURATION_MS.faster,
       easing: CURVE.linear.timing,
     });
     return () => animation.cancel();
-  }, [swap, reduced, target]);
+  }, [swap, reduced, target, store]);
 }

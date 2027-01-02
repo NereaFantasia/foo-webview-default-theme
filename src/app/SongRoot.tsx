@@ -34,7 +34,7 @@ import { startTrackSound } from './trackSound.ts';
  */
 function songLyrics(
   store: Store,
-  lyrics: Pick<LyricsIntegration, 'service' | 'track' | 'prefs' | 'cache'>,
+  lyrics: Pick<LyricsIntegration, 'service' | 'track' | 'prefs' | 'cache' | 'display'>,
   song: Atom<Track | null>,
   active: Atom<boolean>,
 ) {
@@ -48,6 +48,7 @@ function songLyrics(
     prefs: lyrics.prefs,
     local,
     cache: lyrics.cache,
+    display: lyrics.display.display,
   });
   return {
     state: atom((get) => {

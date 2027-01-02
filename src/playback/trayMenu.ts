@@ -65,7 +65,7 @@ export interface TrayMenuZones {
 export interface TrayNowPlaying {
   readonly title: string;
   readonly subtitle: string;
-  /** `http(s)` 的封面地址 */
+  /** 封面的 `http(s)` 地址或数据地址 */
   readonly cover: string;
 }
 

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { TileKeys, type TileKeysProps } from '../cover-tile/TileKeys.tsx';
 import { dropReflow, REFLOW_FOLLOW_ATTR } from '../cover-tile/tileReflow.ts';
+import { snapToDevicePixel } from './albumGridLayout.ts';
 
 export interface AlbumTileKeysProps extends Pick<
   TileKeysProps,
@@ -35,7 +36,7 @@ export function AlbumTileKeys({ follow, x, y, size, fold, ...keys }: AlbumTileKe
       data-fold={fold || undefined}
       {...{ [REFLOW_FOLLOW_ATTR]: follow }}
       style={{
-        transform: `translate(round(${x}px, var(--device-pixel)), round(${y}px, var(--device-pixel)))`,
+        transform: `translate(${snapToDevicePixel(x)}px, ${snapToDevicePixel(y)}px)`,
         width: size,
         height: size,
       }}

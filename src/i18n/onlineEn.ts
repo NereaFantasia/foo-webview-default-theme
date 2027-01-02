@@ -338,6 +338,7 @@ export const onlineEn = {
   'online.componentBilibili': 'Bilibili',
   'online.componentApple': 'Apple Music',
   'online.componentLx': 'Online source service',
+  'online.componentBeats': 'Beat analysis',
   'online.componentInstalled': 'Installed {version}',
   'online.componentInstalledBare': 'Installed',
   'online.componentDownloading': 'Downloading: {received} / {size}',
@@ -358,6 +359,8 @@ export const onlineEn = {
     'This deletes the module files, your Bilibili sign-in, and the cache. Bilibili tracks are removed from the playback queue, and playback stops if one of them is playing',
   'online.uninstallMessage.apple':
     'This deletes the module files, your Apple Music sign-in, and the cache. Apple Music tracks are removed from the playback queue, and playback stops if one of them is playing',
+  'online.uninstallMessage.beats':
+    'Songs without beat data from Apple will no longer be beat-matched',
   'online.uninstallMessage.lxserver':
     'This deletes the module files, the connection settings, and the cache. Online tracks from other platforms are removed from the playback queue, and playback stops if one of them is playing',
   'online.uninstallFavorites': 'Also delete favorites',

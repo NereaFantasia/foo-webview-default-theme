@@ -4,14 +4,21 @@
   position: absolute;
   top: 0;
   left: 0;
-  transform: translate(
-    round(round(calc(var(--tile-column) * var(--tile-pitch)), 1px), var(--device-pixel)),
-    round(var(--tile-y), var(--device-pixel))
-  );
+  transform: translate(calc(var(--tile-column) * var(--tile-pitch)), var(--tile-y));
   display: flex;
   flex-direction: column;
   gap: var(--spacingVerticalXXS);
   width: var(--tile-size);
   cursor: default;
   user-select: none;
+}
+
+/* Chromium 125 之前没有 round()，写进上面的 transform 会使整条定位失效，所有图块叠在左上角 */
+@supports (width: round(1px, 1px)) {
+  .tile {
+    transform: translate(
+      round(round(calc(var(--tile-column) * var(--tile-pitch)), 1px), var(--device-pixel)),
+      round(var(--tile-y), var(--device-pixel))
+    );
+  }
 }

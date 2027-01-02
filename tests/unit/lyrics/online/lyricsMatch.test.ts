@@ -202,6 +202,24 @@ describe('整首比较与边界场景', () => {
       'perfect',
     ],
     [
+      '外文名写在候选曲名的括号里',
+      query('Love Options', ['BESTie'], 'Love Options', 192_400),
+      candidate('연애의 조건 (LOVE OPTIONS) (恋爱的条件)', ['BESTie'], '', 192_000),
+      'perfect',
+    ],
+    [
+      '候选曲名的原名后面连着外文名',
+      query('回家的路', ['HOYO-MiX'], '', 171_900),
+      candidate('回家的路 The Long Way Home', ['HOYO-MiX'], '', 171_000),
+      'perfect',
+    ],
+    [
+      '只有括号里的说明相同',
+      query('Blue Mountain River (主题曲)', ['某艺人'], '', 200_000),
+      candidate('Golden Sunset Valley (主题曲)', ['某艺人'], '', 200_000),
+      'medium',
+    ],
+    [
       '候选写明是现场版，时长与专辑都不同',
       original,
       candidate('晴天 (Live)', ['周杰伦'], '演唱会', 267_000),
@@ -268,6 +286,8 @@ describe('整首比较与边界场景', () => {
       '一边署歌手、一边署社团，专辑与时长相同',
       '声优写在括号里',
       '候选的别名对得上曲名',
+      '外文名写在候选曲名的括号里',
+      '候选曲名的原名后面连着外文名',
       '本地漏写版本，时长与专辑相同',
       '专辑不同、时长差 3 秒的同一首',
     ]);

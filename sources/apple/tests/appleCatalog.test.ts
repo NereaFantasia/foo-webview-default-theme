@@ -505,6 +505,32 @@ describe('Apple 目录、列表与发现适配', () => {
     ]);
   });
 
+  it('艺人专辑把每个版块翻到底再按发行日排；超过一页的用游标取下一页', async () => {
+    const album = (at: number) => ({
+      ...ALBUM,
+      id: String(1000 + at),
+      releaseDate: new Date(Date.UTC(2000, 0, 1 + at)).toISOString().slice(0, 10),
+    });
+    const singles = Array.from({ length: 205 }, (_, at) => album(at));
+    const { catalog } = setup((operation, input) => {
+      const from = operation === 'shelf' ? Number((input as { offset: number }).offset) : 0;
+      const to = from + (operation === 'shelf' ? 100 : 10);
+      const page = {
+        items: singles.slice(from, to),
+        nextOffset: to < singles.length ? to : null,
+      };
+      return operation === 'shelf' ? page : { ...ARTIST, shelves: { singles: page } };
+    });
+    const ref = { platform: 'am', id: '300117743' } as const;
+    const first = await catalog.artistAlbums({ ref, cursor: null }, signal);
+    expect(first).toMatchObject({ nextCursor: '200', total: 205 });
+    const rest = await catalog.artistAlbums({ ref, cursor: first.nextCursor }, signal);
+    expect(rest.nextCursor).toBeNull();
+    expect([...first.items, ...rest.items].map(({ ref: { id } }) => id)).toEqual(
+      singles.map(({ id }) => id).reverse(),
+    );
+  });
+
   it('公共推荐按各组的种类与先后认：新歌之后的两组专辑是新碟，其后的歌单是推荐歌单', async () => {
     const songs = (id: string) => ({ ...SONG_1, id });
     const album = (id: string) => ({ ...ALBUM, id });

@@ -95,8 +95,9 @@ function stripeMark(source: MusicStatusSource | null, tier: MusicQuality, name: 
 }
 
 /**
- * 菜单、选项与列表里的一档音质：给了斜条的平台画徽章，与正在播放的那枚同一画法；Apple Music 缺省只写名称，
- * `glyph` 为真时连标识一起画。`label` 是无障碍名称，平台没有自己的徽章时直接写它。`small` 给列表与信息胶囊
+ * 菜单、选项与列表里的一档音质：给了斜条的平台画徽章，与正在播放的那枚同一画法；Apple Music 在 `small` 尺寸或
+ * `glyph` 为真时画标识与名称，否则只写名称。`label` 是无障碍名称，平台没有自己的徽章时直接写它。`small` 给
+ * 列表与信息胶囊
  */
 export function TierMark({
   platform,
@@ -114,7 +115,7 @@ export function TierMark({
   const source = useSource(platform);
   const name = tierName(platform, quality);
   const appleName = size === 'small' ? shortAppleName(name) : name;
-  if (platform === 'am' && glyph)
+  if (platform === 'am' && (glyph || size === 'small'))
     return (
       <span className={styles.tier} data-size={size} role="img" aria-label={label}>
         <AppleMark tier={quality} brand={source?.brand} label={appleName} />

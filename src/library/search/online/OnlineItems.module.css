@@ -1,9 +1,10 @@
-/* 曲目表：封面、标题、艺人、专辑、音质、时长；列头与分列的行共用这一套列宽 */
+/* 曲目表：封面、标题、艺人、专辑、音质、时长；列头与分列的行共用这一套列宽。音质列除了放下音质徽章，
+   还要让出收藏列两个键向左伸出的部分 */
 .header,
 .columns {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 72px 28px 44px;
+  grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 88px 28px 44px;
   align-items: center;
   gap: var(--spacingHorizontalM);
   padding: 0 var(--spacingHorizontalM);
@@ -13,21 +14,21 @@
 .row[data-layout='favorites'] {
   grid-template-columns:
     28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(96px, 1fr)
-    72px 28px 44px 24px;
+    88px 28px 44px 24px;
 }
 /* 资料库：没有收藏时间一列 */
 .header[data-layout='library'],
 .row[data-layout='library'] {
   grid-template-columns:
     28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr)
-    72px 28px 44px 24px;
+    88px 28px 44px 24px;
 }
 /* 本地收藏：心形前多一列平台 */
 .header[data-layout='localFavorites'],
 .row[data-layout='localFavorites'] {
   grid-template-columns:
     28px 32px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) minmax(96px, 1fr)
-    72px 20px 28px 44px 24px;
+    88px 20px 28px 44px 24px;
 }
 .platform {
   display: flex;

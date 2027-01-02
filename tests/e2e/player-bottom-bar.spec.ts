@@ -139,6 +139,45 @@ test('键盘寻轨的预览只随按键出现：停手约 1.5 秒或按 Esc 收�
   expect(errors).toEqual([]);
 });
 
+test('悬停进度条：时间跟着指针，歌词占用播放控制区；前奏里控制组照常可用', async ({ page }) => {
+  const { errors } = await openPlayer(page, {
+    configure: (host) =>
+      host.answer('lyrics.get', {
+        success: true,
+        available: true,
+        source: 'embedded',
+        path: '',
+        lyrics: '[00:30]第一句\n[02:00]第二句',
+        synced: true,
+      }),
+  });
+  const box = await slider(page).boundingBox();
+  if (!box) throw new Error('进度线没画出来');
+  const at = (seconds: number) =>
+    page.mouse.move(box.x + (box.width * seconds) / 240, box.y + box.height / 2, { steps: 3 });
+  const tip = page.getByRole('tooltip');
+  const takeover = bar(page).locator('[data-seek-takeover][data-visible]');
+
+  await at(60.5);
+  await expect(tip).toHaveText('1:00');
+  await expect(takeover).toContainText('第一句');
+  await expect(bar(page).locator('[data-seek-preview]')).toHaveAttribute('data-visible', 'true');
+  await at(180.5);
+  await expect(tip).toHaveText('3:00');
+  await expect(takeover).toContainText('第二句');
+
+  await at(12.5);
+  await expect(tip).toHaveText('0:12');
+  await expect(takeover).toHaveCount(0);
+  await page.mouse.move(box.x + box.width / 2, 200);
+  await expect(tip).toHaveCount(0);
+  await expect(bar(page).locator('[data-seek-preview]')).not.toHaveAttribute(
+    'data-visible',
+    'true',
+  );
+  expect(errors).toEqual([]);
+});
+
 test('没有时长的流：不写总长、不画滑块；左边的时间进位时线不挪位', async ({ page }) => {
   const { host, state, errors } = await openPlayer(page, {
     state: { track: { ...PLAYING_TRACK, duration: 0 }, canSeek: false },

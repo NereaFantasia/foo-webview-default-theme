@@ -29,6 +29,9 @@ import { SettingsRow } from './SettingsRow.tsx';
 import { useLxSources } from './useLxSources.ts';
 import { useMusicComponents } from './useMusicComponents.ts';
 
+/** 提供在线音乐的模块 */
+const ONLINE_MODULES = MUSIC_MODULES.filter((id) => id !== 'beats');
+
 interface MusicComponentsCardProps {
   /** 本地服务还没就绪、读不到各包时，说明行写明在等它 */
   readonly waiting?: boolean;
@@ -49,7 +52,7 @@ export function MusicComponentsCard({ waiting = false }: MusicComponentsCardProp
   const read =
     components === null
       ? []
-      : MUSIC_MODULES.filter((id) => components.some((entry) => entry.name === id)).map((id) => ({
+      : ONLINE_MODULES.filter((id) => components.some((entry) => entry.name === id)).map((id) => ({
           id,
           component: componentOf(components, id),
         }));
@@ -108,7 +111,7 @@ export function MusicComponentsCard({ waiting = false }: MusicComponentsCardProp
 }
 
 /** 各模块共用的来源与许可说明，写在列表末尾；每个模块含哪些许可点开才列出 */
-function DownloadTerms({ id, modules }: ModuleLicensesProps & { readonly id: string }) {
+export function DownloadTerms({ id, modules }: ModuleLicensesProps & { readonly id: string }) {
   const t = useAtomValueRawSync(translateAtom);
   return (
     <div className={styles.terms}>
@@ -118,20 +121,22 @@ function DownloadTerms({ id, modules }: ModuleLicensesProps & { readonly id: str
   );
 }
 
-/** 一个模块一行：体积或已装的版本跟在名称后面，下载进度、失败原因与新版本才写到说明行 */
-function ComponentRow({
+/** 一个模块一行：体积或已装的版本跟在名称后面，下载进度、失败原因与新版本写到说明行，没有这些时写 `about` */
+export function ComponentRow({
   icon,
   name,
+  about,
   component,
   termsId,
   install,
   uninstall,
 }: {
-  readonly icon: ReactElement;
+  readonly icon?: ReactElement;
   readonly name: string;
+  readonly about?: string;
   readonly component: Omit<MusicComponentEntry, 'name'>;
   /** 来源与许可说明的 id，「下载」键用它作描述 */
-  readonly termsId: string;
+  readonly termsId?: string;
   readonly install: () => void;
   readonly uninstall: () => void;
 }) {
@@ -184,7 +189,7 @@ function ComponentRow({
               )
             : phase === 'missing' && !offered
               ? t('online.noPackage')
-              : undefined;
+              : about;
   const fetching = job.package && (job.phase === 'missing' || failed);
   const actions = working
     ? []
@@ -240,7 +245,7 @@ function ComponentRow({
  * 卸载一个来源包：两个勾选框只在有东西可删时出，缺省不勾。进行中两个键都不能按，也不能关；
  * 停在某一步时对话框留着，正文下写停在哪一步。不论成败，答回后都让卡重读各包的状态
  */
-function UninstallDialog({
+export function UninstallDialog({
   component,
   onSettled,
   onClose,

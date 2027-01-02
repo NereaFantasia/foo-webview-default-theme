@@ -122,7 +122,7 @@
   align-items: center;
   height: 48px;
   padding-inline: calc(var(--spacingHorizontalXXL) + var(--spacingHorizontalL));
-  transition: opacity var(--motion-faster) var(--curveLinear);
+  transition: opacity var(--idle-fade);
 }
 
 :global([data-idle]) .head:not(:has(:focus-visible)) {

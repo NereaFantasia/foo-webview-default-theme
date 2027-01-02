@@ -2,6 +2,7 @@ import metadata from '../../../package.json' with { type: 'json' };
 import { fb } from 'foo-webview-sdk/bridge';
 import { settle } from '../../host/hostCall.ts';
 import { trackAbilities } from '../../host/trackOrigin.ts';
+import { base64Of } from '../../kit/base64.ts';
 import { isNightlyVersion } from '../../kit/nightlyVersion.ts';
 import type { AnalysisCacheClient } from '../../server/analysisCache.ts';
 import { ANALYSIS_CACHE_ENTRY_LIMIT } from '../../server/analysisCacheProtocol.ts';
@@ -57,11 +58,7 @@ const finite = (value: unknown): value is number =>
 const optional = (value: unknown): value is number | null => value === null || finite(value);
 
 function pack(array: Float32Array | Float64Array): string {
-  const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
-  let text = '';
-  for (let at = 0; at < bytes.length; at += 0x8000)
-    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(text);
+  return base64Of(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
 }
 
 function unpack(text: unknown, unit: number): ArrayBuffer | null {

@@ -238,6 +238,8 @@ export default defineConfig({
   // Fluent 的 react-tabster 与它依赖的 tabster 各带一份 keyborg（2.x 与 3.x）。两份共用 window 上的
   // 同一张实例表，却各自从 k1 开始编号，编号冲突时会互相注销，键盘导航的焦点判断随之失效。因此只打包一份
   resolve: { dedupe: ['keyborg'] },
+  // 只有后台线程引用，开发服务器启动时扫描不到；到用时才转换会让页面整页重载
+  optimizeDeps: { include: ['am-automix'] },
   // 端口固定：宿主的开发服务器地址按此端口填写。strictPort 使端口被占用时直接失败，不静默更换端口
   server: {
     port: 5190,

@@ -1,4 +1,5 @@
 import type { BrandVariants } from '@fluentui/react-components';
+import type { FluentIcon } from '@fluentui/react-icons';
 import type { LyricLine } from '@applemusic-like-lyrics/core';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
@@ -14,10 +15,13 @@ import { readScreen } from '../../host/miniPlacement.ts';
 import type { Translate } from '../../i18n/translate.ts';
 import { serviceKey } from '../../kit/serviceKey.ts';
 import type { Store } from '../../kit/store.ts';
-import { TRAY_IDS } from '../../playback/trayMenu.ts';
+import { TRAY_IDS, type TrayIconSvg } from '../../playback/trayMenu.ts';
 import type { FontChoice } from '../../theme/fontStack.ts';
 import { lyricsVersion } from '../lyricsArchive.ts';
+import { stepOffset } from '../lyricsOffset.ts';
 import type { LyricsService } from '../lyricsService.ts';
+import { openDesktopLyricsMenu, type DesktopLyricsMenuFace } from './desktopLyricsHostMenu.ts';
+import { BOTTOM_GAP, reshape, scaleSpec, windowSpecOf } from './desktopLyricsLayout.ts';
 import {
   DESKTOP_LYRICS_LINES_KEY,
   DESKTOP_LYRICS_VIEW_KEY,
@@ -30,22 +34,26 @@ import {
   type DesktopLyricsView,
 } from './desktopLyricsLink.ts';
 import {
-  DESKTOP_LYRICS_ALIGNS,
   DESKTOP_LYRICS_HOTKEYS,
   DESKTOP_LYRICS_PREF,
+  DESKTOP_LYRICS_SIZE_RANGE,
   desktopLyricsConfig,
   desktopLyricsPrefAtom,
   parseDesktopLyricsPref,
   type DesktopLyricsAlign,
   type DesktopLyricsBounds,
   type DesktopLyricsHotkey,
+  type DesktopLyricsMode,
   type DesktopLyricsPref,
 } from './desktopLyricsPrefs.ts';
-import { desktopLyricsViewOf } from './desktopLyricsView.ts';
+import { desktopLyricsViewOf, lyricsTextSizeOf } from './desktopLyricsView.ts';
 
-export interface DesktopLyricsFace extends ConfigPrefFace, HotkeyFace {
+export interface DesktopLyricsFace extends ConfigPrefFace, HotkeyFace, DesktopLyricsMenuFace {
   on: typeof fb.on;
-  ui: Pick<typeof fb.ui, 'createPopup' | 'closePopup' | 'getAllWindows' | 'sendMessage' | 'focus'>;
+  ui: Pick<
+    typeof fb.ui,
+    'createPopup' | 'closePopup' | 'getAllWindows' | 'getBounds' | 'sendMessage' | 'focus'
+  >;
   sharedState: Pick<typeof fb.sharedState, 'set'>;
 }
 
@@ -53,17 +61,19 @@ export interface DesktopLyricsDeps {
   readonly lyrics: Pick<LyricsService, 'state' | 'offset' | 'setOffset'> & {
     seek(key: string, seconds: number): Promise<void>;
   };
-  readonly track: Atom<{ readonly title: string; readonly artist: string } | null>;
+  readonly track: Atom<{ readonly title: string; readonly album: string } | null>;
   /** 跟随主题与封面的强调色 ramp */
   readonly ramp: Atom<BrandVariants>;
   /** 主窗口在前台，且右侧卡、沉浸视图或播放栏下正显示歌词 */
   readonly shown: Atom<boolean>;
-  /** 主窗口歌词设置里的内容整理与屏蔽，桌面上同样生效 */
+  /** 歌词设置里各视图共用的几项，桌面上同样生效 */
   readonly process: Atom<DesktopLyricsProcess>;
   /** 界面字体，弹窗的字体栈要用 */
   readonly font: Atom<FontChoice>;
   readonly translate: Atom<Translate>;
   readonly writer: Pick<ConfigWriter, 'set'>;
+  /** 弹出菜单里的图标 */
+  readonly menuIcon: (icon: FluentIcon) => TrayIconSvg | undefined;
   /** 弹窗页相对站点根的路径；缺省按当前页面的地址算，与主窗口同一个版本目录 */
   readonly page?: string;
 }
@@ -88,7 +98,9 @@ export interface DesktopLyricsService {
   toggle(): void;
   setLocked(locked: boolean): void;
   setAlign(align: DesktopLyricsAlign): void;
-  /** 更新显示参数；开关、锁定、位置及快捷键独立封装 */
+  /** 换形态。离开的那种形态记下窗口尺寸，换回来时恢复；窗口的底边与中线不动 */
+  setMode(mode: DesktopLyricsMode): Promise<void>;
+  /** 更新显示参数；开关、锁定、形态、位置及快捷键独立封装 */
   update(patch: Partial<DesktopLyricsPref>): void;
   /** 开启状态下重置窗口至当前屏幕底部居中，关闭状态下清空已记录的坐标 */
   resetPosition(): void;
@@ -100,10 +112,6 @@ export interface DesktopLyricsService {
 
 export const desktopLyricsKey = serviceKey<DesktopLyricsService>('desktopLyrics');
 
-/** 缺省窗口尺寸：工具栏 48px + 歌词区 424px（CSS 像素） */
-const DEFAULT_SIZE = { width: 640, height: 472 };
-/** 窗口底边与工作区底部的边距（CSS 像素） */
-const BOTTOM_GAP = 48;
 /**
  * 因主窗口正在显示歌词而隐藏满这么久，就关掉窗口，毫秒。窗口独占一个渲染进程，隐藏着也占数十 MB 内存；
  * 要显示时重新建窗，到歌词画出来约 0.1 秒。短暂切到主窗口时不关，免得来回重建
@@ -120,16 +128,17 @@ function pagePath(): string {
 }
 
 /** 主窗口所在屏幕底部居中位置（物理像素）；屏幕读取失败返回 null */
-function defaultBounds(): DesktopLyricsBounds | null {
-  const view = readScreen();
-  if (!view) return null;
+function defaultBounds(view: DesktopLyricsView): DesktopLyricsBounds | null {
+  const screen = readScreen();
+  if (!screen) return null;
   const ratio = globalThis.devicePixelRatio || 1;
-  const { work } = view;
+  const { work } = screen;
+  const { width, height, room } = windowSpecOf(view);
   return {
-    x: Math.round((work.left + (work.right - work.left - DEFAULT_SIZE.width) / 2) * ratio),
-    y: Math.round((work.bottom - DEFAULT_SIZE.height - BOTTOM_GAP) * ratio),
-    width: Math.round(DEFAULT_SIZE.width * ratio),
-    height: Math.round(DEFAULT_SIZE.height * ratio),
+    x: Math.round((work.left + (work.right - work.left - width) / 2) * ratio),
+    y: Math.round((work.bottom - (height - room) - BOTTOM_GAP) * ratio),
+    width: Math.round(width * ratio),
+    height: Math.round(height * ratio),
   };
 }
 
@@ -161,6 +170,7 @@ export function startDesktopLyrics(
   let popup: string | null = null;
   let opening = 0;
   let creating = false;
+  let menuOpen = false;
   let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   let pushQueued = false;
   let sentView = '';
@@ -208,6 +218,7 @@ export function startDesktopLyrics(
       offset: store.get(deps.lyrics.offset),
       track: store.get(deps.track),
       shown: store.get(deps.shown),
+      menu: menuOpen,
       process: store.get(deps.process),
       font: store.get(deps.font),
     });
@@ -256,7 +267,7 @@ export function startDesktopLyrics(
     sentLines = undefined;
     push();
     const p = pref();
-    const bounds = p.bounds ?? defaultBounds();
+    const bounds = p.bounds ?? defaultBounds(view());
     const answer = await settle(() =>
       host.ui.createPopup({
         url: deps.page ?? pagePath(),
@@ -265,7 +276,7 @@ export function startDesktopLyrics(
         frame: false,
         transparent: true,
         alwaysOnTop: true,
-        resizable: !p.locked && p.mode === 'multi',
+        resizable: !p.locked,
         ...(bounds ?? {}),
       }),
     );
@@ -324,6 +335,63 @@ export function startDesktopLyrics(
     if (pref().locked !== locked) save({ locked });
   }
 
+  async function setMode(mode: DesktopLyricsMode): Promise<void> {
+    const { mode: from, bounds: saved } = pref();
+    if (disposed || mode === from) return;
+    const id = popup;
+    const answer = id ? await settle(() => host.ui.getBounds(id)) : null;
+    if (disposed || pref().mode !== from) return;
+    const size = answer?.success ? answer : saved;
+    const patch: Partial<DesktopLyricsPref> = {
+      mode,
+      ...(size &&
+        (from === 'multi'
+          ? { multilineSize: { width: size.width, height: size.height } }
+          : { singleWidth: size.width })),
+    };
+    save(!id && saved ? { ...patch, bounds: boundsIn(mode, saved) } : patch);
+  }
+
+  /** 弹窗关着时换形态，记下的位置换成新形态的尺寸。弹窗开着时由它自己摆 */
+  function boundsIn(mode: DesktopLyricsMode, saved: DesktopLyricsBounds): DesktopLyricsBounds {
+    const p = pref();
+    const ratio = globalThis.devicePixelRatio || 1;
+    const spec = (one: DesktopLyricsMode) =>
+      scaleSpec(windowSpecOf(lyricsTextSizeOf(p, one)), ratio);
+    const next = spec(mode);
+    const { width, height } =
+      mode === 'multi'
+        ? (p.multilineSize ?? next)
+        : { width: p.singleWidth ?? next.width, height: next.height };
+    return reshape(saved, spec(p.mode).room, width, height, next.room);
+  }
+
+  /** 弹出菜单，开着期间工具栏留在场上 */
+  async function openMenu(at: { readonly x: number; readonly y: number } | null): Promise<void> {
+    if (menuOpen || pref().locked) return;
+    menuOpen = true;
+    schedulePush();
+    await openDesktopLyricsMenu(
+      store,
+      {
+        pref: pref(),
+        offset: store.get(deps.lyrics.offset),
+        t: store.get(deps.translate),
+        icon: deps.menuIcon,
+        update: service.update,
+        setMode: (mode) => void setMode(mode),
+        setLocked,
+        setOffset: (seconds) => void deps.lyrics.setOffset(seconds),
+        resetPosition: service.resetPosition,
+        openSettings: service.openSettings,
+      },
+      at,
+      host,
+    );
+    menuOpen = false;
+    schedulePush();
+  }
+
   function handle(command: DesktopLyricsCommand): void {
     switch (command.type) {
       case 'seek': {
@@ -338,25 +406,21 @@ export function startDesktopLyrics(
           void deps.lyrics.seek(current.key, command.seconds);
         return;
       }
-      case 'mode': {
-        if (pref().locked || command.mode === pref().mode) return;
-        const { width, height } = command.bounds;
-        const restored = command.mode === 'multi' ? pref().multilineSize : null;
-        save({
-          mode: command.mode,
-          bounds: { ...command.bounds, ...restored },
-          ...(command.mode === 'single' ? { multilineSize: { width, height } } : {}),
-        });
+      case 'menu':
+        void openMenu(command.at);
         return;
-      }
       case 'offset': {
-        const next = Math.round((store.get(deps.lyrics.offset) + command.delta) * 10) / 10;
-        void deps.lyrics.setOffset(next);
+        const { delta } = command;
+        void deps.lyrics.setOffset(
+          delta === null ? 0 : stepOffset(store.get(deps.lyrics.offset), delta),
+        );
         return;
       }
-      case 'align': {
-        const at = DESKTOP_LYRICS_ALIGNS.indexOf(pref().align);
-        save({ align: DESKTOP_LYRICS_ALIGNS[(at + 1) % DESKTOP_LYRICS_ALIGNS.length] });
+      case 'font': {
+        const { mode, fontSizes } = pref();
+        const { min, max } = DESKTOP_LYRICS_SIZE_RANGE;
+        const size = Math.min(max, Math.max(min, fontSizes[mode] + command.delta));
+        save({ fontSizes: { ...fontSizes, [mode]: size } });
         return;
       }
       case 'lock':
@@ -364,9 +428,6 @@ export function startDesktopLyrics(
         return;
       case 'close':
         close();
-        return;
-      case 'settings':
-        service.openSettings();
         return;
       case 'bounds':
         save({ bounds: command.bounds });
@@ -412,10 +473,13 @@ export function startDesktopLyrics(
       // 主窗口重载时不销毁弹窗，直接认领已存在的弹窗实例并同步共享状态，避免弹窗闪烁；超出单个的冗余窗口关闭
       const windows = await settle(() => host.ui.getAllWindows());
       if (disposed || store.get(state).status !== 'closed') return;
-      const [kept, ...extra] = (windows?.success ? windows.items : []).filter(
-        (item) => !item.isMain && item.url.includes('desktop-lyrics.html'),
+      const found = (windows?.success ? windows.items : []).flatMap((item) =>
+        !item.isMain && item.url.includes('desktop-lyrics.html') ? [item] : [],
       );
-      for (const item of extra) void hostCommand(() => host.ui.closePopup(item.windowId));
+      // 主题更新后，之前开着的弹窗仍是旧版本的页面，读不懂新的显示参数，要关掉重开
+      const kept = found.find((item) => item.url.includes(deps.page ?? pagePath()));
+      for (const item of found)
+        if (item !== kept) void hostCommand(() => host.ui.closePopup(item.windowId));
       if (!kept) {
         void open();
         return;
@@ -431,17 +495,19 @@ export function startDesktopLyrics(
     toggle: () => setOpen(store.get(state).status === 'closed'),
     setLocked,
     setAlign: (align) => save({ align }),
+    setMode,
     update(patch) {
-      const { open, locked, bounds, mode, multilineSize, hotkeys: keys } = pref();
+      const { open, locked, bounds, mode, multilineSize, singleWidth, hotkeys: keys } = pref();
       save(
         parseDesktopLyricsPref({
-          ...pref(),
+          ...desktopLyricsConfig(pref()),
           ...patch,
           open,
           locked,
           bounds,
           mode,
           multilineSize,
+          singleWidth,
           hotkeys: keys,
         }),
       );

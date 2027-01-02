@@ -8,6 +8,7 @@ import {
   Database20Regular,
   Headphones20Regular,
   Heart20Regular,
+  Merge20Regular,
   RowTriple20Regular,
   Shapes20Regular,
   Speaker220Regular,
@@ -69,6 +70,7 @@ const ICONS: Readonly<Record<CreditId, ReactElement>> = {
   foobox: <Speaker220Regular />,
   lyricify: <TargetArrow20Regular />,
   braccato: <TextEffects20Regular />,
+  amPlusPlus: <Merge20Regular />,
   opencc: <Translate20Regular />,
 };
 

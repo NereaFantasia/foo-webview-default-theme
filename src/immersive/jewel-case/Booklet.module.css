@@ -62,6 +62,7 @@
   position: absolute;
   left: 50%;
   translate: -50% 0;
+  transition: opacity var(--idle-fade);
 }
 
 /* 小地图位于右下角。播放栏在歌词本取出期间隐藏，因此不预留空间 */

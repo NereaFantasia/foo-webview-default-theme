@@ -273,25 +273,31 @@ test('歌词：文字对齐是图标分段，当前行位置是三张缩略图�
   expect(settings.errors).toEqual([]);
 });
 
-test('桌面歌词：背景与配色是缩略图，字号五档是下拉框，对齐是图标分段', async ({ page }) => {
+test('桌面歌词：形态、背景与配色是缩略图；字号、背景与动效跟着所选形态走', async ({ page }) => {
   const settings = await openSettings(page, {}, '歌词');
   await settings.enterSubpage('桌面歌词');
+  const modes = settings.radios('形态');
+  await expect(modes.getByRole('radio', { name: '单句' })).toBeChecked();
   const backgrounds = settings.radios('背景');
-  await expect(backgrounds.getByRole('radio')).toHaveCount(2);
+  await expect(backgrounds.getByRole('radio', { name: '透明' })).toBeChecked();
+  const size = page.getByRole('spinbutton', { name: '字号 (px)', exact: true });
+  await expect(size).toHaveValue('36');
+  await size.press('ArrowUp');
+  await expect(size).toHaveValue('37');
+  await expect(page.getByRole('combobox', { name: '换句动效', exact: true })).toBeVisible();
+
+  await settings.choose('形态', '多行');
+  await expect(size).toHaveValue('26');
   await expect(backgrounds.getByRole('radio', { name: '底板' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: '远处歌词模糊', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '换句动效', exact: true })).toHaveCount(0);
+  await settings.choose('形态', '单句');
+  await expect(size).toHaveValue('37');
+
   const palettes = settings.radios('配色');
-  await expect(palettes.getByRole('radio')).toHaveCount(3);
   await expect(palettes.getByRole('radio', { name: '跟随主题与封面' })).toBeChecked();
   await settings.choose('配色', '自定义');
   await expect(palettes.getByRole('radio', { name: '自定义' })).toBeChecked();
-  await settings.choose('背景', '透明');
-  await expect(backgrounds.getByRole('radio', { name: '透明' })).toBeChecked();
-
-  const sizes = page.getByRole('combobox', { name: '字号', exact: true });
-  await sizes.click();
-  await expect(page.getByRole('option')).toHaveCount(5);
-  await page.getByRole('option', { name: '大', exact: true }).click();
-  await expect(sizes).toHaveText('大');
   const aligns = page.getByRole('tablist', { name: '对齐', exact: true });
   await expect(aligns.getByRole('tab')).toHaveCount(3);
   expect(settings.errors).toEqual([]);

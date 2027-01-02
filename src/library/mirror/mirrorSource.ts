@@ -88,7 +88,7 @@ export function mirrorColumnOf(sort: string): MirrorSortColumn | undefined {
 }
 
 function trackOf(row: MirrorRow): LibraryTrack {
-  return { ...row, artists: [...row.artists], albumArtists: [...row.albumArtists] };
+  return { ...row, artists: [...row.artists], albumArtists: [...row.albumArtists], genres: [] };
 }
 
 function withTimeout(work: Promise<unknown>, ms: number): Promise<void> {

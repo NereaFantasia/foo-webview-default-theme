@@ -6,7 +6,10 @@ import {
   focusSegmentsOf,
   type FocusCue,
 } from '../../../../src/lyrics/focus/focusCues.ts';
-import { DEFAULT_LYRICS_DISPLAY } from '../../../../src/lyrics/lyricsDisplay.ts';
+import {
+  DEFAULT_LYRICS_DISPLAY,
+  type LyricsDisplay,
+} from '../../../../src/lyrics/lyricsDisplay.ts';
 
 /** 一行歌词，`parts` 均分 `start` 到 `end`（秒） */
 function line(
@@ -148,6 +151,55 @@ describe('focusCuesOf：把歌词整理成一句一句', () => {
     const display = { ...DEFAULT_LYRICS_DISPLAY, showTranslation: false, showRomanization: false };
     expect(focusCuesOf(lines, display).map(({ subs }) => subs)).toEqual([[]]);
     expect(focusCuesOf(lines, DEFAULT_LYRICS_DISPLAY)[0]?.subs).toEqual(['译', '音']);
+  });
+});
+
+describe('「歌词整理」的开关', () => {
+  /** 只关掉这一项，其余照缺省 */
+  const without = (name: keyof LyricsDisplay['optimize'], ...lines: LyricLine[]) =>
+    focusCuesOf(lines, {
+      ...DEFAULT_LYRICS_DISPLAY,
+      optimize: { ...DEFAULT_LYRICS_DISPLAY.optimize, [name]: false },
+    });
+
+  it('合并连续空格：关掉后词内、词尾与单独成词的空格都照原样多出来', () => {
+    const lines = [line(1, 2, ['a  b', 'c   ', 'd', '  ', ' e'])];
+    expect(cues(...lines)[0]?.text).toBe('a bc d e');
+    const [kept] = without('normalizeSpaces', ...lines);
+    expect(kept?.text.replaceAll('\u00a0', ' ')).toBe('a  bc   d   e');
+    expect(kept?.words).toHaveLength(4);
+  });
+
+  it('行时间对齐逐字时间：关掉后按歌词写的行首行尾', () => {
+    const early = { ...line(1, 3, ['唱', '完']), startTime: 0, endTime: 20_000 };
+    expect(cues(early)[0]).toMatchObject({ start: 1, end: 3 });
+    expect(without('resetLineTimestamps', early)[0]).toMatchObject({ start: 0, end: 20 });
+  });
+
+  it('同步主唱与背景人声时间：打开时这一句从先开口的到后唱完的，关掉后只按主唱', () => {
+    const lines = [line(2, 4, ['主', '唱']), line(1.5, 5, ['和', '声'], { isBG: true })];
+    expect(cues(...lines)[0]).toMatchObject({ start: 1.5, end: 5 });
+    const [cue] = without('syncMainAndBackgroundLines', ...lines);
+    expect(cue).toMatchObject({ start: 2, end: 4, backing: { text: '和声' } });
+  });
+
+  it('清理短暂的时间重叠：关掉后稍有重叠的两行一起显示', () => {
+    const lines = [line(1, 4, ['a', 'b']), line(3.9, 7, ['c', 'd'])];
+    expect(cues(...lines).map(({ text }) => text)).toEqual(['ab', 'cd']);
+    expect(without('cleanUnintentionalOverlaps', ...lines).map(({ text }) => text)).toEqual([
+      'ab\ncd',
+    ]);
+    const apart = [line(1, 3, ['a', 'b']), line(3, 7, ['c', 'd'])];
+    expect(without('cleanUnintentionalOverlaps', ...apart)).toHaveLength(2);
+  });
+
+  it('提前显示下一句：关掉后开始唱才换过去', () => {
+    const list = cues(line(1, 3, ['a', 'b']), line(5, 7, ['c', 'd']));
+    const shown = (advance: boolean, position: number) => {
+      const show = focusSegmentAt(focusSegmentsOf(list, advance), position)?.show;
+      return show && show !== 'interlude' ? show.text : null;
+    };
+    expect([shown(true, 4.5), shown(false, 4.5), shown(false, 5)]).toEqual(['cd', 'ab', 'cd']);
   });
 });
 

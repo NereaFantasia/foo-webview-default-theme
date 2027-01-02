@@ -4,6 +4,7 @@ import { countCover, resetCoverStats } from '../../../src/diagnostics/coverStats
 import { log, resetEventLog } from '../../../src/diagnostics/eventLog.ts';
 import { countMusicFailure, resetMusicStats } from '../../../src/diagnostics/musicStats.ts';
 import {
+  guideUrl,
   LICENSE_URL,
   musicServiceReport,
   runtimeLogReport,
@@ -12,6 +13,8 @@ import {
   versionReport,
   windowStateText,
 } from '../../../src/settings/about.ts';
+import { settingsEn } from '../../../src/i18n/settingsEn.ts';
+import { settingsZhCN } from '../../../src/i18n/settingsZhCN.ts';
 import { onlineEn } from '../../../src/i18n/onlineEn.ts';
 import { onlineZhCN } from '../../../src/i18n/onlineZhCN.ts';
 import type { UninstallStep } from '../../../src/playback/musicUninstall.ts';
@@ -24,6 +27,19 @@ describe('about', () => {
   it('主题版本号与 package.json 的 version 是同一个数', () => {
     const manifest: unknown = JSON.parse(readFileSync('package.json', 'utf8'));
     expect(isRecord(manifest) ? manifest['version'] : undefined).toBe(THEME_VERSION);
+  });
+
+  it('智能过渡的说明链接对得上教程里的小节，每日构建打开自己那一版', () => {
+    for (const [language, file, pack] of [
+      ['zh-CN', 'GUIDE.zh-CN.md', settingsZhCN],
+      ['en', 'GUIDE.md', settingsEn],
+    ] as const) {
+      const heading = pack['songTransitions.guideHeading'];
+      expect(readFileSync(file, 'utf8').split(/\r?\n/)).toContain(`### ${heading}`);
+      const anchor = encodeURIComponent(heading.toLowerCase());
+      expect(guideUrl(language, heading, '0.5.2')).toMatch(`/blob/main/${file}#${anchor}`);
+      expect(guideUrl(language, heading, '0.5.2027010201')).toMatch(`/blob/nightly/${file}#`);
+    }
   });
 
   it('升级后的显示和复制信息使用新版本号', async () => {

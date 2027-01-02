@@ -2,7 +2,7 @@ import type { ApiFailure } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, type Atom } from 'jotai/vanilla';
 import { settle } from '../host/hostCall.ts';
-import { LIBRARY_VIEW_PLAYLIST } from '../host/hostPlaylists.ts';
+import { LIBRARY_VIEW_PLAYLIST, RADIO_RETURN_PLAYLIST } from '../host/hostPlaylists.ts';
 import { trackPathOf } from '../host/libraryContract.ts';
 import { playKeepingQueue, type QueueCommandsFace } from '../host/queueCommands.ts';
 import type { Store } from '../kit/store.ts';
@@ -220,13 +220,17 @@ async function replaceWith(
   return playKeepingQueue(host, list.guid, index, expected, current);
 }
 
+/** 换上新的播放序列后会删掉的列表 */
+const SPENT_LISTS: readonly string[] = [LIBRARY_VIEW_PLAYLIST, RADIO_RETURN_PLAYLIST];
+
 /**
  * 把一张播放列表整张复制成新的专用列表，从副本的第 `row` 行起播，起播保留手动队列。之后用户再改原列表，不影响正在播的
  * 顺序。复制出来的是没有锁的普通列表，自动播放列表也一样。起播成功后删掉旧的专用列表；失败时删掉副本，旧的不动
  */
 export async function playCopyOf(
   host: Pick<LibraryViewFace, 'queue'> & {
-    playlist: QueueCommandsFace['playlist'] & Pick<typeof fb.playlist, 'duplicate' | 'remove'>;
+    playlist: QueueCommandsFace['playlist'] &
+      Pick<typeof fb.playlist, 'duplicate' | 'remove' | 'reorderPlaylists'>;
   },
   guid: string,
   row: number,
@@ -237,6 +241,16 @@ export async function playCopyOf(
   const old = all.playlists.find((playlist) => playlist.name === LIBRARY_VIEW_PLAYLIST);
   const copy = await settle(() => host.playlist.duplicate(guid, LIBRARY_VIEW_PLAYLIST));
   if (copy?.success !== true) return false;
+  // 曲目还在打开时删掉排在副本前面的列表，宿主会报不出正在播放的行号，所以起播前把要删的几张挪到最后。
+  // 没有挪成时照样起播
+  const spent = all.playlists
+    .filter(({ index, name }) => index < copy.index && SPENT_LISTS.includes(name))
+    .map(({ index }) => index);
+  if (spent.length > 0) {
+    const rest = Array.from({ length: all.playlists.length + 1 }, (_, at) => at);
+    const order = [...rest.filter((at) => !spent.includes(at)), ...spent];
+    await settle(() => host.playlist.reorderPlaylists(order));
+  }
   const played = current() && (await playKeepingQueue(host, copy.guid, row, undefined, current));
   const drop = played ? old?.guid : copy.guid;
   if (drop) await settle(() => host.playlist.remove(drop));

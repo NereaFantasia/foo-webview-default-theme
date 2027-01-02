@@ -178,7 +178,8 @@ ${top}, ${playback} { grid-area: 1 / 1; }
 }
 .fb-sep { height: 1px; margin: ${theme.spacingVerticalXXS} 0; background: ${line}; }
 .fb-zone-separator[data-zone="top"] { display: none; }
-/* 歌曲卡铺满上半部并裁掉封面底的外圈，自己不出悬停底 */
+/* 歌曲卡铺满上半部并裁掉封面底的外圈，悬停时底与封面都不变：宿主打开菜单时总把它设为当前项，
+   指针还在菜单外面就会亮起 */
 .fb-item.fb-np, .fb-item.fb-np:hover, .fb-item.fb-np:active {
   isolation: isolate;
   align-items: flex-start;
@@ -199,7 +200,6 @@ ${top}, ${playback} { grid-area: 1 / 1; }
   background: ${veil(7)} center / cover no-repeat;
 }
 .fb-np-cover[style] { box-shadow: ${theme.shadow4}; }
-.fb-np:hover .fb-np-cover, .fb-np.active .fb-np-cover { outline: ${theme.strokeWidthThin} solid ${veil(45)}; }
 .fb-np-cover[style]::before {
   position: absolute;
   inset: -${BLEED}px;

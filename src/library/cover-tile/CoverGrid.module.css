@@ -7,11 +7,18 @@
   position: relative;
 }
 
-/* 图块单元格在列表中绝对定位，通过 transform 设置坐标；横向为列号乘列距取整，纵向直接映射行高 */
+/* 图块单元格在列表中绝对定位，通过 transform 设置坐标；横向为列号乘列距，纵向直接映射行高 */
 .cell {
   position: absolute;
   top: 0;
   left: 0;
-  transform: translate(round(calc(var(--tile-column) * var(--tile-pitch)), 1px), var(--tile-y));
+  transform: translate(calc(var(--tile-column) * var(--tile-pitch)), var(--tile-y));
   width: var(--tile-size);
+}
+
+/* 横坐标取整到 CSS 像素。Chromium 125 之前没有 round()，写进上面的 transform 会使整条定位失效 */
+@supports (width: round(1px, 1px)) {
+  .cell {
+    transform: translate(round(calc(var(--tile-column) * var(--tile-pitch)), 1px), var(--tile-y));
+  }
 }

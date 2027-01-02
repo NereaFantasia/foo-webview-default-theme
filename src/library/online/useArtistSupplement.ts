@@ -102,7 +102,7 @@ export function useArtistSupplement(
  * `state` 是当前平台的专辑，全部取完才开始比；`artist` 为 null 时还不能取
  */
 export function useExtraAlbums(
-  artist: (Pick<MusicArtist, 'ref' | 'name' | 'aliases'> & Pick<KnownArtist, 'tracks'>) | null,
+  artist: Pick<MusicArtist, 'ref' | 'name' | 'aliases'> | null,
   state: ArtistAlbumsState | undefined,
 ): readonly MusicAlbum[] {
   const { client, platforms, find, keyOf } = useFindArtist(artist?.ref ?? null);
@@ -113,14 +113,16 @@ export function useExtraAlbums(
     // 前面各家认出的名字也拿去找：平台可能只按其中一个收录
     const names = [...(artist.aliases ?? [])];
     let failure: unknown = null;
+    const hot = { kind: 'artist', ref: artist.ref, cursor: null } as const;
+    const { items: tracks } = await client.list(hot, { signal });
     for (const platform of platforms)
       try {
         const albums = [...own, ...extra];
-        const known = { ...artist, aliases: names, albums };
+        const known = { ...artist, aliases: names, tracks, albums };
         const found = await find(artist.ref, platform, known, signal);
         if (!found) continue;
         names.push(bareName(found.artist.name));
-        extra.push(...(await extraAlbums(client, albums, found.artist, signal)));
+        extra.push(...(await extraAlbums(client, albums, known, found.artist, signal)));
       } catch (error) {
         signal.throwIfAborted();
         failure = error;

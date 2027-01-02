@@ -30,6 +30,7 @@ import { NowPlayingTitle } from './NowPlayingTitle.tsx';
 import { displayTitle, nowPlayingAtom } from './nowPlaying.ts';
 import { QualityButton } from './QualityButton.tsx';
 import { useNowPlayingMenu } from './useNowPlayingMenu.ts';
+import { TransitionLabel } from '../song-transition/TransitionLabel.tsx';
 import { useTextSwap } from './useTextSwap.ts';
 
 const useStyles = makeStyles({
@@ -158,6 +159,7 @@ export function NowPlayingDisplay({
           <TrackByline pointerOnly className={styles.byline} track={track} />
           {size !== 'small' && display.rating && <NowPlayingRating size="compact" track={track} />}
           <NowPlayingFavorite path={track?.path} />
+          {size !== 'small' && <TransitionLabel />}
           {size === 'large' && <LcdElapsed />}
         </div>
       </div>

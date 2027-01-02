@@ -1,10 +1,14 @@
-/* 一次只显示一句的大号歌词。元素由 `focusLine.ts` 建立，长度都相对正文字号，字号由它按画面尺寸写入 */
+/*
+ * 一次只显示一句的大号歌词。元素由 `focusLine.ts` 建立，长度都相对正文字号，字号由它按画面尺寸写入
+ * 使用方可以给的变量：`--focus-color` 是未唱的字与小字的颜色，`--focus-sung` 已唱的颜色，`--focus-shade` 字下面的
+ * 阴影；`--focus-text-align`、`--focus-items`、`--focus-origin` 一起定对齐，`--focus-inset` 是两侧留白
+ */
 .stage {
   position: absolute;
   inset: 0;
   overflow: clip;
-  color: var(--colorNeutralForeground1);
-  text-align: center;
+  color: var(--focus-color, var(--colorNeutralForeground1));
+  text-align: var(--focus-text-align, center);
 }
 
 .line {
@@ -26,6 +30,7 @@
 .still {
   position: absolute;
   inset: calc(100% / 3) 0;
+  transform-origin: var(--focus-origin, 50%) 50%;
 }
 
 .move {
@@ -34,9 +39,10 @@
   display: flex;
   flex-direction: column;
   gap: 0.32em;
-  align-items: center;
+  align-items: var(--focus-items, center);
   justify-content: center;
-  padding-inline: 8%;
+  padding-inline: var(--focus-inset, 8%);
+  transform-origin: var(--focus-origin, 50%) 50%;
   will-change: transform;
 }
 
@@ -52,11 +58,31 @@
 
 /* 未唱的字；没有逐字时间的整句直接点亮。`--focus-unsung` 与 `--focus-sub` 由舞台按设置写入 */
 .base {
+  position: relative;
+  isolation: isolate;
   opacity: var(--focus-unsung);
 }
 
 .base[data-lit] {
+  color: var(--focus-sung, currentcolor);
   opacity: 1;
+}
+
+.shade,
+.sung-shade {
+  position: absolute;
+  color: transparent;
+  text-shadow: var(--focus-shade, none);
+}
+
+.shade {
+  z-index: -1;
+  inset: 0;
+}
+
+.sung-shade {
+  white-space: pre;
+  opacity: 0;
 }
 
 /* 与主唱同时唱的和声 */
@@ -104,7 +130,7 @@
 
 /* 唱亮的字留一点余量，过曝时才到最亮 */
 .lit {
-  color: color-mix(in srgb, currentcolor 88%, transparent);
+  color: var(--focus-sung, color-mix(in srgb, currentcolor 88%, transparent));
 }
 
 /* 过曝的字：笔画本身补到最亮，光由笔画向外衰减，越远越淡，看不出边界；外圈带一点封面的颜色 */
@@ -112,9 +138,10 @@
   --bloom-tint: color-mix(
     in oklab,
     var(--colorNeutralForeground1) 45%,
-    var(--colorBrandForeground1)
+    var(--focus-sung, var(--colorBrandForeground1))
   );
 
+  color: var(--focus-sung, currentcolor);
   text-shadow:
     0 0 0.03em var(--colorNeutralForeground1),
     0 0 0.07em color-mix(in srgb, var(--colorNeutralForeground1) 60%, transparent),
@@ -125,11 +152,12 @@
 
 .sub {
   max-width: 80%;
-  font-size: max(15px, var(--focus-sub));
+  font-size: max(var(--focus-sub-min, 15px), var(--focus-sub));
   font-weight: var(--fontWeightMedium);
   line-height: 1.35;
   text-wrap: balance;
-  opacity: 0.72;
+  text-shadow: var(--focus-shade, none);
+  opacity: var(--focus-sub-opacity, 0.72);
 }
 
 /* 排在画面底部的译文，离下沿 40。使用方经 `--focus-foot-raise` 把它抬高，让出底部的控件 */
@@ -151,7 +179,8 @@
   display: flex;
   gap: 0.42em;
   align-items: center;
-  justify-content: center;
+  justify-content: var(--focus-items, center);
+  padding-inline: var(--focus-inset, 0);
 }
 
 .dot {
@@ -159,5 +188,6 @@
   height: 0.5em;
   background-color: currentcolor;
   border-radius: var(--borderRadiusCircular);
+  box-shadow: var(--focus-dot-shade, none);
   opacity: 0.25;
 }

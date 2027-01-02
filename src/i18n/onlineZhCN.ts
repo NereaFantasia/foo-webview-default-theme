@@ -322,6 +322,7 @@ export const onlineZhCN: Record<keyof typeof onlineEn, string> = {
   'online.componentBilibili': '哔哩哔哩',
   'online.componentApple': 'Apple Music',
   'online.componentLx': '在线音源服务',
+  'online.componentBeats': '节拍分析',
   'online.componentInstalled': '已安装 {version}',
   'online.componentInstalledBare': '已安装',
   'online.componentDownloading': '正在下载：{received} / {size}',
@@ -342,6 +343,7 @@ export const onlineZhCN: Record<keyof typeof onlineEn, string> = {
     '将删除模块文件、哔哩哔哩的登录信息与缓存，并从播放队列移除哔哩哔哩曲目；正在播放其中曲目时会停止',
   'online.uninstallMessage.apple':
     '将删除模块文件、Apple Music 的登录信息与缓存，并从播放队列移除 Apple Music 曲目；正在播放其中曲目时会停止',
+  'online.uninstallMessage.beats': '卸载后，Apple 未提供节拍数据的歌曲不再对拍过渡',
   'online.uninstallMessage.lxserver':
     '将删除模块文件、连接设置与缓存，并从播放队列移除其他平台的在线曲目；正在播放其中曲目时会停止',
   'online.uninstallFavorites': '同时删除收藏',

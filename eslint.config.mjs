@@ -245,8 +245,8 @@ export default [
     rules: { 'no-restricted-imports': ['error', restrictedPaths] },
   },
   {
-    // 后两个文件里是跟着进度条走的歌词与画面预览，自带版式，自己处理 Esc
-    files: ['src/kit/Tooltip.tsx', 'src/lyrics/SeekLyrics.tsx', 'src/video/VideoChapters.tsx'],
+    // 后一个文件里是跟着进度条走的画面预览，自带版式，自己处理 Esc
+    files: ['src/kit/Tooltip.tsx', 'src/video/VideoChapters.tsx'],
     rules: { 'no-restricted-imports': ['error', { paths: atomReaders }] },
   },
   {

@@ -16,7 +16,7 @@ export interface ComponentPackage {
   readonly version: string;
   /** 包与后端之间接口的版本，与 `MUSIC_SOURCE_PROTOCOL` 不同时后端不提供下载 */
   readonly protocol: number;
-  /** 这个包提供的平台 */
+  /** 这个包提供的平台；不提供在线音乐的包为空 */
   readonly platforms: readonly MusicPlatform[];
   readonly url: string;
   readonly size: number;
@@ -72,7 +72,7 @@ export function componentPackage(value: unknown): ComponentPackage | null {
     return null;
   const offered: readonly unknown[] = value.platforms;
   const platforms = MUSIC_PLATFORMS.filter((platform) => offered.includes(platform));
-  if (!platforms.length || platforms.length !== offered.length) return null;
+  if (platforms.length !== offered.length) return null;
   const licenses = value.licenses.filter(
     (item): item is string => typeof item === 'string' && /^\S.{0,126}$/.test(item),
   );

@@ -50,8 +50,13 @@ export interface AudioSettingsState {
   readonly presets: readonly DspPresetEntry[];
   /** 选着的预设的位置；一个都没选时为 null */
   readonly activePreset: number | null;
-  /** 正在使用的各个 DSP 的名称，按处理的先后；读不到时为 null。没选预设而不为空，说明用户自己改过 DSP */
+  /**
+   * 正在使用的各个 DSP 的名称，按处理的先后，不含智能过渡用的那一个；读不到时为 null。没选预设而不为空，
+   * 说明用户自己改过 DSP
+   */
   readonly dsps: readonly string[] | null;
+  /** 组件为智能过渡插入了 DSP。它从第一次过渡起留到停止播放，过渡以外的声音原样通过 */
+  readonly transitionDsp: boolean;
   /** 输出缓冲长度，毫秒；读不到时为 null */
   readonly bufferMs: number | null;
   /** 输出位深的设置；读不到时为 null。只对 `usesBitDepth` 的设备生效 */
@@ -62,12 +67,16 @@ export interface AudioSettingsState {
   readonly failed: readonly AudioSettingKind[];
 }
 
+/** 组件为智能过渡插入的 DSP */
+const TRANSITION_DSP = '{C07AF52A-0E18-439F-A571-A07651018B20}';
+
 const INITIAL: AudioSettingsState = {
   status: 'loading',
   replayGain: null,
   presets: [],
   activePreset: null,
   dsps: null,
+  transitionDsp: false,
   bufferMs: null,
   bitDepth: null,
   dither: false,
@@ -174,10 +183,19 @@ export function startAudioSettings(
     ]);
     if (disposed || mine !== reads.presets) return;
     if (!list || list.success === false) return;
+    const entries = chain && chain.success !== false ? chain.dsps : null;
+    const own = entries?.filter(({ guid }) => guid.toUpperCase() !== TRANSITION_DSP);
+    const dsps = own?.map(({ name }) => name) ?? null;
+    const transitionDsp = own?.length !== entries?.length;
+    const before = current();
+    // 过渡的 DSP 插进来之后，宿主不再认得选着的预设；其余 DSP 没有变，说明预设还在用
+    const kept = transitionDsp && dsps?.join('\n') === before.dsps?.join('\n');
+    const answered = active && active.success !== false ? active.index : null;
     update({
       presets: list.presets.map((preset) => ({ index: preset.index, name: preset.name })),
-      activePreset: active && active.success !== false ? active.index : null,
-      dsps: chain && chain.success !== false ? chain.dsps.map((dsp) => dsp.name) : null,
+      activePreset: answered ?? (kept ? before.activePreset : null),
+      dsps,
+      transitionDsp,
     });
   }
 

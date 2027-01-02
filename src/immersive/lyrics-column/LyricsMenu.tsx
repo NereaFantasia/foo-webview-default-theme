@@ -50,6 +50,7 @@ import {
   lyricsScalePercent,
   type LyricsAlign,
 } from '../../lyrics/lyricsDisplay.ts';
+import { formatOffset, stepOffset } from '../../lyrics/lyricsOffset.ts';
 import { lyricsPrefsKey } from '../../lyrics/lyricsPrefs.ts';
 import { lyricsKey } from '../../lyrics/lyricsService.ts';
 import { lyricsSettingsKey } from '../../lyrics/lyricsSettings.ts';
@@ -64,13 +65,7 @@ import { MenuPopoverSurface } from '../../theme/PopoverSurface.tsx';
 import { setLyricsSearchOpen } from '../scene/lyricsSearch.ts';
 import styles from './LyricsMenu.module.css';
 import { LyricsToolbarSearch } from './LyricsToolbarSearch.tsx';
-import {
-  formatOffset,
-  stepOffset,
-  stepScale,
-  toolbarSubjectsOf,
-  type ScaleRange,
-} from './lyricsToolbar.ts';
+import { stepScale, toolbarSubjectsOf, type ScaleRange } from './lyricsToolbar.ts';
 import { useToolsStyles } from './toolsStyles.ts';
 
 /** 时间校正一步的秒数 */

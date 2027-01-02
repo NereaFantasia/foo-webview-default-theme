@@ -1,12 +1,7 @@
 import type { LyricLine } from '@applemusic-like-lyrics/core';
 import { decryptQrcHex, parseQrc } from '@applemusic-like-lyrics/lyric';
 import { readTitle } from '../../track/sameRecording.ts';
-import {
-  attachLineTexts,
-  parseLyricsText,
-  syncedContent,
-  type LyricsContent,
-} from '../lyricsText.ts';
+import { attachLineTexts, parseLyricsText, syncedContent } from '../lyricsText.ts';
 import {
   asList,
   asNumber,
@@ -122,20 +117,6 @@ function qrcLines(text: string): LyricLine[] | null {
   }
 }
 
-const textOf = (line: LyricLine) => line.words.map((word) => word.word).join('');
-
-/** 去掉写着「曲名 - 歌手」的首行 */
-function withoutHeading(content: LyricsContent, title: string): LyricsContent {
-  const [first, ...rest] = content.kind === 'synced' ? content.lines : [];
-  if (!first || rest.length === 0) return content;
-  const heading = textOf(first);
-  const { name } = readTitle(title);
-  return heading.includes(' - ') &&
-    heading.split(' - ').some((part) => readTitle(part).name === name)
-    ? { kind: 'synced', lines: rest }
-    : content;
-}
-
 /** QQ 音乐：匿名的客户端网关。有 QRC 逐字词时用它，配上译文与音译；没有时是逐行 LRC */
 export function createQqSource(host: LyricsHttpHost): LyricsSource {
   return {
@@ -185,8 +166,7 @@ export function createQqSource(host: LyricsHttpHost): LyricsSource {
       const words = qrcLines(text);
       const content = words ? syncedContent(words) : parseLyricsText(text);
       if (!content) return 'missing';
-      const trimmed = withoutHeading(content, candidate.title);
-      if (trimmed.kind === 'plain') return trimmed;
+      if (content.kind === 'plain') return content;
       const translation = decrypted(field(data, 'trans'))
         .split('\n')
         .filter((line) => !TRANSLATION_NOTICE.test(line))
@@ -195,7 +175,7 @@ export function createQqSource(host: LyricsHttpHost): LyricsSource {
       return {
         kind: 'synced',
         lines: attachLineTexts(
-          attachLineTexts(trimmed.lines, translation, 'translatedLyric'),
+          attachLineTexts(content.lines, translation, 'translatedLyric'),
           roman,
           'romanLyric',
         ),

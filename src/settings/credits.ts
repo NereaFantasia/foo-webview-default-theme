@@ -12,6 +12,7 @@ export type CreditId =
   | 'neteaseApi'
   | 'materialColors'
   | 'amll'
+  | 'amPlusPlus'
   | 'foobox'
   | 'lyricify'
   | 'braccato'
@@ -79,6 +80,15 @@ export const CREDIT_SECTIONS: readonly CreditSection[] = [
         license: 'AGPL-3.0-only',
         url: 'https://github.com/amll-dev/applemusic-like-lyrics',
         packages: ['@applemusic-like-lyrics/core', '@applemusic-like-lyrics/lyric'],
+      },
+      {
+        id: 'amPlusPlus',
+        name: 'AM++',
+        author: 'Zennmn',
+        role: 'settings.creditRoleAutoMix',
+        license: 'AGPL-3.0-only',
+        url: 'https://github.com/Zennmn/AM-plus-plus',
+        packages: ['am-automix'],
       },
       {
         id: 'react',

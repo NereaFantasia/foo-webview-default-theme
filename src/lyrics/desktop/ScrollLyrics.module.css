@@ -1,0 +1,70 @@
+/*
+ * 多行滚动的歌词。行由 `scrollStage.ts` 建立，词的排法、扫亮与颜色取 `FocusLyrics.module.css` 的变量
+ * `--scroll-ease` 是行移动的曲线，`--scroll-move` 与 `--scroll-wait` 是每行移动的时长与等待，由舞台写入
+ */
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  color: var(--focus-color);
+  text-align: var(--focus-text-align, center);
+  mask-image: linear-gradient(to bottom, transparent, black 15%, black 85%, transparent);
+}
+
+.stage[data-interactive] {
+  pointer-events: auto;
+}
+
+.row {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  align-items: var(--focus-items, center);
+  padding: 0.34em var(--focus-inset);
+  transform-origin: var(--focus-origin, 50%) 50%;
+  transition:
+    transform var(--scroll-move) var(--scroll-ease) var(--scroll-wait),
+    opacity 0.4s var(--curveLinear),
+    filter 0.4s var(--curveLinear);
+}
+
+/* 视野外的行不画，也不参与过渡 */
+.row[data-far] {
+  visibility: hidden;
+  transition: none;
+}
+
+.stage[data-interactive] .row:not([data-dots]) {
+  cursor: pointer;
+}
+
+/* 悬停的底比文字宽，左右让出窗口边 */
+.row::before {
+  position: absolute;
+  inset: 0.08em var(--spacingHorizontalM);
+  border-radius: var(--borderRadiusXLarge);
+  content: '';
+}
+
+.stage[data-interactive] .row:not([data-dots]):hover::before {
+  background-color: var(--state-hover);
+}
+
+/* 换行时与整行的不透明度同步过渡，两者相乘的深浅才不会先暗一下 */
+.row [data-focus-text] {
+  transition: opacity 0.4s var(--curveLinear);
+}
+
+/* 只有当前行分已唱、未唱两色，其余各行的深浅由整行的不透明度管 */
+.row:not([data-on]) [data-focus-text] {
+  color: currentcolor;
+  opacity: 1;
+}
+
+.dots {
+  display: flex;
+  gap: 0.42em;
+  height: 0.5em;
+}

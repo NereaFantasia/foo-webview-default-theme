@@ -41,6 +41,12 @@
   pointer-events: none;
 }
 
+/* 智能过渡的光晕垫在轨道后面，不越过这一层 */
+.groove {
+  position: relative;
+  isolation: isolate;
+}
+
 .track {
   position: relative;
   overflow: hidden;
@@ -55,6 +61,19 @@
   background: var(--accent);
   transform-origin: left center;
   transform: scaleX(var(--seek-progress, 0));
+}
+
+/* 智能过渡从起点到结尾的一段，垫在已播的下面。指针停在线上或拖动时才换色，供拖动时对准 */
+.blend {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 50%, transparent);
+  opacity: 0;
+  transition: opacity var(--motion-faster) var(--curveLinear);
+}
+
+.hit:not([aria-disabled]):is(:hover, [data-dragging]) .blend {
+  opacity: 1;
 }
 
 /* 断口取底色，盖住已播与未播两段 */
@@ -112,6 +131,9 @@
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
+  /* 压在智能过渡的光晕上面 */
+  position: relative;
+  z-index: 1;
 }
 
 .clock:first-child {

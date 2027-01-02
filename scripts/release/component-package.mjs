@@ -8,7 +8,7 @@ import { MUSIC_SOURCE_PROTOCOL } from '../../src/server/musicSource.ts';
 import { DOWNLOAD_BASE } from './manifests.mjs';
 import { zipForRelease } from './zip.mjs';
 
-/** 各来源包提供的平台；不在表里的包不打附件 @type {Readonly<Record<string, readonly string[]>>} */
+/** 各来源包提供的平台，不提供在线音乐的为空；不在表里的包不打附件 @type {Readonly<Record<string, readonly string[]>>} */
 export const COMPONENT_PLATFORMS = {
   ncm: ['wy'],
   lxserver: LX_PLATFORMS,
@@ -16,6 +16,7 @@ export const COMPONENT_PLATFORMS = {
   kugou: ['kg'],
   bilibili: ['bl'],
   apple: ['am'],
+  beats: [],
 };
 
 const DROP = /(^|\/)(test|tests|__tests__|docs?|examples?)(\/|$)|\.(md|markdown|d\.[mc]?ts|map)$/i;

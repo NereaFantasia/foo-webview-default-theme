@@ -31,6 +31,8 @@ export interface LyricsReady {
   readonly key: string;
   readonly source: LyricsSourceName;
   readonly content: LyricsContent;
+  /** 隐藏制作名单之前的歌词，没有隐藏时不给 */
+  readonly original?: LyricsContent;
   readonly sourcePath?: string;
   readonly candidate?: LyricsCandidate;
   readonly match?: MatchResult;

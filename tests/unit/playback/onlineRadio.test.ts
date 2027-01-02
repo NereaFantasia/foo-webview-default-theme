@@ -734,9 +734,13 @@ describe('恢复原队列', () => {
     await radio.createStation(SEED);
     expect(copies()).toHaveLength(1);
     expect(store.get(radio.canReturn)).toBe(true);
+    const removed: number[] = [];
+    host.fb.on('playlist:removed', ({ indices }) => removed.push(...indices));
     expect(await radio.returnBack()).toBe(true);
     expect(store.get(source)).toEqual(ALBUM);
     const view = lists.items.find((list) => list.name === LIBRARY_VIEW_PLAYLIST);
+    // 删在播序列前面的列表会让它的序号前移，宿主随之报不出正在播放的行号
+    expect(Math.min(...removed)).toBeGreaterThan(view?.index ?? Infinity);
     expect(host.callsTo('playlist.playTrack')).toEqual([{ playlistGuid: view?.guid, index: 4 }]);
     expect(copies()).toEqual([]);
     expect(store.get(radio.canReturn)).toBe(false);

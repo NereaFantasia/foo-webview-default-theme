@@ -14,7 +14,12 @@ import {
   shareArtist,
   shareName,
 } from '../../../track/sameRecording.ts';
-import { allAlbums, compareAlbums, sharesAlbums } from '../../online/artistElsewhere.ts';
+import {
+  allAlbums,
+  compareAlbums,
+  creditedElsewhere,
+  sharesAlbums,
+} from '../../online/artistElsewhere.ts';
 import { matchesQuery, mentionsTitle } from './onlineRelevance.ts';
 import { usePlatformsElsewhere, useSupplement } from './useElsewhere.ts';
 
@@ -151,8 +156,8 @@ export function useAlbumSupplement(
   const service = useService(elsewhereKey);
   const platforms = usePlatformsElsewhere(from, 'album', { listed: true });
   /**
-   * 核对专辑。查询词是艺人名时，取他在两个平台的专辑名单来比，省掉逐张搜索；名单对不上几张时可能只是同名，
-   * 与其余的情形一样逐张搜
+   * 核对专辑。查询词是艺人名时，他自己的专辑取两个平台的名单来比，省掉逐张搜索；算在别人名下的名单里不一定有，
+   * 仍逐张搜。名单对不上几张时可能只是同名，与其余的情形一样逐张搜
    */
   async function lacking(
     candidates: readonly MusicAlbum[],
@@ -162,15 +167,25 @@ export function useAlbumSupplement(
   ): Promise<readonly MusicAlbum[]> {
     if (named && candidates.length) {
       const [mine] = await service.artists(text, from).catch(() => []);
-      const lists = mine && [allAlbums(client, mine, signal), allAlbums(client, named, signal)];
-      const [own, theirs] = lists ? await Promise.all(lists).catch(() => []) : [];
+      const lists =
+        mine &&
+        ([
+          allAlbums(client, mine, signal),
+          allAlbums(client, named, signal),
+          client.list({ kind: 'artist', ref: mine.ref, cursor: null }, { signal }),
+        ] as const);
+      const [own, theirs, hot] = lists ? await Promise.all(lists).catch(() => []) : [];
       signal.throwIfAborted();
-      if (mine && own && theirs && sharesAlbums(own, theirs)) {
-        const lookAlikes = compareAlbums(own, theirs);
-        return candidates
-          .filter((album) => shareArtist([named], album.artists))
-          .filter((album) => lookAlikes(album)?.length === 0)
-          .slice(0, limit);
+      if (mine && own && theirs && hot && sharesAlbums(own, theirs)) {
+        const aliases = [...(mine.aliases ?? []), named.name, ...(named.aliases ?? [])];
+        const known = { name: mine.name, aliases, tracks: hot.items };
+        const lookAlikes = compareAlbums(own, theirs, known);
+        const his = candidates.filter((album) => shareArtist([named], album.artists));
+        const guest = his.filter((album) => creditedElsewhere(album, named));
+        const rows = new Set(await service.lackingAlbums(guest, from, limit, signal));
+        for (const album of his)
+          if (!guest.includes(album) && lookAlikes(album)?.length === 0) rows.add(album);
+        return his.filter((album) => rows.has(album)).slice(0, limit);
       }
     }
     return service.lackingAlbums(candidates, from, limit, signal);

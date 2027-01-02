@@ -136,13 +136,15 @@ describe('startOnlinePrefetch', () => {
     service.dispose();
   });
 
-  it('暂停、停止、播放本地曲目时不预取', () => {
+  it('正在放本地曲目时，也提前准备在线的下一首', () => {
     const local = setup(makeTrack({ path: 'file://E:/Music/a.flac' }));
     local.enqueue(online('2'));
     local.at({ position: 10 });
-    expect(local.hold).not.toHaveBeenCalled();
+    expect(local.hold.mock.calls).toEqual([[online('2')]]);
     local.service.dispose();
+  });
 
+  it('暂停、停止时不预取', () => {
     const paused = setup();
     paused.enqueue(online('2'));
     paused.at({ state: 'paused', position: 10 });

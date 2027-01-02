@@ -7,6 +7,8 @@
   background: var(--colorNeutralBackground2);
   color: var(--colorNeutralForeground1);
   outline: none;
+  /* 随控制层闲置隐藏的各件共用，隐藏与回来一样柔和 */
+  --idle-fade: var(--motion-normal) var(--curveEasyEase);
 }
 
 /* 窗口缩成迷你播放器时只藏起，不卸载 */

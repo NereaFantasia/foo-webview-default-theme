@@ -3,14 +3,9 @@ import styles from './FocusLyrics.module.css';
 
 /** 行高，相对正文字号；与 `FocusLyrics.module.css` 的取值一致 */
 const LINE_HEIGHT = 1.28;
-/** 正文最多排几行，放不下就缩小字号，直到这个下限（CSS 像素） */
+/** 正文最多排几行，放不下就缩小字号 */
 const MAX_ROWS = 2;
-const MIN_FONT = 24;
 const SHRINK = 0.92;
-/** 一句连同译文最多占画面高度的比例 */
-const MAX_HEIGHT = 0.7;
-/** 译文排在画面底部时，给它留出位置 */
-const MAX_HEIGHT_FOOT = 0.56;
 /** 译文最小的字号，与 `.sub` 相同（CSS 像素） */
 const FOOT_MIN = 15;
 /** 单独成句的和声相对主唱的字号 */
@@ -105,16 +100,24 @@ function layWords(
 export interface LineOptions {
   /** 起始字号，CSS 像素 */
   readonly fontSize: number;
-  /** 画面高度，CSS 像素 */
-  readonly frameHeight: number;
   /** 画面底部的译文相对起始字号的大小；不随正文缩小，各句一样大 */
   readonly footSize: number;
   /** 这个词要不要拆成字母，各自起伏 */
   readonly letters: (word: FocusWord) => boolean;
+  /** 放不下时字号缩到多小为止，CSS 像素 */
+  readonly minFont: number;
+  /** 一句连同小字最多多高，CSS 像素 */
+  readonly maxHeight: number;
+  /** 在字下面垫阴影，见 `addShade` */
+  readonly shade: boolean;
 }
 
 /** 一段逐字文字的元素，位置要等字号定下后再量 */
-function layVoice(text: FocusText, className: string | undefined, letters: LineOptions['letters']) {
+export function layVoice(
+  text: FocusText,
+  className: string | undefined,
+  letters: LineOptions['letters'],
+) {
   const main = element(styles.main);
   const base = element(styles.base);
   if (className) main.classList.add(className);
@@ -127,6 +130,33 @@ function layVoice(text: FocusText, className: string | undefined, letters: LineO
   main.append(base);
   return { main, base, words: text.words, nodes };
 }
+
+export type LaidVoice = ReturnType<typeof layVoice>;
+
+/**
+ * 垫在未唱的字下面的阴影，是 `base` 里单独一份透明的字：与字一起变淡，淡了的字才不会透出深色；
+ * 又整份排在字的下面，不会压在前一个词上
+ */
+export function addShade({ base }: LaidVoice): void {
+  const shade = base.cloneNode(true) as HTMLElement;
+  shade.className = styles.shade ?? '';
+  delete shade.dataset['focusText'];
+  delete shade.dataset['lit'];
+  base.prepend(shade);
+}
+
+/** 量出各词的位置。字号要先定好 */
+export const placeVoice = ({ main, base, words, nodes }: LaidVoice): FocusVoice => ({
+  main,
+  base,
+  fontSize: Number.parseFloat(getComputedStyle(main).fontSize),
+  words: words.flatMap((word, index): PlacedWord[] => {
+    const node = nodes[index];
+    if (!node) return [];
+    const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = node;
+    return [{ ...word, node, box: { x, y, width, height } }];
+  }),
+});
 
 /** 建一句并放进 `host`，字号缩到放得下为止 */
 export function buildLine(host: HTMLElement, cue: FocusCue, options: LineOptions): FocusLine {
@@ -165,30 +195,21 @@ export function buildLine(host: HTMLElement, cue: FocusCue, options: LineOptions
   const fit = (): void => root.style.setProperty('font-size', `${fontSize}px`);
   fit();
   while (
-    fontSize > MIN_FONT &&
+    fontSize > options.minFont &&
     (lead.base.offsetHeight > fontSize * LINE_HEIGHT * rows ||
       laid.some(({ base }) => base.scrollWidth > base.clientWidth + 1) ||
-      height() > options.frameHeight * (cue.foot ? MAX_HEIGHT_FOOT : MAX_HEIGHT))
+      height() > options.maxHeight)
   ) {
-    fontSize = Math.max(MIN_FONT, fontSize * SHRINK);
+    fontSize = Math.max(options.minFont, fontSize * SHRINK);
     fit();
   }
+  if (options.shade) laid.forEach(addShade);
   return {
     root,
     band,
     still,
     move,
-    voices: laid.map(({ main, base, words, nodes }) => ({
-      main,
-      base,
-      fontSize: Number.parseFloat(getComputedStyle(main).fontSize),
-      words: words.flatMap((word, index): PlacedWord[] => {
-        const node = nodes[index];
-        if (!node) return [];
-        const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: tall } = node;
-        return [{ ...word, node, box: { x, y, width, height: tall } }];
-      }),
-    })),
+    voices: laid.map(placeVoice),
     fontSize,
     width: Math.max(...parts.map(({ offsetWidth }) => offsetWidth)),
     height: height(),

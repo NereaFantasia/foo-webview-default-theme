@@ -1,3 +1,4 @@
+import { base64Of } from '../kit/base64.ts';
 import { serviceKey } from '../kit/serviceKey.ts';
 import type { Store } from '../kit/store.ts';
 import { connectedWithin, type BackendConnection } from '../server/backendConnection.ts';
@@ -59,11 +60,7 @@ interface Hit {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function base64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let text = '';
-  for (let at = 0; at < bytes.length; at += 0x8000)
-    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(text);
+  return base64Of(new Uint8Array(await blob.arrayBuffer()));
 }
 
 function watchInput(): { idle(): Promise<void>; stop(): void } {

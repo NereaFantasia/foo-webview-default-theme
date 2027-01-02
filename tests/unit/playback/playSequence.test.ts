@@ -7,7 +7,6 @@ import {
   insertInSequence,
   placeInSequence,
   revertInsert,
-  rowsOfTrack,
 } from '../../../src/playback/playSequence.ts';
 import { startResumePoint } from '../../../src/playback/resumePoint.ts';
 import { onlineAddress } from '../../../src/server/onlineAddress.ts';
@@ -227,7 +226,6 @@ it('路径含引号的曲目也找得到', async () => {
   const quoted = makeRow('Sequence', 0, { title: 'q', path: 'http://host/a.mp3?name="Q"' });
   lists.setTracks(SEQUENCE, [track('now'), quoted, track('tail')]);
   const list = lists.items.find((item) => item.guid === SEQUENCE);
-  expect(list && (await rowsOfTrack(host.fb, list.guid, quoted.path))).toEqual([1]);
   await placeInSequence(store, host.fb, [quoted.path], 'last');
   expect(list && lists.tracksOf(list).map((row) => row.path)).toEqual([
     'file://E:/Music/now.flac',

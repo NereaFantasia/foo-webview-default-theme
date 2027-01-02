@@ -156,7 +156,7 @@ function light(copies: readonly Layer[]): void {
   for (const { move } of copies) {
     for (const text of move.querySelectorAll<HTMLElement>('[data-focus-text]')) {
       // 没有逐字时间的句子本来就是亮的，也不上移
-      if (!text.firstElementChild) continue;
+      if (text.dataset['lit'] !== undefined) continue;
       text.dataset['lit'] = '';
       text.classList.add(styles.lit ?? '');
       text.style.transform = SUNG_LIFT;

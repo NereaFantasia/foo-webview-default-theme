@@ -27,6 +27,10 @@ export const savingZhCN = {
   'info.atmosDetail':
     '本地全景声文件当前按普通多声道播放。安装 foo_input_joc 后可按全景声渲染，安装后请在 foobar2000 首选项的「JOC 解码器」中选择扬声器布局或指定耳机模型，否则这些文件无法播放。',
   'info.atmosDownload': '打开下载页',
+  'info.followCursor': 'foobar2000 的「播放跟随光标」已开启',
+  'info.followCursorDetail': '换曲时会转到 foobar2000 中选中的播放列表，不按队列继续播放。',
+  'info.followCursorToast': 'foobar2000 的「播放跟随光标」已开启，换曲时会离开当前队列。',
+  'info.followCursorOff': '关闭此选项',
   'info.libraryNotConfigured': '媒体库尚未配置文件夹',
   'info.retry': '重新检查',
   'info.windowEffectsFailed': '窗口材质未能应用',

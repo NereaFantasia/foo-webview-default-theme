@@ -324,6 +324,25 @@ describe('createPlaylistActions', () => {
     expect(sequences().map((item) => item.guid)).toEqual([kept]);
   });
 
+  it('旧的播放序列排在来源列表之前时，起播后删掉它不让副本的序号前移', async () => {
+    const host = installFakeHost();
+    const { fake, actions } = await start(host);
+    await actions.play(guidOf(1));
+    const removed: number[] = [];
+    host.fb.on('playlist:removed', ({ indices }) => removed.push(...indices));
+    expect(await actions.play(guidOf(3))).toBe(true);
+    const copy = fake.items.find((item) => item.name === LIBRARY_VIEW_PLAYLIST);
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toBeGreaterThan(copy?.index ?? Infinity);
+    expect(fake.names().filter((name) => name !== LIBRARY_VIEW_PLAYLIST)).toEqual([
+      'Default',
+      'New Playlist',
+      'Locked',
+      'Smart',
+      'Empty',
+    ]);
+  });
+
   it('播放列表起播保留手动队列并记录新来源', async () => {
     const host = installFakeHost();
     const record = vi.fn();

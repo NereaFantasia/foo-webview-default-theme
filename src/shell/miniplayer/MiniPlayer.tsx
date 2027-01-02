@@ -42,6 +42,7 @@ import { NowPlayingFavorite } from '../../playback/now-playing/NowPlayingFavorit
 import { NowPlayingRating } from '../../track/NowPlayingRating.tsx';
 import { TrackMetadata } from '../../track/TrackMetadata.tsx';
 import { lyricsDisplayKey } from '../../lyrics/lyricsDisplay.ts';
+import { SeekLyricsPopover } from '../../lyrics/SeekLyrics.tsx';
 import { MiniCaptions, MiniPageKeys } from './MiniCaptions.tsx';
 import { MiniLight } from './MiniLight.tsx';
 import { MiniPanel } from './MiniPanel.tsx';
@@ -342,6 +343,7 @@ export function MiniPlayer() {
                 clockEdge="sides"
                 {...SEEK_FOCUS}
                 className={styles.seek}
+                preview={(target) => <SeekLyricsPopover target={target} view="mini" />}
               />
             )}
           </div>

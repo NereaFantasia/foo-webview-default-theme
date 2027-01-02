@@ -1,3 +1,4 @@
+import { useStore } from 'jotai/react';
 import { infoCenterKey, type InfoKind } from '../../host/infoCenter.ts';
 import { openLibraryPreferences } from '../../host/libraryContract.ts';
 import { PLUGIN_RELEASES_PAGE, THEME_RELEASES_PAGE } from '../../host/releasePages.ts';
@@ -5,6 +6,7 @@ import type { MessageKey } from '../../i18n/en.ts';
 import { useExternalLinks } from '../../kit/external-link/ExternalLinkProvider.tsx';
 import { useService } from '../../kit/useService.ts';
 import { historyKey } from '../../nav/navHistory.ts';
+import { stopFollowingCursor } from '../../playback/followCursorNotice.ts';
 
 /** 能渲染本地全景声文件的公开组件，由用户自己下载安装 */
 const ATMOS_COMPONENT_PAGE = 'https://github.com/TheM14/foo_input_joc/releases';
@@ -20,6 +22,7 @@ export interface InfoAction {
 
 /** 各种消息能做的事，最该做的排在最前 */
 export function useInfoActions(): (kind: InfoKind) => readonly InfoAction[] {
+  const store = useStore();
   const service = useService(infoCenterKey);
   const history = useService(historyKey);
   const links = useExternalLinks();
@@ -86,6 +89,9 @@ export function useInfoActions(): (kind: InfoKind) => readonly InfoAction[] {
     updateFailed: [{ label: 'update.retry', run: () => service.retryUpdate() }],
     updateManual: [themePage],
     updateShared: [],
+    playbackFollowsCursor: [
+      { label: 'info.followCursorOff', run: () => void stopFollowingCursor(store) },
+    ],
     playcountMissing: [page('info.viewComponent', PLAYCOUNT_PAGE)],
     atmosComponentMissing: [page('info.atmosDownload', ATMOS_COMPONENT_PAGE)],
     libraryNotConfigured: [

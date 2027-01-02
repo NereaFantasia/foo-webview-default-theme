@@ -5,12 +5,12 @@
 }
 
 /* 窗口底部的译文离下沿 40，播放栏显示时抬到它上面 16。播放栏上沿离窗口下沿 100。
-   歌词面板开着时播放栏不藏，译文也不落回 */
+   歌词面板开着与智能过渡期间播放栏不藏，译文也不落回 */
 .lyrics {
   --focus-foot-raise: 76px;
 }
 
-:global([data-idle]) .lyrics:not([data-menu]) {
+:global([data-idle]) .lyrics:not([data-menu], [data-lit]) {
   --focus-foot-raise: 0px;
 }
 

@@ -309,7 +309,6 @@ export function DownloadRow({
                 quality={item.quality}
                 label={qualityLabel(t, track.ref.platform, item.quality)}
                 size="small"
-                glyph
               />
             )}
           </span>

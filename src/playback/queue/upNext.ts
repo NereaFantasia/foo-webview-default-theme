@@ -40,9 +40,13 @@ export type { UpNextRow, UpNextTrack, UpNextView } from './upNextModel.ts';
 const viewAtom = atom<UpNextView>(EMPTY_UP_NEXT);
 const earlierAtom = atom<UpNextView>(EMPTY_UP_NEXT);
 const currentAtom = atom<LocatedTrack | null>(null);
+const followCursorAtom = atom<boolean | null>(null);
 
 /** 队列页列出的那一段：推算得出下一首时与 `upNextAtom` 相同，推算不出时是整张列表（`whole` 不为 null） */
 export const upListAtom: Atom<UpNextView> = atom((get) => get(viewAtom));
+
+/** foobar2000 的「播放跟随光标」是否开着；还没读到时为 null */
+export const playbackFollowsCursorAtom: Atom<boolean | null> = atom((get) => get(followCursorAtom));
 
 const PENDING_UP_NEXT: UpNextView = { ...EMPTY_UP_NEXT, refreshing: true };
 /** 推算出的后续曲目，第一行就是下一首；推算不出时为空 */
@@ -109,6 +113,7 @@ export interface UpNextService {
 export function startUpNext(store: Store, deps: UpNextDeps, host: UpNextFace = fb): UpNextService {
   store.set(viewAtom, { ...EMPTY_UP_NEXT, refreshing: true });
   store.set(earlierAtom, EMPTY_UP_NEXT);
+  store.set(followCursorAtom, null);
   let disposed = false;
   let generation = 0;
   // 读取起点的代次与推算的代次分开：起点只因换曲、列表变动而推进，推算还会因顺序、队列的变化而推进
@@ -123,7 +128,6 @@ export function startUpNext(store: Store, deps: UpNextDeps, host: UpNextFace = f
   let beside = false;
   // 播放列表外的曲目期间列表变过，起点那一首已找不到
   let drifted = false;
-  let followCursor: boolean | null = null;
   let computedSpot: ResumeSpot | null = null;
   let queuedSource: { key: string; guid: string } | null = null;
   const offs: (() => void)[] = [];
@@ -268,6 +272,7 @@ export function startUpNext(store: Store, deps: UpNextDeps, host: UpNextFace = f
     pages.suspend();
     earlier.suspend();
     const order = store.get(deps.order);
+    const followCursor = store.get(followCursorAtom);
     if (order === null || followCursor === null) {
       resetBoth();
       return;
@@ -400,7 +405,7 @@ export function startUpNext(store: Store, deps: UpNextDeps, host: UpNextFace = f
     offs.push(
       host.on('playback:trackChanged', (track) => void refresh(false, track)),
       host.on('playback:followCursorChanged', ({ enabled }) => {
-        followCursor = enabled;
+        store.set(followCursorAtom, enabled);
         void recompute();
       }),
       ...ITEM_EVENTS.map((event) =>
@@ -433,7 +438,8 @@ export function startUpNext(store: Store, deps: UpNextDeps, host: UpNextFace = f
     const follow = await settle(() => host.config.getPlaybackFollowCursor());
     if (disposed) return;
     // 事件已给出当前值时，初读的旧值不再可信
-    if (followCursor === null && follow?.success === true) followCursor = follow.enabled;
+    if (store.get(followCursorAtom) === null && follow?.success === true)
+      store.set(followCursorAtom, follow.enabled);
     await Promise.all([readAnchor(), deps.playlists.ready]);
     if (!anchor && !readingAnchor) recall();
     await recompute();

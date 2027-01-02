@@ -60,9 +60,11 @@ import {
 } from './appleRecords.ts';
 import { createAppleSong } from './appleSong.ts';
 
-/** 艺人详情页热门曲目与每个专辑版块的翻页上限 */
 const ARTIST_TOP_SONGS = 50;
-const SHELF_MAX_PAGES = 4;
+/** 曲目表的翻页上限 */
+const TRACK_MAX_PAGES = 4;
+/** 艺人每个专辑版块的翻页上限：第一页 10 张，之后每页 100 张 */
+const ALBUM_SHELF_MAX_PAGES = 11;
 const CHART_DETAIL_WORKERS = 4;
 /** 榜单的分组与名额，按这个次序排：先国家和地区榜，后城市榜。名额分开给，城市榜不被国家榜挤掉 */
 const CHART_QUOTAS = [
@@ -117,7 +119,7 @@ function chartRegionOf(title: string): MusicChartRegion | null {
   return null;
 }
 
-async function storefrontOf(account: AppleAccount, signal: AbortSignal): Promise<string> {
+export async function storefrontOf(account: AppleAccount, signal: AbortSignal): Promise<string> {
   const state = await account.account(false, signal);
   const value = state.state === 'signed-in' ? state.profile.storefront : undefined;
   return typeof value === 'string' && /^[a-z]{2}$/.test(value) ? value : 'cn';
@@ -194,7 +196,7 @@ export function createAppleCatalog(host: AppleHost, account: AppleAccount): Appl
     const seen = new Set<string>();
     let discardedCount = 0;
     let current = first;
-    for (let round = 0; round < SHELF_MAX_PAGES && items.length < limit; round += 1) {
+    for (let round = 0; round < TRACK_MAX_PAGES && items.length < limit; round += 1) {
       const page = readAppleSongPage(current, fallbackAlbum);
       if (!page) {
         if (round === 0) throw new MusicError('invalid-upstream');
@@ -445,8 +447,8 @@ export function createAppleCatalog(host: AppleHost, account: AppleAccount): Appl
     signal: AbortSignal,
   ): Promise<MusicSearchResult<'album'>> {
     if (input.ref.platform !== APPLE_PLATFORM) throw new MusicError('unsupported');
-    if (!isAppleCatalogId(input.ref.id) || input.cursor !== null)
-      throw new MusicError('invalid-request');
+    const start = readAppleOffset(input.cursor);
+    if (!isAppleCatalogId(input.ref.id) || start === null) throw new MusicError('invalid-request');
     const storefront = await storefrontOf(account, signal);
     const raw = await host.call(
       'details',
@@ -456,42 +458,32 @@ export function createAppleCatalog(host: AppleHost, account: AppleAccount): Appl
     const shelves = isRecord(raw) && isRecord(raw.shelves) ? raw.shelves : null;
     if (!readAppleArtist(raw) || !shelves) throw new MusicError('invalid-upstream');
 
-    const seen = new Set<string>();
-    const items: MusicAlbum[] = [];
-    let discardedCount = 0;
-
-    for (const [shelfName, overrides] of ARTIST_ALBUM_SHELVES) {
-      let current = shelves[shelfName];
-      if (!current) continue;
-      for (
-        let round = 0;
-        round < SHELF_MAX_PAGES && items.length < MUSIC_ARTIST_ALBUMS_LIMIT;
-        round += 1
-      ) {
+    async function shelfAlbums([name, overrides]: (typeof ARTIST_ALBUM_SHELVES)[number]) {
+      const albums: MusicAlbum[] = [];
+      let current: unknown = shelves?.[name];
+      for (let round = 0; current && round < ALBUM_SHELF_MAX_PAGES; round += 1) {
         const page = readApplePage<MusicAlbum>(current, (entry) => {
           const parsed = readAppleAlbum(entry, overrides);
           if (!parsed) return null;
-          if (shelfName === 'singles' && parsed.kind === null) return { ...parsed, kind: 'single' };
+          if (name === 'singles' && parsed.kind === null) return { ...parsed, kind: 'single' };
           return parsed;
         });
         if (!page) break;
-        discardedCount += page.discardedCount;
-        for (const album of page.items) {
-          if (items.length >= MUSIC_ARTIST_ALBUMS_LIMIT) break;
-          if (seen.has(album.ref.id)) continue;
-          seen.add(album.ref.id);
-          items.push(album);
-        }
-        if (!page.nextCursor || items.length >= MUSIC_ARTIST_ALBUMS_LIMIT) break;
-        const offset = readAppleOffset(page.nextCursor);
+        albums.push(...page.items);
+        const offset = page.nextCursor ? readAppleOffset(page.nextCursor) : null;
         if (offset === null) break;
         current = await host.call(
           'shelf',
-          { kind: 'artists', id: input.ref.id, shelf: shelfName, offset, storefront },
+          { kind: 'artists', id: input.ref.id, shelf: name, offset, storefront },
           signal,
         );
       }
+      return albums;
     }
+    const byId = new Map<string, MusicAlbum>();
+    for (const album of (await Promise.all(ARTIST_ALBUM_SHELVES.map(shelfAlbums))).flat())
+      if (!byId.has(album.ref.id)) byId.set(album.ref.id, album);
+    const items = [...byId.values()];
 
     items.sort((left, right) => {
       if (left.releaseDate === right.releaseDate) return 0;
@@ -499,12 +491,13 @@ export function createAppleCatalog(host: AppleHost, account: AppleAccount): Appl
       if (right.releaseDate === null) return -1;
       return right.releaseDate.localeCompare(left.releaseDate);
     });
-    const budget = MUSIC_ARTIST_ALBUMS_LIMIT - items.length;
+    // 各版块合起来才能按发行日排，所以每一页都重新取全再截取
+    const end = start + MUSIC_ARTIST_ALBUMS_LIMIT;
     return {
-      items,
-      nextCursor: null,
+      items: items.slice(start, end),
+      nextCursor: end < items.length ? String(end) : null,
       total: items.length,
-      discardedCount: Math.min(discardedCount, budget),
+      discardedCount: 0,
     };
   }
 

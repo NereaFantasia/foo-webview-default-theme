@@ -210,17 +210,6 @@ async function rowsOf(
   return { rows, at, version: read.version };
 }
 
-/** 一首曲目（句柄或原样路径，分轨带 `|subsong:N`）在列表里出现的行，升序；读失败为 null */
-export async function rowsOfTrack(
-  host: Pick<PlaySequenceFace, 'playlist'>,
-  guid: string,
-  handle: string,
-): Promise<number[] | null> {
-  const ref = refOf(handle);
-  const found = await rowsOf(host, guid, [ref]);
-  return found && (found.rows.get(keyOf(ref)) ?? []);
-}
-
 /** 锚点之后，序列末尾有几行是自动播放接上的；读不到时按没有处理 */
 async function autoplayRows(
   store: Store,

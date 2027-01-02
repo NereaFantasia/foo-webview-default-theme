@@ -63,6 +63,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## AM++ 与 Project Carminium
+
+- 项目：https://github.com/Zennmn/AM-plus-plus 的 `automix` 模块，以及把它移植成 JavaScript 的 https://github.com/Sayuri-Genzaka/Project-Carminium ，提交 ab36bb5
+- 许可：AM++ 为 GNU Affero General Public License v3.0，全文在包里的 `LICENSE`；Project Carminium 为 GNU Lesser General Public License v3.0 或更新版本
+- 用在：智能过渡里两首歌的对拍、滤波与混响，打成 `vendor/am-automix.tgz`，包里就是全部源码。
+- 改动：见 `vendor/am-automix.patch` 与包里的 `README.md`。
+- 其中 `automix/resources/TransitionStyles.json` 的风格参数来自 Apple Music。
+
 ## Archivo
 
 - 项目：https://github.com/Omnibus-Type/Archivo ，取自 https://github.com/google/fonts 的 `ofl/archivo`，提交 56384eb

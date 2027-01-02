@@ -23,6 +23,7 @@ import { atom } from 'jotai/vanilla';
 import { windowShellAtom } from '../host/windowShell.ts';
 import { translateAtom } from '../i18n/locale.ts';
 import { desktopLyricsKey, startDesktopLyrics } from '../lyrics/desktop/desktopLyrics.ts';
+import { menuIconOf } from '../shell/trayIcons.ts';
 import { currentTrackAtom, playbackAtom } from '../playback/playback.ts';
 import { audioStreamsKey, startAudioStreams } from '../playback/audioStreams.ts';
 import { accentRampAtom } from '../theme/accentState.ts';
@@ -79,12 +80,13 @@ export async function startAppServices(): Promise<AppServices> {
     ramp: accentRampAtom,
     shown: atom((get) => get(windowShellAtom).active && get(lyrics.shown)),
     process: atom((get) => {
-      const { optimize, maskMode, maskChar } = get(lyrics.display.display);
-      return { optimize, maskMode, maskChar };
+      const { optimize, maskMode, maskChar, overscan } = get(lyrics.display.display);
+      return { optimize, maskMode, maskChar, overscan };
     }),
     font: fontChoiceAtom,
     translate: translateAtom,
     writer: services.configWriter,
+    menuIcon: menuIconOf,
   });
   return {
     ...services,

@@ -22,6 +22,7 @@ import { albumCoversVersionAtom } from '../albumCovers.ts';
 import { albumDetailPendingAtom } from '../album-detail/albumDetailOpen.ts';
 import { withDropdowns } from './albumDropdown.ts';
 import type { GridPosition } from './albumGridKeys.ts';
+import { snapToDevicePixel } from './albumGridLayout.ts';
 import type { MenuPoint } from '../albumMenu.ts';
 import { albumSearchHitsAtom } from '../albums/albumSearchHits.ts';
 import { albumSelectionAtom } from '../albums/albumSelection.ts';
@@ -195,9 +196,7 @@ export function AlbumWall({ memory, onMenu }: AlbumWallProps) {
           {rows.rows.map((virtual) => {
             const item = items[virtual.index];
             if (!item) return null;
-            const place = {
-              transform: `translateY(round(${virtual.start}px, var(--device-pixel)))`,
-            };
+            const place = { transform: `translateY(${snapToDevicePixel(virtual.start)}px)` };
             if (item.kind === 'header') {
               return (
                 <div

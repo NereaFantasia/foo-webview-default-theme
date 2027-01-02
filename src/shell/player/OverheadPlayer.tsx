@@ -22,7 +22,11 @@ import { useService } from '../../kit/useService.ts';
 import type { WidthTier } from '../../kit/useWidthTier.ts';
 import { DesktopLyricsKey } from '../../lyrics/desktop/DesktopLyricsKey.tsx';
 import { CurrentLyrics } from '../../lyrics/CurrentLyrics.tsx';
-import { SeekLyricsTakeover, TAKEOVER_OPEN_MS } from '../../lyrics/SeekLyrics.tsx';
+import {
+  SeekLyricsPopover,
+  SeekLyricsTakeover,
+  TAKEOVER_OPEN_MS,
+} from '../../lyrics/SeekLyrics.tsx';
 import { mainHistoryAtom } from '../../nav/navHistory.ts';
 import { useLightDismiss } from '../../nav/useLightDismiss.ts';
 import { VideoEntryContext } from '../../nav/videoEntry.ts';
@@ -45,8 +49,8 @@ import { useNowPlayingMenu } from '../../playback/now-playing/useNowPlayingMenu.
 import { useTextSwap } from '../../playback/now-playing/useTextSwap.ts';
 import { currentTrackAtom } from '../../playback/playback.ts';
 import { SeekBar, type SeekBarProps } from '../../playback/seek/SeekBar.tsx';
+import { TransitionLabel } from '../../playback/song-transition/TransitionLabel.tsx';
 import { seekDecorAtom } from '../../playback/seek/seekDecor.ts';
-import { clockText } from '../../playback/seekDraft.ts';
 import { CapsuleVolume } from '../../playback/volume/CapsuleVolume.tsx';
 import { OutputDeviceButton } from '../../playback/volume/OutputDeviceButton.tsx';
 import { useVolumeControl } from '../../playback/volume/useVolumeControl.ts';
@@ -208,27 +212,13 @@ interface LayerProps {
 }
 
 /**
- * 长条底边的进度线，可点击、拖动与用方向键跳转。指针处的时间写在长条下方，指针路过时不出
+ * 长条底边的进度线，可点击、拖动与用方向键跳转。指针处的时间与歌词写在长条下方，指针路过时不出
  * 命中区不在展开卡片的触发区里：指针停在线上时，长条保持收起
  */
 function StripSeek() {
   const decor = useAtomValueRawSync(seekDecorAtom);
   const preview: NonNullable<SeekBarProps['preview']> = (target) => (
-    <Tooltip
-      relationship="inaccessible"
-      visible={target !== null}
-      content={{
-        children: target ? clockText(target.seconds) : '',
-        style: { pointerEvents: 'none' },
-      }}
-      positioning={{ position: 'below', target: target?.anchor }}
-      // 显示着的 Tooltip 先接走 Esc，转给进度线收起预览
-      onVisibleChange={(_, data) => {
-        if (data.documentKeyboardEvent) target?.dismiss();
-      }}
-    >
-      <span hidden />
-    </Tooltip>
+    <SeekLyricsPopover target={target} position="below" />
   );
   return (
     <SeekBar
@@ -341,6 +331,7 @@ function Card({ tier, has, swapped: { track, format }, text, more }: LayerProps)
           )}
           {display.rating && <NowPlayingRating size="compact" track={track} />}
           <NowPlayingFavorite path={track?.path} />
+          <TransitionLabel />
         </div>
       </div>
       {wide && <OverheadNext />}

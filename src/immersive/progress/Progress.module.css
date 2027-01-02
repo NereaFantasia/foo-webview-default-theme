@@ -4,6 +4,8 @@
 .progress {
   --accent: var(--text-primary);
   --player-rail: color-mix(in srgb, var(--text-primary) 24%, transparent);
+  /* 换曲前后线都取主色，智能过渡时只有光带封面的颜色 */
+  --line-neutral: 1;
 
   position: relative;
   width: 100%;
@@ -11,26 +13,8 @@
   min-height: 44px;
 }
 
-/* 竖标比线高出上下各 4，取主色，不接指针；位置由元素按预览的比例写进 `left` */
 .rail {
   position: relative;
-}
-
-.marker {
-  position: absolute;
-  top: 50%;
-  width: 2px;
-  height: 14px;
-  border-radius: var(--borderRadiusSmall);
-  background: var(--text-primary);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion-faster) var(--curveLinear);
-  translate: -50% -50%;
-}
-
-.marker[data-visible] {
-  opacity: 1;
 }
 
 .times {
@@ -41,6 +25,11 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
+}
+
+/* 两个时间的正中 */
+.times > .transition {
+  margin-inline: auto;
 }
 
 /* 有曲目时的时间行：以 `.progress` 为准悬在线下方 6 处（命中区 8 + 线 6 + 隔 6），指针穿过它 */

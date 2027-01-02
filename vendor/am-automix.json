@@ -1,0 +1,15 @@
+{
+  "name": "am-automix",
+  "version": "1.0.0",
+  "repository": "https://github.com/Sayuri-Genzaka/Project-Carminium",
+  "commit": "ab36bb530f99198fe06ca5fe36b1da0658ec99eb",
+  "license": "AGPL-3.0-only",
+  "sha256": "889e251e6a4b9334ea62fa2e4b2b623026539cf2a3ab6dcd126381a1808afecb",
+  "bytes": 202587,
+  "source": "上游按提交检出的 automix/，打补丁后加上包里的 index.js、index.d.ts、package.json、README.md 与 AM-plus-plus 的 LICENSE，用 npm pack 打包。包里就是全部源码，没有编译步骤。上游移植自 https://github.com/Zennmn/AM-plus-plus 的 automix 模块（AGPL-3.0）",
+  "patch": {
+    "file": "am-automix.patch",
+    "sha256": "c074460f2f71114558fb7f25a2762dbac2f0f8896f494bfad7b4aa066df98438",
+    "description": "不依赖 Node 的 Buffer 与 path；对拍时变速延迟里的约 80 毫秒也经过滤波与增益；apple.js 取自上游 electron/apple_autmix_source.js（提交 9390bf8225c821d4a433951342ce400fc4252d8e）"
+  }
+}

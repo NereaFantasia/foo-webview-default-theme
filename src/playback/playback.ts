@@ -229,9 +229,12 @@ export function startPlayback(
       store.set(trackStatusAtom, 'ready');
       return;
     }
+    const { trackGeneration, opened } = store.get(stateAtom);
     update({
       track: shown,
-      trackGeneration: store.get(stateAtom).trackGeneration + 1,
+      trackGeneration: trackGeneration + 1,
+      // 与曲目同一次更新：分开更新时，读的人会把新的一次打开算到上一首头上
+      opened: fresh ? opened + 1 : opened,
       position: 0,
       duration: track.duration,
     });
@@ -327,12 +330,11 @@ export function startPlayback(
         if (online && opening > SLOW_START_MS)
           log.warn('media', 'start.slow', { ms: opening, platform: online.ref.platform });
         bump('track');
-        update({ opened: store.get(stateAtom).opened + 1 });
         // 续播暂留期间切换至同曲目的新地址不视作新播放轮次，保持既有进度与时长
         if (hold && trackKeyOf(track) === hold.key) {
           hold.reopened = true;
           tagged = track;
-          update({ track: display(track) });
+          update({ track: display(track), opened: store.get(stateAtom).opened + 1 });
           return;
         }
         endHold();
@@ -458,13 +460,15 @@ export function startPlayback(
       if (!playWhenResumed(store)) await command(() => host.player.toggle(), refreshTransport);
     },
     stop: () => command(() => host.player.stop(), refreshTransport),
-    next() {
+    async next() {
+      if (playWhenResumed(store)) return;
       if (connected()) noteSkip(store, 'next');
-      return command(() => host.player.next(), refreshTransport);
+      await command(() => host.player.next(), refreshTransport);
     },
-    previous() {
+    async previous() {
+      if (playWhenResumed(store)) return;
       if (connected()) noteSkip(store, 'previous');
-      return command(() => host.player.prev(), refreshTransport);
+      await command(() => host.player.prev(), refreshTransport);
     },
     seek: async (seconds) => {
       if (!connected()) return;

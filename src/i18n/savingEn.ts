@@ -32,6 +32,12 @@ export const savingEn = {
   'info.atmosDetail':
     'Local Atmos files currently play as regular multichannel audio. Install foo_input_joc to render them as Atmos. After installing it, open “JOC decoder” in foobar2000 preferences and choose a speaker layout or a headphone model. Otherwise these files will not play.',
   'info.atmosDownload': 'Open download page',
+  'info.followCursor': '“Playback follows cursor” is on in foobar2000',
+  'info.followCursorDetail':
+    'When the track changes, playback moves to the playlist selected in foobar2000 instead of continuing the queue.',
+  'info.followCursorToast':
+    '“Playback follows cursor” is on in foobar2000. Playback will leave the queue when the track changes.',
+  'info.followCursorOff': 'Turn off this option',
   'info.libraryNotConfigured': 'The media library has no folders configured',
   'info.retry': 'Check again',
   'info.windowEffectsFailed': 'The window material could not be applied',

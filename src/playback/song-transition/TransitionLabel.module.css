@@ -1,0 +1,24 @@
+/* 缺省排在所在一行的最右端 */
+.label {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: var(--fontSizeBase200);
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-slow) var(--curveLinear),
+    display var(--motion-slow) allow-discrete;
+}
+
+.label[hidden] {
+  display: none;
+  opacity: 0;
+}
+
+@starting-style {
+  .label:not([hidden]) {
+    opacity: 0;
+  }
+}

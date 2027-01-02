@@ -57,6 +57,8 @@ const FACTS_MS = 24 * HOUR_MS;
 const ABOUT_FORMAT = 6;
 /** 艺人专辑名单的有效期，毫秒 */
 const ARTIST_ALBUMS_MS = 24 * HOUR_MS;
+/** 艺人专辑名单的取法变了就换一个，以前存的不再用 */
+const ARTIST_ALBUMS_FORMAT = 2;
 /** 有一部分没取到的推荐与曲目资料留多久，毫秒 */
 const PARTIAL_MS = 5 * 60_000;
 /**
@@ -229,7 +231,7 @@ export function openUpstreamCache(path: string, now: () => number = Date.now) {
       load: (signal: AbortSignal) => Promise<unknown>,
     ): Promise<MusicSearchResult<'album'>> {
       return saved(
-        JSON.stringify(['artist-albums', ref.platform, ref.id, cursor]),
+        JSON.stringify(['artist-albums', ARTIST_ALBUMS_FORMAT, ref.platform, ref.id, cursor]),
         ref.platform,
         signal,
         readMusicArtistAlbums,

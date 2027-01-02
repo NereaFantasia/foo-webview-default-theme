@@ -1,5 +1,6 @@
 import { useAtomValueRawSync } from 'jotai/react';
 import { capsuleIdleAtom } from '../../playback/controls/capsuleIdle.ts';
+import { liveTransitionAtom } from '../../playback/song-transition/transitionCue.ts';
 import type { PlayerBarLayout } from '../../theme/playerBarStyle.ts';
 import { CapsuleClassic } from './CapsuleClassic.tsx';
 import { CapsuleLcd } from './CapsuleLcd.tsx';
@@ -20,11 +21,12 @@ interface PlayerCapsuleProps {
  * 内容卡够宽时是矩形版式：大档是封面加文字的经典样式（`CapsuleRect`），中、小档是显示屏加控制组与工具的 LCD 样式
  * （`CapsuleLcd`）。内容卡窄时各档都是药丸（`CapsuleClassic`）。各版式共用同一套出现与收起
  *
- * 视频页内嵌时胶囊盖在画面上，随画面上的控件闲置淡出（`capsuleIdleAtom`），不卸下、不交出焦点
+ * 视频页内嵌时胶囊盖在画面上，随画面上的控件闲置淡出（`capsuleIdleAtom`），不卸下、不交出焦点。智能过渡期间不淡出
  */
 export function PlayerCapsule({ visible, layout }: PlayerCapsuleProps) {
   const { present, attach } = useCapsulePresence(visible);
-  const autoHidden = useAtomValueRawSync(capsuleIdleAtom);
+  const lit = useAtomValueRawSync(liveTransitionAtom) !== null;
+  const autoHidden = useAtomValueRawSync(capsuleIdleAtom) && !lit;
   if (!present) return null;
   if (layout.size === 'large')
     return <CapsuleRect visible={visible} autoHidden={autoHidden} attach={attach} />;

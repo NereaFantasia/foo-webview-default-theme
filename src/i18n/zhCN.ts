@@ -256,6 +256,7 @@ export const zhCN: Messages = {
   'player.seek': '播放进度',
   'player.seekValue': '{position} / {duration}',
   'player.seekLive': '直播不支持调整进度',
+  'player.transition': '智能过渡',
   'player.rating': '评分',
   'player.seekUnavailable': '此曲目不支持调整播放进度',
   'player.output': '音量与输出设备',

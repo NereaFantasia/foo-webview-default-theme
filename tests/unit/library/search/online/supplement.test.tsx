@@ -180,10 +180,44 @@ describe('搜索结果里补上别的平台才有的专辑', () => {
       {
         '/music/artist-albums': ({ ref }) =>
           pageOf(ref.platform === 'wy' ? all : [...shown, mine('慄')]),
+        '/music/list': ({ ref }) => ({ ...pageOf([]), owner: musicArtist('rd', { ref }) }),
       },
     );
     expect(value().map(({ title }) => title)).toEqual(['化']);
     expect(asked.filter(({ platform, kind }) => platform === 'am' && kind === 'album')).toEqual([]);
+  });
+
+  it('按名单核对时，算在别人名下的逐张搜，热门歌曲里有的算已有', async () => {
+    const all = [
+      day('On Seeking U', '2026-02-28'),
+      day('化', '2026-08-16'),
+      day('慄', '2023-08-11'),
+    ];
+    const guest = (title: string) => ({
+      ...theirs(title),
+      artists: [
+        { ref: { platform: 'wy', id: 'lab' } as const, name: '铁痕电台' },
+        ...all[0]!.artists,
+      ],
+    });
+    const hot = musicTrack('1', {
+      ref: { platform: 'am', id: '1' },
+      album: { ref: null, title: '化 - Single' },
+    });
+    const { value } = await mount(
+      () => useAlbumSupplement('RD-Sounds', 'am', shown, true),
+      answers([day('化', '2026-08-16'), guest('宜'), guest('游')], (query) =>
+        query === '宜 铁痕电台'
+          ? [{ ...mine('宜 - EP'), artists: [{ ref: null, name: '铁痕电台' }] }]
+          : [],
+      ),
+      {
+        '/music/artist-albums': ({ ref }) =>
+          pageOf(ref.platform === 'wy' ? all : [...shown, mine('慄')]),
+        '/music/list': ({ ref }) => ({ ...pageOf([hot]), owner: musicArtist('rd', { ref }) }),
+      },
+    );
+    expect(value().map(({ title }) => title)).toEqual(['游']);
   });
 
   it('对不上时逐张搜，去掉当前平台其实有的', async () => {

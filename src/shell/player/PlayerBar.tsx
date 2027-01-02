@@ -29,6 +29,7 @@ import {
 } from '../../playback/controls/playerFocus.ts';
 import { PlayerBarTail } from './PlayerBarTail.tsx';
 import { SeekBar, type SeekBarProps } from '../../playback/seek/SeekBar.tsx';
+import { TransitionLabel } from '../../playback/song-transition/TransitionLabel.tsx';
 import { seekDecorAtom } from '../../playback/seek/seekDecor.ts';
 import { FormatBadge } from '../../track/FormatBadge.tsx';
 import { TrackByline } from '../../track/TrackByline.tsx';
@@ -153,6 +154,7 @@ export function PlayerBar({ size = 'large' }: PlayerBarProps) {
                 {labels && display.rating && <NowPlayingRating size="small" track={track} />}
                 {tier !== 'hidden' && <NowPlayingFavorite path={track?.path} />}
               </span>
+              {large && labels && <TransitionLabel className={styles.transition} />}
             </div>
           </div>
         </div>

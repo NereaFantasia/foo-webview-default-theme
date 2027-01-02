@@ -12,7 +12,7 @@ import {
 export type CachedLyrics = FoundLyrics | 'missing';
 
 /** 存档格式、歌词的解析结果或选取规则变了就改这一位，旧条目随键变化自然不再命中 */
-const FORMAT = 3;
+const FORMAT = 4;
 
 const field = (raw: unknown, key: string): unknown =>
   typeof raw === 'object' && raw !== null ? Reflect.get(raw, key) : undefined;

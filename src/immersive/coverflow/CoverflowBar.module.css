@@ -19,7 +19,7 @@
   row-gap: var(--spacingVerticalMNudge);
   padding: var(--spacingVerticalXS) var(--spacingHorizontalXL) var(--spacingVerticalMNudge);
   border-radius: var(--radius-card);
-  transition: opacity var(--motion-faster) var(--curveLinear);
+  transition: opacity var(--idle-fade);
   /* 随拍亮起的光（`BeatLight`）铺满整条栏，垫在内容之下 */
   isolation: isolate;
   --light-left: 0;
@@ -27,8 +27,8 @@
   --light-z: -1;
 }
 
-/* 随顶栏一起闲置隐藏；栏里有键盘焦点，或有一颗键的浮层开着时不藏 */
-:global([data-idle]) .bar:not(:has(:focus-visible, [aria-expanded='true'])) {
+/* 随顶栏一起闲置隐藏；栏里有键盘焦点，或有一颗键的浮层开着时不藏。智能过渡期间亮着，看得到进度条上的光 */
+:global([data-idle]) .bar:not([data-lit], :has(:focus-visible, [aria-expanded='true'])) {
   opacity: 0;
   pointer-events: none;
 }

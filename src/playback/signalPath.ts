@@ -60,7 +60,10 @@ export interface SignalPathInput {
   readonly track: Pick<Track, 'sampleRate'> | null;
   readonly format: FormatReading;
   readonly readings: Pick<SignalReadings, 'gains' | 'rate'>;
-  readonly settings: Pick<AudioSettingsState, 'replayGain' | 'dsps' | 'bitDepth' | 'dither'>;
+  readonly settings: Pick<
+    AudioSettingsState,
+    'replayGain' | 'dsps' | 'transitionDsp' | 'bitDepth' | 'dither'
+  >;
   readonly device: Pick<OutputDevice, 'exclusive' | 'usesBitDepth'> | null;
   readonly volumeDb: number;
   readonly muted: boolean;
@@ -125,6 +128,7 @@ export function signalPathOf(input: SignalPathInput): SignalPath {
       device?.exclusive === true &&
       scale === 1 &&
       dsps?.length === 0 &&
+      !settings.transitionDsp &&
       volumeDb === 0 &&
       !muted &&
       !dither &&

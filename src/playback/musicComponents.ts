@@ -10,7 +10,7 @@ import type {
 import { MusicClientError, type MusicClient, type MusicClientFailureCode } from './musicClient.ts';
 import type { MusicStatusService } from './musicStatus.ts';
 
-/** 界面认得的来源包与它们的名称，按列出的先后排；后端列出的其他包不显示 */
+/** 界面认得的包与它们的名称，按列出的先后排；后端列出的其他包不显示。`beats` 不提供在线音乐，给智能过渡找拍 */
 export const MODULE_NAMES = {
   ncm: 'online.componentNcm',
   qq: 'online.componentQq',
@@ -18,6 +18,7 @@ export const MODULE_NAMES = {
   bilibili: 'online.componentBilibili',
   apple: 'online.componentApple',
   lxserver: 'online.componentLx',
+  beats: 'online.componentBeats',
 } as const satisfies Readonly<Record<string, MessageKey>>;
 export type MusicModule = keyof typeof MODULE_NAMES;
 export const MUSIC_MODULES = Object.keys(MODULE_NAMES) as MusicModule[];

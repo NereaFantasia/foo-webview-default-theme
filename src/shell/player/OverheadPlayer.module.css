@@ -282,12 +282,14 @@
 }
 
 .line {
+  --light-stretch: 2;
   transform: scaleY(0.5);
   transform-origin: bottom;
   transition: transform var(--motion-fast) var(--curveDecelerateMid);
 }
 
 .edge:not([aria-disabled]):is(:hover, [data-dragging]) > .line {
+  --light-stretch: 1;
   transform: none;
 }
 
@@ -404,6 +406,7 @@
   --rating-empty-color: var(--text-secondary);
   display: flex;
   align-items: center;
+  justify-self: stretch;
   gap: var(--spacingHorizontalS);
   height: 20px;
 }

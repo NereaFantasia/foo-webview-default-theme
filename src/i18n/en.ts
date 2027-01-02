@@ -260,6 +260,7 @@ export const en = {
   'player.seek': 'Playback position',
   'player.seekValue': '{position} of {duration}',
   'player.seekLive': 'Seeking is not available for live streams',
+  'player.transition': 'AutoMix',
   'player.rating': 'Rating',
   'player.seekUnavailable': 'Seeking is not available for this track',
   'player.output': 'Volume and output device',

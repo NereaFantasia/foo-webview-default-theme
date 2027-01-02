@@ -414,6 +414,7 @@ function fakeClient(params: URLSearchParams): MusicClient {
         : Promise.resolve(snapshot());
     },
     apple,
+    beats: () => Promise.reject(new MusicClientError('unsupported')),
     async loginStart(platform) {
       log({ kind: 'login-start', platform });
       return { key: 'qr', image: QR_IMAGE };

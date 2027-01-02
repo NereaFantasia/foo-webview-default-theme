@@ -188,7 +188,7 @@ export function useArtistReleases(
 ): ArtistReleases {
   const { ref, state, layout: own, retry, more } = useArtistLayout(artist);
   const extra = useExtraAlbums(
-    useMemo(() => (ref && name ? { ref, name, tracks: [] } : null), [ref, name]),
+    useMemo(() => (ref && name ? { ref, name } : null), [ref, name]),
     state,
   );
   const layout = useMemo(() => own && insertReleases(own, extra), [own, extra]);

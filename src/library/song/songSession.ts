@@ -101,6 +101,7 @@ export function bareTrack(
     albumArtist: '',
     albumArtists: [],
     genre: '',
+    genres: [],
     date: '',
     trackNumber: 0,
     discNumber: 0,

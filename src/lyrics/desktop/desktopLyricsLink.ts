@@ -1,21 +1,22 @@
 import type { LyricLine, LyricWord } from '@applemusic-like-lyrics/core';
 import { fontWeightOf } from '../../kit/variableFont.ts';
-import { motionCustomFrom } from './desktopLyricsMotion.ts';
 import { fontNameOf } from '../../theme/fontStack.ts';
 import { parseLyricsDisplay, type LyricsDisplay } from '../lyricsDisplay.ts';
+import { translationFontSizeOf } from './desktopLyricsLayout.ts';
 import {
+  DEFAULT_DESKTOP_LYRICS,
   DESKTOP_LYRICS_ALIGNS,
   DESKTOP_LYRICS_MODES,
-  DESKTOP_LYRICS_MOTION_PRESETS,
+  DESKTOP_LYRICS_MOTIONS,
   parseDesktopLyricsBounds,
   parseDesktopLyricsSizeMemory,
-  parseMotionCustom,
+  parseMultiMotion,
   type DesktopLyricsAlign,
   type DesktopLyricsBounds,
   type DesktopLyricsMode,
-  type DesktopLyricsMotionPreset,
+  type DesktopLyricsMotion,
   type DesktopLyricsSizeMemory,
-  type DesktopMotionCustom,
+  type DesktopMultiMotion,
 } from './desktopLyricsPrefs.ts';
 
 /**
@@ -35,27 +36,32 @@ export const DESKTOP_LYRICS_LABELS = [
   'next',
   'earlier',
   'later',
-  'align',
-  'mode',
+  'resetTime',
+  'smaller',
+  'larger',
   'lock',
   'unlock',
-  'settings',
+  'more',
   'close',
 ] as const;
 export type DesktopLyricsLabel = (typeof DESKTOP_LYRICS_LABELS)[number];
 
-/** 与主窗口共用的内容整理与屏蔽设置：它们决定显示哪些字，不是桌面自己的显示偏好 */
-export type DesktopLyricsProcess = Pick<LyricsDisplay, 'optimize' | 'maskMode' | 'maskChar'>;
+/** 设置页「各视图共用」里的几项：歌词整理、屏蔽与屏外渲染距离，不是桌面自己的显示偏好 */
+export type DesktopLyricsProcess = Pick<
+  LyricsDisplay,
+  'optimize' | 'maskMode' | 'maskChar' | 'overscan'
+>;
 
 export interface DesktopLyricsView {
   readonly labels: Readonly<Record<DesktopLyricsLabel, string>>;
   readonly locked: boolean;
   readonly align: DesktopLyricsAlign;
-  readonly motionPreset: DesktopLyricsMotionPreset;
-  /** 自定义动效的四项，只对多行生效；预设不是自定义时不用 */
-  readonly motionCustom: DesktopMotionCustom;
+  readonly singleMotion: DesktopLyricsMotion;
+  readonly multiMotion: DesktopMultiMotion;
   readonly mode: DesktopLyricsMode;
+  /** 换到这种形态时要恢复的尺寸，物理像素；null 时按缺省 */
   readonly multilineSize: DesktopLyricsSizeMemory | null;
+  readonly singleWidth: number | null;
   /** 当前行的字号，CSS 像素 */
   readonly fontSize: number;
   /** 译文字号，CSS 像素 */
@@ -66,7 +72,7 @@ export interface DesktopLyricsView {
   /** 主窗口的界面字体：弹窗是另一个页面，读不到主窗口的偏好，自己用同一个函数拼字体栈 */
   readonly uiFont: string;
   readonly cjkFont: string;
-  /** 已唱色；null 是只用一层、照 AMLL 原样淡显未唱部分 */
+  /** 已唱色；null 是只用未唱色，未唱的字淡一些 */
   readonly sung: string | null;
   /** 未唱色；null 用界面的前景色 */
   readonly unsung: string | null;
@@ -75,16 +81,18 @@ export interface DesktopLyricsView {
   readonly plate: boolean;
   /** 底板的不透明度，0.1 到 1 */
   readonly plateOpacity: number;
-  /** 光晕颜色；null 用中性深色。只在没有底板时用 */
+  /** 文字阴影的颜色；null 用中性深色。只在没有底板时用 */
   readonly glow: string | null;
   readonly showTranslation: boolean;
   readonly showRomanization: boolean;
   /** 歌词的时间偏移，秒，同右侧卡的校时 */
   readonly offset: number;
   readonly title: string;
-  readonly artist: string;
+  readonly album: string;
   /** 主窗口正在前台显示歌词，弹窗淡出 */
   readonly hidden: boolean;
+  /** 「更多」菜单开着，工具栏留在场上 */
+  readonly menu: boolean;
   readonly process: DesktopLyricsProcess;
 }
 
@@ -96,17 +104,15 @@ export interface DesktopLyricsLines {
 }
 
 export type DesktopLyricsCommand =
-  | { readonly type: 'offset'; readonly delta: number }
+  /** 歌词的播放校正加减多少，秒；null 是恢复原时间 */
+  | { readonly type: 'offset'; readonly delta: number | null }
+  /** 字号加减多少，CSS 像素 */
+  | { readonly type: 'font'; readonly delta: number }
   | { readonly type: 'seek'; readonly id: string; readonly seconds: number }
-  | {
-      readonly type: 'mode';
-      readonly mode: DesktopLyricsMode;
-      readonly bounds: DesktopLyricsBounds;
-    }
-  | { readonly type: 'align' }
+  /** 弹出菜单。`at` 是菜单左上角的屏幕坐标，物理像素；null 是弹在指针处 */
+  | { readonly type: 'menu'; readonly at: { readonly x: number; readonly y: number } | null }
   | { readonly type: 'lock'; readonly locked: boolean }
   | { readonly type: 'close' }
-  | { readonly type: 'settings' }
   | { readonly type: 'bounds'; readonly bounds: DesktopLyricsBounds }
   /** 主窗口发给弹窗：移回所在屏幕的下方居中 */
   | { readonly type: 'recenter' };
@@ -121,35 +127,32 @@ const isNumber = (raw: unknown): raw is number => typeof raw === 'number' && Num
 const isString = (raw: unknown): raw is string => typeof raw === 'string';
 const isBoolean = (raw: unknown): raw is boolean => typeof raw === 'boolean';
 const HEX = /^#[0-9a-f]{6}$/i;
-/** 旧版主窗口没有自定义动效这一项：取 AMLL 档的四项 */
-const AMLL_CUSTOM = motionCustomFrom('amll');
 const colorOrNull = (raw: unknown) => (isString(raw) && HEX.test(raw) ? raw : null);
 
 function isLabels(labels: Record<string, unknown>): labels is Record<DesktopLyricsLabel, string> {
   return DESKTOP_LYRICS_LABELS.every((key) => isString(labels[key]));
 }
 
-/** 旧版主窗口没有这一项：取正文的 0.6 倍 */
-function parseTranslationSize(raw: unknown, fontSize: number): number {
-  return isNumber(raw) ? Math.min(96, Math.max(10, raw)) : Math.round(fontSize * 0.6);
-}
-
-/** 缺项或不合法时回到缺省，旧版主窗口的共享状态里没有这一项 */
+/** 缺项或不合法时回到缺省 */
 function parseProcess(raw: unknown): DesktopLyricsProcess {
-  const { optimize, maskMode, maskChar } = parseLyricsDisplay(raw);
-  return { optimize, maskMode, maskChar };
+  const { optimize, maskMode, maskChar, overscan } = parseLyricsDisplay(raw);
+  return { optimize, maskMode, maskChar, overscan };
 }
 
 export function parseDesktopLyricsView(raw: unknown): DesktopLyricsView | null {
   const align = DESKTOP_LYRICS_ALIGNS.find((value) => value === field(raw, 'align'));
-  const motionPreset =
-    DESKTOP_LYRICS_MOTION_PRESETS.find((value) => value === field(raw, 'motionPreset')) ?? 'amll';
-  const mode = DESKTOP_LYRICS_MODES.find((value) => value === field(raw, 'mode')) ?? 'multi';
+  const defaults = DEFAULT_DESKTOP_LYRICS;
+  const singleMotion =
+    DESKTOP_LYRICS_MOTIONS.find((value) => value === field(raw, 'singleMotion')) ??
+    defaults.singleMotion;
+  const mode = DESKTOP_LYRICS_MODES.find((value) => value === field(raw, 'mode')) ?? defaults.mode;
+  const singleWidth = field(raw, 'singleWidth');
+  const translationFontSize = field(raw, 'translationFontSize');
   const fontSize = field(raw, 'fontSize');
   const opacity = field(raw, 'plateOpacity');
   const offset = field(raw, 'offset');
   const title = field(raw, 'title');
-  const artist = field(raw, 'artist');
+  const album = field(raw, 'album');
   const locked = field(raw, 'locked');
   const plate = field(raw, 'plate');
   const showTranslation = field(raw, 'showTranslation');
@@ -166,7 +169,7 @@ export function parseDesktopLyricsView(raw: unknown): DesktopLyricsView | null {
     !isNumber(opacity) ||
     !isNumber(offset) ||
     !isString(title) ||
-    !isString(artist) ||
+    !isString(album) ||
     !isBoolean(locked) ||
     !isBoolean(plate) ||
     !isBoolean(showTranslation) ||
@@ -178,12 +181,15 @@ export function parseDesktopLyricsView(raw: unknown): DesktopLyricsView | null {
     labels,
     locked,
     align,
-    motionPreset,
-    motionCustom: parseMotionCustom(field(raw, 'motionCustom'), AMLL_CUSTOM),
+    singleMotion,
+    multiMotion: parseMultiMotion(field(raw, 'multiMotion'), defaults.multiMotion),
     mode,
     multilineSize: parseDesktopLyricsSizeMemory(field(raw, 'multilineSize')),
+    singleWidth: isNumber(singleWidth) ? singleWidth : null,
     fontSize: Math.min(96, Math.max(12, fontSize)),
-    translationFontSize: parseTranslationSize(field(raw, 'translationFontSize'), fontSize),
+    translationFontSize: isNumber(translationFontSize)
+      ? Math.min(96, Math.max(10, translationFontSize))
+      : translationFontSizeOf(fontSize, mode),
     font: fontNameOf(field(raw, 'font')),
     fontWeight: fontWeightOf(field(raw, 'fontWeight')),
     uiFont: fontNameOf(field(raw, 'uiFont')),
@@ -198,8 +204,9 @@ export function parseDesktopLyricsView(raw: unknown): DesktopLyricsView | null {
     showRomanization,
     offset,
     title,
-    artist,
+    album,
     hidden,
+    menu: field(raw, 'menu') === true,
     process: parseProcess(field(raw, 'process')),
   };
 }
@@ -269,7 +276,7 @@ export function desktopLyricsViewJson(view: DesktopLyricsView) {
     ...view,
     labels: { ...view.labels },
     multilineSize: view.multilineSize && { ...view.multilineSize },
-    motionCustom: { ...view.motionCustom },
+    multiMotion: { ...view.multiMotion },
     process: { ...view.process, optimize: { ...view.process.optimize } },
   };
 }
@@ -306,9 +313,11 @@ export function desktopLyricsMessage(command: DesktopLyricsCommand) {
   return {
     channel: DESKTOP_LYRICS_CHANNEL,
     command:
-      command.type === 'bounds' || command.type === 'mode'
+      command.type === 'bounds'
         ? { ...command, bounds: { ...command.bounds } }
-        : { ...command },
+        : command.type === 'menu'
+          ? { ...command, at: command.at && { ...command.at } }
+          : { ...command },
   };
 }
 
@@ -324,14 +333,19 @@ export function parseDesktopLyricsMessage(raw: unknown): DesktopLyricsCommand | 
         ? { type, id, seconds }
         : null;
     }
-    case 'mode': {
-      const mode = DESKTOP_LYRICS_MODES.find((value) => value === field(command, 'mode'));
-      const bounds = parseDesktopLyricsBounds(field(command, 'bounds'));
-      return mode && bounds ? { type, mode, bounds } : null;
+    case 'menu': {
+      const x = field(field(command, 'at'), 'x');
+      const y = field(field(command, 'at'), 'y');
+      return { type, at: isNumber(x) && isNumber(y) ? { x, y } : null };
     }
     case 'offset': {
       const delta = field(command, 'delta');
+      if (delta === null) return { type, delta };
       return isNumber(delta) && Math.abs(delta) <= 10 ? { type, delta } : null;
+    }
+    case 'font': {
+      const delta = field(command, 'delta');
+      return isNumber(delta) && Math.abs(delta) <= 20 ? { type, delta } : null;
     }
     case 'lock': {
       const locked = field(command, 'locked');
@@ -341,9 +355,7 @@ export function parseDesktopLyricsMessage(raw: unknown): DesktopLyricsCommand | 
       const bounds = parseDesktopLyricsBounds(field(command, 'bounds'));
       return bounds ? { type, bounds } : null;
     }
-    case 'align':
     case 'close':
-    case 'settings':
     case 'recenter':
       return { type };
     default:

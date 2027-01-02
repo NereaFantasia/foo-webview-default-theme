@@ -4,12 +4,19 @@ import {
   DESKTOP_LYRICS_BACKGROUNDS,
   DESKTOP_LYRICS_PALETTES,
   type DesktopLyricsBackground,
+  type DesktopLyricsMode,
   type DesktopLyricsPalette,
 } from '../../../../src/lyrics/desktop/desktopLyricsPrefs.ts';
 import { DesktopLyricsThumb } from '../../../../src/settings/thumbnails/DesktopLyricsThumb.tsx';
 
-const markup = (background: DesktopLyricsBackground, palette: DesktopLyricsPalette) =>
-  renderToStaticMarkup(<DesktopLyricsThumb background={background} palette={palette} />);
+const markup = (
+  background: DesktopLyricsBackground,
+  palette: DesktopLyricsPalette,
+  mode: DesktopLyricsMode = 'single',
+) =>
+  renderToStaticMarkup(
+    <DesktopLyricsThumb mode={mode} background={background} palette={palette} />,
+  );
 
 describe('DesktopLyricsThumb', () => {
   it('背景两张、配色三张各画各的，标记里带各自的取值', () => {
@@ -29,15 +36,17 @@ describe('DesktopLyricsThumb', () => {
     expect(/class="[^"]*_dot_/.test(markup('plate', 'custom'))).toBe(true);
     for (const palette of ['white', 'follow'] as const)
       expect(/class="[^"]*_dot_/.test(markup('plate', palette)), palette).toBe(false);
-    expect(markup('plate', 'white')).toMatch(/_sung_[^"]*">/);
-    expect(markup('plate', 'follow')).toMatch(/_sung_[^"]*" style="color:/);
-    expect(markup('plate', 'custom')).toMatch(/_sung_[^"]*" style="color:/);
+    const sung = /style="color:[^"]*">Keep a lantern/;
+    expect(markup('plate', 'white')).not.toMatch(sung);
+    expect(markup('plate', 'follow')).toMatch(sung);
+    expect(markup('plate', 'custom')).toMatch(sung);
   });
 
-  it('形态与真实的歌词窗一致：顶上一排八块迷你工具条，主句加译文两行', () => {
-    const html = markup('plate', 'white');
-    expect(html.match(/class="[^"]*_(?:key|icon|time)_/g)).toHaveLength(8);
-    expect(html).toContain('Keep a lantern');
-    expect(html).toMatch(/_sub_[^"]*">[^<]+<\/span>/);
+  it('单句只有当前一句与译文，多行上下另有一行', () => {
+    const rest = (mode: DesktopLyricsMode) =>
+      markup('plate', 'white', mode).match(/class="[^"]*_rest_/g)?.length ?? 0;
+    expect(rest('single')).toBe(0);
+    expect(rest('multi')).toBe(2);
+    expect(markup('plate', 'white')).toMatch(/_sub_[^"]*">[^<]+<\/span>/);
   });
 });

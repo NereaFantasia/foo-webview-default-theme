@@ -231,8 +231,8 @@ func TestSongDetails(t *testing.T) {
 func TestShelfReadsOnlyDeclaredShelves(t *testing.T) {
 	upstream := newApple(map[string]func(*http.Request) (int, string){
 		artistPath + "/view/full-albums": func(req *http.Request) (int, string) {
-			if got := req.URL.Query().Get("offset"); got != "10" {
-				t.Errorf("offset = %q", got)
+			if got := req.URL.Query().Encode(); !strings.Contains(got, "limit=100") || !strings.Contains(got, "offset=10") {
+				t.Errorf("query = %q", got)
 			}
 			return 200, `{"next":"/v1/x?offset=20","data":[{"id":"5","type":"albums","attributes":{"name":"唱游"}}]}`
 		},
@@ -445,6 +445,56 @@ func TestDroppedConnectionIsRetriedOnce(t *testing.T) {
 	}
 }
 
+func TestCatalogSearchGoesToTheEdgeFirst(t *testing.T) {
+	for name, item := range map[string]struct {
+		edge, api, apiCalls int
+		code                string
+	}{
+		"edge 能答时不用 api": {200, 429, 0, ""},
+		"edge 被限流时用 api": {429, 200, 1, ""},
+		"edge 出错时用 api":  {503, 200, 1, ""},
+		"两边都被限流":         {429, 429, 1, codeRateLimited},
+	} {
+		t.Run(name, func(t *testing.T) {
+			upstream := newApple(map[string]func(*http.Request) (int, string){
+				searchPath: func(req *http.Request) (int, string) {
+					if req.URL.Host == edgeHost {
+						return item.edge, `{"results":{}}`
+					}
+					return item.api, `{"results":{}}`
+				},
+			})
+			_, err := newCatalog(upstream, "").run(t.Context(), "search", searchCall)
+			if err != nil || item.code != "" {
+				if code := failureCode(err); code != item.code {
+					t.Fatalf("code %q, want %q", code, item.code)
+				}
+			}
+			if calls := upstream.calls[apiHost+searchPath]; calls != item.apiCalls || upstream.calls[edgeHost+searchPath] != 1 {
+				t.Errorf("calls = %v", upstream.calls)
+			}
+		})
+	}
+}
+
+func TestSearchCooldownLeavesOtherRequestsAlone(t *testing.T) {
+	const library = "/v1/me/library"
+	upstream := newApple(map[string]func(*http.Request) (int, string){
+		searchPath: reply(429, ``), library: reply(200, `{}`),
+	})
+	upstream.header.Set("Retry-After", "30")
+	guard := &upstreamGuard{next: upstream, until: map[string]time.Time{}}
+	for path, want := range map[string]int{searchPath: 429, library: 200} {
+		for range 2 {
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+apiHost+path, nil)
+			resp, err := guard.RoundTrip(req)
+			if err != nil || resp.StatusCode != want {
+				t.Fatalf("%s: %v %v", path, resp, err)
+			}
+		}
+	}
+}
+
 func TestCooldownAnswersWithoutCallingUpstream(t *testing.T) {
 	upstream := newApple(map[string]func(*http.Request) (int, string){searchPath: reply(429, ``)})
 	upstream.header.Set("Retry-After", "30")
@@ -536,8 +586,8 @@ func TestOnlyDeclaredHostsAreReached(t *testing.T) {
 			t.Errorf("%s: %v", target, err)
 		}
 	}
-	// 资料接口只放行开电台、取电台的曲目、标喜爱与添加到资料库这几种写入
-	for _, path := range []string{"/v1/me/library/playlists", stationPath + "/x", nextTracksPath + "ra.1/x", nextTracksPath + "x"} {
+	// 资料接口只放行开电台、取电台的曲目、标喜爱、添加到资料库与写自建歌单这几种写入
+	for _, path := range []string{"/v1/me/library/playlist-folders", stationPath + "/x", nextTracksPath + "ra.1/x", nextTracksPath + "x"} {
 		req, _ := http.NewRequest(http.MethodPost, "https://amp-api.music.apple.com"+path, nil)
 		if _, err := guard.RoundTrip(req); failureCode(err) != codeUnsupported {
 			t.Errorf("POST %s: %v", path, err)

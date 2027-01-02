@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  likeAlbumTitle,
-  sameAlbum,
-  sameSong,
-  sameTrack,
-} from '../../../src/track/sameRecording.ts';
+import { sameAlbum, sameRelease, sameSong, sameTrack } from '../../../src/track/sameRecording.ts';
 import { trackRow } from '../../fixtures/libraryRows.ts';
 import { musicAlbum, musicTrack } from '../../fixtures/music.ts';
 
@@ -45,6 +40,14 @@ describe('两个平台上的曲目是同一首', () => {
     ['後來', '后来'],
     ['如烟 (Live)', '如烟-Live'],
     ['晴天 (现场版)', '晴天 (Live)'],
+    ['拂晓 Proi Proi', '拂晓'],
+    ['푸르던', '푸르던 The Shower'],
+    ['Fire! (feat. YUQI ((G)I-DLE), JVKE)', 'Fire!'],
+    ['Call your name <Gv>', 'Call your name (Gv)'],
+    ['Entertainment -ゴブリンスレイヤー-', 'Entertainment -Goblin Slayer-'],
+    ['Bauklötze', 'Bauklotze'],
+    ['故梦（Cover 橙翼）', '故梦'],
+    ['DDU-DU DDU-DU (Japanese Ver.)', 'DDU-DU DDU-DU -JP Ver.-'],
   ])('译名、客串、标点与繁简的写法不同仍是同一首：%s / %s', (left, right) => {
     expect(sameTrack(track(left, '米津玄師'), track(right, '米津玄師'))).toBe(true);
   });
@@ -56,8 +59,16 @@ describe('两个平台上的曲目是同一首', () => {
     ['后来 (女声版)', '后来'],
     ['Moments_Inst', 'Moments'],
     ['Idol (TV Size)', 'Idol'],
+    ['拂晓 Live', '拂晓'],
+    ['DDU-DU DDU-DU (JP Ver.)', 'DDU-DU DDU-DU'],
   ])('版本不同不是同一首，时长相同也一样：%s / %s', (left, right) => {
     expect(sameTrack(track(left, 'Nujabes'), track(right, 'Nujabes'))).toBe(false);
+  });
+
+  it('附着的外文名：时长差得多，或两边的外文名不同时，不算同一首', () => {
+    const proi = track('拂晓 Proi Proi', 'HOYO-MiX', 238_000);
+    expect(sameTrack(proi, track('拂晓', 'HOYO-MiX', 240_500))).toBe(false);
+    expect(sameTrack(proi, track('拂晓 Daybreak', 'HOYO-MiX', 238_000))).toBe(false);
   });
 
   it('翻唱的曲名与时长都相同，艺人不同，不是同一首', () => {
@@ -136,6 +147,21 @@ it('两个平台上的专辑：繁简、标点、后缀不同与别名相同仍�
 
 it('黑胶版与原版曲目相同，算同一张；黑胶版的现场仍不是', () => {
   const album = (title: string) => musicAlbum('1', { title });
-  expect(likeAlbumTitle(album('风筝（黑胶版）'), album('风筝'))).toBe(true);
-  expect(likeAlbumTitle(album('风筝 (Live)（黑胶版）'), album('风筝'))).toBe(false);
+  expect(sameRelease(album('风筝（黑胶版）'), album('风筝'))).toBe(true);
+  expect(sameRelease(album('风筝 (Live)（黑胶版）'), album('风筝'))).toBe(false);
+});
+
+it.each([
+  ['夢 (梦)', '夢', true],
+  ['原神 - 风的来信', '原神 - 悯宥慈怜之垠', false],
+  ['行于命途 Vol.2', '行于命途2 Experience the Paths Vol.2', true],
+  ['オリジナル・サウンドトラック2', 'オリジナル・サウンドトラック', false],
+  ['Ghost II', 'Ghost', false],
+  ['■ (配信版)', '△ (配信版)', false],
+  ['如烟 - Live', '如烟', false],
+  ['Nujabes 精选', '精选', true],
+])('同一位艺人的专辑，标题只是写法不同：%s 与 %s', (a, b, same) => {
+  const album = (title: string) =>
+    musicAlbum('1', { title, artists: [{ ref: null, name: 'Nujabes' }] });
+  expect(sameRelease(album(a), album(b))).toBe(same);
 });

@@ -111,6 +111,7 @@ export const lyricsZhCN = {
   'lyrics.transitionMs': '过渡时长 (ms)',
   'lyrics.transitionCurve': '过渡曲线',
   'lyrics.processing': '歌词整理',
+  'lyrics.hideCredits': '隐藏制作名单',
   'lyrics.optimize.normalizeSpaces': '合并连续空格',
   'lyrics.optimize.resetLineTimestamps': '行时间对齐逐字时间',
   'lyrics.optimize.syncMainAndBackgroundLines': '同步主唱与背景人声时间',

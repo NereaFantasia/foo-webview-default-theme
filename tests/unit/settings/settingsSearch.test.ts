@@ -124,12 +124,15 @@ const TITLED =
 
 /** 不列进清单的行：只显示状态或操作结果的，以及名称与上一行相同、只多写了单位的 */
 const NOT_LISTED = new Set([
-  'desktopLyrics.sizePx',
   'lyrics.translationFontSize',
   'online.lxVersion',
   'settings.fontPreview',
   'libraryMirror.cached',
   'lyrics.cachedLyrics',
+  // 正式构建里没有
+  'songTransitions.forced',
+  // 打开智能过渡后才有
+  'songTransitions.limits',
   // 只在引导里出现
   'update.statusTitle',
 ]);

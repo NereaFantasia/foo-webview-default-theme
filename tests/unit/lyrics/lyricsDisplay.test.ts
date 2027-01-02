@@ -97,6 +97,7 @@ describe('歌词显示设置', () => {
         autoSeek: 'yes',
         maskMode: 'bad',
         maskChar: 'ab',
+        hideCredits: 'no',
         optimize: { normalizeSpaces: false },
       }),
     ).toEqual({

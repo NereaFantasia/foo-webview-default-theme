@@ -12,7 +12,7 @@ import { diagnosticsAtom } from '../host/infoCenter.ts';
 import { localeAtom, translateAtom } from '../i18n/locale.ts';
 import { Metadata, MetadataItem } from '../kit/Metadata.tsx';
 import { isNightlyVersion } from '../kit/nightlyVersion.ts';
-import { LICENSE_URL, PROJECT_URL, THEME_VERSION } from './about.ts';
+import { guideUrl, LICENSE_URL, PROJECT_URL, THEME_VERSION } from './about.ts';
 import styles from './AboutSection.module.css';
 import { CreditsCard } from './CreditsCard.tsx';
 import { DiagnosticsCard } from './DiagnosticsCard.tsx';
@@ -61,13 +61,12 @@ function Identity() {
 export function AboutSection() {
   const t = useAtomValueRawSync(translateAtom);
   const { base } = useAtomValueRawSync(localeAtom);
-  const guide = base === 'en' ? 'GUIDE.md' : 'GUIDE.zh-CN.md';
   const links = [
     { title: 'settings.projectPage', icon: <Code20Regular />, url: PROJECT_URL },
     {
       title: 'settings.guide',
       icon: <BookOpen20Regular />,
-      url: `${PROJECT_URL}/blob/main/${guide}`,
+      url: guideUrl(base),
     },
     {
       title: 'settings.reportProblem',

@@ -497,7 +497,8 @@ test('主窗遇到连续认证失败会停止播放，并只记录真正播出�
   for (const id of ['1', '2', '3']) await open(id, true);
   await expect(page.locator('[data-app-toast="online-skip"]')).toContainText('已停止播放');
   expect(fixture.state.state).toBe('stopped');
-  for (const id of ['1', '2', '3']) await fixture.host.emit('playback:itemPlayed', current(id));
+  for (const id of ['1', '2', '3'])
+    await fixture.host.emit('playback:itemPlayed', { ...current(id), hostTime: 0 });
   await fixture.host.emit('playback:starting', { command: 'play', paused: false });
   await open('4', false);
   fixture.state.position = 61;
@@ -505,7 +506,7 @@ test('主窗遇到连续认证失败会停止播放，并只记录真正播出�
     position: 61,
     hostTime: await page.evaluate(() => Date.now()),
   });
-  await fixture.host.emit('playback:itemPlayed', current('4'));
+  await fixture.host.emit('playback:itemPlayed', { ...current('4'), hostTime: 0 });
   await expect.poll(() => listens).toEqual(['4']);
   expect(fixture.state.state).toBe('playing');
   expect(fixture.errors).toEqual([]);

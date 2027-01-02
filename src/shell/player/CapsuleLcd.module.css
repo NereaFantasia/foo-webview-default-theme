@@ -19,5 +19,12 @@
     var(--colorNeutralForeground1) calc(100% - var(--fade)),
     transparent
   );
+  /* 上下撑开，遮罩才裁不到智能过渡的光晕；撑开的部分不接指针 */
+  padding-block: var(--spacingVerticalXXL);
   translate: 0 -50%;
+  pointer-events: none;
+}
+
+.topline > * {
+  pointer-events: auto;
 }

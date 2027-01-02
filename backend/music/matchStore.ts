@@ -1,5 +1,6 @@
 import { openStoreDatabase, sizedTable } from '../storeDatabase.ts';
 import {
+  MUSIC_MATCH_FOUND_SINCE,
   MUSIC_MATCH_RULES,
   type MusicMatch,
   type MusicMatchRequest,
@@ -15,8 +16,8 @@ const FOUND_MS = 30 * DAY_MS;
 const MISSING_MS = 3 * DAY_MS;
 const MISSING_RECENT_MS = DAY_MS;
 
-const keyOf = ({ kind, ref, platform }: MusicMatchRequest) =>
-  JSON.stringify([MUSIC_MATCH_RULES, kind, ref.platform, ref.id, platform]);
+const keyOf = ({ kind, ref, platform }: MusicMatchRequest, rules = MUSIC_MATCH_RULES) =>
+  JSON.stringify([rules, kind, ref.platform, ref.id, platform]);
 
 /**
  * 跨平台核对的结论（SQLite）：一个平台上的曲目、专辑或艺人在另一个平台上的 ID，或者那里没有。
@@ -46,11 +47,16 @@ export function openMatchStore(path: string, now: () => number = Date.now) {
   return {
     get(input: MusicMatchRequest): MusicMatch {
       try {
-        const key = keyOf(input);
-        const row = select.get(key);
-        if (!row || Number(row.until) <= now()) return { known: false };
-        touch.run(now(), key);
-        return { known: true, id: typeof row.id === 'string' ? row.id : null };
+        for (let rules = MUSIC_MATCH_RULES; rules >= MUSIC_MATCH_FOUND_SINCE; rules -= 1) {
+          const key = keyOf(input, rules);
+          const row = select.get(key);
+          if (!row || Number(row.until) <= now()) continue;
+          const id = typeof row.id === 'string' ? row.id : null;
+          if (id === null && rules < MUSIC_MATCH_RULES) continue;
+          touch.run(now(), key);
+          return { known: true, id };
+        }
+        return { known: false };
       } catch {
         return { known: false };
       }

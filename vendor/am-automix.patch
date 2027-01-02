@@ -1,0 +1,372 @@
+diff -ruN orig/package/automix/apple.js package/automix/apple.js
+--- orig/package/automix/apple.js
++++ package/automix/apple.js
+@@ -0,0 +1,119 @@
++'use strict';
++/* 取自 Project-Carminium 的 electron/apple_autmix_source.js，只留解析 Apple 答复的几个函数 */
++
++function parseKeyPart(obj) {
++  if (!obj || typeof obj !== 'object') return null;
++  const tonic = obj.tonic; const mode = obj.mode;
++  if (!tonic && !mode) return null;
++  return [tonic, mode].filter(Boolean).join(' ');
++}
++
++function parseAudioAnalysisJson(body) {
++  const data = body && Array.isArray(body.data) ? body.data : null;
++  if (!data) return null;
++  let attrs = null;
++  for (const entry of data) { if (entry && entry.attributes) { attrs = entry.attributes; break; } }
++  if (!attrs) return null;
++  const beats = attrs.beats || {};
++  const beatTimes = Array.isArray(beats.beatsInMilliseconds) ? beats.beatsInMilliseconds.filter((v) => Number.isFinite(v)) : [];
++  if (!beatTimes.length) return null;
++  const bpm = attrs.bpm || {};
++  const mainBpm = Number(bpm.main);
++  if (!(mainBpm > 0)) return null;
++  const keyObj = attrs.key || {};
++  const loudnessObj = attrs.loudness || {};
++  const vocalRegions = [];
++  const appendRegions = (arr) => {
++    if (!Array.isArray(arr)) return;
++    for (const row of arr) {
++      if (!row) continue;
++      const start = Number(row.startInMilliseconds);
++      const end = Number(row.endInMilliseconds);
++      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) continue;
++      vocalRegions.push({ startMs: Math.trunc(start), endMs: Math.trunc(end), strength: typeof row.strength === 'string' ? row.strength : null });
++    }
++  };
++  appendRegions(attrs.vocalActivity);
++  appendRegions(attrs.vocalActivities);
++  vocalRegions.sort((a, b) => a.startMs - b.startMs);
++  const activityCount = (Array.isArray(attrs.vocalActivity) ? attrs.vocalActivity.length : 0) +
++    (Array.isArray(attrs.vocalActivities) ? attrs.vocalActivities.length : 0);
++  const KNOWN_STRENGTH = new Set(['very-low', 'verylow', 'low', 'medium', 'high', 'very-high', 'veryhigh']);
++  const vocalMapKnown = (attrs.vocalActivity !== undefined || attrs.vocalActivities !== undefined) &&
++    vocalRegions.length === activityCount &&
++    vocalRegions.every((r) => r.strength != null && KNOWN_STRENGTH.has(r.strength.toLowerCase()));
++  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
++  const curveArr = attrs.loudnessCurve && Array.isArray(attrs.loudnessCurve.value) ? attrs.loudnessCurve.value : [];
++  const loudnessCurve = [];
++  for (const v of curveArr) { const f = Number(v); if (Number.isFinite(f)) loudnessCurve.push(f); }
++  return {
++    bpm: mainBpm,
++    bpmBeginning: num(bpm.beginning),
++    bpmEnding: num(bpm.ending),
++    percentDeviation: num(bpm.percentDeviation),
++    beatsMs: beatTimes.map((v) => Math.trunc(v)),
++    barsMs: Array.isArray(beats.barsInMilliseconds) ? beats.barsInMilliseconds.filter((v) => Number.isFinite(v)).map((v) => Math.trunc(v)) : [],
++    key: parseKeyPart(keyObj.main),
++    loudness: num(loudnessObj.main && loudnessObj.main.value),
++    energy: num(attrs.energy && attrs.energy.main),
++    danceability: num(attrs.danceability && attrs.danceability.main),
++    acousticness: num(attrs.acousticness && attrs.acousticness.main),
++    melodicness: num(attrs.melodicness && attrs.melodicness.main),
++    valence: num(attrs.valence && attrs.valence.main),
++    keyBeginning: parseKeyPart(keyObj.beginning),
++    keyEnding: parseKeyPart(keyObj.ending),
++    loudnessBeginning: num(loudnessObj.beginning && loudnessObj.beginning.value),
++    loudnessEnding: num(loudnessObj.ending && loudnessObj.ending.value),
++    vocalActivity: vocalRegions,
++    vocalMapKnown,
++    loudnessCurve,
++  };
++}
++
++function parseFlexEventsJson(body) {
++  const data = body && Array.isArray(body.data) ? body.data : [];
++  let resource = null;
++  for (const entry of data) { if (entry && entry.type === 'flexml-analysis') { resource = entry; break; } }
++  const video = resource && resource.attributes && resource.attributes.videoEvents;
++  if (!video || !Array.isArray(video.timeInSeconds) || !Array.isArray(video.score)) return [];
++  const out = [];
++  const n = Math.min(video.timeInSeconds.length, video.score.length);
++  for (let i = 0; i < n; i++) {
++    const time = Number(video.timeInSeconds[i]);
++    const score = Math.trunc(Number(video.score[i]));
++    if (!Number.isFinite(time) || !(score >= 200 && score < 900) || ((Math.floor(score / 100)) % 2) !== 0) continue;
++    const scale = (Math.floor(score / 100) - 2) / 2;
++    const amplitude = (score % 100) / 100;
++    out.push([time, scale, amplitude]);
++  }
++  return out;
++}
++
++function parseGenreTreeFromCatalog(c0) {
++  if (!c0 || !c0.relationships) return null;
++  const rel = c0.relationships['raw-genres'] || c0.relationships.genres;
++  const data = rel && Array.isArray(rel.data) ? rel.data : null;
++  if (!data || !data.length || data.length > 128) return null;
++  if (rel.next !== undefined && rel.next !== null) return null;
++  const orderedIds = [];
++  const parentById = {};
++  const seen = new Map();
++  const idOf = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
++  for (const g of data) {
++    if (!g || g.type !== 'genres') return null;
++    const child = idOf(g.id);
++    if (child == null) return null;
++    let parent = null;
++    if (g.attributes && g.attributes.parentId !== undefined && g.attributes.parentId !== null) {
++      parent = idOf(g.attributes.parentId);
++      if (parent == null) return null;
++    }
++    if (seen.has(child)) { if (seen.get(child) !== parent) return null; continue; }
++    seen.set(child, parent);
++    orderedIds.push(child);
++    if (parent != null) parentById[child] = parent;
++  }
++  return { orderedIds, parentById };
++}
++
++module.exports = { parseAudioAnalysisJson, parseFlexEventsJson, parseGenreTreeFromCatalog };
+diff -ruN orig/package/automix/bytes.js package/automix/bytes.js
+--- orig/package/automix/bytes.js
++++ package/automix/bytes.js
+@@ -0,0 +1,52 @@
++'use strict';
++/* 代替 Node 的 Buffer，供浏览器使用。只有本包用到的几个方法，多字节值按小端读写 */
++
++class Bytes extends Uint8Array {
++  static alloc(size) {
++    return new Bytes(size);
++  }
++
++  static allocUnsafe(size) {
++    return new Bytes(size);
++  }
++
++  /** 给 ArrayBuffer 时与它共用内存 */
++  static from(source, offset = 0, length = undefined) {
++    if (typeof source === 'string') return Bytes.from(new TextEncoder().encode(source));
++    if (source instanceof ArrayBuffer) return new Bytes(source, offset, length);
++    const copy = new Bytes(source.length);
++    copy.set(source);
++    return copy;
++  }
++
++  static isBuffer(value) {
++    return value instanceof Bytes;
++  }
++
++  get view() {
++    this._view ??= new DataView(this.buffer, this.byteOffset, this.byteLength);
++    return this._view;
++  }
++
++  readFloatLE(offset) {
++    return this.view.getFloat32(offset, true);
++  }
++
++  writeFloatLE(value, offset) {
++    this.view.setFloat32(offset, value, true);
++  }
++
++  readInt16LE(offset) {
++    return this.view.getInt16(offset, true);
++  }
++
++  writeInt16LE(value, offset) {
++    this.view.setInt16(offset, value, true);
++  }
++
++  copy(target, targetStart = 0, start = 0, end = this.length) {
++    target.set(this.subarray(start, end), targetStart);
++  }
++}
++
++module.exports = { Buffer: Bytes };
+diff -ruN orig/package/automix/index.js package/automix/index.js
+--- orig/package/automix/index.js
++++ package/automix/index.js
+@@ -7,7 +7,6 @@
+  *   hydrateDecision(plain)                → 把 JSON 化的 decision 还原成类实例（渲染 worker 用）
+  */
+ 
+-const path = require('path');
+ const { StyleCatalog } = require('./js/catalog/styleCatalog');
+ const { CupertinoAutoMixBridge, CupertinoAutoMixDecision, CupertinoTrack } = require('./js/bridge/cupertinoAutoMixBridge');
+ const { PlannerCore } = require('./js/planner/plannerCore');
+diff -ruN orig/package/automix/js/dsp/autoMixEffects.js package/automix/js/dsp/autoMixEffects.js
+--- orig/package/automix/js/dsp/autoMixEffects.js
++++ package/automix/js/dsp/autoMixEffects.js
+@@ -1,5 +1,6 @@
+ // Ported from AM-plus-plus automix (AGPL-3.0): dsp/AutoMixEffects.kt
+ 
++const { Buffer } = require('../../bytes');
+ const { AutoMixPcmEncoding } = require('./autoMixPcmFormat');
+ const {
+   AutoMixFilterDsp,
+diff -ruN orig/package/automix/js/dsp/autoMixPcmFormat.js package/automix/js/dsp/autoMixPcmFormat.js
+--- orig/package/automix/js/dsp/autoMixPcmFormat.js
++++ package/automix/js/dsp/autoMixPcmFormat.js
+@@ -7,6 +7,7 @@
+  *  - `TIME_UNSET` is Kotlin Long.MIN_VALUE carried as a JS number (sentinel only, compared by ===).
+  *  - `EMPTY_BUFFER` is an empty Node Buffer (replacement for a zero-capacity direct ByteBuffer).
+  */
++const { Buffer } = require('../../bytes');
+ const AutoMixPcmEncoding = {
+   INVALID: 0,
+   PCM_16BIT: 2,
+diff -ruN orig/package/automix/js/planner/selector.js package/automix/js/planner/selector.js
+--- orig/package/automix/js/planner/selector.js
++++ package/automix/js/planner/selector.js
+@@ -1,5 +1,6 @@
+ // Ported from AM-plus-plus automix (AGPL-3.0): planner/Selector.kt
+ 
++const { Buffer } = require('../../bytes');
+ const { rint } = require('../model/flexTempoSegments');
+ 
+ /**
+diff -ruN orig/package/automix/render.js package/automix/render.js
+--- orig/package/automix/render.js
++++ package/automix/render.js
+@@ -15,6 +15,7 @@
+  * 采样率与输入 PCM 相同；输出帧数 = max(过渡墙钟时长, 出曲尾音)。
+  */
+ 
++const { Buffer } = require('./bytes');
+ const { hydrateDecision } = require('./index');
+ const { AutoMixEffectState, AutoMixEffectEngine } = require('./js/dsp/autoMixEffects');
+ const { AutoMixFilterState } = require('./js/dsp/autoMixFilters');
+@@ -216,6 +217,7 @@
+ 
+   if (postPitch) {
+     const dsp = new Core27StereoDsp(sr, ramps || []);
++    let lead = null;
+     dspGain = !!plan.outGainInDsp && !!dsp.hasOutGain;
+     for (let b = 0; b < outFrames; b += 64) {
+       const count = Math.min(64, outFrames - b);
+@@ -225,7 +227,13 @@
+       const song = startSec + inputFrame / sr;
+       const latency = tp.latencySec(blockRate);
+       const renderedSong = Math.max(0, song - latency);
+-      if (renderedSong + count * (blockRate / sr) < startSec) continue;
++      if (renderedSong + count * (blockRate / sr) < startSec) {
++        // 变速延迟里的这一小段按起点的参数处理，否则原声会不经滤波和增益漏出来。另用一份效果：
++        // 循环与镶边的相位从第一个样本起算，共用时会偏离拍子
++        lead ??= new Core27StereoDsp(sr, ramps || []);
++        lead.processStereo(pcm, b * 2, count, startSec, blockRate);
++        continue;
++      }
+       dsp.processStereo(pcm, b * 2, count, renderedSong, blockRate);
+     }
+   }
+diff -ruN orig/package/automix/js/native/nativeTempoMath.js package/automix/js/native/nativeTempoMath.js
+--- orig/package/automix/js/native/nativeTempoMath.js
++++ package/automix/js/native/nativeTempoMath.js
+@@ -8,6 +8,7 @@
+  * the C symbol it mirrors and preserves that symbol's invalid-input behaviour.
+  */
+ 
++const TempoReach = require('../planner/tempoReach');
+ const LONG_MAX_HALF = 4611686018427387903n; // Long.MAX_VALUE / 2L
+ 
+ /** Tempo relationship tags and shared constants from `apple_schedule.h` / the C helpers. */
+@@ -271,7 +272,7 @@
+   const comparableLead = leadIsPeriod && !followIsPeriod ? leadBpm : lead;
+   const comparableFollow = followIsPeriod && !leadIsPeriod ? 60.0 / matched : matched;
+   if (comparableLead === comparableFollow) return best;
+-  const threshold = expanded ? NativeTempo.EXPANDED_THRESHOLD : NativeTempo.TIGHT_THRESHOLD;
++  const threshold = expanded ? TempoReach.expanded : TempoReach.tight;
+   return bestDistance <= threshold ? best | NativeTempo.STRETCHED : NativeTempo.INCOMPATIBLE;
+ }
+ 
+diff -ruN orig/package/automix/js/planner/gates.js package/automix/js/planner/gates.js
+--- orig/package/automix/js/planner/gates.js
++++ package/automix/js/planner/gates.js
+@@ -1,5 +1,7 @@
+ // Ported from AM-plus-plus automix (AGPL-3.0): planner/Gates.kt
+ 
++const TempoReach = require('./tempoReach');
++
+ /** Tight vs expanded tempo-compatibility gate. */
+ const TempoGateMode = Object.freeze({
+   TIGHT: 'TIGHT',
+@@ -69,11 +71,11 @@
+   constructor(opts) {
+     opts = opts || {};
+     this.tightThreshold =
+-      opts.tightThreshold !== undefined ? opts.tightThreshold : TempoCompatibility.TIGHT_THRESHOLD;
++      opts.tightThreshold !== undefined ? opts.tightThreshold : TempoReach.tight;
+     this.expandedThreshold =
+       opts.expandedThreshold !== undefined
+         ? opts.expandedThreshold
+-        : TempoCompatibility.EXPANDED_THRESHOLD;
++        : TempoReach.expanded;
+   }
+ 
+   isCompatible(outgoingBpm, incomingBpm, rateMultiplier, mode) {
+diff -ruN orig/package/automix/js/planner/tempoReach.js package/automix/js/planner/tempoReach.js
+--- orig/package/automix/js/planner/tempoReach.js
++++ package/automix/js/planner/tempoReach.js
+@@ -0,0 +1,22 @@
++'use strict';
++/**
++ * 两首的速度最多差多少还算合得来，自然对数。长滤波用 `expanded`，其余用 `tight`。
++ * 规划期间可以用 `within` 临时放宽，给出的值比原来小时不起作用
++ */
++const TempoReach = {
++  tight: 0.16,
++  expanded: 0.287,
++  within(reach, work) {
++    const { tight, expanded } = TempoReach;
++    TempoReach.tight = Math.max(tight, reach ?? 0);
++    TempoReach.expanded = Math.max(expanded, reach ?? 0);
++    try {
++      return work();
++    } finally {
++      TempoReach.tight = tight;
++      TempoReach.expanded = expanded;
++    }
++  },
++};
++
++module.exports = TempoReach;
+diff -ruN orig/package/index.d.ts package/index.d.ts
+--- orig/package/index.d.ts
++++ package/index.d.ts
+@@ -41,8 +41,17 @@
+   };
+ }
+ 
+-/** 安排两首之间的过渡。`positionMs` 是上一首此刻的位置，过渡不会排在它之前。分析不全或排不出时为 null */
+-export function plan(from: AppleTrack, to: AppleTrack, positionMs: number): TransitionPlan | null;
++/**
++ * 安排两首之间的过渡。`positionMs` 是上一首此刻的位置，过渡不会排在它之前。分析不全或排不出时为 null。
++ * `tempoReach` 是两首的速度最多差多少，自然对数；缺省时长滤波 0.287、其余 0.16。折算半速与倍速之后
++ * 最多差 0.347，给到这个值就不受速度限制
++ */
++export function plan(
++  from: AppleTrack,
++  to: AppleTrack,
++  positionMs: number,
++  tempoReach?: number,
++): TransitionPlan | null;
+ 
+ /**
+  * 渲染一次过渡。`from` 从 `outgoingStartMs` 起、长 `outgoingSpanMs`，`to` 从 `incomingStartMs` 起、
+diff -ruN orig/package/index.js package/index.js
+--- orig/package/index.js
++++ package/index.js
+@@ -1,5 +1,6 @@
+ 'use strict';
+ const { planPair } = require('./automix/index.js');
++const TempoReach = require('./automix/js/planner/tempoReach');
+ const { renderTransition } = require('./automix/render.js');
+ const {
+   parseAudioAnalysisJson,
+@@ -19,7 +20,11 @@
+   );
+ }
+ 
+-function plan(from, to, positionMs) {
++function plan(from, to, positionMs, tempoReach) {
++  return TempoReach.within(tempoReach, () => planWithin(from, to, positionMs));
++}
++
++function planWithin(from, to, positionMs) {
+   const appleA = trackOf(from);
+   const appleB = trackOf(to);
+   if (!appleA || !appleB) return null;

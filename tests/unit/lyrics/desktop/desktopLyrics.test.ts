@@ -24,6 +24,11 @@ import { createMemoryConfigWriter } from '../../../fixtures/dataWriter.ts';
 import { hostFailure } from '../../../fixtures/hostAnswers.ts';
 import { installFakeHost, type UnitHost } from '../../../fixtures/unitHost.ts';
 
+interface TrackText {
+  readonly title: string;
+  readonly album: string;
+}
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const PREF_KEY = 'defaultTheme.desktopLyrics';
 
@@ -39,13 +44,19 @@ const LINES: LyricLine[] = [
   },
 ];
 
-function setup(config: Readonly<Record<string, ConfigValue>> = {}, existing?: UnitHost) {
+function setup(
+  config: Readonly<Record<string, ConfigValue>> = {},
+  existing?: UnitHost,
+  page = 'desktop-lyrics.html',
+  track: TrackText | null = { title: 'Quiet Light', album: 'Sample Album' },
+) {
   const host = existing ?? installFakeHost({ config });
   host.answerAll({
     window: {
       createPopup: { success: true, windowId: 'popup-1' },
       closePopup: { success: true },
       getAllWindows: { success: true, items: [] },
+      getBounds: { success: true, x: 20, y: 30, width: 800, height: 500 },
       sendMessage: { success: true },
     },
     keyboard: {
@@ -60,6 +71,7 @@ function setup(config: Readonly<Record<string, ConfigValue>> = {}, existing?: Un
     optimize: DEFAULT_LYRICS_DISPLAY.optimize,
     maskMode: DEFAULT_LYRICS_DISPLAY.maskMode,
     maskChar: DEFAULT_LYRICS_DISPLAY.maskChar,
+    overscan: DEFAULT_LYRICS_DISPLAY.overscan,
   });
   const font = atom<FontChoice>({ latin: '', cjk: '' });
   const shown = atom(false);
@@ -74,14 +86,15 @@ function setup(config: Readonly<Record<string, ConfigValue>> = {}, existing?: Un
     store,
     {
       lyrics: { state: lyricsState, offset, setOffset, seek },
-      track: atom({ title: 'Quiet Light', artist: 'Sample Artist' }),
+      track: atom(track),
       ramp: atom(tealBrand),
       shown,
       font,
       process,
       translate: atom(() => createTranslate(en, {})),
       writer: createMemoryConfigWriter(host.fb),
-      page: 'desktop-lyrics.html',
+      menuIcon: () => undefined,
+      page,
     },
     host.fb,
   );
@@ -107,6 +120,40 @@ function setup(config: Readonly<Record<string, ConfigValue>> = {}, existing?: Un
   };
 }
 
+const popupInfo = (windowId: string, page = 'desktop-lyrics.html') => ({
+  windowId,
+  isMain: false,
+  title: 'Desktop lyrics',
+  url: `http://localhost:5190/${page}?windowId=${windowId}`,
+  profile: 'desktopLyrics' as const,
+  behavior: {},
+  resolvedBehavior: {
+    showInTaskbar: false,
+    showInAltTab: false,
+    keepVisibleOnShowDesktop: true,
+    allowMinimize: false,
+    owner: 'none' as const,
+    noActivate: true,
+  },
+  backdropPolicy: {},
+  resolvedBackdropPolicy: {
+    activeEffect: 'none' as const,
+    inactiveEffect: 'inherit' as const,
+    darkMode: true,
+    reapplyOnActivate: false,
+  },
+  capabilities: {
+    supportsBackdropPolicy: true,
+    supportsFrameless: true,
+    supportsCornerPreference: false,
+    supportsPopupBehavior: true,
+    supportsMicaAlt: false,
+    supportsFullscreen: true,
+  },
+  bounds: { x: 0, y: 0, width: 640, height: 472 },
+  shell: null,
+});
+
 async function opened(config: Readonly<Record<string, ConfigValue>> = {}) {
   const setup_ = setup(config);
   await setup_.service.ready;
@@ -117,36 +164,18 @@ async function opened(config: Readonly<Record<string, ConfigValue>> = {}) {
 }
 
 describe('startDesktopLyrics', () => {
-  it('字号与译文字号：视图带着实际的像素值，随正文缩放时译文取正文的 0.6 倍', async () => {
-    const { service, shared } = await opened();
+  it('字号两种形态各记一份，弹窗的加减只改此刻的形态；译文没有自定义时随正文缩放', async () => {
+    const { store, service, shared, fromPopup } = await opened();
     const view = async () => parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY));
-    expect(await view()).toMatchObject({ fontSize: 34, translationFontSize: 20 });
-    service.update({ size: 'custom', customSize: 50 });
+    expect(await view()).toMatchObject({ mode: 'single', fontSize: 36, translationFontSize: 18 });
+    fromPopup({ type: 'font', delta: 2 });
     await settle();
-    expect(await view()).toMatchObject({ fontSize: 50, translationFontSize: 30 });
-    service.update({ translationSize: 22 });
+    expect(await view()).toMatchObject({ fontSize: 38, translationFontSize: 19 });
+    expect(store.get(service.pref).fontSizes).toEqual({ single: 38, multi: 26 });
+    service.update({ translationSize: 22, fontSizes: { single: 95, multi: 26 } });
+    fromPopup({ type: 'font', delta: 2 });
     await settle();
-    expect(await view()).toMatchObject({ fontSize: 50, translationFontSize: 22 });
-  });
-
-  it('自定义动效：没自定义过时视图带 AMLL 档的四项，存了就带存的', async () => {
-    const { service, shared } = await opened();
-    const view = async () => parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY));
-    expect((await view())?.motionCustom).toEqual({
-      blur: true,
-      scale: true,
-      hidePassedLines: false,
-      alignPosition: 0.5,
-    });
-    service.update({
-      motionPreset: 'custom',
-      motionCustom: { blur: false, scale: false, hidePassedLines: true, alignPosition: 0.3 },
-    });
-    await settle();
-    expect(await view()).toMatchObject({
-      motionPreset: 'custom',
-      motionCustom: { blur: false, scale: false, hidePassedLines: true, alignPosition: 0.3 },
-    });
+    expect(await view()).toMatchObject({ fontSize: 96, translationFontSize: 22 });
   });
 
   it('桌面歌词自己的字体与字重，以及主窗口的界面字体，随视图推送；改了就重推', async () => {
@@ -162,68 +191,105 @@ describe('startDesktopLyrics', () => {
     });
   });
 
-  it('主窗口歌词设置里的内容整理与屏蔽随视图推送，改了就重推', async () => {
+  it('歌词设置里各视图共用的几项随视图推送，改了就重推', async () => {
     const { store, process, shared } = await opened();
     expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))?.process.maskMode).toBe(
       '',
     );
-    store.set(process, {
+    const next: DesktopLyricsProcess = {
       optimize: { ...DEFAULT_LYRICS_DISPLAY.optimize, tryAdvanceStartTime: false },
       maskMode: 'full-mask',
       maskChar: '#',
-    });
+      overscan: 120,
+    };
+    store.set(process, next);
     await settle();
-    expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))?.process).toEqual({
-      optimize: { ...DEFAULT_LYRICS_DISPLAY.optimize, tryAdvanceStartTime: false },
-      maskMode: 'full-mask',
-      maskChar: '#',
-    });
+    expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))?.process).toEqual(next);
   });
 
-  it('桌面动效独立保存并推送，重开后沿用所选预设', async () => {
-    const { host, store, service, shared } = await opened();
-    service.update({ motionPreset: 'winui' });
-    await settle();
-    expect(store.get(service.pref).motionPreset).toBe('winui');
-    expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))?.motionPreset).toBe(
-      'winui',
-    );
-    await vi.waitFor(() =>
-      expect(host.config.get(PREF_KEY)).toMatchObject({ motionPreset: 'winui' }),
-    );
-    expect(host.config.has('defaultTheme.lyrics.motion')).toBe(false);
-    service.dispose();
-    const reopened = setup(Object.fromEntries(host.config));
-    await reopened.service.ready;
-    expect(reopened.store.get(reopened.service.pref).motionPreset).toBe('winui');
-  });
-
-  it('单行记住切换前的多行尺寸，切回时不被单行尺寸覆盖', async () => {
-    const { host, store, service, fromPopup } = await opened();
-    fromPopup({ type: 'mode', mode: 'single', bounds: { x: 20, y: 30, width: 800, height: 500 } });
+  it('换形态：离开时记下窗口尺寸，换回来时交给弹窗恢复；存档重开后仍在', async () => {
+    const { host, store, service, shared } = await opened({ [PREF_KEY]: { mode: 'multi' } });
+    await service.setMode('single');
     expect(store.get(service.pref)).toMatchObject({
       mode: 'single',
       multilineSize: { width: 800, height: 500 },
     });
-    fromPopup({ type: 'mode', mode: 'multi', bounds: { x: 20, y: 30, width: 1100, height: 180 } });
-    expect(store.get(service.pref)).toMatchObject({
+    host.answer('window.getBounds', { success: true, x: 20, y: 30, width: 1100, height: 300 });
+    await service.setMode('multi');
+    await settle();
+    expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))).toMatchObject({
       mode: 'multi',
       multilineSize: { width: 800, height: 500 },
-      bounds: { x: 20, y: 30, width: 800, height: 500 },
+      singleWidth: 1100,
     });
-    service.setOpen(false);
-    service.setOpen(true);
-    await settle();
-    expect(host.callsTo('window.createPopup').at(-1)).toMatchObject({
-      x: 20,
-      y: 30,
-      width: 800,
-      height: 500,
+    await vi.waitFor(() =>
+      expect(host.config.get(PREF_KEY)).toMatchObject({ mode: 'multi', singleWidth: 1100 }),
+    );
+    const reopened = setup(Object.fromEntries(host.config));
+    await reopened.service.ready;
+    expect(reopened.store.get(reopened.service.pref)).toMatchObject({
+      mode: 'multi',
+      singleWidth: 1100,
     });
   });
 
-  it('跳转只接受当前歌词版本，单行、锁定及旧版本均不执行', async () => {
-    const { store, service, lyricsState, seek, shared, fromPopup } = await opened();
+  it('关着时换形态，下次打开按新形态的尺寸建窗，底边的中点不动', async () => {
+    const bounds = { x: 100, y: 200, width: 800, height: 600 };
+    const { host, service } = setup({ [PREF_KEY]: { mode: 'multi', bounds } });
+    await service.ready;
+    await service.setMode('single');
+    service.setOpen(true);
+    await settle();
+    await settle();
+    const created = host.callsTo('window.createPopup')[0];
+    expect(created).toMatchObject({ width: 920 });
+    expect(Number(created?.['x']) + 460).toBe(bounds.x + bounds.width / 2);
+    expect(Number(created?.['height'])).toBeLessThan(bounds.height);
+  });
+
+  it('菜单：开着时工具栏留在场上，选中的一项立即生效；锁定时不弹', async () => {
+    const { host, store, service, setOffset, shared, fromPopup } = await opened();
+    const menuShown = async () =>
+      parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))?.menu;
+    let count = 0;
+    host.answer('menu.show', () => ({ success: true, menuId: `menu-${(count += 1)}` }));
+    const pick = async (itemId: string) => {
+      fromPopup({ type: 'menu', at: { x: 300, y: 400 } });
+      await settle();
+      await settle();
+      expect(await menuShown()).toBe(true);
+      const menuId = `menu-${count}`;
+      host.emit('menu:select', { menuId, itemId });
+      host.emit('menu:dismiss', { menuId, reason: 'select' });
+      await settle();
+      await settle();
+      expect(await menuShown()).toBe(false);
+    };
+    await pick('background:plate');
+    expect(store.get(service.pref).backgrounds).toEqual({ single: 'plate', multi: 'plate' });
+    await pick('align:left');
+    expect(store.get(service.pref).align).toBe('left');
+    await pick('motion:stage');
+    expect(store.get(service.pref).singleMotion).toBe('stage');
+    await pick('later:0.5');
+    await pick('earlier:0.1');
+    expect(setOffset).toHaveBeenLastCalledWith(0.4);
+    await pick('mode:multi');
+    expect(store.get(service.pref).mode).toBe('multi');
+    await pick('blur');
+    expect(store.get(service.pref).multiMotion.blur).toBe(true);
+    await pick('lock');
+    expect(store.get(service.pref).locked).toBe(true);
+    const before = count;
+    fromPopup({ type: 'menu', at: null });
+    await settle();
+    expect(count).toBe(before);
+  });
+
+  it('跳转只接受当前歌词版本，单句、锁定及旧版本均不执行', async () => {
+    const { store, service, lyricsState, seek, shared, fromPopup } = await opened({
+      [PREF_KEY]: { mode: 'multi' },
+    });
     store.set(lyricsState, {
       status: 'ready',
       key: 'track',
@@ -240,7 +306,7 @@ describe('startDesktopLyrics', () => {
     service.setLocked(true);
     fromPopup({ type: 'seek', id, seconds: 6 });
     service.setLocked(false);
-    fromPopup({ type: 'mode', mode: 'single', bounds: { x: 0, y: 0, width: 640, height: 472 } });
+    await service.setMode('single');
     fromPopup({ type: 'seek', id, seconds: 6 });
     expect(seek).not.toHaveBeenCalled();
   });
@@ -270,17 +336,28 @@ describe('startDesktopLyrics', () => {
     expect(writes.indexOf('state.set')).toBeLessThan(writes.indexOf('window.createPopup'));
     expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))).toMatchObject({
       align: 'center',
-      fontSize: 34,
+      fontSize: 36,
       sung: tealBrand[120],
-      plate: true,
+      plate: false,
       title: 'Quiet Light',
-      artist: 'Sample Artist',
+      album: 'Sample Album',
     });
     expect(parseDesktopLyricsLines(await shared(DESKTOP_LYRICS_LINES_KEY))?.lines).toEqual([
       { ...LINES[0], words: [{ ...LINES[0]?.words[0], romanWord: '', obscene: false }] },
     ]);
     expect(store.get(service.state).status).toBe('open');
     await vi.waitFor(() => expect(host.config.get(PREF_KEY)).toMatchObject({ open: true }));
+  });
+
+  it('没有曲目时显示功能名，窗口看得见、抓得到', async () => {
+    const { service, shared } = setup({}, undefined, undefined, null);
+    await service.ready;
+    service.setOpen(true);
+    await settle();
+    expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))).toMatchObject({
+      title: en['desktopLyrics.title'],
+      album: '',
+    });
   });
 
   it('偏好里记着开着时，读回存档后就打开', async () => {
@@ -299,15 +376,16 @@ describe('startDesktopLyrics', () => {
     expect(store.get(service.state)).toMatchObject({ status: 'closed', failed: true });
   });
 
-  it('只认自己弹窗发来的命令：校时按 0.1 秒累加，对齐轮换，锁定写进偏好', async () => {
-    const { store, service, setOffset, fromPopup } = await opened();
-    fromPopup({ type: 'offset', delta: 0.1 });
-    fromPopup({ type: 'offset', delta: 0.1 });
-    expect(setOffset).toHaveBeenLastCalledWith(0.2);
-    fromPopup({ type: 'align' });
-    expect(store.get(service.pref).align).toBe('right');
-    fromPopup({ type: 'align' });
-    expect(store.get(service.pref).align).toBe('left');
+  it('弹窗的时间校正按 0.1 秒累加，点当前值恢复原时间', async () => {
+    const { setOffset, fromPopup } = await opened();
+    for (let i = 0; i < 3; i += 1) fromPopup({ type: 'offset', delta: 0.1 });
+    expect(setOffset).toHaveBeenLastCalledWith(0.3);
+    fromPopup({ type: 'offset', delta: null });
+    expect(setOffset).toHaveBeenLastCalledWith(0);
+  });
+
+  it('只认自己弹窗发来的命令', async () => {
+    const { store, service, fromPopup } = await opened();
     fromPopup({ type: 'lock', locked: true }, 'someone-else');
     expect(store.get(service.pref).locked).toBe(false);
     fromPopup({ type: 'lock', locked: true });
@@ -441,39 +519,6 @@ describe('startDesktopLyrics', () => {
   });
 
   it('主窗口页面重载后认领开着的弹窗：不新建、不关掉，命令照收，共享状态重写一遍', async () => {
-    const popupInfo = (windowId: string) => ({
-      windowId,
-      isMain: false,
-      title: 'Desktop lyrics',
-      url: `http://localhost:5190/desktop-lyrics.html?windowId=${windowId}`,
-      profile: 'desktopLyrics' as const,
-      behavior: {},
-      resolvedBehavior: {
-        showInTaskbar: false,
-        showInAltTab: false,
-        keepVisibleOnShowDesktop: true,
-        allowMinimize: false,
-        owner: 'none' as const,
-        noActivate: true,
-      },
-      backdropPolicy: {},
-      resolvedBackdropPolicy: {
-        activeEffect: 'none' as const,
-        inactiveEffect: 'inherit' as const,
-        darkMode: true,
-        reapplyOnActivate: false,
-      },
-      capabilities: {
-        supportsBackdropPolicy: true,
-        supportsFrameless: true,
-        supportsCornerPreference: false,
-        supportsPopupBehavior: true,
-        supportsMicaAlt: false,
-        supportsFullscreen: true,
-      },
-      bounds: { x: 0, y: 0, width: 640, height: 472 },
-      shell: null,
-    });
     const { host, store, service, fromPopup, shared } = setup({ [PREF_KEY]: { open: true } });
     host.answer('window.getAllWindows', {
       success: true,
@@ -485,8 +530,21 @@ describe('startDesktopLyrics', () => {
     expect(host.callsTo('window.closePopup')).toEqual([{ windowId: 'popup_2' }]);
     expect(store.get(service.state).status).toBe('open');
     expect(parseDesktopLyricsView(await shared(DESKTOP_LYRICS_VIEW_KEY))).not.toBeNull();
-    fromPopup({ type: 'align' }, 'popup_1');
-    expect(store.get(service.pref).align).toBe('right');
+    fromPopup({ type: 'font', delta: 2 }, 'popup_1');
+    expect(store.get(service.pref).fontSizes.single).toBe(38);
+  });
+
+  it('开着的弹窗是别的版本的页面时关掉重开：旧页面读不懂新的显示参数', async () => {
+    const page = (version: string) => `versions/${version}/desktop-lyrics.html`;
+    const { host, service } = setup({ [PREF_KEY]: { open: true } }, undefined, page('new'));
+    host.answer('window.getAllWindows', {
+      success: true,
+      items: [popupInfo('popup_old', page('old'))],
+    });
+    await service.ready;
+    await settle();
+    expect(host.callsTo('window.closePopup')).toEqual([{ windowId: 'popup_old' }]);
+    expect(host.callsTo('window.createPopup')).toHaveLength(1);
   });
 
   it('同一份歌词的 id 不随主窗口页面重载而变', async () => {

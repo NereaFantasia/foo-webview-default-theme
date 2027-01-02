@@ -231,12 +231,16 @@ describe('组件描述', () => {
     { protocol: 0 },
     { protocol: '1' },
     { protocol: undefined },
-    { platforms: [] },
     { platforms: ['wy', 'wy'] },
     { platforms: ['xx'] },
     { platforms: 'wy' },
   ])('拒绝不合法的描述 %#', (patch) => {
     expect(readComponentPackage(JSON.stringify({ ...VALID, ...patch }), 'ncm')).toBeNull();
+  });
+
+  it('不提供在线音乐的包没有平台，照样收下', () => {
+    const text = JSON.stringify({ ...VALID, platforms: [] });
+    expect(readComponentPackage(text, 'ncm')?.platforms).toEqual([]);
   });
 
   it('不是 JSON 时答 null', () => {

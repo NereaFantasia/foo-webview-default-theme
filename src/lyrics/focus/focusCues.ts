@@ -46,25 +46,33 @@ function gapBetween(before: string, after: string): FocusWord['gap'] {
   return UNSPACED.test(before.at(-1) ?? '') || UNSPACED.test(after) ? 'soft' : 'glued';
 }
 
+/** 连着的空格显示时会收成一个，不合并时把多出来的换成不换行空格 */
+const extraSpaces = (count: number): string => '\u00a0'.repeat(Math.max(0, count - 1));
+
 /** 一行里有字的词。空格可能在词尾、词首，也可能单独成词，都归到词与词的关系里 */
 function wordsOf(line: LyricLine, display: LyricsDisplay): FocusWord[] {
+  const merge = display.optimize.normalizeSpaces;
   const words: FocusWord[] = [];
-  let spaced = false;
+  /** 前一个词之后已有几个空格 */
+  let spaces = 0;
   for (const word of line.words) {
     const raw = lyricWordText(word, display);
-    const text = raw.trim().replace(/\s+/gu, ' ');
+    const text = raw.trim();
     if (!text) {
-      spaced ||= raw !== '';
+      spaces += raw.length;
       continue;
     }
+    spaces += raw.length - raw.trimStart().length;
     const before = words.at(-1);
-    const gap = !before
-      ? 'row'
-      : spaced || /^\s/u.test(raw)
-        ? 'space'
-        : gapBetween(before.text, text);
-    words.push({ text, start: word.startTime / 1000, end: word.endTime / 1000, gap });
-    spaced = /\s$/u.test(raw);
+    words.push({
+      text:
+        (before && !merge ? extraSpaces(spaces) : '') +
+        text.replace(/\s+/gu, (run) => (merge ? ' ' : `${extraSpaces(run.length)} `)),
+      start: word.startTime / 1000,
+      end: word.endTime / 1000,
+      gap: !before ? 'row' : spaces > 0 ? 'space' : gapBetween(before.text, text),
+    });
+    spaces = raw.length - raw.trimEnd().length;
   }
   return words;
 }
@@ -106,13 +114,13 @@ function trimmed(line: LyricLine): LyricLine {
 const startOf = ({ mains }: Group): number => Math.min(...mains.map((line) => line.startTime));
 const endOf = ({ mains }: Group): number => Math.max(...mains.map((line) => line.endTime));
 
-/** 两组是不是同时唱的，要排在一起。最多两行 */
-function together(a: Group, b: Group): boolean {
+/** 两组是不是同时唱的，要排在一起。最多两行。`clean` 为假时短暂的重叠也算同时唱 */
+function together(a: Group, b: Group, clean: boolean): boolean {
   if (a.quiet || b.quiet || a.mains.length + b.mains.length > 2) return false;
   if (startOf(b) - startOf(a) < TOGETHER_MS) return true;
   const overlap = Math.min(endOf(a), endOf(b)) - startOf(b);
   const shorter = Math.min(endOf(a) - startOf(a), endOf(b) - startOf(b));
-  return overlap > OVERLAP_MS && overlap > shorter / 2;
+  return overlap > (clean ? Math.max(OVERLAP_MS, shorter / 2) : 0);
 }
 
 /** 停留不到这么久的算短句，毫秒 */
@@ -165,15 +173,19 @@ function pairShort(groups: readonly Group[]): Group[] {
 /**
  * 把歌词整理成依次显示的一句一句。同时唱的两行（对唱）合成一句，各排一行。和声与主唱重叠时跟着那一句，
  * 主唱停下后才唱的和声单独成句。逐字歌词的短句两两合成一屏。`source` 的时间须已经过 `prepareLyricsLines` 修正。
- * `translationAtFoot` 为真时译文排在画面底部，音译仍在正文下面
+ * `translationAtFoot` 为真时译文排在画面底部，音译仍在正文下面；`pairs` 为假时短句不合并，各句都看得见时用。
+ * 「歌词整理」的开关在 `display.optimize` 里，其中提前显示下一句由 `focusSegmentsOf` 处理
  */
 export function focusCuesOf(
   source: readonly LyricLine[],
   display: LyricsDisplay,
   translationAtFoot = false,
+  pairs = true,
 ): FocusCue[] {
+  const { resetLineTimestamps, syncMainAndBackgroundLines, cleanUnintentionalOverlaps } =
+    display.optimize;
   const groups: Group[] = [];
-  for (const line of source.map(trimmed)) {
+  for (const line of resetLineTimestamps ? source.map(trimmed) : source) {
     const group = groups.at(-1);
     if (line.isBG && group && line.startTime < endOf(group) - AFTER_MS) group.backing.push(line);
     else groups.push({ mains: [line], backing: [], quiet: line.isBG });
@@ -182,14 +194,14 @@ export function focusCuesOf(
   const merged: Group[] = [];
   for (const group of groups) {
     const last = merged.at(-1);
-    if (last && together(last, group)) {
+    if (last && together(last, group, cleanUnintentionalOverlaps)) {
       last.mains.push(...group.mains);
       last.backing.push(...group.backing);
     } else merged.push(group);
   }
   // 逐行歌词的每一行只有一个词，时间是整行的，不能当作逐字
   const timed = source.some((line) => line.words.filter(({ word }) => word.trim()).length > 1);
-  const screens = timed ? pairShort(merged) : merged;
+  const screens = timed && pairs ? pairShort(merged) : merged;
   return screens.flatMap((group, index): FocusCue[] => {
     const { mains, quiet } = group;
     const main = textOf(mains, display, timed);
@@ -203,8 +215,10 @@ export function focusCuesOf(
     const translation = display.showTranslation
       ? joined(mains.map((line) => line.translatedLyric))
       : '';
-    const start = startOf(group) / 1000;
-    const end = Math.max(endOf(group), ...group.backing.map(({ endTime }) => endTime)) / 1000;
+    // 同步时间时，和声先开口就提前显示这一句，和声没唱完就不换句
+    const synced = syncMainAndBackgroundLines ? group.backing : [];
+    const start = Math.min(startOf(group), ...synced.map(({ startTime }) => startTime)) / 1000;
+    const end = Math.max(endOf(group), ...synced.map(({ endTime }) => endTime)) / 1000;
     const next = screens[index + 1];
     return [
       {
@@ -242,8 +256,8 @@ const HOLD = 0.6;
 /** 从唱完到下一句进场至少这么久才算间奏，秒，与 AMLL 相同。不到时上一句留着，由下一句接替 */
 const INTERLUDE = 7;
 
-/** 整首歌从头到尾每段时间显示什么，各段首尾相接 */
-export function focusSegmentsOf(cues: readonly FocusCue[]): FocusSegment[] {
+/** 整首歌从头到尾每段时间显示什么，各段首尾相接。`advance` 为假时下一句开始唱才换过去 */
+export function focusSegmentsOf(cues: readonly FocusCue[], advance = true): FocusSegment[] {
   const segments: FocusSegment[] = [];
   let from = -Infinity;
   const add = (to: number, show: FocusSegment['show']): void => {
@@ -255,10 +269,9 @@ export function focusSegmentsOf(cues: readonly FocusCue[]): FocusSegment[] {
   for (const [index, cue] of cues.entries()) {
     const before = cues[index - 1];
     const tight = before ? Math.min(TIGHT, TIGHT_SHARE * (cue.start - before.start)) : 0;
-    const enter = Math.max(
-      cue.start - LEAD,
-      before ? Math.min(sung, cue.start) - tight : -Infinity,
-    );
+    const enter = advance
+      ? Math.max(cue.start - LEAD, before ? Math.min(sung, cue.start) - tight : -Infinity)
+      : cue.start;
     const last = segments.at(-1);
     if (last && last.show !== null && last.to > enter) {
       // 前一句还没到退场时间，后一句进场就换过去

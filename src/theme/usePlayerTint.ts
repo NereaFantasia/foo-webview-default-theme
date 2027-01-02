@@ -30,6 +30,9 @@ export function usePlayerTint(): TintVariables {
   return useMemo(() => playerTintVars(accent, scheme), [accent, scheme]);
 }
 
+/** 进度线换曲前后都是中性色，智能过渡按它决定线要不要换成下一首的颜色 */
+const NEUTRAL_LINE: TintVariables = { '--line-neutral': '1' };
+
 /**
  * 播放栏关了取色时悬浮栏的底：条栏的浅着色（主题根在背景模糊用得上时给 `--bg-capsule-bar`，否则是近实底）、
  * 条栏阴影，不画描边；上沿两端淡出的高光由 `edge` 类画
@@ -38,6 +41,7 @@ const BAR_SURFACE: TintVariables = {
   '--bg-capsule': `var(--bg-capsule-bar, ${CAPSULE_SOLID_FILL})`,
   '--capsule-shadow': CAPSULE_SHADOW,
   '--capsule-stroke': 'transparent',
+  ...NEUTRAL_LINE,
 };
 
 /**
@@ -59,5 +63,5 @@ export function useOverheadTint(): { readonly style?: TintVariables; readonly cl
   const vars = useKeyTrayVarStyles();
   const scheme = useAtomValueRawSync(colorSchemeAtom);
   if (useAtomValueRawSync(playerBarDisplayAtom).tint) return {};
-  return { style: playerTintVars(null, scheme), className: vars[scheme] };
+  return { style: { ...playerTintVars(null, scheme), ...NEUTRAL_LINE }, className: vars[scheme] };
 }

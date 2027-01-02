@@ -216,6 +216,15 @@ test('胶囊：深色窄布局轻抬加粗，时间在上方，命中区不扩�
   expect(await lineCenter(pill)).toEqual(line);
   await expect(clock(pill, 'position')).toHaveText('0:42');
   await expect.poll(() => blurred(pill, PLAYING_TRACK.title)).toBe(true);
+  // 胶囊在窗口底部，提示出在它上方，不盖住里面的歌词预览
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toHaveText('2:00');
+  await expect
+    .poll(async () => {
+      const [above, below] = [await tip.boundingBox(), await pill.boundingBox()];
+      return above && below ? above.y + above.height <= below.y : null;
+    })
+    .toBe(true);
   expect(await pill.locator('img').evaluate((img) => getComputedStyle(img).filter)).toBe('none');
 
   const positionBox = await clock(pill, 'position').boundingBox();

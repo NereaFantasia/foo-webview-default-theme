@@ -6,6 +6,7 @@ import { BIOGRAPHY_PREFS_KEY } from '../../src/library/biography/biographyPrefs.
 import { LASTFM_KEY_PREF } from '../../src/library/biography/lastfm-api/lastfmKey.ts';
 import { apiReply, artistInfoSample } from '../fixtures/lastfmApiSamples.ts';
 import { artistAlbumTracks } from '../fixtures/artistsLibrary.ts';
+import { overlappingPairs, withoutCssRound } from '../fixtures/withoutCssRound.ts';
 
 test('墙上的排序字段、方向与列出依据独立选择', async ({ page }) => {
   const env = await openArtists(page);
@@ -32,6 +33,16 @@ test('墙上的排序字段、方向与列出依据独立选择', async ({ page 
     'true',
   );
   expect(env.errors).toEqual([]);
+});
+
+// 位置就是被测的行为：定位整条失效时，所有图块叠在左上角
+test('内核不支持 CSS round() 时，墙上的图块照样按行列排开', async ({ page }) => {
+  await withoutCssRound(page);
+  const env = await openArtists(page);
+  await expect(env.artist('Nujabes')).toBeVisible();
+  const artists = env.view.locator('[data-artist]');
+  expect(await artists.count()).toBeGreaterThan(1);
+  expect(await overlappingPairs(artists)).toBe(0);
 });
 
 test('窗口变矮、墙开始滚动时图块不横移：滚动条的位置一直留着', async ({ page }) => {

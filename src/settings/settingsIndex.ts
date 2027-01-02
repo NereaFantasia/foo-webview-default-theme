@@ -235,6 +235,11 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
       'settings.outputBuffer',
       { title: 'settings.dspPreset', words: ['settings.dspPresetNone'] },
       {
+        title: 'songTransitions.title',
+        words: ['songTransitions.keyword'],
+        instead: 'settings.dspPreset',
+      },
+      {
         title: 'settings.replayGain',
         words: [
           'trackInfo.replayGain',
@@ -370,6 +375,7 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
       {
         title: 'lyrics.processing',
         rows: [
+          'lyrics.hideCredits',
           ...LYRICS_OPTIMIZATIONS.map((name): MessageKey => `lyrics.optimize.${name}`),
           'lyrics.maskMode',
           { title: 'lyrics.maskChar', instead: 'lyrics.maskMode' },
@@ -419,6 +425,10 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
   [
     'desktopLyrics',
     [
+      {
+        title: 'desktopLyrics.mode',
+        words: ['desktopLyrics.mode.single', 'desktopLyrics.mode.multi'],
+      },
       'desktopLyrics.font',
       { title: 'lyrics.fontWeight', instead: 'desktopLyrics.font' },
       'desktopLyrics.size',
@@ -437,8 +447,8 @@ const PAGES: readonly (readonly [Page, readonly (MessageKey | IndexItem)[]])[] =
         'desktopLyrics.plateTint',
         'desktopLyrics.glowColor',
       ]),
-      { title: 'lyrics.preset', words: ['lyrics.preset.amll', 'lyrics.preset.winui'] },
-      ...under('lyrics.preset', [
+      ...under('desktopLyrics.mode', [
+        'desktopLyrics.motion',
         'lyrics.blur',
         'lyrics.scale',
         'lyrics.hidePassedLines',

@@ -12,10 +12,12 @@ import (
 	"strings"
 	"sync"
 
+	amcore "github.com/SyngUp/amcore-hiro-go"
 	"github.com/SyngUp/amcore-hiro-go/ampapi"
 	"github.com/SyngUp/amcore-hiro-go/fairplay"
 	"github.com/SyngUp/amcore-hiro-go/hls"
 	"github.com/SyngUp/amcore-hiro-go/mp4"
+	"github.com/SyngUp/amcore-hiro-go/playback"
 )
 
 const (
@@ -128,9 +130,28 @@ type playbackResponse struct {
 }
 
 type audioAsset struct {
-	url    string
-	keyURI string
-	media  *hls.MediaPlaylist
+	url     string
+	keyURI  string
+	media   *hls.MediaPlaylist
+	quality *string
+}
+
+// openSong 用设备会话取音频。Apple 只给部分曲目提供增强清单，其余曲目仅有 AAC 256，经网页播放取得
+func (c *catalog) openSong(
+	ctx context.Context,
+	input string,
+	native func(context.Context, audioInput) (any, error),
+	web func(context.Context, user, audioInput) (any, error),
+) (any, error) {
+	return decoded(input, func(in audioInput) (any, error) {
+		if in.Token == "" && c.hasNativeAccount() {
+			out, err := native(ctx, in)
+			if !errors.Is(err, amcore.ErrNoHLSPlaylist) && !errors.Is(err, playback.ErrNoEnhancedHLS) {
+				return out, err
+			}
+		}
+		return private(ctx, c, input, web)
+	})
 }
 
 func numericID(value string) bool {
@@ -223,9 +244,6 @@ func streamSegments(asset *audioAsset, limit int64) ([]audioStreamSegment, bool)
 
 // audioStream 返回单文件分片流式解密所需的明文初始化段、分片偏移与内容密钥；不满足条件时答 streamable=false 由调用方回退整首解密
 func (c *catalog) audioStream(ctx context.Context, who user, in audioInput) (any, error) {
-	if in.Token == "" && c.hasNativeAccount() {
-		return c.nativeAudioStream(ctx, in)
-	}
 	in.stream = true
 	asset, key, err := c.resolveAudioAsset(ctx, who, in)
 	if err != nil {
@@ -272,18 +290,18 @@ func (c *catalog) audioStream(ctx context.Context, who user, in audioInput) (any
 			KeyBase64: base64.StdEncoding.EncodeToString(key.KeyBytes()),
 			IVBase64:  base64.StdEncoding.EncodeToString(key.IVBytes()),
 		}},
-		Codec:    "mp4a",
-		Duration: asset.media.Duration,
-		Segments: segments,
+		Codec:          "mp4a",
+		ActualQuality:  asset.quality,
+		ActualMix:      nativeMix(hls.CodecAAC),
+		AvailableMixes: []string{},
+		Duration:       asset.media.Duration,
+		Segments:       segments,
 	}, nil
 }
 
 // audio 用现有的网页用户令牌取一首歌的 AAC HLS，换 FairPlay 密钥并解密为 faststart M4A
 // 网页播放返回的是带 EXT-X-KEY 的媒体播放列表，不经过原生 amcore 设备会话
 func (c *catalog) audio(ctx context.Context, who user, in audioInput) (any, error) {
-	if in.Token == "" && c.hasNativeAccount() {
-		return c.nativeAudio(ctx, in)
-	}
 	asset, key, err := c.resolveAudioAsset(ctx, who, in)
 	if err != nil {
 		return nil, err
@@ -318,7 +336,12 @@ func (c *catalog) audio(ctx context.Context, who user, in audioInput) (any, erro
 		return nil, err
 	}
 	keep = true
-	return audioResult{Path: out.path}, nil
+	return audioResult{
+		Path:           out.path,
+		ActualQuality:  asset.quality,
+		ActualMix:      nativeMix(hls.CodecAAC),
+		AvailableMixes: []string{},
+	}, nil
 }
 
 func audioError(err error) error {
@@ -372,7 +395,7 @@ func (c *catalog) findAudioAsset(ctx context.Context, song playbackSong, _ strin
 		urls = append(urls, song.MPHLSPlaylistURL)
 	}
 	var lastErr error
-	for _, rawURL := range urls {
+	for i, rawURL := range urls {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -382,7 +405,11 @@ func (c *catalog) findAudioAsset(ctx context.Context, song playbackSong, _ strin
 			continue
 		}
 		if keyURI != "" {
-			return &audioAsset{url: rawURL, keyURI: keyURI, media: media}, nil
+			asset := &audioAsset{url: rawURL, keyURI: keyURI, media: media}
+			if i < len(preferred) {
+				asset.quality = nativeActualQuality(hls.CodecAAC, 0)
+			}
+			return asset, nil
 		}
 	}
 	if lastErr != nil {

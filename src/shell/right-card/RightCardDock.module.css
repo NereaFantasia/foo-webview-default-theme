@@ -24,7 +24,14 @@
   overflow: hidden;
   box-sizing: border-box;
   margin-top: var(--docked-card-top, 0px);
-  padding: var(--strokeWidthThin) round(var(--strokeWidthThin), var(--device-pixel));
+  padding: var(--strokeWidthThin);
+}
+
+/* Chromium 125 之前没有 round()，不支持时左右内边距不取整 */
+@supports (width: round(1px, 1px)) {
+  .card[data-form='docked'] {
+    padding-inline: round(var(--strokeWidthThin), var(--device-pixel));
+  }
 }
 
 /* 播放栏在内容卡里时内容离工具条 8（`--side-panel-gap`），顶边与主视图工具栏那一行齐平；歌词页没有这段间隔 */

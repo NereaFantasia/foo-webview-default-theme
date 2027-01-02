@@ -106,7 +106,7 @@ describe('autoplaylistEdit.save', () => {
       'playlist.convertToAutoplaylist',
     ]);
     expect(host.callsTo('library.query')).toEqual([
-      { query: 'genre IS Rock', limit: 1, fields: ['handle'] },
+      { query: 'genre IS Rock', limit: 1, fields: ['handle'], sort: '' },
     ]);
     expect(conversions(host)).toEqual([NEXT]);
   });

@@ -279,6 +279,12 @@ export interface MusicClient extends AccountFavoritesClient {
     read: (data: unknown) => T | null,
     options?: BackendRequestOptions,
   ): Promise<T>;
+  /** 在本机找出一段声音里的拍点。`pcm` 是 base64 的 16 位单声道 PCM，22050 Hz。没有装找拍的来源包时失败 */
+  beats<T>(
+    pcm: string,
+    read: (data: unknown) => T | null,
+    options?: BackendRequestOptions,
+  ): Promise<T>;
   configureLx(input: MusicLxConfigRequest, options?: BackendRequestOptions): Promise<MusicStatus>;
   /** 校验并测试已保存的 lxserver 远端连接 */
   testLx(options?: BackendRequestOptions): Promise<MusicLxAuth>;
@@ -431,6 +437,7 @@ export function startMusicClient(connection: Pick<BackendConnection, 'request'>)
     status: (options) => request('/music/status', {}, readMusicStatus, options),
     apple: (operation, input, read, options) =>
       request(`/music/apple-${operation}`, input, read, options),
+    beats: (pcm, read, options) => request('/music/beats', { pcm }, read, options),
     components: (options) => request('/music/components', {}, readMusicComponents, options),
     cacheUsage: (options) => request('/music/cache-stats', {}, readStoreUsage, options),
     async clearCache(options) {

@@ -104,6 +104,19 @@ describe('在别的平台上找同一首', () => {
     expect(asked.map(({ platform }) => platform)).toEqual(['tx', 'am', 'am']);
   });
 
+  it('那边的曲名是译名时，艺人相同、时长几乎一样的算同一首，只认搜到的前三条', async () => {
+    const meaning = musicTrack('1', { title: '너의 의미', durationMs: 197_000 });
+    const translated = on('tx', { title: 'Meaning of You', durationMs: 196_200 });
+    const others = ['밤편지', '팔레트', '금요일에 만나요'].map((title) =>
+      musicTrack(title, { title, ref: { platform: 'tx', id: title } }),
+    );
+    const find = (tx: readonly MusicTrack[]) => setup({ tx }).service.find(meaning, 'tx');
+    await expect(find([...others.slice(1), translated])).resolves.toMatchObject(translated);
+    await expect(find([...others, translated])).resolves.toBeNull();
+    await expect(find([{ ...translated, durationMs: 195_000 }])).resolves.toBeNull();
+    await expect(find([{ ...translated, title: '1989' }])).resolves.toBeNull();
+  });
+
   it('最多同时找两首；排队时行已离开的不再找', async () => {
     let open = () => {};
     const gate = new Promise<readonly unknown[]>((done) => {

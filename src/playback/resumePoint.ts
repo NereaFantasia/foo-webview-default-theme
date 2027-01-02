@@ -53,12 +53,12 @@ const pref = defineLocalPref<ResumePoint | null>({
 /** 上次播放到的位置；没有记录时为 null */
 export const resumePointAtom: Atom<ResumePoint | null> = pref.atom;
 
-/** `waiting`：正在准备回到上次的曲目；`pressed`：准备期间用户按了播放 */
+/** `waiting`：正在准备回到上次的曲目；`pressed`：准备期间用户按了播放、上一首或下一首 */
 const phaseAtom = atom<'idle' | 'waiting' | 'pressed'>('idle');
 
 /**
- * 正在准备回到上次的曲目时，记下用户按了播放，答 true；调用方不再请宿主播放，那会从活动列表起播。
- * 其余时候答 false
+ * 正在准备回到上次的曲目时，记下用户按了播放，答 true；准备好后直接播放那一首。调用方不再请宿主播放或换曲：
+ * 宿主这次启动后还没有播放过，会从活动列表起播。其余时候答 false
  */
 export function playWhenResumed(store: Store): boolean {
   if (store.get(phaseAtom) === 'idle') return false;

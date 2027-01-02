@@ -192,12 +192,13 @@ describe('startAlbumSearchHits 的高级查询', () => {
     await vi.advanceTimersByTimeAsync(HIT_DEBOUNCE_MS - 1);
     expect(host.callsTo('library.query')).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    // 空排序不上线，宿主按库序答
+    // 空排序时宿主按库序答
     expect(host.callsTo('library.query')).toEqual([
       {
         query: '%rating% GREATER 3',
         limit: TRACK_LIMIT,
         fields: ['handle', 'album', 'albumArtists', 'artists', 'albumId'],
+        sort: '',
       },
     ]);
     expect([...(state().hits ?? [])]).toEqual(['Blue\0A', 'Red\0A']);

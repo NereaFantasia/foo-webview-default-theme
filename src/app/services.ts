@@ -1,3 +1,4 @@
+import type { Track } from 'foo-webview-sdk';
 import { fb } from 'foo-webview-sdk/bridge';
 import { atom, createStore } from 'jotai/vanilla';
 import { startDragOut, dragOutKey } from '../host/dragOut.ts';
@@ -61,6 +62,9 @@ import { startOutputDevices, outputDevicesKey } from '../playback/outputDevices.
 import { signalReadingsKey, startSignalReadings } from '../playback/signalPath.ts';
 import { playbackAtom, startPlayback } from '../playback/playback.ts';
 import { startResumePoint } from '../playback/resumePoint.ts';
+import { startFollowCursorNotice } from '../playback/followCursorNotice.ts';
+import { playbackFollowsCursorAtom } from '../playback/queue/upNext.ts';
+import { startSequenceExitLog } from '../playback/sequenceExit.ts';
 import type { PlaybackService } from '../playback/playbackContract.ts';
 import { registerPlayPauseCommand } from '../playback/playPauseCommand.ts';
 import { litBeatsKey, startLitBeats } from '../playback/litBeats.ts';
@@ -120,6 +124,10 @@ import { globalHotkeysKey } from '../host/globalHotkeys.ts';
 import { startHotkeyIntegration } from './hotkeyIntegration.ts';
 import { createNetworkProxy, networkProxyKey } from '../server/networkProxy.ts';
 import { sleepTimerKey, startSleepTimer } from '../playback/sleepTimer.ts';
+import { favorablePlatformsAtom } from '../playback/musicStatus.ts';
+import { createAppleTracks } from '../playback/song-transition/appleTracks.ts';
+import { createFoundBeats } from '../playback/song-transition/foundBeats.ts';
+import { startSongTransitions } from '../playback/song-transition/songTransitions.ts';
 import { startWindowTitle } from '../playback/windowTitle.ts';
 import { atmosComponentMissingAtom, startAtmosComponent } from '../playback/atmosComponent.ts';
 import type { RightCardServices } from '../shell/right-card/rightCardServices.ts';
@@ -334,6 +342,14 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     startSpectrogramCache(startAnalysisCache(connection, 'spectrogram')),
   );
   const downloadDetails = scope.bind(downloadDetailsKey, startDownloadDetails(connection));
+  /** 本地文件是从哪个平台的哪一首下载来的，不是下载的或认不出时为 null */
+  const downloadedFrom = async (track: Pick<Track, 'path' | 'handle'>) => {
+    if (!trackAbilities(track.path).opensLocally) return null;
+    const answer = await settle(() =>
+      fb.titleformat.evalFields(track.handle, { source: '%online_source%' }),
+    );
+    return answer?.success === true ? parseSourceMark(String(answer['source'] ?? '')) : null;
+  };
   const analysis = scope.add(
     sharedAnalysisKey,
     startSharedAnalysis(
@@ -341,13 +357,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
       analysisCache,
       undefined,
       { about: music.about, savedTrackDetails: downloadDetails.get },
-      async (track) => {
-        if (!trackAbilities(track.path).opensLocally) return null;
-        const answer = await settle(() =>
-          fb.titleformat.evalFields(track.handle, { source: '%online_source%' }),
-        );
-        return answer?.success === true ? parseSourceMark(String(answer['source'] ?? '')) : null;
-      },
+      downloadedFrom,
     ),
   );
   const onlineTracks = scope.add(onlineTracksKey, startOnlineTracks(store, music, connection.port));
@@ -355,6 +365,13 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
   const playback = scope.add(playbackKey, startPlayback(store, fb, onlineTracks));
   scope.stop(registerPlayPauseCommand(commands, playback));
   scope.add(sleepTimerKey, startSleepTimer(store));
+  const appleTracks = createAppleTracks(
+    music,
+    () => store.get(favorablePlatformsAtom).has('am'),
+    downloadedFrom,
+  );
+  const mixSources = { apple: appleTracks, found: createFoundBeats(music) };
+  scope.own(startSongTransitions(store, artwork, mixSources, onlineTracks));
   const positionClock = scope.add(positionClockKey, startPositionClock());
   scope.add(
     litBeatsKey,
@@ -427,6 +444,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     startListenHistory(store, connection, fb, Date.now, onlineFailures),
   );
   scope.own(startResumePoint(store, { state: playbackAtom, addressed }));
+  scope.own(startSequenceExitLog(store));
   const mirror = scope.add(
     libraryMirrorKey,
     startLibraryMirror(store, connection, fb, configWriter),
@@ -549,6 +567,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
     startInfoCenter(
       store,
       {
+        playbackFollowsCursor: playbackFollowsCursorAtom,
         playcountMissing: playcountMissingAtom,
         atmosComponentMissing: atmosComponentMissingAtom,
         libraryNotConfigured: libraryNotConfiguredAtom,
@@ -586,6 +605,7 @@ export function startServices(dataWriter: BrowserDataWriter, prefs: PagePrefStor
       { notice: backdropNoticeAtom, diagnostics: backdropDiagnosticsAtom },
     ),
   );
+  scope.own(startFollowCursorNotice(store, infoCenter.ready));
   scope.add(
     onboardingKey,
     startOnboarding(store, {

@@ -45,8 +45,6 @@ export interface LyricsPlayerProps {
   readonly offset?: number;
   /** 点了某一行：交回那一行的开始时间，秒 */
   readonly onSeek?: (seconds: number) => void;
-  /** 禁止手动滚动时回到播放行，不保留此前的手动滚动偏移 */
-  readonly scrollable?: boolean;
   /** 所在表面固定的深浅；不给就跟整窗。沉浸视图的预设场景固定深色，不随整窗的浅色变 */
   readonly scheme?: 'light' | 'dark';
 }
@@ -92,7 +90,6 @@ function AnimatedLyrics({
   display,
   offset = 0,
   onSeek,
-  scrollable = true,
   scheme: fixedScheme,
   onError,
 }: AnimatedLyricsProps) {
@@ -226,14 +223,6 @@ function AnimatedLyrics({
     driver.current?.setActive(active && player !== null);
   }, [player, active]);
 
-  useEffect(() => {
-    if (!player || scrollable) return;
-    guard.run(() => {
-      player.resetScroll();
-      player.calcLayout(LayoutReason.Seek);
-    });
-  }, [player, scrollable, guard]);
-
   useLayoutEffect(() => {
     if (!player) return;
     guard.run(() => player.calcLayout(LayoutReason.ConfigChange));
@@ -268,12 +257,6 @@ function AnimatedLyrics({
   return (
     <div
       ref={host}
-      onWheelCapture={(event) => {
-        if (!scrollable) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
       className={styles.root}
       style={style}
       data-scheme={scheme}

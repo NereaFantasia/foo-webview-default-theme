@@ -8,6 +8,7 @@ import styles from './AlbumDropdown.module.css';
 import { DropdownBed } from './AlbumDropdownArt.tsx';
 import { AlbumDropdownContent } from './AlbumDropdownContent.tsx';
 import { dropdownFrame, dropdownPanelWidth } from '../albumDropdown.ts';
+import { snapToDevicePixel } from '../albumGridLayout.ts';
 import type { RowLayout } from '../../cover-tile/tileGeometry.ts';
 import type { MenuPoint } from '../../albumMenu.ts';
 import { albumKeyOf } from '../../../host/libraryContract.ts';
@@ -168,7 +169,7 @@ export const AlbumDropdown = memo(function AlbumDropdown(props: AlbumDropdownPro
       className={styles.slot}
       style={{
         ...vars,
-        transform: `translateY(round(${props.top}px, var(--device-pixel)))`,
+        transform: `translateY(${snapToDevicePixel(props.top)}px)`,
         width,
       }}
     >

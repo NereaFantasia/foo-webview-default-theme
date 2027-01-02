@@ -1,6 +1,6 @@
 import { MenuGroupHeader } from '@fluentui/react-components';
 import { ArrowCounterclockwise16Regular, Stop16Regular } from '@fluentui/react-icons';
-import { useAtomValueRawSync } from 'jotai/react';
+import { useAtomValueRawSync, useStore } from 'jotai/react';
 import { useEffect } from 'react';
 import { translateAtom } from '../../i18n/locale.ts';
 import type { ContextMenuPoint } from '../../kit/context-menu/contextMenuGeometry.ts';
@@ -19,6 +19,12 @@ import { qualityBranch, useQualityMenu } from './qualityMenu.ts';
 import { trackKeyOf, playbackKey } from '../playbackContract.ts';
 import { playbackCanSeekAtom, playbackConnectedAtom } from '../playerAtoms.ts';
 import { nowPlayingMenuAtom, nowPlayingMenuKey } from './nowPlayingMenu.ts';
+import {
+  chooseSongTransitions,
+  songTransitionsAtom,
+  songTransitionsBlockTextAtom,
+  songTransitionsSupportedAtom,
+} from '../song-transition/songTransitions.ts';
 import { SLEEP_MINUTES, sleepEndTextAtom, sleepTimerAtom, sleepTimerKey } from '../sleepTimer.ts';
 import { useService } from '../../kit/useService.ts';
 import { trackActionsKey } from '../../track/trackActions.ts';
@@ -41,6 +47,7 @@ export function NowPlayingMenu({
   onClose,
 }: NowPlayingMenuProps) {
   const t = useAtomValueRawSync(translateAtom);
+  const store = useStore();
   const state = useAtomValueRawSync(nowPlayingMenuAtom);
   const connected = useAtomValueRawSync(playbackConnectedAtom);
   const canSeek = useAtomValueRawSync(playbackCanSeekAtom);
@@ -55,9 +62,21 @@ export function NowPlayingMenu({
   const sleepTimer = useService(sleepTimerKey);
   const sleep = useAtomValueRawSync(sleepTimerAtom);
   const sleepEnd = useAtomValueRawSync(sleepEndTextAtom);
+  const transitionsSupported = useAtomValueRawSync(songTransitionsSupportedAtom);
+  const transitions = useAtomValueRawSync(songTransitionsAtom);
+  const transitionsBlocked = useAtomValueRawSync(songTransitionsBlockTextAtom);
   useEffect(() => (track ? ratings.watch([track], stamp) : undefined), [track, stamp, ratings]);
   if (!track) return null;
   const report = (action: Promise<boolean>) => void menu.report(action);
+  const transitionsItem: TrackMenuItem = {
+    kind: 'command',
+    id: 'song-transitions',
+    label: t('songTransitions.title'),
+    check: 'checkbox',
+    checked: transitions,
+    reason: transitionsBlocked || undefined,
+    onSelect: () => chooseSongTransitions(store, !transitions),
+  };
   // 停止的几种方式收在一起，生效中的写在右侧
   const stopping: ContextMenuBranch = {
     kind: 'submenu',
@@ -123,7 +142,11 @@ export function NowPlayingMenu({
           'create-station',
         ],
         keep: [...onlineEntries, 'send-to', 'rating'],
-        playing: [...(quality ? [qualityBranch(quality, t)] : []), stopping],
+        playing: [
+          ...(quality ? [qualityBranch(quality, t)] : []),
+          ...(transitionsSupported ? [transitionsItem] : []),
+          stopping,
+        ],
         goTo: GO_TO_ITEMS,
       }}
       usable={connected}

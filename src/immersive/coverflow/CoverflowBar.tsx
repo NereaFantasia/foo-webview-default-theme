@@ -10,6 +10,7 @@ import { PlaybackControls } from '../../playback/controls/PlaybackControls.tsx';
 import { SEEK_FOCUS, VOLUME_SLIDER_FOCUS } from '../../playback/controls/playerFocus.ts';
 import { NowPlayingDisplay } from '../../playback/now-playing/NowPlayingDisplay.tsx';
 import { SeekBar, type SeekBarProps } from '../../playback/seek/SeekBar.tsx';
+import { liveTransitionAtom } from '../../playback/song-transition/transitionCue.ts';
 import { CapsuleVolume } from '../../playback/volume/CapsuleVolume.tsx';
 import { OutputDeviceButton } from '../../playback/volume/OutputDeviceButton.tsx';
 import { useVolumeControl } from '../../playback/volume/useVolumeControl.ts';
@@ -30,7 +31,7 @@ export interface CoverflowBarProps {
 }
 
 const preview: NonNullable<SeekBarProps['preview']> = (target) => (
-  <SeekLyricsPopover target={target} />
+  <SeekLyricsPopover target={target} view="immersive" />
 );
 
 /**
@@ -48,6 +49,7 @@ export function CoverflowBar({ leaving = false, glides = true, toolKey }: Coverf
   const surface = useBarSurface();
   const { edge } = useCapsuleBarStyles();
   const { sender, scale } = useVolumeControl();
+  const lit = useAtomValueRawSync(liveTransitionAtom) !== null;
   const wide = tier === 'wide';
   const named = glides && !leaving;
   return (
@@ -56,6 +58,7 @@ export function CoverflowBar({ leaving = false, glides = true, toolKey }: Coverf
       aria-label={t('player.bar')}
       data-tier={tier}
       data-leaving={leaving || undefined}
+      data-lit={lit || undefined}
     >
       <PlayerBarLight immersive />
       <div

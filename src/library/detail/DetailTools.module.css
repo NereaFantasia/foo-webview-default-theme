@@ -1,10 +1,17 @@
 /* `--sort-travel` 是排序展开时各键左移的距离，取整到设备像素：键的图层在起播时画好，停在半个像素上文字发虚
    `--filter-slot` 是筛选键占的位：32 宽加一个间距，没有筛选键时是 0 */
 .root {
-  --sort-travel: round(calc(126px + 32px + var(--spacingHorizontalS) * 2), var(--device-pixel));
+  --sort-travel: calc(126px + 32px + var(--spacingHorizontalS) * 2);
   --filter-slot: 0px;
   container-type: inline-size;
   margin-bottom: var(--spacingVerticalL);
+}
+
+/* Chromium 125 之前没有 round()，不支持时位移不取整 */
+@supports (width: round(1px, 1px)) {
+  .root {
+    --sort-travel: round(calc(126px + 32px + var(--spacingHorizontalS) * 2), var(--device-pixel));
+  }
 }
 
 .root {

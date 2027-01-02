@@ -9,6 +9,7 @@ import { desktopLyricsKey, DESKTOP_LYRICS_SUNG_STEP } from '../lyrics/desktop/de
 import {
   DESKTOP_LYRICS_ALIGNS,
   DESKTOP_LYRICS_BACKGROUNDS,
+  DESKTOP_LYRICS_MODES,
   DESKTOP_LYRICS_PALETTES,
   DESKTOP_LYRICS_PREF,
   type DesktopLyricsPref,
@@ -34,7 +35,7 @@ import { useSettingsLayout } from './useSettingsLayout.ts';
 const HUES = [20, 50, 90, 150, 200, 250, 290, 340];
 const tone = (value: number, chroma: number) =>
   HUES.map((hue) => hexFromArgb(TonalPalette.fromHueAndChroma(hue, chroma).tone(value)));
-/** 歌词在深色底板或桌面上显示：字色取白与各色相的浅色，光晕取近黑与各色相的深色 */
+/** 歌词在深色底板或桌面上显示：字色取白与各色相的浅色，阴影取近黑与各色相的深色 */
 const UNSUNG_DEFAULT = darkTheme.colorNeutralForeground1;
 const GLOW_DEFAULT = darkTheme.colorNeutralBackground4;
 const TEXT_COLORS = [UNSUNG_DEFAULT, ...tone(80, 48)];
@@ -75,8 +76,8 @@ export function DesktopLyricsCard() {
 }
 
 /**
- * 桌面歌词子页，分「文字」「颜色与背景」「动效」「窗口」四节。背景选底板时换出浓度与染色，
- * 选透明时换出光晕颜色；配色选自定义时换出已唱、未唱两色
+ * 桌面歌词子页：先选形态，再分「文字」「颜色与背景」「动效」「窗口」四节。字号、背景与动效两种形态各记一份，
+ * 这里显示的是所选形态的。背景选底板时换出浓度与染色，选透明时换出阴影颜色；配色选自定义时换出已唱、未唱两色
  */
 export function DesktopLyricsSubpage() {
   const t = useAtomValueRawSync(translateAtom);
@@ -116,9 +117,30 @@ export function DesktopLyricsSubpage() {
     </SettingsRow>
   );
   const percent = Math.round(pref.plateOpacity * 100);
+  const { mode, backgrounds } = pref;
   return (
     <>
       <SettingsCardList>
+        <SettingsRow title={t('desktopLyrics.mode')} block>
+          {(ids) => (
+            <SettingsChoice
+              {...ids}
+              value={mode}
+              options={DESKTOP_LYRICS_MODES.map((value) => ({
+                value,
+                label: t(`desktopLyrics.mode.${value}`),
+                preview: (
+                  <DesktopLyricsThumb
+                    mode={value}
+                    background={backgrounds[value]}
+                    palette={pref.palette}
+                  />
+                ),
+              }))}
+              onChange={(value) => void service.setMode(value)}
+            />
+          )}
+        </SettingsRow>
         <SettingsSubheading>{t('settings.subLyricsText')}</SettingsSubheading>
         <SettingsRow title={t('desktopLyrics.font')} field>
           {(ids) => (
@@ -162,7 +184,7 @@ export function DesktopLyricsSubpage() {
               options={DESKTOP_LYRICS_PALETTES.map((value) => ({
                 value,
                 label: t(`desktopLyrics.palette.${value}`),
-                preview: <DesktopLyricsThumb background="plate" palette={value} />,
+                preview: <DesktopLyricsThumb mode={mode} background="plate" palette={value} />,
               }))}
               onChange={(palette) => update({ palette })}
             />
@@ -178,17 +200,21 @@ export function DesktopLyricsSubpage() {
           {(ids) => (
             <SettingsChoice
               {...ids}
-              value={pref.background}
+              value={backgrounds[mode]}
               options={DESKTOP_LYRICS_BACKGROUNDS.map((value) => ({
                 value,
                 label: t(`desktopLyrics.background.${value}`),
-                preview: <DesktopLyricsThumb background={value} palette="white" />,
+                preview: (
+                  <DesktopLyricsThumb mode={mode} background={value} palette={pref.palette} />
+                ),
               }))}
-              onChange={(background) => update({ background })}
+              onChange={(background) =>
+                update({ backgrounds: { ...backgrounds, [mode]: background } })
+              }
             />
           )}
         </SettingsRow>
-        {pref.background === 'plate' ? (
+        {backgrounds[mode] === 'plate' ? (
           <>
             <SettingsRow title={t('desktopLyrics.plateOpacity')} field nested>
               {({ labelId }) => (

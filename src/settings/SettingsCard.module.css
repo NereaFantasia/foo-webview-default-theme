@@ -96,9 +96,20 @@
   --settings-row-end: var(--spacingHorizontalL);
 
   grid-column: 1 / -1;
-  margin: 0 calc(-1 * var(--spacingHorizontalL)) calc(-1 * var(--spacingVerticalL))
+  margin: var(--spacingVerticalL) calc(-1 * var(--spacingHorizontalL))
+    calc(-1 * var(--spacingVerticalL))
     calc(-1 * (var(--spacingHorizontalL) + var(--spacingHorizontalXXS)));
   border-top: var(--strokeWidthThin) solid var(--line-subtle);
+}
+
+/* 控件已换到下面一行时，行距由网格给 */
+.stacked .footer {
+  margin-top: 0;
+}
+
+/* 里面的一行可能此刻没有内容 */
+.footer:empty {
+  display: none;
 }
 
 /* 整张卡可点：透明的按钮盖满全卡，悬停与按下画在卡上，控件位的去向图标退到次要色 */
